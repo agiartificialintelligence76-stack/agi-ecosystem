@@ -1,6 +1,6 @@
 # HANDOFF: AGI games, TRENCHING SIMULATOR and VLAD RUNNER 2049 (2026-10-23)
 
-## AGI Studio is a video studio — 2026-11-29 (built and checked; not published)
+## AGI Studio is a video studio — 2026-11-29 (published 2026-11-30 as `2c0e048`)
 
 The owner: "can you completely redesign the whole AGI studio, it will just pure video generation will be marketed as the
 cheapest seedance 2.5 4k $0.09/s because ill be using https://www.framehush.com/ API (add all the models with complete
@@ -86,7 +86,15 @@ render from Generate to playback, a failed one giving its credits back, Add cred
 link claimed, a support ticket, the team's page; no CSP violations, no console errors, no sideways scrolling.
 **Not checked:** a real FrameHush render (it costs money), a real wallet signature, a real USDG top-up, 4K H.265 playback in
 Safari or on an iPhone, FrameHush's live capabilities and estimate answers (read from its API guide, faked here).
-**Not published:** no commit, no push.
+**Published** (the owner, 2026-11-30: "publish to production") as `2c0e048` to `main`, through the branch `video-studio`.
+Vercel: preview `9fm4ETGHr5EZaXpr5ueB8iLQAev6`, then production `WQimEQxjZochJjg4Eq7zRXs5UBCY`, both completed (Vercel's build
+ran the full suite, the two files that time out here included). Live in the owner's Chrome: agi1.app/studio, /studio/create
+and /studio/pricing serve the new studio, no console errors; across the top "Making videos opens very soon. Look around:
+every model, tool and price is here already." (`vid-info` says `on: false` until `FRAMEHUSH_API_KEY` is set; Generate is
+off with the same words, Your videos says "Making videos opens very soon. Check back shortly."); an old influencer link shows
+"AGI Studio makes videos now"; /studio/owner opened the old app's Owner tools on the preview. Still the owner's: the key and
+a FrameHush top-up, then `supabase/videos.sql`. A copy of the work (patch, files, screenshots, the harness) is in the owner's
+Desktop folder at `output/video-studio-20261129/`.
 
 **Also changed:** the home page's safety note says the video studio sells at cost and holders get free credits (no discount
 any more), and what happens to prompts and uploads there; its other AGI Studio sentences still describe the app from before

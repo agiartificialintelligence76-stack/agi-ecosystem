@@ -1,6 +1,6 @@
 # $AGI — Artificial Girlfriend Intelligence (AGI-1, live at agi1.app)
 
-> **AGI Studio is a video studio (2026-11-29, built and checked, not published):** the owner: "can you completely redesign
+> **AGI Studio is a video studio (2026-11-29; published 2026-11-30):** the owner: "can you completely redesign
 > the whole AGI studio, it will just pure video generation will be marketed as the cheapest seedance 2.5 4k $0.09/s because
 > ill be using https://www.framehush.com/ API(add all the models with complete tools) … make it user friendly and easy to use
 > … different design from the main site … make this better then continue"; the owner's choices: "Everything at cost",
@@ -20,8 +20,14 @@
 > `supabase/videos.sql` (`videos_ready = 1`); keep `FAL_KEY`. Built in a cloud clone of GitHub `main` (`fbe3fd3`): 2,220
 > tests, 0 failed (2 cancelled: goinglive and pfp time out here, as before); Vite, share pages, secret check; every view and
 > tool end to end in the built pages under the real CSP (computer and phone) against a local harness with a fake FrameHush.
-> **Not checked:** a real render, a real wallet or top-up, 4K H.265 on an iPhone. **No commit, no push.** See "AGI Studio is
-> a video studio" in `HANDOFF.md`.
+> **Not checked:** a real render, a real wallet or top-up, 4K H.265 on an iPhone. **Published as `2c0e048` to `main` on
+> 2026-11-30** (the owner: "publish to production"; through the branch `video-studio`). Vercel: the branch's preview
+> `9fm4ETGHr5EZaXpr5ueB8iLQAev6`, then production `WQimEQxjZochJjg4Eq7zRXs5UBCY`, both completed (Vercel's own build ran
+> the full suite). Live in the owner's Chrome: agi1.app/studio, /studio/create and /studio/pricing serve the new studio with
+> no console errors, with "Making videos opens very soon" across the top until `FRAMEHUSH_API_KEY` is set and
+> `supabase/videos.sql` is run (both still the owner's to do on 2026-11-30); an old influencer link shows "AGI Studio makes
+> videos now"; /studio/owner opened the old app's Owner tools on the preview. See "AGI Studio is a video studio" in
+> `HANDOFF.md`.
 
 > **Clank Tank, fixed and redesigned (2026-11-26):** the owner: "can you improve agi1.app/clanktrade and the design
 > also", then "publish it". agi1.app/clanktrade (added 2026-11-25 as `96ec328`, not noted here until now) is a concept
