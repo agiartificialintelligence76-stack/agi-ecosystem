@@ -1,5 +1,24 @@
 # $AGI — Artificial Girlfriend Intelligence (AGI-1, live at agi1.app)
 
+> **AGI Studio: BETA beside the name (2026-11-30):** the owner: "can you add here on the side BETA, that is noticeable",
+> then "publish it". An orange BETA pill beside "AGI Studio" in the studio's bar (`studio.html`, `.vs-beta` in
+> `src/styles/video-studio.css`; hidden from screen readers, the logo link says "AGI Studio beta: home"). The bar makes room
+> for it: from 761 to 900 px (a tablet) the wallet is its dot only and the links sit closer (nothing on two lines: "Your
+> videos" broke at 768 px when signed in, before), up to 420 px everything a little tighter, at 350 px or less no mark.
+> **The first production build failed** (`a6fb73a`, `D8pEz2aXR3irgxcCp5EN1Ef8obeX`; the live site stayed on `a426b06`):
+> Vercel's **Production has `FRAMEHUSH_API_KEY` since that morning** (its Preview doesn't: the preview passed), and the
+> studio clock's test in `tests/influencer.test.js` didn't clear it. Now the influencer, studio and videos tests clear
+> `FRAMEHUSH_API_KEY` and `STUDIO_VIDEO_KEEP_DAYS` before each test like every setting, and `tests/video-studio.test.js`
+> keeps them on those lists (`520d214`). **Published as `a6fb73a` and `520d214` to `main` on 2026-11-30** (through the branch
+> `video-studio`), after the full suite with a stand-in FrameHush key (UTC: 2,221 tests, 0 failed; goinglive and pfp only
+> time out here, 72 of 72 alone), Vite, the share pages, the secret check, and every studio page built under the real CSP
+> from 320 to 1440 px, signed in and out (nothing sideways, nothing on two lines). Vercel: previews
+> `G7m4qqYweVeRaWSUmBgQVr84jq5M` and `Eh5zJkqurD9Dj3TCYdWXPgW5jXvu`, then production `EpSZhuzBVozYdHSnBawWhebom3DC`, Ready.
+> **Not checked:** the live page itself (after the push, the owner's Chrome wasn't reachable and agi1.app can't be fetched
+> from Claude's workspace). With the key in, what's left is the owner's: `supabase/videos.sql` (`videos_ready = 1`), if
+> it isn't run yet (until then the studio's actions answer "Making videos opens very soon"), and FrameHush's balance ($1.57
+> on 2026-11-29).
+
 > **AGI Studio is a video studio (2026-11-29; published 2026-11-30):** the owner: "can you completely redesign
 > the whole AGI studio, it will just pure video generation will be marketed as the cheapest seedance 2.5 4k $0.09/s because
 > ill be using https://www.framehush.com/ API(add all the models with complete tools) … make it user friendly and easy to use
@@ -13493,6 +13512,8 @@ For local testing, put them in `.env.local` (git ignores it). **Never paste a se
 | `STUDIO_REF_PER_FRIEND` | no, optional | The most bonus credits an inviter gets from one friend, in all (default 500) |
 | `STUDIO_REF_A_MONTH` | no, optional | The most bonus credits an inviter gets a month, from all its friends (default 5,000) |
 | `STUDIO_CLEAN_AGI` | no, optional | Clean downloads for holders (2026-10-12): the $AGI a creation's maker holds (or burned for messages) to download its own photos and videos without our pill (default 1,000; 0 = everyone's downloads carry it) |
+| `FRAMEHUSH_API_KEY` | **yes** | The video studio (2026-11-29): FrameHush's API key (www.framehush.com → API keys), only on our server (`server/fh.js`), never named on a page. Without it the studio says "Making videos opens very soon" and Generate is off. In Production since 2026-11-30 (not Preview: previews stay off). Tests clear it before each test (the build has it) |
+| `STUDIO_VIDEO_KEEP_DAYS` | no, optional | How many days the video studio keeps a finished video's files in our storage (default 14; 1 to 3,650). Uploads are deleted after 2 days either way |
 
 Her live show's own settings (X Live Studio's stream key, Google Cloud's key, the show's time, her music, and since
 2026-10-07 her new AI lines and X's Bearer Token for her own posts…) live only on the owner's server, in

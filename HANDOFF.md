@@ -101,6 +101,19 @@ any more), and what happens to prompts and uploads there; its other AGI Studio s
 (its data is kept). `tests/*` that read the old page now read `studio-team.html`. `api/launch.js` takes a video studio action
 up to 40,000 characters (its prompt), everything else at 4,000 as before.
 
+**BETA beside the name (2026-11-30):** the owner: "can you add here on the side BETA, that is noticeable", then "publish it".
+An orange BETA pill beside "AGI Studio" in the bar (`.vs-beta`; `aria-hidden`, the logo link's label says "beta"). To fit, the
+bar from 761 to 900 px shows the wallet as its dot and its links closer (`white-space: nowrap` on the links and the wallet:
+"Your videos" broke onto two lines at 768 px signed in before), up to 420 px everything is a little tighter, and at 350 px or
+less the mark goes. Its first production build (`a6fb73a`, `D8pEz2aXR3irgxcCp5EN1Ef8obeX`) failed: **Vercel's Production
+has `FRAMEHUSH_API_KEY` now** (Preview doesn't), and the studio clock's test in `tests/influencer.test.js` got
+`{ ok: true, vid: { error: 'not_set_up' } }` instead of `{ ok: true, off: 'no_key' }`, because the tests' lists of settings
+to clear didn't have the video studio's two. Fixed in `520d214` (the influencer, studio and videos tests clear
+`FRAMEHUSH_API_KEY` and `STUDIO_VIDEO_KEEP_DAYS`; the clock's test checks the key alone too; a guard keeps them listed). To
+build the way Vercel's Production does: `FRAMEHUSH_API_KEY=fh_live_standin TZ=UTC npm test`. Published as `a6fb73a` and
+`520d214` (previews `G7m4qqYweVeRaWSUmBgQVr84jq5M`, `Eh5zJkqurD9Dj3TCYdWXPgW5jXvu`; production
+`EpSZhuzBVozYdHSnBawWhebom3DC`, Ready). The live page itself wasn't opened after (the owner's Chrome wasn't reachable).
+
 ## Five more AGI games — 2026-11-24
 
 The owner: "add 5 more original new addictive, fun games to agi1.app/games after ur done publish it directly to
