@@ -55,7 +55,8 @@ const ENV = {
 };
 const SETTINGS = ['MESHY_API_KEY', 'STUDIO_PAY_TO', 'STUDIO_PRICE_USD', 'STUDIO_PRICE_AGI', 'STUDIO_A_MONTH', 'STUDIO_BURNS_A_MONTH', 'STUDIO_OPEN',
   'STUDIO_ONLY_FOR', 'STUDIO_HIDE', 'ROBINHOOD_RPC_URL', 'SITE_URL', 'CRON_SECRET', 'GEMINI_API_KEY', 'TELEGRAM_BOT_TOKEN', 'PINATA_JWT',
-  'LAUNCH_GAS_KEY', 'LIVE_SECRET', 'PRIZE_WALLET_KEY', 'TELEGRAM_GROUPS', 'FAL_KEY', 'STUDIO_VIDEO_PRICE_USD', 'STUDIO_VIDEOS_A_MONTH', 'STUDIO_VIDEO_MODEL'];
+  'LAUNCH_GAS_KEY', 'LIVE_SECRET', 'PRIZE_WALLET_KEY', 'TELEGRAM_GROUPS', 'FAL_KEY', 'STUDIO_VIDEO_PRICE_USD', 'STUDIO_VIDEOS_A_MONTH', 'STUDIO_VIDEO_MODEL',
+  'FRAMEHUSH_API_KEY', 'STUDIO_VIDEO_KEEP_DAYS'];   // (2026-11-30) the video studio's: never the build's own
 const IP = '203.0.113.7';
 const GOOD = { name: 'Mochi', about: 'a cheerful pink-haired streamer in a cozy oversized hoodie and sneakers', style: 'anime' };
 const pad = (n) => BigInt(n).toString(16).padStart(64, '0');

@@ -374,6 +374,15 @@ test('supabase/videos.sql has every function our server calls, locked to the ser
   assert.equal((sql.match(/create or replace function public\./g) || []).length, (sql.match(/set search_path = public/g) || []).length);
 });
 
+test("the tests that run the studio's server clear the video service's key first: never the build's own (2026-11-30)", () => {
+  // Vercel's builds run every test with the project's settings: Production has FRAMEHUSH_API_KEY since 2026-11-30, and a
+  // test that didn't clear it got another answer from the clock (the BETA badge's first production build failed there)
+  for (const f of ['tests/influencer.test.js', 'tests/studio.test.js', 'tests/videos.test.js']) {
+    const list = read(f).match(/const SETTINGS = \[([\s\S]*?)\];/)?.[1] || '';
+    for (const k of ['FRAMEHUSH_API_KEY', 'STUDIO_VIDEO_KEEP_DAYS', 'FAL_KEY', 'MESHY_API_KEY']) assert.ok(list.includes(`'${k}'`), `${f}: ${k}`);
+  }
+});
+
 test('the video service’s key is a secret: on the secret check’s list, never with VITE_', () => {
   assert.match(read('scripts/check-secrets.js'), /FRAMEHUSH_API_KEY/);
   assert.match(read('server/config.js'), /fhKey: String\(env\.FRAMEHUSH_API_KEY \|\| ''\)\.trim\(\)/);

@@ -101,7 +101,10 @@ const SETTINGS = ['MESHY_API_KEY', 'STUDIO_PAY_TO', 'STUDIO_PRICE_USD', 'STUDIO_
   'STUDIO_MODEL_BURN_AGI', 'STUDIO_SLOTS', 'STUDIO_SLOT_AGI', 'STUDIO_BOOST_AGI', 'STUDIO_WEEKLY_PRIZE', 'FFMPEG_PATH', 'VITE_TELEGRAM_BOT',
   'FAL_BILLING_KEY',
   // (round 4, phase 3) gifts and invites
-  'STUDIO_GIFTS', 'STUDIO_GIFTS_A_DAY', 'STUDIO_REFERRALS', 'STUDIO_REF_WELCOME', 'STUDIO_REF_PERCENT', 'STUDIO_REF_PER_FRIEND', 'STUDIO_REF_A_MONTH'];
+  'STUDIO_GIFTS', 'STUDIO_GIFTS_A_DAY', 'STUDIO_REFERRALS', 'STUDIO_REF_WELCOME', 'STUDIO_REF_PERCENT', 'STUDIO_REF_PER_FRIEND', 'STUDIO_REF_A_MONTH',
+  // (2026-11-30) the video studio's: never the build's own (Vercel's Production has FRAMEHUSH_API_KEY since that day, and
+  // the clock's answers below changed with it: the first build of the BETA badge failed here)
+  'FRAMEHUSH_API_KEY', 'STUDIO_VIDEO_KEEP_DAYS'];
 const IP = '203.0.113.7';
 const pad = (n) => BigInt(n).toString(16).padStart(64, '0');
 const topic = (a) => `0x${'0'.repeat(24)}${a.slice(2).toLowerCase()}`;
@@ -4126,6 +4129,10 @@ test('GET /api/feed?studio: with studio.sql\'s key (from the database), AGI Stud
   // neither key: nothing to move along
   delete process.env.FAL_KEY;
   assert.deepEqual(await (await call(`Bearer ${STUDIO_KEY}`)).json(), { ok: true, off: 'no_key' });
+  // (2026-11-30) the video studio's key alone: its videos move along (videos.sql isn't run here: it says so)
+  process.env.FRAMEHUSH_API_KEY = `fh_test_${'b2'.repeat(16)}`;
+  assert.deepEqual(await (await call(`Bearer ${STUDIO_KEY}`)).json(), { ok: true, vid: { error: 'not_set_up' } });
+  delete process.env.FRAMEHUSH_API_KEY;
   const src = read('api/feed.js');
   assert.match(src, /const \{ infOn, infClock \} = await import\('\.\.\/server\/inf-jobs\.js'\);/, 'loaded only for the clock');
 });
