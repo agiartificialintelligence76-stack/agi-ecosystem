@@ -1,5 +1,48 @@
 # $AGI — Artificial Girlfriend Intelligence (AGI-1, live at agi1.app)
 
+> **AGI Studio, round 2: References, Edit, links, Seedance official apart, Content Credentials (2026-11-30, afternoon):**
+> the owner, with a screenshot of the video service's own Video Studio ("#41 · Seedance 2.5 · 480p–1080p · Video ref":
+> reference images 30, audio 10, video 10, each with "Or paste a public HTTPS link"): "some tools are missing … check what
+> framerush do too", then "you should differentiate my cheap seedance 2.5 model to the seedance official models and theres
+> pay-as-you-go rate for everyone. Every clip comes with C2PA Content Credentials so you can verify its Seedance origin. No
+> subscription required." (the service's own X post of 2026-11-26 says the same). Checked in the owner's Chrome against the
+> service's Video Studio, its model comparison and its API guide: all 14 of its models were already here; missing were:
+> **References** (Ingredients renamed: pictures, clips and sounds together, as many as the model takes: Seedance 2.5
+> 30/10/10, Flash 10/5/5 (our list said 30/10/10), Seedance 2.0 and MiniMax 9/3/3 (2K: 5 pictures, 3 sounds), MAGI-2
+> 10/5/3, WAN 10/5/5; several files at once, dropped anywhere on it, a picture pasted anywhere on Create); **a link instead
+> of a file** (every kind, and Upscale's and Edit's clip: our server downloads it, `server/vid-links.js`: https on 443 only,
+> every address its name resolves to public (never private, loopback, link-local and the clouds' metadata, CGNAT,
+> multicast, IPv4 inside IPv6), the connection pinned to that address, at most 3 redirects each checked again, the kind's
+> size cap, 10 s; then an upload like any other: a picture looked at at once, a clip or a sound measured and framed by its
+> page from our own address `?vid-up-view=<ticket>`, then `vid-up-done`; a link that fails goes back in its field);
+> **Edit a video** (new tool: the service's `omni_reference_task_type: "edit"` on the two official models: one of your
+> videos, or a clip you upload or link, 4–30 s, with pictures and sounds; the clip is @video1; the new one keeps its length
+> and shape; billed at the "with a reference video" token rate for the clip in and out; "Edit video" on every finished
+> 4–30 s video; "Edit settings" is now "Reuse settings"). **Seedance 2.5 at our price apart from Seedance official**: the
+> model picker, Home and Prices group them ("Seedance 2.5 at AGI Studio's price", "Seedance official", "More models"); Pro
+> is now **Seedance 2.5 Official**, Flash **Seedance 2.5 Flash Official**, both badged Official; Seedance 2.5 "Lowest
+> price". **Words**: pay as you go, one rate for everyone; no subscription required; "Every clip comes with C2PA Content
+> Credentials, so you can verify its Seedance origin" (Home's rate card, Prices, Help, the model's about). **Content
+> Credentials kept valid**: a real clip of the owner's from route #39 (that morning) carries a signed C2PA manifest
+> (BytePlus ModelArk, `dreamina-seedance-2-5`, `trainedAlgorithmicMedia`, `c2pa.hash.bmff.v3` over every top-level box but
+> its own), so the "AI-generated" box we appended would have broken it: the clock now walks a video's top-level boxes
+> (`hasC2pa` in `server/vid-jobs.js`), keeps one with credentials byte for byte (untagged) and marks it (`c2pa`); its tile
+> says "Content Credentials" (a link to contentcredentials.org/verify). **SQL** (`supabase/videos.sql`, still not run by
+> the owner then; re-runnable): Edit among the tools (the check replaced), a `c2pa` column, `vid_saving(…, p_c2pa boolean
+> default false)`, `vid_mine` and `vid_some` return it; `videos_ready = 1` checks all three. **Either videos.sql works**: with
+> the morning's (no `p_c2pa`), videos are still saved (`savingRow`: `p_c2pa` only with credentials, asked again without it:
+> kept untagged, only unmarked) and Edit answers "Editing a video opens very soon" (`edit_not_ready`, nothing spent); checked
+> on a database with the morning's SQL, then the new one run over it (its videos kept). A wallet's uploads a day: 80 →
+> 150; uploads count against the uploads' own burst limit. Tests: `tests/video-studio.test.js` (32). Checked: the full suite
+> with a stand-in FrameHush key (UTC: 2,229 tests, 0 failed; goinglive and pfp only time out here, alone they pass), Vite,
+> share pages, secret check; the SQL twice on the harness's database and fresh; in the built pages under the real CSP
+> against the harness (its fake service now puts a C2PA box on Seedance's clips): References with 3 pictures (2 picked at
+> once, 1 linked), a linked clip, a sound uploaded and one linked, a refused link, sent as 3 / 1 / 2; Edit from a finished
+> video, from an uploaded clip and from a linked one (`omni_reference_task_type: "edit"`, the clip first, no length or
+> shape), a picture pasted; Content Credentials on the tile and `tagged = false`; Home, Prices, Help, Create at 1440, 820,
+> 390 and 360 px: nothing sideways, no CSP violations or page errors. **Not checked:** a real edit, a real link download,
+> the official routes' and the other Seedance routes' credentials (the owner pointed at the service's own statement).
+
 > **AGI Studio: BETA beside the name (2026-11-30):** the owner: "can you add here on the side BETA, that is noticeable",
 > then "publish it". An orange BETA pill beside "AGI Studio" in the studio's bar (`studio.html`, `.vs-beta` in
 > `src/styles/video-studio.css`; hidden from screen readers, the logo link says "AGI Studio beta: home"). The bar makes room
@@ -14,8 +57,8 @@
 > time out here, 72 of 72 alone), Vite, the share pages, the secret check, and every studio page built under the real CSP
 > from 320 to 1440 px, signed in and out (nothing sideways, nothing on two lines). Vercel: previews
 > `G7m4qqYweVeRaWSUmBgQVr84jq5M` and `Eh5zJkqurD9Dj3TCYdWXPgW5jXvu`, then production `EpSZhuzBVozYdHSnBawWhebom3DC`, Ready.
-> **Not checked:** the live page itself (after the push, the owner's Chrome wasn't reachable and agi1.app can't be fetched
-> from Claude's workspace). With the key in, what's left is the owner's: `supabase/videos.sql` (`videos_ready = 1`), if
+> **Live** (checked that afternoon in the owner's Chrome, signed out): BETA beside "AGI Studio" on agi1.app/studio and
+> /studio/create, no console errors, and the studio's live prices answer from the video service (14 routes: the key works). With the key in, what's left is the owner's: `supabase/videos.sql` (`videos_ready = 1`), if
 > it isn't run yet (until then the studio's actions answer "Making videos opens very soon"), and FrameHush's balance ($1.57
 > on 2026-11-29).
 

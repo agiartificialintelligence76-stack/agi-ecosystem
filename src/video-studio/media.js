@@ -88,12 +88,16 @@ export async function pictureForUpload(file, { px = 2048, quality = 0.9 } = {}) 
   }
 }
 
-// A clip's or a sound's length, as the browser reads it. → seconds, or null
-export function mediaSeconds(file) {
+// A file, or an address on our own site (a link's file, 2026-11-30) → { url, free }
+const srcOf = (x) => (typeof x === 'string' ? { url: x, free: () => {} } : (() => { const url = URL.createObjectURL(x); return { url, free: () => URL.revokeObjectURL(url) }; })());
+// A clip's or a sound's length, as the browser reads it. kind: 'audio' | 'video' (else the file's type says). → seconds, or null
+export function mediaSeconds(file, kind = null) {
   return new Promise((resolve) => {
-    const el = document.createElement(file.type.startsWith('audio/') ? 'audio' : 'video');
-    const url = URL.createObjectURL(file);
-    const done = (v) => { URL.revokeObjectURL(url); resolve(v); };
+    const audio = kind ? kind === 'audio' : String(file?.type || '').startsWith('audio/');
+    const el = document.createElement(audio ? 'audio' : 'video');
+    const { url, free } = srcOf(file);
+    let settled = false;
+    const done = (v) => { if (settled) return; settled = true; free(); el.removeAttribute('src'); resolve(v); };
     el.preload = 'metadata';
     el.muted = true;
     el.onloadedmetadata = () => done(Number.isFinite(el.duration) ? el.duration : null);
@@ -105,7 +109,7 @@ export function mediaSeconds(file) {
 
 // Three small frames of a clip (its start, middle and end), for the safety check. → [Blob]
 export async function clipFrames(file, { n = 3, px = 512 } = {}) {
-  const url = URL.createObjectURL(file);
+  const { url, free } = srcOf(file);
   const v = document.createElement('video');
   v.muted = true;
   v.playsInline = true;
@@ -127,6 +131,7 @@ export async function clipFrames(file, { n = 3, px = 512 } = {}) {
     }
     return out;
   } finally {
-    URL.revokeObjectURL(url);
+    free();
+    v.removeAttribute('src');
   }
 }

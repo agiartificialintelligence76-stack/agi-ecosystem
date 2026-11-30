@@ -38,6 +38,7 @@ export const RES_ORDER = ['480p', '720p', '768p', '1080p', '2k', '4k'];
 // Each route: its resolutions, shortest and longest clip (seconds), shapes, how many reference images, videos and audio clips
 // it takes, its longest prompt (characters), and its price. per: 'second' (rate × seconds), 'clip' (rate, any length) or
 // 'token' (rate: [US$ a million tokens without a reference video, with one]). draft: Seedance 2.5 Pro's two-step draft.
+// edit: it edits a clip (the service's "omni_reference_task_type": "edit": the official Seedance 2.5 and 2.5 Flash).
 const route = (res, min, max, ratios, img, vid, aud, per, rate, more = {}) => ({ res, min, max, ratios, img, vid, aud, per, rate, prompt: 5000, ...more });
 export const ROUTES = {
   sd25: route(['480p', '720p', '1080p', '4k'], 4, 30, SIX, 30, 10, 10, 'second', { '480p': 0.035, '720p': 0.047, '1080p': 0.08, '4k': 0.09 }),
@@ -46,9 +47,10 @@ export const ROUTES = {
   'sd25-720': route(['720p'], 4, 30, SIX, 30, 0, 10, 'second', { '720p': 0.07 }),
   'sd25-clip': route(['720p'], 5, 30, SIX, 30, 0, 10, 'clip', { '720p': 1.2 }),
   'sd25-pro': route(['480p', '720p', '1080p', '4k'], 4, 30, SIX, 30, 10, 10, 'token',
-    { '480p': [6.67, 4.0], '720p': [4.83, 2.9], '1080p': [5.31, 3.17], '4k': [2.14, 1.31] }, { draft: true, prompt: 8000 }),
-  'sd25-flash': route(['480p', '720p', '1080p'], 4, 30, SIX, 30, 10, 10, 'token',
-    { '480p': [4.38, 2.67], '720p': [3.17, 1.93], '1080p': [3.52, 2.14] }, { prompt: 8000 }),
+    { '480p': [6.67, 4.0], '720p': [4.83, 2.9], '1080p': [5.31, 3.17], '4k': [2.14, 1.31] }, { draft: true, edit: true, prompt: 8000 }),
+  // (2026-11-30) 10 images, 5 videos, 5 audio: what the service's own studio and its model comparison take for Flash
+  'sd25-flash': route(['480p', '720p', '1080p'], 4, 30, SIX, 10, 5, 5, 'token',
+    { '480p': [4.38, 2.67], '720p': [3.17, 1.93], '1080p': [3.52, 2.14] }, { edit: true, prompt: 8000 }),
   sd20: route(['720p'], 4, 15, SIX, 9, 3, 3, 'clip', { '720p': 0.7 }),
   wan3: route(['480p', '720p', '1080p'], 2, 30, ['16:9', '9:16', '1:1'], 10, 5, 5, 'second', { '480p': 0.03, '720p': 0.06, '1080p': 0.097 }, { prompt: 15000 }),
   magi2: route(['1080p'], 5, 30, SIX, 10, 5, 3, 'second', { '1080p': 0.06 }),
@@ -59,65 +61,81 @@ export const ROUTES = {
 // The upscaler: one of your videos (or one you upload), made sharper at a bigger size; its price per second of the source
 export const UPSCALE = { res: ['720p', '1080p', '2k', '4k'], rate: { '720p': 0.003, '1080p': 0.0045, '2k': 0.008, '4k': 0.018 }, maxSeconds: 60 };
 
-// The models people pick (the owner's "Smart groups"). routes: in the order the cheapest tie is broken.
+// The models people pick (the owner's "Smart groups"). routes: in the order the cheapest tie is broken. group: where the
+// model picker shows it (MODEL_GROUPS). (2026-11-30, the owner: "you should differentiate my cheap seedance 2.5 model to the
+// seedance official models": Seedance 2.5 at AGI Studio's price, apart from the two on Seedance's official API.)
 export const MODELS = {
   seedance: {
-    name: 'Seedance 2.5', short: 'Seedance 2.5', badge: '4K', hot: true,
-    line: 'Cinematic motion and lifelike people, up to 4K.',
-    about: 'The headline model: rich camera moves, real-looking people and up to 30 seconds a shot. Up to 30 images, 10 videos and 10 audio clips as references. AGI Studio picks the cheapest route that can make your shot.',
+    name: 'Seedance 2.5', short: 'Seedance 2.5', badge: 'Lowest price', hot: true, group: 'ours',
+    line: "Seedance 2.5 at AGI Studio's price: 4K for $0.09 a second.",
+    about: "The headline model at AGI Studio's lowest price: rich camera moves, real-looking people and up to 30 seconds a shot, up to 4K. Up to 30 images, 10 videos and 10 audio clips as references. Every clip carries Seedance's C2PA Content Credentials. AGI Studio picks the cheapest way to make your shot.",
     routes: ['sd25', 'sd25-clip', 'sd25-b', 'sd25-720', 'sd25-480'],
   },
   'seedance-pro': {
-    name: 'Seedance 2.5 Pro', short: 'Pro', badge: 'Draft',
-    line: 'See a cheap draft first, then render that same shot in HD.',
-    about: "Seedance 2.5's official route. Make a 480p draft, and if you like it, render the very same shot in 720p or 1080p. Also renders straight to 4K.",
+    name: 'Seedance 2.5 Official', short: 'Official', badge: 'Official', group: 'official',
+    line: 'The official API: a cheap draft first, edits, up to 4K.',
+    about: "Seedance 2.5 on its official API, at the official price per token (more than Seedance 2.5 above). Make a 480p draft, and if you like it, render the very same shot in 720p or 1080p. Also renders straight to 4K, and edits your clips.",
     routes: ['sd25-pro'],
   },
   'seedance-flash': {
-    name: 'Seedance 2.5 Flash', short: 'Flash', badge: 'Fast',
-    line: 'The quick version of Seedance 2.5 for fast ideas.',
-    about: 'A lighter Seedance 2.5 for trying ideas quickly, in 480p, 720p or 1080p, with the same references.',
+    name: 'Seedance 2.5 Flash Official', short: 'Flash Official', badge: 'Official', group: 'official',
+    line: 'The official, lighter Seedance 2.5 for quick ideas, and edits.',
+    about: 'The lighter Seedance 2.5 on its official API, at its official price per token, in 480p, 720p or 1080p, with up to 10 images, 5 videos and 5 audio clips. It edits clips too.',
     routes: ['sd25-flash'],
   },
   'seedance-2': {
-    name: 'Seedance 2.0', short: 'Seedance 2.0', badge: 'Flat',
+    name: 'Seedance 2.0', short: 'Seedance 2.0', badge: 'Flat', group: 'more',
     line: 'One price per clip, up to 15 seconds in 720p.',
     about: 'The previous Seedance: one flat price for a clip up to 15 seconds long, with up to 9 images, 3 videos and 3 audio clips.',
     routes: ['sd20'],
   },
   wan: {
-    name: 'WAN 3.0', short: 'WAN 3.0', badge: 'Long prompts',
+    name: 'WAN 3.0', short: 'WAN 3.0', badge: 'Long prompts', group: 'more',
     line: 'Follows long, detailed prompts. From $0.03 a second.',
     about: 'Takes prompts up to 15,000 characters, clips from 2 to 30 seconds in 480p, 720p or 1080p. Reference videos cost nothing extra.',
     routes: ['wan3'],
   },
   magi: {
-    name: 'MAGI-2', short: 'MAGI-2', badge: '1080p',
+    name: 'MAGI-2', short: 'MAGI-2', badge: '1080p', group: 'more',
     line: 'Full HD at $0.06 a second.',
     about: 'Renders only in 1080p, at a lower price than the other Full HD models. 5 to 30 seconds, with up to 10 images, 5 videos and 3 audio clips.',
     routes: ['magi2'],
   },
   minimax: {
-    name: 'MiniMax H3', short: 'MiniMax H3', badge: 'From $0.015/s',
+    name: 'MiniMax H3', short: 'MiniMax H3', badge: 'From $0.015/s', group: 'more',
     line: 'The cheapest seconds, with start and end frames.',
     about: "768p from $0.015 a second (start and end frames work best here), or 2K. Up to 15 seconds. AGI Studio picks per-second or per-clip pricing, whichever is cheaper for your shot.",
     routes: ['mm-768', 'mm-clip', 'mm-2k'],
   },
 };
 export const MODEL_ORDER = ['seedance', 'seedance-pro', 'seedance-flash', 'minimax', 'magi', 'wan', 'seedance-2'];
+// How the model picker (and the price list) groups them
+export const MODEL_GROUPS = [
+  { id: 'ours', name: "Seedance 2.5 at AGI Studio's price", line: 'The lowest price for Seedance 2.5 we know of: up to 4K for $0.09 a second.' },
+  { id: 'official', name: 'Seedance official', line: "Seedance 2.5 on its official API: drafts and edits, billed per token at the official price." },
+  { id: 'more', name: 'More models', line: 'Each at cost, like every model here.' },
+];
+export const modelsIn = (group) => MODEL_ORDER.filter((id) => MODELS[id].group === group);
 
-// The tools (what the page offers first). needs: what the model must take. frames: images 1 and 2 are the first and last frame.
+// The tools (what the page offers first). needs: what the model must take (any: that many of anything). frames: images 1 and
+// 2 are the first and last frame. (2026-11-30, the owner, after the service's own studio: "theres a tool you can add images,
+// audio, reference": References takes pictures, clips and sounds together, as many as the model does; Edit changes a clip.)
 export const TOOLS = {
   text: { name: 'Text to video', short: 'Text', line: 'Describe a shot, get a video.', icon: 'type' },
   image: { name: 'Image to video', short: 'Image', line: 'Bring a picture to life: it opens the shot.', icon: 'image', needs: { img: 1 } },
   frames: { name: 'Start & end frame', short: 'Frames', line: 'Two pictures: the shot moves from one to the other.', icon: 'frames', needs: { img: 2 } },
-  refs: { name: 'Ingredients', short: 'Ingredients', line: 'Characters, products and places from your pictures, tagged @image1…', icon: 'layers', needs: { img: 1 } },
+  refs: { name: 'References', short: 'References', line: 'Pictures, clips and sounds together, each with its tag: @image1, @video1, @audio1.', icon: 'layers', needs: { any: 1 } },
   motion: { name: 'Motion copy', short: 'Motion', line: 'Copy the moves and camera of a clip.', icon: 'motion', needs: { vid: 1 } },
   audio: { name: 'Sound sync', short: 'Sound', line: 'Music or a voice to move with.', icon: 'wave', needs: { aud: 1 } },
+  edit: { name: 'Edit a video', short: 'Edit', line: 'Change something in a clip: replace, add or remove. It keeps its length and shape.', icon: 'wand' },
   extend: { name: 'Extend', short: 'Extend', line: 'Continue one of your videos from its last frame.', icon: 'extend', needs: { img: 1 } },
   upscale: { name: 'Upscale to 4K', short: 'Upscale', line: 'Make any video sharper, up to 4K.', icon: 'upscale' },
 };
-export const TOOL_ORDER = ['text', 'image', 'frames', 'refs', 'motion', 'audio', 'extend', 'upscale'];
+export const TOOL_ORDER = ['text', 'image', 'frames', 'refs', 'motion', 'audio', 'edit', 'extend', 'upscale'];
+// Edit: the clip it changes (its source: one of your videos, or a clip you upload) is 4 to 30 seconds long; the new video
+// keeps its length and shape. Only models with an edit route.
+export const EDIT = { minSeconds: 4, maxSeconds: 30 };
+export const editModels = () => MODEL_ORDER.filter((id) => MODELS[id].routes.some((r) => ROUTES[r].edit));
 
 // Prompts: the shortest and the longest anywhere (a route may take fewer: its own prompt)
 export const PROMPT = { MIN: 3, MAX: 15000 };
@@ -190,14 +208,16 @@ export function applyLive(live) {
   }
 }
 
-// Can this route make this shot? q: { res, seconds, ratio, img, vid, aud, promptLength, draft, frames }. → null, or why not
+// Can this route make this shot? q: { res, seconds, ratio, img, vid, aud, promptLength, draft, frames, edit }. → null, or why
+// not (an edit: its length and shape are its clip's, so only the route's longest and shortest count)
 export function routeNo(id, q) {
   const r = ROUTES[id];
   if (!r) return 'model';
+  if (q.edit && !r.edit) return 'edit';
   if (!r.res.includes(q.res)) return 'res';
-  if (q.draft && !r.draft) return 'draft';
-  if (!(q.seconds >= r.min && q.seconds <= r.max) || (r.steps && !r.steps.includes(q.seconds))) return 'seconds';
-  if (!r.ratios.includes(q.ratio)) return 'ratio';
+  if (q.draft && (!r.draft || q.edit)) return 'draft';
+  if (!(q.seconds >= r.min && q.seconds <= r.max) || (!q.edit && r.steps && !r.steps.includes(q.seconds))) return 'seconds';
+  if (!q.edit && !r.ratios.includes(q.ratio)) return 'ratio';
   if ((q.img || 0) > r.img) return 'img';
   if ((q.vid || 0) > r.vid) return 'vid';
   if ((q.aud || 0) > r.aud) return 'aud';
@@ -235,7 +255,7 @@ export function modelSpan(model, { down = new Set() } = {}) {
     ratios: Object.keys(RATIOS).filter((k) => all.some((x) => x.ratios.includes(k))),
     img: Math.max(...all.map((x) => x.img)), vid: Math.max(...all.map((x) => x.vid)), aud: Math.max(...all.map((x) => x.aud)),
     prompt: Math.max(...all.map((x) => x.prompt)),
-    draft: all.some((x) => x.draft), frames: all.some((x) => x.frames),
+    draft: all.some((x) => x.draft), frames: all.some((x) => x.frames), edit: all.some((x) => x.edit),
     busy: ids.length === 0,
   };
 }

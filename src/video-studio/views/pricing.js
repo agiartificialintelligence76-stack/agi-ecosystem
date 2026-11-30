@@ -1,8 +1,9 @@
 // AGI Studio, the video studio (2026-11-29): every price. The owner's choice, "Everything at cost": a clip's credits are what
 // it costs AGI Studio, rounded up to the next cent (1 credit = 1 cent). A model sold through more than one route shows its
-// cheapest; for a token-priced one (Seedance 2.5 Pro and Flash) its price a second without a reference clip.
+// cheapest; for a token-priced one (the two Seedance official models) its price a second without a reference clip. Grouped
+// as the model picker groups them (2026-11-30: Seedance 2.5 at our price apart from Seedance official).
 import { h, add, btn, linkBtn } from '../ui.js';
-import { MODELS, MODEL_ORDER, ROUTES, RES, RES_ORDER, UPSCALE, pickRoute, fromRate, usdText, secondsAt } from '../catalog.js';
+import { MODELS, MODEL_GROUPS, modelsIn, ROUTES, RES, RES_ORDER, UPSCALE, pickRoute, fromRate, usdText, secondsAt } from '../catalog.js';
 import { creditsText, usd } from '../words.js';
 
 export async function render(ctx, route, root) {
@@ -23,11 +24,14 @@ export async function render(ctx, route, root) {
   const table = h('div', { class: 'vs-table-wrap' }, h('table', { class: 'vs-table' },
     h('caption', { class: 'vs-sr', text: 'Price a second for each model and size' }),
     h('thead', {}, h('tr', {}, h('th', { attrs: { scope: 'col' }, text: 'Model' }), cols.map((r) => h('th', { attrs: { scope: 'col' }, text: RES[r].label })), h('th', { attrs: { scope: 'col' }, text: 'Length' }))),
-    h('tbody', {}, MODEL_ORDER.map((id) => {
-      const all = MODELS[id].routes.map((x) => ROUTES[x]);
-      return h('tr', {}, h('th', { attrs: { scope: 'row' } }, MODELS[id].name, h('small', { text: MODELS[id].line })), cols.map((r) => cell(id, r)),
-        h('td', { class: 'vs-num', text: `${Math.min(...all.map((x) => x.min))}–${Math.max(...all.map((x) => x.max))} s` }));
-    }),
+    h('tbody', {}, MODEL_GROUPS.flatMap((g) => [
+      h('tr', { class: 'vs-table-group' }, h('th', { attrs: { scope: 'rowgroup', colspan: String(cols.length + 2) } }, g.name, h('small', { text: g.line }))),
+      ...modelsIn(g.id).map((id) => {
+        const all = MODELS[id].routes.map((x) => ROUTES[x]);
+        return h('tr', {}, h('th', { attrs: { scope: 'row' } }, MODELS[id].name, h('small', { text: MODELS[id].line })), cols.map((r) => cell(id, r)),
+          h('td', { class: 'vs-num', text: `${Math.min(...all.map((x) => x.min))}–${Math.max(...all.map((x) => x.max))} s` }));
+      }),
+    ]),
     h('tr', {}, h('th', { attrs: { scope: 'row' } }, 'Upscale', h('small', { text: 'Any of your videos, sharper at a bigger size' })),
       cols.map((r) => (UPSCALE.rate[r] ? h('td', { class: 'vs-num' }, usdText(UPSCALE.rate[r]), h('small', { text: 'a second' })) : h('td', { class: 'vs-none', text: '–' }))),
       h('td', { class: 'vs-num', text: `up to ${UPSCALE.maxSeconds} s` })))));
@@ -48,10 +52,10 @@ export async function render(ctx, route, root) {
   const free = ctx.info?.freeCredits || { 2: 100, 3: 400 };
   add(root, h('div', { class: 'vs-wrap' },
     h('div', { class: 'vs-page-head' }, h('div', {}, h('h1', { class: 'vs-title', text: 'Prices', attrs: { tabindex: '-1' } }),
-      h('p', { class: 'vs-lead', text: 'Every model at what it costs us, rounded up to the next cent. 1 credit is 1 cent. No subscription.' })),
+      h('p', { class: 'vs-lead', text: `Pay as you go, at the same rate for everyone: every model at what it costs us, rounded up to the next cent. Seedance 2.5 starts at ${usdText(ROUTES.sd25.rate['480p'])} a second. 1 credit is 1 cent. No subscription required.` })),
     h('div', { class: 'vs-actions' }, btn('Add credits', { kind: 'primary', icon: 'plus', on: { click: () => ctx.buyCredits() } }))),
     table,
-    h('p', { class: 'vs-fine', text: 'For Seedance 2.5 and MiniMax H3, AGI Studio picks the cheapest way to make your exact shot: a long 720p Seedance clip can cost less a second than a short one. Seedance 2.5 Pro and Flash are priced by tokens (≈): a reference clip makes them cost less a second but adds its own seconds. Generate always shows the exact price first.' }),
+    h('p', { class: 'vs-fine', text: `For Seedance 2.5 and MiniMax H3, AGI Studio picks the cheapest way to make your exact shot: a long 720p Seedance clip can cost less a second than a short one. The Seedance official models (${MODELS['seedance-pro'].name} and ${MODELS['seedance-flash'].name}) are billed per token at the official price (≈): a reference clip makes them cost less a second but adds its own seconds, and an edit is billed for your clip going in and the new one coming out. Every Seedance 2.5 clip comes with C2PA Content Credentials, so you can verify its Seedance origin. Generate always shows the exact price first.` }),
     h('section', { class: 'vs-section' },
       h('h2', { class: 'vs-h2', text: 'What whole shots cost' }), shots),
     h('section', { class: 'vs-section' },

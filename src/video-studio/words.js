@@ -41,7 +41,8 @@ export function settingsNo(field, { model, res } = {}) {
   if (field === 'vid') return `${m} doesn't take that many reference clips at ${resLabel(res)}.`;
   if (field === 'aud') return `${m} doesn't take that many sounds.`;
   if (field === 'prompt') return 'Your prompt is too long for this model. Shorten it.';
-  if (field === 'draft') return 'Only Seedance 2.5 Pro makes drafts.';
+  if (field === 'draft') return `Only ${MODELS['seedance-pro'].name} makes drafts.`;
+  if (field === 'edit') return `${m} can't edit videos. Pick ${MODELS['seedance-pro'].name} or ${MODELS['seedance-flash'].name}.`;
   if (field === 'busy') return `${m} is busy right now. Try another model, or come back in a few minutes.`;
   return `${m} can't make this shot as set.`;
 }
@@ -75,7 +76,11 @@ export function errorText(d = {}, ctx = {}) {
   if (e === 'from') return "That video isn't available any more.";
   if (e === 'no_frame') return "That video has no last frame to continue from. Pick another one.";
   if (e === 'draft_old') return 'That draft is more than a day old. Make a new draft.';
-  if (e === 'too_big') return 'That video is too big to upscale.';
+  if (e === 'too_big') return ctx.tool === 'edit' ? 'That video is too big to edit.' : 'That video is too big to upscale.';
+  if (e === 'edit_length') return 'A video to edit must be 4 to 30 seconds long.';
+  if (e === 'link') return "That link can't be used. Paste a public https:// link to the file itself.";
+  if (e === 'link_down') return "That link didn't answer. Check it, or save the file and upload it.";
+  if (e === 'link_kind') return `That link isn't a ${ctx.kind === 'audio' ? 'sound (MP3, WAV, M4A or OGG)' : ctx.kind === 'video' ? 'clip (MP4, MOV or WebM)' : 'picture (JPEG, PNG or WebP)'}.`;
   if (e === 'res') return 'Pick a bigger size than the video already has.';
   if (e === 'seconds') return 'That length is too long for this tool.';
   if (e === 'busy') return 'AGI Studio is busy for a moment. Try again in a minute.';
@@ -86,6 +91,7 @@ export function errorText(d = {}, ctx = {}) {
   if (e === 'signed_out') return 'Your wallet session ended. Connect again.';
   if (e === 'adult') return 'Confirm you are 18 or older first.';
   if (e === 'not_ready') return 'Making videos opens very soon. Check back shortly.';
+  if (e === 'edit_not_ready') return 'Editing a video opens very soon. Every other tool works now.';
   if (e === 'too_fast') return 'Slow down a little, then try again.';
   if (e === 'offline') return 'You seem to be offline. Check your connection.';
   if (e === 'consent') return 'Tick the box to confirm you may use this file.';
@@ -166,10 +172,11 @@ export const PROMPT_HINTS = {
   text: 'Describe the shot: who or what, where, how the camera moves, the light and the mood.',
   image: 'Say what happens next in the picture: the motion, the camera, the mood.',
   frames: 'Describe how the first picture turns into the last one.',
-  refs: 'Describe the shot and point at your pictures: @image1 wears the jacket from @image2…',
+  refs: 'Describe the shot and point at what you attached: @image1 wears the jacket from @image2, dancing to @audio1…',
   motion: 'Say who does the moves and where. The camera and timing come from your clip.',
   audio: 'Describe who sings or speaks and where. The motion follows your sound.',
   extend: 'Say what happens next, picking up from the last frame.',
+  edit: 'Say what to change in @video1: replace the person with @image1, add snow, remove the sign…',
 };
 // Small phrases to add to a prompt (the shot builder)
 export const SHOT_PHRASES = {

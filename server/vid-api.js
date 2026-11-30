@@ -57,7 +57,7 @@ function dbTrouble(err, what) {
 export const _resetVidApi = () => { warned = false; infoCache = null; };
 
 // ---------- GET ----------
-export const VID_GETS = ['vid-info', 'vid-video', 'vid-poster', 'vid-frame', 'vid-dl'];
+export const VID_GETS = ['vid-info', 'vid-video', 'vid-poster', 'vid-frame', 'vid-dl', 'vid-up-view'];
 let infoCache = null;
 export async function vidGet(cfg, request, key, value) {
   if (key === 'vid-info') {
@@ -77,6 +77,21 @@ export async function vidGet(cfg, request, key, value) {
   if (!ready(cfg)) return json(503, { error: 'not_ready' });
   const who = visitorCode(cfg.passSecret, clientIp(request));
   if (!vidFileBurst(who)) return json(429, { error: 'too_fast' });
+  // (2026-11-30) a link's file, back to its own page (its ticket is the only key): its length and frames are read there
+  if (key === 'vid-up-view') {
+    const { readTicket, viewUpload } = await import('./vid-uploads.js');
+    const t = readTicket(cfg.passSecret, value);
+    if (!t || t.l !== 1) return json(401, { error: 'ticket' });
+    try {
+      const r = await viewUpload(cfg, t, request.headers.get('range'));
+      if (!r.body) return new Response(null, { status: r.status, headers: { 'Cache-Control': 'no-store', ...(r.headers || {}) } });
+      return new Response(r.body, { status: r.status, headers: { ...MEDIA, ...r.headers } });
+    } catch (err) {
+      if (err?.code) return dbTrouble(err, "a link's file");
+      console.warn(`[videos] a link's file: ${err.message}`);
+      return json(502, { error: 'storage' });
+    }
+  }
   const m = /^([A-Za-z0-9_-]{22})\.(mp4|webp|jpg)$/.exec(value || '');
   const ext = { 'vid-video': 'mp4', 'vid-dl': 'mp4', 'vid-poster': 'webp', 'vid-frame': 'jpg' }[key];
   if (!m || m[2] !== ext) return json(400, { error: 'bad_request' });
@@ -148,11 +163,12 @@ export async function vidBinary(cfg, request, url) {
 
 // ---------- POST: the app's actions ----------
 export const VID_TICKETS = ['vid-tickets', 'vid-ticket', 'vid-ticket-open', 'vid-ticket-say', 'vid-ticket-close'];
-export const VID_POSTS = ['vid-me', 'vid-more', 'vid-look', 'vid-make', 'vid-delete', 'vid-up-open', 'vid-up-done', 'vid-topup', ...VID_TICKETS,
+export const VID_POSTS = ['vid-me', 'vid-more', 'vid-look', 'vid-make', 'vid-delete', 'vid-up-open', 'vid-up-done', 'vid-up-link', 'vid-topup', ...VID_TICKETS,
   'vid-gift-peek', 'vid-gift-claim'];
 const WHY_STATUS = {
   closed: 403, banned: 403, short: 402, too_many: 429, cooldown: 429, busy_day: 429, price: 409, price_list: 409, from: 409,
   no_frame: 409, draft_old: 409, too_big: 409, upload: 409, expired: 409, refs_long: 422, tags: 422, settings: 422, prompt_no: 422,
+  edit_length: 422, edit_not_ready: 503, link: 400, link_down: 422, link_kind: 415,
   model_busy: 503, ai: 503, busy: 503, failed: 422, bad: 400, tool: 400, model: 400, prompt: 400, res: 400, seconds: 400, ratio: 400,
   refs: 400, needs: 400, kind: 400, type: 415, size: 413, length: 422, consent: 400, gone: 404, making: 409, done: 409, frames: 409,
   parts: 409, refused: 422, picture: 422, video: 422, audio: 422, used: 409, not_ready: 503,
@@ -178,7 +194,9 @@ export async function vidPost(cfg, request, body) {
   const ip = clientIp(request), who = visitorCode(cfg.passSecret, ip);
   const now = Date.now();
   const looking = ['vid-me', 'vid-more', 'vid-look', 'vid-tickets', 'vid-ticket', 'vid-gift-peek'].includes(body.action);
-  if (!(looking ? vidLookBurst(who) : vidActBurst(who))) return json(429, { error: 'too_fast' });
+  // (2026-11-30) attaching many files at once (References takes up to 50): uploads count against the uploads' own limit
+  const uploading = ['vid-up-open', 'vid-up-done', 'vid-up-link'].includes(body.action);
+  if (!(looking ? vidLookBurst(who) : uploading ? vidUpBurst(who) : vidActBurst(who))) return json(429, { error: 'too_fast' });
   // a gift link, as anyone with it sees it: what it is and from whom (its secret only ever in a POST's body)
   if (body.action === 'vid-gift-peek') {
     const G = await import('./inf-gifts.js');
@@ -271,13 +289,13 @@ export async function vidPost(cfg, request, body) {
       const t = readTicket(cfg.passSecret, body.ticket);
       if (!t || t.w !== code) return json(401, { error: 'ticket', ...extra });
       let r;
-      try { r = await finish(cfg, t); } catch (err) {
+      try { r = await finish(cfg, t, { seconds: body.seconds }); } catch (err) {
         if (err.why === 'ai') { console.warn(`[videos] an upload couldn't be looked at: ${err.message}`); return json(503, { error: 'ai', ...extra }); }
         throw err;
       }
       return r.ok ? json(200, { ...r, ...extra }) : refuse({ why: ['gone', 'done', 'parts', 'frames'].includes(r.why) ? r.why : 'refused', reason: r.why });
     }
-    if (body.action === 'vid-up-open' || body.action === 'vid-make') {
+    if (body.action === 'vid-up-open' || body.action === 'vid-up-link' || body.action === 'vid-make') {
       if (body.adult !== true) return json(400, { error: 'adult', ...extra });
       if (!(await canUse(cfg, w.wallet, { now }))) return refuse({ why: 'closed' });
       const t = await whoIs(cfg, w.wallet, { now }).catch(() => null);
@@ -288,6 +306,18 @@ export async function vidPost(cfg, request, body) {
       if (body.action === 'vid-up-open') {
         const { openUpload } = await import('./vid-uploads.js');
         const r = await openUpload(cfg, { code, kind: body.kind, type: body.type, bytes: body.bytes, seconds: body.seconds, consent: body.consent, id: newOrderId() });
+        if (!r.ok) return refuse(r, pass);
+        const { ok, ...rest } = r;
+        return json(200, { ok, ...rest, ...pass, ...extra });
+      }
+      if (body.action === 'vid-up-link') {
+        const { fromLink } = await import('./vid-uploads.js');
+        let r;
+        try { r = await fromLink(cfg, { code, kind: body.kind, url: body.url, consent: body.consent, id: newOrderId() }); } catch (err) {
+          if (err?.code) return dbTrouble(err, 'a link');
+          if (err?.why === 'ai') { console.warn(`[videos] a link couldn't be looked at: ${err.message}`); return json(503, { error: 'ai', ...pass, ...extra }); }
+          throw err;
+        }
         if (!r.ok) return refuse(r, pass);
         const { ok, ...rest } = r;
         return json(200, { ok, ...rest, ...pass, ...extra });

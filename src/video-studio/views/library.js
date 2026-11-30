@@ -60,7 +60,8 @@ export async function render(ctx, route, root) {
       put(body, monitor(ctx, now, {
       onExtend: (x) => ctx.nav(`${ctx.href('/create')}?tool=extend&from=${x.id}`),
       onUpscale: (x) => ctx.nav(`${ctx.href('/create')}?tool=upscale&from=${x.id}`),
-      onSettings: (x) => ctx.nav(`${ctx.href('/create')}?tool=${x.tool === 'upscale' ? 'text' : x.tool}&model=${x.model}&prompt=${encodeURIComponent((x.prompt || '').slice(0, 4000))}`),
+      onEdit: (x) => ctx.nav(`${ctx.href('/create')}?tool=edit&from=${x.id}`),
+      onSettings: (x) => ctx.nav(`${ctx.href('/create')}?tool=${x.tool === 'upscale' ? 'text' : x.tool}&model=${x.model}&prompt=${encodeURIComponent((x.prompt || '').slice(0, 4000))}${x.tool === 'edit' && x.from ? `&from=${x.from}` : ''}`),
       }));
     };
     paint();

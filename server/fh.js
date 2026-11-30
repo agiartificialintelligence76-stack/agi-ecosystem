@@ -184,6 +184,14 @@ export function taskBody(shot, names = null) {
   // Seedance 2.5 Pro's second step: only the draft's task and the resolution (the guide: "must omit prompt/references/
   // duration/ratio")
   if (shot.from) return { model, draft_task_id: shot.from, resolution };
+  // (2026-11-30) an edit: its clip first among the videos (@video1), pictures and sounds with it; no length or shape (the
+  // guide: "ratio is fixed to adaptive and duration to -1 for edits … the gateway replaces any value you send")
+  if (shot.edit) {
+    const body = { model, prompt: shot.prompt, omni_reference_task_type: 'edit', resolution, videos: shot.videos };
+    if (shot.images?.length) body.images = shot.images;
+    if (shot.audios?.length) body.audios = shot.audios;
+    return body;
+  }
   const body = { model, prompt: shot.prompt, duration: shot.seconds, ratio: shot.ratio, resolution };
   if (shot.images?.length) body.images = shot.images;
   if (shot.videos?.length) body.videos = shot.videos;

@@ -256,22 +256,32 @@ main.vs-main:focus { outline: none; }
 }
 
 /* the models, as a list */
-.vs-models { margin-top: 40px; border-top: 1px solid var(--line); }
-.vs-model-row { display: grid; grid-template-columns: minmax(170px, 1.1fr) minmax(0, 2.4fr) auto; gap: 8px 28px; align-items: baseline; padding: 18px 0; border-bottom: 1px solid var(--line-soft); text-decoration: none; }
+.vs-models { margin-top: 40px; }
+.vs-model-row { display: grid; grid-template-columns: minmax(170px, 310px) minmax(0, 1fr) auto; gap: 8px 28px; align-items: baseline; padding: 18px 0; border-bottom: 1px solid var(--line-soft); text-decoration: none; }
 .vs-model-row:hover .vs-model-name { color: var(--tungsten); }
 .vs-model-name { font-stretch: 80%; font-weight: 760; font-size: 21px; transition: color .15s; }
 .vs-model-line { color: var(--mist); }
 .vs-model-from { font-stretch: var(--digits); font-variant-numeric: tabular-nums; font-weight: 650; white-space: nowrap; text-align: right; }
 .vs-model-from small { color: var(--dim); font-weight: 500; margin-right: 4px; }
+/* (2026-11-30) the models in their groups: Seedance 2.5 at our price, Seedance official, more models */
+.vs-model-group + .vs-model-group { margin-top: 28px; }
+.vs-model-group-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 0 0 4px; padding-bottom: 10px; border-bottom: 1px solid var(--line); color: var(--dim); font-size: 13.5px; }
+.vs-model-group-name { color: var(--light); font-stretch: 82%; font-weight: 760; font-size: 15px; letter-spacing: 0.01em; }
+.vs-model-group[data-group='ours'] .vs-model-group-name { color: var(--tungsten); }
+.vs-model-name .vs-badge { font-stretch: 100%; }
+.vs-dlg-body .vs-model-group + .vs-model-group { margin-top: 18px; }
+.vs-dlg-body .vs-model-group-head { border-bottom: 0; padding-bottom: 6px; }
+.vs-table tr.vs-table-group th { padding: 18px 16px 8px; background: var(--deep); font-stretch: 82%; font-size: 14px; font-weight: 760; color: var(--light); }
+.vs-table tr.vs-table-group th small { display: inline; margin-left: 10px; font-stretch: 100%; font-weight: 500; color: var(--dim); }
 @media (max-width: 760px) { .vs-model-row { grid-template-columns: 1fr auto; } .vs-model-line { grid-column: 1 / -1; grid-row: 2; } }
 
 /* the tools */
-.vs-tools { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; background: var(--line-soft); border: 1px solid var(--line-soft); border-radius: var(--radius); overflow: hidden; }
+.vs-tools { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; background: var(--line-soft); border: 1px solid var(--line-soft); border-radius: var(--radius); overflow: hidden; }
 .vs-tool-tile { background: var(--petrol); padding: 22px 20px 24px; text-decoration: none; display: flex; flex-direction: column; gap: 10px; min-height: 150px; transition: background-color .15s; }
 .vs-tool-tile:hover { background: var(--raised); }
 .vs-tool-tile .vs-icon { color: var(--key); }
 .vs-tool-tile p { margin: 0; color: var(--mist); font-size: 14.5px; }
-@media (max-width: 980px) { .vs-tools { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 980px) { .vs-tools { grid-template-columns: repeat(2, minmax(0, 1fr)); } .vs-tool-tile:last-child:nth-child(odd) { grid-column: 1 / -1; min-height: 0; } }
 
 /* the examples: a strip of film */
 .vs-reel { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
@@ -319,8 +329,8 @@ main.vs-main:focus { outline: none; }
 .vs-label { font-weight: 650; font-size: 14.5px; color: var(--light); }
 .vs-hint { color: var(--dim); font-size: 13px; }
 
-/* the tools: a grid of eight, the one picked said in full under it */
-.vs-toolgrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+/* the tools: a grid of nine, three by three, the one picked said in full under it */
+.vs-toolgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .vs-tool {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; min-height: 64px; padding: 9px 4px 8px;
   border-radius: var(--radius-sm); border: 1px solid var(--line); background: var(--deep); color: var(--mist); font-size: 12.5px; font-weight: 650; cursor: pointer;
@@ -380,6 +390,20 @@ main.vs-main:focus { outline: none; }
 .vs-source { display: flex; gap: 12px; align-items: center; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--deep); }
 .vs-source img { width: 92px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 5px; background: #050f11; }
 .vs-source p { margin: 0; font-size: 14px; }
+/* (2026-11-30) References: pictures, clips and sounds, each with its count and a link field */
+.vs-refs-kind + .vs-refs-kind { margin-top: 16px; }
+.vs-refs-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px; }
+.vs-refs-name { font-weight: 650; font-size: 13.5px; color: var(--mist); }
+.vs-refs-head .vs-link-btn { margin-left: auto; }
+.vs-refs-head .vs-hint[data-over='1'] { color: var(--rec); }
+.vs-refs[data-drag='1'] { outline: 1px dashed var(--key); outline-offset: 4px; border-radius: var(--radius-sm); }
+.vs-refs > .vs-hint { margin: 12px 0 0; }
+.vs-link-btn { display: inline-flex; align-items: center; gap: 5px; }
+.vs-linkrow { display: flex; gap: 8px; margin-top: 10px; }
+.vs-linkrow input { flex: 1; min-width: 0; height: 36px; padding: 0 12px; border-radius: var(--radius-sm); border: 1px solid var(--line); background: var(--deep); color: var(--light); font-size: 14px; }
+.vs-linkrow input:focus { outline: none; border-color: var(--key); }
+.vs-fact-cr { display: inline-flex; align-items: center; gap: 5px; color: var(--key); text-decoration: none; }
+.vs-fact-cr:hover { background: rgba(111, 227, 214, 0.12); }
 
 /* the prompt */
 .vs-prompt { position: relative; }

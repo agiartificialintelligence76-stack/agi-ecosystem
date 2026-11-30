@@ -2,7 +2,7 @@
 // it: watch, download, extend it, upscale it, make it again, render a draft in HD, copy its prompt, delete it. Create and the
 // library both use these.
 import { h, add, icon, btn, busy, dialog, toast, copyText } from '../ui.js';
-import { RATIOS, UPSCALE, pickRoute } from '../catalog.js';
+import { RATIOS, UPSCALE, EDIT, pickRoute } from '../catalog.js';
 import { modelName, resLabel, creditsText, usd, errorText, failText, ago, clock, sizeText } from '../words.js';
 import { videoUrl, posterUrl, downloadUrl, downloadParts, fileName } from '../media.js';
 
@@ -64,7 +64,7 @@ export function tickTimers(root) {
 }
 
 // ---------- the monitor ----------
-// actions: { onExtend(j), onUpscale(j), onSettings(j) } (Create fills its composer; the library goes to Create)
+// actions: { onExtend(j), onUpscale(j), onEdit(j), onSettings(j) } (Create fills its composer; the library goes to Create)
 export function monitor(ctx, j, actions = {}) {
   const box = h('div', { class: 'vs-monitor' });
   if (!j) return box;
@@ -91,17 +91,23 @@ export function monitor(ctx, j, actions = {}) {
     h('span', { class: 'vs-fact', text: modelName(j.model) }), h('span', { class: 'vs-fact vs-fact-num', text: `${j.draft ? 'Draft ' : ''}${resLabel(j.res)}` }),
     h('span', { class: 'vs-fact vs-fact-num', text: clock(j.seconds) }), j.ratio ? h('span', { class: 'vs-fact vs-fact-num', text: j.ratio }) : null,
     h('span', { class: 'vs-fact vs-fact-num', text: creditsText(j.cost) }), j.bytes ? h('span', { class: 'vs-fact vs-fact-num', text: sizeText(j.bytes) }) : null,
-    h('span', { class: 'vs-fact', text: ago(j.created) }));
+    h('span', { class: 'vs-fact', text: ago(j.created) }),
+    // (2026-11-30) its maker's C2PA Content Credentials, kept as they came: anyone can check them with the file
+    j.c2pa ? h('a', { class: 'vs-fact vs-fact-cr', href: 'https://contentcredentials.org/verify', attrs: { target: '_blank', rel: 'noopener noreferrer', title: 'It carries C2PA Content Credentials: download it and drop it on contentcredentials.org/verify' } }, icon('check', { size: 14 }), 'Content Credentials') : null);
   const acts = h('div', { class: 'vs-actions' });
   if (j.status === 'done') {
     add(acts, downloadButton(ctx, j));
     if (draftOpen(j)) for (const res of ['720p', '1080p']) add(acts, finalButton(ctx, j, res));
     if (j.frame && actions.onExtend) add(acts, btn('Extend', { icon: 'extend', on: { click: () => actions.onExtend(j) } }));
     if (actions.onUpscale && UPSCALE.res.indexOf(j.res) < UPSCALE.res.indexOf('4k') && j.res !== '4k') add(acts, btn('Upscale', { icon: 'upscale', on: { click: () => actions.onUpscale(j) } }));
+    // (2026-11-30) Edit: change something in it (4 to 30 seconds long)
+    if (actions.onEdit && Number(j.seconds) >= EDIT.minSeconds - 0.25 && Number(j.seconds) <= EDIT.maxSeconds + 0.5 && !(Number(j.bytes) > 95_000_000)) {
+      add(acts, btn('Edit video', { icon: 'wand', on: { click: () => actions.onEdit(j) } }));
+    }
   }
   if (j.tool !== 'upscale' && !j.final) {
     add(acts, btn('Make again', { icon: 'repeat', on: { click: () => again(ctx, j) } }));
-    if (actions.onSettings) add(acts, btn('Edit settings', { kind: 'quiet', icon: 'type', on: { click: () => actions.onSettings(j) } }));
+    if (actions.onSettings) add(acts, btn('Reuse settings', { kind: 'quiet', icon: 'type', on: { click: () => actions.onSettings(j) } }));
   }
   if (j.prompt) add(acts, btn('Copy prompt', { kind: 'quiet', icon: 'copy', on: { click: async () => toast(await copyText(j.prompt) ? 'Prompt copied' : "Couldn't copy it", 'good') } }));
   if (!isMaking(j)) add(acts, btn('Delete', { kind: 'danger', icon: 'trash', on: { click: () => remove(ctx, j) } }));
@@ -134,7 +140,7 @@ export function downloadButton(ctx, j, { kind = 'secondary' } = {}) {
   return b;
 }
 
-// Seedance 2.5 Pro: the very same shot as its draft, rendered in HD
+// Seedance 2.5 Official: the very same shot as its draft, rendered in HD
 function finalButton(ctx, j, res) {
   const p = pickRoute('seedance-pro', { res, seconds: j.seconds, ratio: j.ratio || '16:9', img: 0, vid: 0, aud: 0, vidSeconds: j.vidSeconds || 0, promptLength: 0 }, { down: ctx.down() });
   const b = btn(`Make it ${resLabel(res)}${p.route ? `, ${creditsText(p.credits)}` : ''}`, { kind: res === '1080p' ? 'primary' : 'secondary', icon: 'sparkle', attrs: { disabled: p.route ? null : true } });
@@ -144,14 +150,19 @@ function finalButton(ctx, j, res) {
 
 // The same shot again (its words, settings and uploads, while they're kept: 2 days)
 async function again(ctx, j) {
-  const shot = {
-    tool: j.tool, model: j.model, prompt: j.prompt, res: j.res, seconds: j.seconds, ratio: j.ratio || '16:9', draft: j.draft,
-    images: j.refs?.images || [], videos: j.refs?.videos || [], audios: j.refs?.audios || [], ...(j.tool === 'extend' ? { from: j.from } : {}),
-  };
-  const q = { res: shot.res, seconds: shot.seconds, ratio: shot.ratio, img: shot.images.length + (j.tool === 'extend' ? 1 : 0), vid: shot.videos.length, aud: shot.audios.length, vidSeconds: j.vidSeconds || 0, promptLength: shot.prompt.length + 60, draft: shot.draft };
+  const edit = j.tool === 'edit';
+  const shot = edit
+    ? { tool: 'edit', model: j.model, prompt: j.prompt, res: j.res, images: j.refs?.images || [], audios: j.refs?.audios || [], ...(j.from ? { from: j.from } : { upload: j.upload }) }
+    : {
+      tool: j.tool, model: j.model, prompt: j.prompt, res: j.res, seconds: j.seconds, ratio: j.ratio || '16:9', draft: j.draft,
+      images: j.refs?.images || [], videos: j.refs?.videos || [], audios: j.refs?.audios || [], ...(j.tool === 'extend' ? { from: j.from } : {}),
+    };
+  const q = edit
+    ? { res: shot.res, seconds: j.seconds, ratio: j.ratio || '16:9', img: shot.images.length, vid: 1, aud: shot.audios.length, vidSeconds: j.seconds, promptLength: shot.prompt.length, draft: false, edit: true }
+    : { res: shot.res, seconds: shot.seconds, ratio: shot.ratio, img: shot.images.length + (j.tool === 'extend' ? 1 : 0), vid: shot.videos.length, aud: shot.audios.length, vidSeconds: j.vidSeconds || 0, promptLength: shot.prompt.length + 60, draft: shot.draft };
   const p = pickRoute(shot.model, q, { down: ctx.down() });
   if (!p.route) { toast(errorText({ error: 'settings', field: p.why }, { model: shot.model, res: shot.res }), 'bad'); return; }
-  const d = dialog({ title: 'Make it again?', sub: `${modelName(shot.model)}, ${resLabel(shot.res)}, ${shot.seconds} seconds`, size: 'sm' });
+  const d = dialog({ title: 'Make it again?', sub: `${modelName(shot.model)}, ${resLabel(shot.res)}, ${edit ? j.seconds : shot.seconds} seconds`, size: 'sm' });
   add(d.body, h('p', { class: 'vs-muted', text: `The same words and settings, a new take. ${creditsText(p.credits)} (${usd(p.credits)}).` }));
   const go = btn(`Generate for ${creditsText(p.credits)}`, { kind: 'primary', icon: 'sparkle' });
   go.addEventListener('click', async () => { await send(ctx, shot, p.credits, go); d.close(); });

@@ -68,3 +68,36 @@ export async function uploadFile(file, { act, human, onStep = () => {} }) {
   if (!done.ok) return { ok: false, data: done.data };
   return { ok: true, id: done.data.id, kind, seconds: done.data.seconds ?? (seconds ? Math.round(seconds * 10) / 10 : null) };
 }
+
+// (2026-11-30) A link instead of a file: our server fetches it (public https addresses only) and gives back a ticket. A
+// picture is looked at there at once; a clip or a sound is measured (and a clip's three frames taken) here, from our own
+// address (?vid-up-view: the site's CSP lets media come only from it), then looked at like an upload.
+// → { ok: true, id, kind, seconds, preview } or { ok: false, data }
+export async function uploadLink(url, kind, { act, human, onStep = () => {} }) {
+  const spec = UPLOADS[kind];
+  if (!spec) return { ok: false, data: { error: 'type' } };
+  onStep(0.1, 'Fetching');
+  const r = await act('vid-up-link', { kind, url, consent: true, adult: true }, { human });
+  if (!r.ok || !r.data?.ticket) return { ok: false, data: r.data };
+  const { id, ticket } = r.data;
+  const view = `${API}?vid-up-view=${encodeURIComponent(ticket)}`;
+  if (kind === 'image') return { ok: true, id, kind, seconds: null, preview: view, people: r.data.people || 0, real: r.data.real === true };
+  onStep(0.5, 'Measuring');
+  let seconds = Number(r.data.seconds) || null;
+  if (!seconds) seconds = await mediaSeconds(view, kind);
+  if (!(seconds >= spec.minSeconds - 0.25 && seconds <= spec.maxSeconds + 0.5)) return { ok: false, data: { error: seconds === null ? kind : 'length' } };
+  if (kind === 'video') {
+    let frames;
+    try { frames = await clipFrames(view); } catch { return { ok: false, data: { error: 'video' } }; }
+    if (!frames.length) return { ok: false, data: { error: 'video' } };
+    for (const [i, f] of frames.entries()) {
+      const x = await sendBytes(`${API}?vid-up=${encodeURIComponent(ticket)}&frame=${i}`, f);
+      if (!x.ok) return { ok: false, data: x.data };
+    }
+  }
+  onStep(0.88, 'Checking');
+  let done = await act('vid-up-done', { ticket, seconds });
+  if (!done.ok && done.data?.error === 'ai') done = await act('vid-up-done', { ticket, seconds });
+  if (!done.ok) return { ok: false, data: done.data };
+  return { ok: true, id: done.data.id, kind, seconds: done.data.seconds ?? Math.round(seconds * 10) / 10, preview: kind === 'video' ? view : null };
+}

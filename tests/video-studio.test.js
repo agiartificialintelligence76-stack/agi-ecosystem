@@ -12,8 +12,10 @@ import { parseRoute, baseOf, hrefFor } from '../src/video-studio/routes.js';
 import * as W from '../src/video-studio/words.js';
 import { FH_MODEL, resName, routeOf } from '../server/fh-models.js';
 import { fhError, scrubFh, taskBody, isAssetUrl, isContentUrl, fhSpecs, fhTask, fhCreate, _resetFh, TASK_ID } from '../server/fh.js';
-import { readShot, fullPrompt, failWhy, jobView, TAG, partPath } from '../server/vid-jobs.js';
-import { sniff, makeTicket, readTicket, filePath, VUP } from '../server/vid-uploads.js';
+import { readShot, fullPrompt, failWhy, jobView, TAG, partPath, hasC2pa, C2PA_UUID } from '../server/vid-jobs.js';
+import { sniff, makeTicket, readTicket, filePath, VUP, fromLink, finish, viewUpload } from '../server/vid-uploads.js';
+import { v4Public, v6Public, linkUrl, publicAddress, fetchLink } from '../server/vid-links.js';
+import { EventEmitter } from 'node:events';
 
 const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
 const ID = 'AbCdEfGhIjKlMnOpQrStUv';
@@ -107,7 +109,8 @@ test("the video service's live limits narrow a route, never widen it, and come b
 });
 
 test('the tools: what each puts in front of the prompt, and tags pointing at nothing', () => {
-  assert.equal(C.TOOL_ORDER.length, 8);
+  assert.equal(C.TOOL_ORDER.length, 9);
+  assert.deepEqual(C.TOOL_ORDER.slice(3, 7), ['refs', 'motion', 'audio', 'edit']);
   for (const id of C.TOOL_ORDER) assert.ok(C.TOOLS[id].name && C.TOOLS[id].short && C.TOOLS[id].line && C.TOOLS[id].icon, id);
   assert.match(C.toolLead('image'), /^Use @image1 as the first frame/);
   assert.match(C.toolLead('frames', { model: 'minimax' }), /@image1.*@image2/);
@@ -162,6 +165,279 @@ test("what the video service gets: its own model names, a draft's HD render with
   assert.equal(taskBody({ route: 'sd25-pro', prompt: 'x', seconds: 5, ratio: '16:9', res: '480p', draft: true }).draft, true);
   assert.deepEqual(Object.keys(taskBody({ route: 'upscale', res: '4k', videos: [{ url: 'u' }] })).sort(), ['model', 'resolution', 'videos']);
   assert.throws(() => taskBody({ route: 'nope' }), /route without a model/);
+});
+
+// ---------- 2026-11-30: References, Edit, Seedance 2.5 apart from Seedance official, Content Credentials, links ----------
+test('References takes pictures, clips and sounds together, as many as the model does (Flash: 10, 5 and 5)', () => {
+  assert.equal(C.TOOLS.refs.name, 'References');
+  assert.deepEqual(C.TOOLS.refs.needs, { any: 1 });
+  const base = { tool: 'refs', model: 'seedance', prompt: '@image1 sings @audio1', res: '1080p', seconds: 8, ratio: '9:16' };
+  assert.equal(readShot(base).field, 'refs');                                          // nothing attached
+  assert.equal(readShot({ ...base, audios: [ID] }).ok, true);                           // a sound alone is enough
+  assert.equal(readShot({ ...base, images: [ID], videos: [ID2] }).ok, true);
+  const s = C.modelSpan('seedance');
+  assert.deepEqual([s.img, s.vid, s.aud], [30, 10, 10]);
+  assert.deepEqual([C.ROUTES['sd25-flash'].img, C.ROUTES['sd25-flash'].vid, C.ROUTES['sd25-flash'].aud], [10, 5, 5]);
+  assert.equal(C.pickRoute('seedance-flash', { res: '720p', seconds: 5, ratio: '16:9', img: 11 }).why, 'img');
+  assert.equal(C.pickRoute('seedance', { res: '720p', seconds: 5, ratio: '16:9', img: 30, vid: 10, aud: 10, vidSeconds: 30 }).route, 'sd25');
+});
+
+test('Edit changes a clip (yours or an upload, 4 to 30 s) on the two official models; its price counts the clip in and out', () => {
+  assert.deepEqual(C.editModels(), ['seedance-pro', 'seedance-flash']);
+  const base = { tool: 'edit', model: 'seedance-flash', prompt: 'Replace the person in @video1 with @image1', res: '720p' };
+  assert.equal(readShot(base).field, 'source');
+  assert.equal(readShot({ ...base, from: ID, upload: ID2 }).field, 'source');
+  const r = readShot({ ...base, from: ID, images: [ID2] });
+  assert.equal(r.ok, true);
+  assert.deepEqual([r.shot.from, r.shot.images, r.shot.videos, r.shot.draft], [ID, [ID2], [], false]);
+  assert.equal(readShot({ ...base, upload: ID }).ok, true);
+  assert.equal(readShot({ ...base, model: 'seedance', from: ID }).why, 'model');         // Seedance 2.5 (ours) doesn't edit
+  assert.equal(readShot({ ...base, from: ID, videos: [ID2] }).why, 'refs');               // the clip is @video1: no others
+  assert.equal(readShot({ ...base, from: ID, draft: true }).field, 'draft');
+  assert.equal(readShot({ ...base, upload: ID, images: [ID] }).why, 'refs');
+  assert.equal(readShot({ ...base, from: ID, prompt: 'x' }).why, 'prompt');
+  // routing: only an edit route, any shape, the clip's own length; billed at the "with a reference video" rate, in and out
+  const q = { res: '720p', seconds: 8, ratio: '16:9', img: 1, vid: 1, aud: 0, vidSeconds: 8, edit: true };
+  assert.equal(C.pickRoute('seedance', q).why, 'edit');
+  const p = C.pickRoute('seedance-flash', q);
+  assert.equal(p.route, 'sd25-flash');
+  const tps = (C.RES['720p'].px * 24) / 1024;
+  assert.ok(Math.abs(p.usd - 16 * tps * 1.93e-6 * 1.02) < 1e-9);
+  assert.equal(C.routeNo('sd25-pro', { ...q, ratio: '7:5' }), null);
+  assert.equal(C.routeNo('sd25-pro', { ...q, draft: true }), 'draft');
+  // what the video service gets: the edit task, the clip first, no length or shape
+  const b = taskBody({ route: 'sd25-flash', prompt: 'p', res: '720p', seconds: 8, ratio: '16:9', edit: true, images: ['https://i'], videos: [{ url: 'https://v', duration: 8 }], audios: [] });
+  assert.deepEqual(b, { model: FH_MODEL['sd25-flash'], prompt: 'p', omni_reference_task_type: 'edit', resolution: '720p', videos: [{ url: 'https://v', duration: 8 }], images: ['https://i'] });
+  assert.equal(W.errorText({ error: 'edit_length' }), 'A video to edit must be 4 to 30 seconds long.');
+  assert.match(W.settingsNo('edit', { model: 'seedance' }), /can't edit videos/);
+});
+
+test('Seedance 2.5 at our price stands apart from the Seedance official models (named, badged and grouped)', () => {
+  assert.deepEqual(C.MODEL_GROUPS.map((g) => g.id), ['ours', 'official', 'more']);
+  assert.deepEqual(C.modelsIn('ours'), ['seedance']);
+  assert.deepEqual(C.modelsIn('official'), ['seedance-pro', 'seedance-flash']);
+  assert.deepEqual(C.MODEL_GROUPS.flatMap((g) => C.modelsIn(g.id)).sort(), [...C.MODEL_ORDER].sort());
+  assert.equal(C.MODELS.seedance.name, 'Seedance 2.5');
+  assert.match(C.MODELS['seedance-pro'].name, /Official/);
+  assert.match(C.MODELS['seedance-flash'].name, /Official/);
+  for (const id of C.modelsIn('official')) assert.equal(C.MODELS[id].badge, 'Official');
+  for (const id of C.modelsIn('official')) assert.ok(C.MODELS[id].routes.every((r) => C.ROUTES[r].per === 'token'), id);
+  assert.ok(C.MODELS.seedance.routes.every((r) => C.ROUTES[r].per !== 'token'));
+  assert.match(C.MODELS.seedance.about, /C2PA Content Credentials/);
+});
+
+test("the site says it: one pay-as-you-go rate for everyone, no subscription, Seedance 2.5's Content Credentials", () => {
+  const home = read('src/video-studio/views/home.js'), prices = read('src/video-studio/views/pricing.js'), help = read('src/video-studio/views/help.js');
+  for (const [name, f] of [['home', home], ['prices', prices], ['help', help]]) {
+    assert.match(f, /pay as you go|pay-as-you-go/i, name);
+    assert.match(f, /same rate for everyone|one rate for everyone|the same for everyone/i, name);
+    assert.match(f, /No subscription required/, name);
+    assert.match(f, /C2PA Content Credentials/, name);
+  }
+  assert.match(home, /Every clip comes with C2PA Content Credentials, so you can verify its Seedance origin/);
+  assert.match(help, /contentcredentials\.org\/verify/);
+  assert.match(read('src/video-studio/views/takes.js'), /href: 'https:\/\/contentcredentials\.org\/verify'/);
+});
+
+test("a video with its maker's C2PA Content Credentials is found, so it's kept byte for byte (our tag would break them)", async () => {
+  const box = (type, body) => { const b = Buffer.alloc(8 + body.length); b.writeUInt32BE(b.length, 0); b.write(type, 4, 'latin1'); body.copy(b, 8); return b; };
+  const ftyp = box('ftyp', Buffer.from('isom\0\0\0\0isomavc1', 'latin1'));
+  const c2pa = box('uuid', Buffer.concat([C2PA_UUID, Buffer.from('....jumbf manifest....')]));
+  const otherUuid = box('uuid', Buffer.concat([Buffer.from('be7acfcb97a942e89c71999491e3afac', 'hex'), Buffer.from('<x:xmpmeta/>')]));
+  const mdat = box('mdat', Buffer.alloc(5000, 7));
+  const moov = box('moov', Buffer.alloc(300, 1));
+  const reader = (file) => { let reads = 0; const f = async (start, end) => { reads++; return file.subarray(start, end + 1); }; f.reads = () => reads; return f; };
+  const withCr = Buffer.concat([ftyp, c2pa, box('free', Buffer.alloc(0)), mdat, moov]);
+  const r1 = reader(withCr);
+  assert.equal(await hasC2pa(r1, withCr.length), true);
+  assert.ok(r1.reads() <= 2);
+  assert.equal(await hasC2pa(reader(Buffer.concat([ftyp, mdat, moov, c2pa])), ftyp.length + mdat.length + moov.length + c2pa.length), true);   // at the end too
+  assert.equal(await hasC2pa(reader(Buffer.concat([ftyp, otherUuid, mdat, moov])), ftyp.length + otherUuid.length + mdat.length + moov.length), false);
+  assert.equal(await hasC2pa(reader(Buffer.concat([ftyp, mdat])), ftyp.length + mdat.length), false);
+  // a page sees it
+  const v = jobView({ id: ID, tool: 'text', model: 'seedance', res: '4k', seconds: 5, cost: 45, status: 'done', c2pa: true, created_at: '2026-11-30T00:00:00Z', settings: {} });
+  assert.equal(v.c2pa, true);
+  assert.equal(jobView({ id: ID, tool: 'text', model: 'seedance', res: '4k', seconds: 5, cost: 45, status: 'making', c2pa: true, settings: {} }).c2pa, false);
+  // the database keeps it (vid_saving's p_c2pa), and says when it's ready for it
+  const sql = read('supabase/videos.sql');
+  assert.match(sql, /c2pa\s+boolean\s+not null default false/);
+  assert.match(sql, /p_tagged boolean, p_c2pa boolean default false\)/);
+  assert.match(sql, /c2pa = coalesce\(p_c2pa, false\)/);
+  assert.match(sql, /'edit', 'extend', 'upscale'\)\)/);
+  assert.match(sql, /drop constraint if exists agi1_vid_jobs_tool_check/);
+});
+
+test('videos are saved whichever videos.sql ran last: p_c2pa only with Content Credentials, and the one from before them keeps those unmarked', async () => {
+  const { savingRow } = await import('../server/vid-jobs.js');
+  const cfg = { supabaseUrl: 'https://db.example.supabase.co', supabaseKey: 'k' };
+  const args = { p_id: ID, p_bytes: 10, p_parts: 1, p_part_size: 10, p_saved: 0, p_mime: 'video/mp4', p_tagged: false };
+  const calls = [];
+  let oldSql = true;
+  const was = globalThis.fetch;
+  try {
+    globalThis.fetch = async (url, init) => {
+      const body = JSON.parse(init.body);
+      calls.push(body);
+      assert.match(String(url), /\/rest\/v1\/rpc\/vid_saving$/);
+      if (oldSql && 'p_c2pa' in body) return Response.json({ code: 'PGRST202', message: 'Could not find the function public.vid_saving' }, { status: 404 });
+      return Response.json(true);
+    };
+    // without credentials it never sends p_c2pa: the morning's vid_saving and the new one (p_c2pa false by default) both take it
+    assert.equal(await savingRow(cfg, args, false), true);
+    assert.deepEqual(calls.map((b) => 'p_c2pa' in b), [false]);
+    // with credentials and the morning's SQL: asked with p_c2pa, then without; it's kept (untagged) all the same
+    calls.length = 0;
+    assert.equal(await savingRow(cfg, args, true), true);
+    assert.deepEqual(calls.map((b) => b.p_c2pa ?? null), [true, null]);
+    // the new SQL: once, marked
+    oldSql = false; calls.length = 0;
+    assert.equal(await savingRow(cfg, args, true), true);
+    assert.deepEqual(calls.map((b) => b.p_c2pa), [true]);
+    // anything else is still an error
+    globalThis.fetch = async () => Response.json({ code: '57014', message: 'canceling statement' }, { status: 500 });
+    await assert.rejects(savingRow(cfg, args, true), (e) => e.code === '57014');
+  } finally { globalThis.fetch = was; }
+  // Edit before the new SQL (its tools' check has no 'edit'): its own sentence, nothing spent (vid_start is one transaction)
+  assert.match(read('server/vid-jobs.js'), /err\?\.code === '23514' && s\.tool === 'edit'\) return \{ ok: false, why: 'edit_not_ready' \}/);
+  assert.equal(W.errorText({ error: 'edit_not_ready' }), 'Editing a video opens very soon. Every other tool works now.');
+});
+
+test('links: public https only, never this machine or a private network, every name checked again after a redirect', async () => {
+  for (const ip of ['8.8.8.8', '1.1.1.1', '151.101.1.69']) assert.equal(v4Public(ip), true, ip);
+  for (const ip of ['10.0.0.1', '127.0.0.1', '0.0.0.0', '169.254.169.254', '172.16.5.4', '172.31.255.255', '192.168.1.1', '100.64.0.1', '100.127.255.255',
+    '192.0.0.8', '192.0.2.1', '198.18.0.1', '198.51.100.7', '203.0.113.9', '224.0.0.1', '255.255.255.255', '1.2.3', '1.2.3.256']) assert.equal(v4Public(ip), false, ip);
+  for (const ip of ['2606:4700::1111', '2001:4860:4860::8888']) assert.equal(v6Public(ip), true, ip);
+  for (const ip of ['::', '::1', 'fe80::1', 'fc00::1', 'fd12:3456::1', 'ff02::1', '::ffff:127.0.0.1', '::ffff:10.1.2.3', '::ffff:169.254.169.254',
+    '64:ff9b::a9fe:a9fe', '2002:a9fe:a9fe::1', '2001:db8::1', '2001::1', 'fe80::1%eth0', '::ffff:7f00:1']) assert.equal(v6Public(ip), false, ip);
+  assert.equal(v6Public('::ffff:8.8.8.8'), true);
+  for (const bad of ['http://example.com/a.jpg', 'https://user:pw@example.com/a.jpg', 'https://example.com:8443/a.jpg', 'https://localhost/a.jpg',
+    'https://127.0.0.1/a.jpg', 'https://[::1]/a.jpg', 'https://169.254.169.254/latest/meta-data', 'https://intranet/a.jpg', 'https://printer.local/a.jpg',
+    'https://x.internal/a.jpg', 'ftp://example.com/a', 'javascript:alert(1)', 'https://exa mple.com/a', '', null, `https://example.com/${'a'.repeat(2100)}`]) {
+    assert.equal(linkUrl(bad).ok, false, String(bad).slice(0, 60));
+  }
+  assert.equal(linkUrl('https://cdn.example.com/pics/a.jpg?x=1').ok, true);
+  assert.equal(linkUrl('https://93.184.216.34/a.jpg').ok, true);
+  // a name that points anywhere private (even once among public ones) is refused
+  const look = (map) => async (host) => map[host] || [];
+  assert.equal(await publicAddress('a.example.com', { lookup: look({ 'a.example.com': [{ address: '93.184.216.34', family: 4 }] }) }).then((x) => x.address), '93.184.216.34');
+  assert.equal(await publicAddress('b.example.com', { lookup: look({ 'b.example.com': [{ address: '93.184.216.34', family: 4 }, { address: '10.0.0.5', family: 4 }] }) }), null);
+  assert.equal(await publicAddress('c.example.com', { lookup: look({}) }), null);
+  // fetching: the address it connects to is the one checked; a redirect to a private place is refused; too big stops at once
+  const served = new Map();
+  const request = (opts, onRes) => {
+    const req = new EventEmitter();
+    req.end = () => {
+      let address;
+      opts.lookup(opts.hostname, {}, (err, a) => { address = a; });
+      const r = new EventEmitter();
+      const page = served.get(`${opts.hostname}${opts.path}`);
+      r.statusCode = page?.status || 404;
+      r.headers = page?.headers || {};
+      r.resume = () => {};
+      r.destroy = () => { r.destroyed = true; };
+      setImmediate(() => {
+        onRes(r);
+        if (r.statusCode === 200) { for (const c of page.chunks) { if (r.destroyed) return; r.emit('data', c); } r.emit('end'); }
+      });
+      served.connectedTo = address;
+    };
+    req.destroy = () => {};
+    return req;
+  };
+  const lookup = look({ 'cdn.example.com': [{ address: '93.184.216.34', family: 4 }], 'evil.example.com': [{ address: '127.0.0.1', family: 4 }] });
+  served.set('cdn.example.com/a.jpg', { status: 200, chunks: [Buffer.alloc(3000, 1), Buffer.alloc(3000, 2)] });
+  let got = await fetchLink('https://cdn.example.com/a.jpg', { maxBytes: 10_000, lookup, request });
+  assert.equal(got.ok, true);
+  assert.equal(got.bytes.length, 6000);
+  assert.equal(served.connectedTo, '93.184.216.34');
+  got = await fetchLink('https://cdn.example.com/a.jpg', { maxBytes: 5000, lookup, request });
+  assert.deepEqual(got, { ok: false, why: 'size' });
+  served.set('cdn.example.com/big.jpg', { status: 200, headers: { 'content-length': '999999' }, chunks: [Buffer.alloc(10)] });
+  assert.deepEqual(await fetchLink('https://cdn.example.com/big.jpg', { maxBytes: 5000, lookup, request }), { ok: false, why: 'size' });
+  served.set('cdn.example.com/go', { status: 302, headers: { location: 'https://evil.example.com/x' } });
+  assert.deepEqual(await fetchLink('https://cdn.example.com/go', { maxBytes: 5000, lookup, request }), { ok: false, why: 'link_down' });
+  served.set('cdn.example.com/http', { status: 301, headers: { location: 'http://cdn.example.com/a.jpg' } });
+  assert.deepEqual(await fetchLink('https://cdn.example.com/http', { maxBytes: 10_000, lookup, request }), { ok: false, why: 'link_down' });
+  served.set('cdn.example.com/rel', { status: 307, headers: { location: '/a.jpg' } });
+  assert.equal((await fetchLink('https://cdn.example.com/rel', { maxBytes: 10_000, lookup, request })).ok, true);
+  assert.deepEqual(await fetchLink('https://evil.example.com/a.jpg', { maxBytes: 5000, lookup, request }), { ok: false, why: 'link' });
+  assert.deepEqual(await fetchLink('https://cdn.example.com/missing', { maxBytes: 5000, lookup, request }), { ok: false, why: 'link_down' });
+});
+
+test('a link becomes an upload: a picture looked at at once; a clip kept "open", measured by its page from our own address, then looked at', async () => {
+  const calls = [];
+  const rows = new Map();
+  const store = new Map();
+  const cfgUp = { passSecret: 'p'.repeat(40), supabaseUrl: 'http://sb.test', supabaseKey: 'k', geminiKey: 'g', geminiModel: 'm' };
+  realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => {
+    const u = new URL(String(url));
+    const m = /\/rest\/v1\/rpc\/(\w+)$/.exec(u.pathname);
+    if (m) {
+      const a = JSON.parse(init.body || '{}');
+      calls.push(m[1]);
+      if (m[1] === 'vid_upload_open') { rows.set(a.p_id, { id: a.p_id, wallet_code: a.p_wallet, kind: a.p_kind, ext: a.p_ext, bytes: a.p_bytes, seconds: a.p_seconds, status: 'open' }); return Response.json({ ok: true }); }
+      if (m[1] === 'vid_upload_get') return Response.json(rows.get(a.p_id) || null);
+      if (m[1] === 'vid_upload_set') { Object.assign(rows.get(a.p_id), { status: a.p_status, seconds: a.p_seconds ?? rows.get(a.p_id).seconds }); return Response.json(true); }
+      return Response.json(null);
+    }
+    if (u.hostname === 'generativelanguage.googleapis.com') {
+      return Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify({ sexual: false, minor: false, famous: false, famousSure: 0, known: false, hateful: false, violent: false, other: false, people: 0, photo: false, youngest: 30, adult: true, explicit: false, child: false, threat: false, ok: true }) }] } }] });
+    }
+    const st = /\/storage\/v1\/object\/(?:authenticated\/)?agi1-characters\/(.+)$/.exec(u.pathname);
+    if (st && (init.method === 'POST' || init.method === 'PUT')) { store.set(decodeURIComponent(st[1]), Buffer.from(await new Response(init.body).arrayBuffer())); return Response.json({ Key: st[1] }); }
+    if (st) {
+      const f = store.get(decodeURIComponent(st[1]));
+      if (!f) return new Response('not found', { status: 404 });
+      const r = /bytes=(\d+)-(\d+)/.exec(init.headers?.Range || '');
+      if (r) return new Response(f.subarray(+r[1], +r[2] + 1), { status: 206, headers: { 'content-range': `bytes ${r[1]}-${r[2]}/${f.length}` } });
+      return new Response(f, { status: 200 });
+    }
+    if (u.pathname.startsWith('/storage/v1/object/agi1-characters') && init.method === 'DELETE') return Response.json([]);
+    if (u.pathname.startsWith('/storage/v1/object/list/')) return Response.json([]);
+    return new Response('?', { status: 599 });
+  };
+  try {
+    // a picture (a PNG made here): made plain, looked at, kept, "ok"; its ticket shows it back
+    const sharp = (await import('sharp')).default;
+    const noise = Buffer.alloc(160 * 120 * 3);
+    for (let i = 0; i < noise.length; i++) noise[i] = (i * 7919) % 251;
+    const png = await sharp(noise, { raw: { width: 160, height: 120, channels: 3 } }).png().toBuffer();
+    const pic = await fromLink(cfgUp, { code: 'w'.repeat(20), kind: 'image', url: 'https://cdn.example.com/a.png', consent: true, id: ID, fetcher: async () => ({ ok: true, bytes: png }) });
+    assert.equal(pic.ok, true, JSON.stringify(pic) + ' ' + calls.join(','));
+    assert.equal(rows.get(ID).status, 'ok');
+    assert.ok(store.get(filePath(ID, 'jpg')).subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff])));
+    const t = readTicket(cfgUp.passSecret, pic.ticket);
+    assert.equal(t.l, 1);
+    const shown = await viewUpload(cfgUp, t, null);
+    assert.equal(shown.status, 200);
+    assert.equal(shown.headers['Content-Type'], 'image/jpeg');
+    // not a picture, a sound that isn't one, no consent, a link that didn't answer
+    assert.equal((await fromLink(cfgUp, { code: 'w'.repeat(20), kind: 'image', url: 'https://x.example.com/a', consent: true, id: ID2, fetcher: async () => ({ ok: true, bytes: Buffer.from('<html>hi</html>') }) })).why, 'link_kind');
+    assert.equal((await fromLink(cfgUp, { code: 'w'.repeat(20), kind: 'audio', url: 'https://x.example.com/a', consent: true, id: ID2, fetcher: async () => ({ ok: true, bytes: png }) })).why, 'link_kind');
+    assert.equal((await fromLink(cfgUp, { code: 'w'.repeat(20), kind: 'image', url: 'https://x.example.com/a', consent: false, id: ID2, fetcher: async () => ({ ok: true, bytes: png }) })).why, 'consent');
+    assert.equal((await fromLink(cfgUp, { code: 'w'.repeat(20), kind: 'video', url: 'https://x.example.com/a', consent: true, id: ID2, fetcher: async () => ({ ok: false, why: 'link_down' }) })).why, 'link_down');
+    // a sound (a WAV: its length measured by the page): kept "open", then done with the page's seconds
+    const ID3 = 'AAAAAAAAAAAAAAAAAAAAAA';
+    const wav = Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WAVEfmt '), Buffer.alloc(40000, 3)]);
+    const snd = await fromLink(cfgUp, { code: 'w'.repeat(20), kind: 'audio', url: 'https://x.example.com/s.wav', consent: true, id: ID3, fetcher: async () => ({ ok: true, bytes: wav }) });
+    assert.equal(snd.ok, true);
+    assert.equal(rows.get(ID3).status, 'open');
+    const ts = readTicket(cfgUp.passSecret, snd.ticket);
+    const part = await viewUpload(cfgUp, ts, 'bytes=0-99');
+    assert.equal(part.status, 206);
+    assert.equal(part.body.length, 100);
+    assert.equal(part.headers['Content-Range'], `bytes 0-99/${wav.length}`);
+    assert.equal((await viewUpload(cfgUp, { ...ts, w: 'someone-else-entirely' }, null)).status, 404);
+    assert.equal((await viewUpload(cfgUp, { ...ts, l: undefined }, null)).status, 404);
+    const done = await finish(cfgUp, ts, { seconds: 7.4 });
+    assert.equal(done.ok, true);
+    assert.equal(done.seconds, 7.4);
+    assert.equal(rows.get(ID3).status, 'ok');
+    assert.ok(calls.includes('vid_upload_open'));
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });
 
 test("the video service's errors, sorted; its key and signed addresses never in a message", () => {

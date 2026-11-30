@@ -18,7 +18,7 @@ import { refLinks } from './vid-uploads.js';
 import { studioWallet, newOrderId } from './studio.js';
 import { AI_XMP, XMP_UUID } from '../src/studio/ai-tag.js';
 import {
-  MODELS, ROUTES, TOOLS, RES, RATIOS, UPSCALE, MAX_REFS, PROMPT, VID_ID, pickRoute, toCredits, toolLead, missingTags, upscaleUsd,
+  MODELS, ROUTES, TOOLS, RES, RATIOS, UPSCALE, MAX_REFS, PROMPT, VID_ID, EDIT, pickRoute, toCredits, toolLead, missingTags, upscaleUsd,
 } from '../src/video-studio/catalog.js';
 
 export const vidOn = (cfg) => Boolean(fhOn(cfg) && cfg.supabaseUrl && cfg.supabaseKey && cfg.passSecret.length >= 32 && cfg.geminiKey);
@@ -35,6 +35,28 @@ export const VJ = {
   END_NEEDS_MS: 7_000,             // time left for its poster, its last frame and the AI's look
 };
 export const partPath = (id, n) => `vid/${id}/v${n}.mp4`;
+
+// ---------- C2PA Content Credentials (2026-11-30) ----------
+// Seedance's clips carry their maker's signed C2PA manifest (a top-level "uuid" box of this type; checked on a real clip that
+// day: BytePlus ModelArk, "dreamina-seedance-2-5", AI-generated). Its signature covers every other top-level box, so a box
+// added to the file (our own "AI-generated" tag below) would make it fail: such a video is kept byte for byte, untagged.
+export const C2PA_UUID = Buffer.from('d8fec3d61b0e483c92975828877ec481', 'hex');
+// A video's top-level boxes, read a few bytes at a time (read(start, end) → Buffer) → does one hold C2PA Content Credentials?
+export async function hasC2pa(read, total, { most = 64 } = {}) {
+  let off = 0;
+  for (let n = 0; n < most && off + 8 <= total; n++) {
+    const b = await read(off, Math.min(total - 1, off + 31));
+    if (!b || b.length < 8) return false;
+    let size = b.readUInt32BE(0), hdr = 8;
+    const type = b.toString('latin1', 4, 8);
+    if (size === 1) { if (b.length < 16) return false; size = Number(b.readBigUInt64BE(8)); hdr = 16; }
+    else if (size === 0) size = total - off;
+    if (type === 'uuid' && b.length >= hdr + 16 && b.subarray(hdr, hdr + 16).equals(C2PA_UUID)) return true;
+    if (!(size >= 8)) return false;
+    off += size;
+  }
+  return false;
+}
 export const posterPath = (id) => `vid/${id}/poster.webp`;
 export const framePath = (id, which = 'last') => `vid/${id}/${which}.jpg`;
 
@@ -53,6 +75,7 @@ export const TAG = (() => {
 const isId = (v) => typeof v === 'string' && VID_ID.test(v);
 const ids = (v, most) => (v === undefined || v === null ? [] : Array.isArray(v) && v.length <= most && v.every(isId) && new Set(v).size === v.length ? v : null);
 // → { ok: true, shot } or { ok: false, why: 'bad' | 'tool' | 'model' | 'prompt' | 'res' | 'seconds' | 'ratio' | 'refs' | 'needs', field? }
+const cleanPrompt = (v) => (typeof v === 'string' ? v.normalize('NFC').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').trim() : '');
 export function readShot(input) {
   const x = input && typeof input === 'object' ? input : {};
   const tool = String(x.tool || '');
@@ -70,6 +93,22 @@ export function readShot(input) {
   const model = String(x.model || '');
   if (!Object.hasOwn(MODELS, model)) return { ok: false, why: 'model' };
   if (!Object.hasOwn(RES, res)) return { ok: false, why: 'res' };
+  // (2026-11-30) Edit: a clip changed by the words (the service's "edit" task: the official Seedance 2.5 and 2.5 Flash). Its
+  // clip is one of this wallet's videos (from) or a clip it uploaded (upload): its length and shape are the clip's, read
+  // when it's priced. Pictures and sounds may come with it; the clip is @video1, so no other clips.
+  if (tool === 'edit') {
+    if (!MODELS[model].routes.some((id) => ROUTES[id].edit)) return { ok: false, why: 'model' };
+    const upload = x.upload === undefined || x.upload === null ? null : x.upload;
+    if (upload !== null && !isId(upload)) return { ok: false, why: 'bad', field: 'upload' };
+    if ((from === null) === (upload === null)) return { ok: false, why: 'needs', field: 'source' };
+    if (x.draft === true) return { ok: false, why: 'bad', field: 'draft' };
+    const prompt = cleanPrompt(x.prompt);
+    if ([...prompt].length < PROMPT.MIN || [...prompt].length > PROMPT.MAX) return { ok: false, why: 'prompt' };
+    const images = ids(x.images, MAX_REFS.img), audios = ids(x.audios, MAX_REFS.aud), videos = ids(x.videos, 0);
+    if (!images || !audios || !videos) return { ok: false, why: 'refs' };
+    if (upload !== null && images.concat(audios).includes(upload)) return { ok: false, why: 'refs' };
+    return { ok: true, shot: { tool, model, res, from, upload, prompt, seconds: 0, ratio: null, draft: false, images, videos: [], audios } };
+  }
   const draft = x.draft === true;
   // Seedance 2.5 Pro's second step: its draft, rendered again in HD (no words, references, length or shape of its own)
   const final = model === 'seedance-pro' && from !== null && tool !== 'extend';
@@ -78,7 +117,7 @@ export function readShot(input) {
     if (!['720p', '1080p'].includes(res)) return { ok: false, why: 'res' };
     return { ok: true, shot: { tool, model, res, from, final: true, prompt: '', seconds: 0, ratio: null, draft: false, images: [], videos: [], audios: [] } };
   }
-  const prompt = typeof x.prompt === 'string' ? x.prompt.normalize('NFC').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').trim() : '';
+  const prompt = cleanPrompt(x.prompt);
   if ([...prompt].length < PROMPT.MIN || [...prompt].length > PROMPT.MAX) return { ok: false, why: 'prompt' };
   const seconds = Number(x.seconds);
   if (!Number.isInteger(seconds) || seconds < 1 || seconds > 60) return { ok: false, why: 'seconds' };
@@ -91,6 +130,7 @@ export function readShot(input) {
   const needs = TOOLS[tool].needs || {};
   const have = { img: images.length + (tool === 'extend' ? 1 : 0), vid: videos.length, aud: audios.length };
   for (const k of ['img', 'vid', 'aud']) if ((needs[k] || 0) > have[k]) return { ok: false, why: 'needs', field: k };
+  if ((needs.any || 0) > have.img + have.vid + have.aud) return { ok: false, why: 'needs', field: 'refs' };
   return { ok: true, shot: { tool, model, res, seconds, ratio, prompt, draft, from, images, videos, audios } };
 }
 
@@ -134,16 +174,29 @@ export async function makeShot(cfg, { wallet, input, cost = null, now = Date.now
       if (UPSCALE.res.indexOf(s.res) <= UPSCALE.res.indexOf(src.res)) return { ok: false, why: 'res' };
       s.seconds = Math.max(1, Math.ceil(src.seconds));
     }
+    if (s.tool === 'edit') {
+      if (!(Number(src.bytes) <= VJ.UPSCALE_MAX)) return { ok: false, why: 'too_big' };
+      if (!(Number(src.seconds) >= EDIT.minSeconds - 0.25 && Number(src.seconds) <= EDIT.maxSeconds + 0.5)) return { ok: false, why: 'edit_length' };
+      s.seconds = Math.min(EDIT.maxSeconds, Math.max(EDIT.minSeconds, Math.ceil(Number(src.seconds) - 0.25)));
+      s.ratio = RATIOS[src.ratio] ? src.ratio : null;
+    }
   }
   // its uploads: this wallet's own, passed (their kinds and lengths, for its price and its limits)
-  const upIds = s.tool === 'upscale' ? (s.upload ? [s.upload] : []) : [...s.images, ...s.videos, ...s.audios];
+  const upIds = s.tool === 'upscale' ? (s.upload ? [s.upload] : []) : [...s.images, ...s.videos, ...s.audios, ...(s.tool === 'edit' && s.upload ? [s.upload] : [])];
   const rows = await Promise.all(upIds.map((id) => rpc(cfg, 'vid_upload_get', { p_id: id }, 'videos')));
   if (rows.some((u) => !u || u.wallet_code !== code || u.status !== 'ok')) return { ok: false, why: 'upload' };
   const kindOf = new Map(rows.map((u) => [u.id, u]));
   const wrong = (list, kind) => list.some((id) => kindOf.get(id)?.kind !== kind);
   if (wrong(s.images, 'image') || wrong(s.videos, 'video') || wrong(s.audios, 'audio')) return { ok: false, why: 'upload' };
   const secs = (list) => list.reduce((t, id) => t + Math.ceil(Number(kindOf.get(id)?.seconds) || 0), 0);
-  const vidSeconds = s.final ? Number(src?.settings?.vidSeconds) || 0 : secs(s.videos);
+  if (s.tool === 'edit' && s.upload) {
+    const u = kindOf.get(s.upload);
+    if (u?.kind !== 'video') return { ok: false, why: 'upload' };
+    if (!(Number(u.seconds) >= EDIT.minSeconds - 0.25 && Number(u.seconds) <= EDIT.maxSeconds + 0.5)) return { ok: false, why: 'edit_length' };
+    s.seconds = Math.min(EDIT.maxSeconds, Math.max(EDIT.minSeconds, Math.ceil(Number(u.seconds) - 0.25)));
+  }
+  // an edit's clip goes in and the new one comes out as long: both are billed (the "with a reference video" rate)
+  const vidSeconds = s.final ? Number(src?.settings?.vidSeconds) || 0 : s.tool === 'edit' ? s.seconds : secs(s.videos);
   if (vidSeconds > MAX_REFS.vidSeconds || secs(s.audios) > MAX_REFS.audSeconds) return { ok: false, why: 'refs_long' };
   if (s.tool === 'upscale' && s.upload) {
     if (kindOf.get(s.upload)?.kind !== 'video') return { ok: false, why: 'upload' };
@@ -151,7 +204,7 @@ export async function makeShot(cfg, { wallet, input, cost = null, now = Date.now
   }
   // its price: the cheapest route that can make it (the routes the service says are down left out)
   const words = s.final || s.tool === 'upscale' ? '' : fullPrompt(s);
-  const counts = { img: s.images.length + (s.tool === 'extend' ? 1 : 0), vid: s.videos.length, aud: s.audios.length };
+  const counts = { img: s.images.length + (s.tool === 'extend' ? 1 : 0), vid: s.videos.length + (s.tool === 'edit' ? 1 : 0), aud: s.audios.length };
   if (words) {
     const missing = missingTags(words, counts);
     if (missing.length) return { ok: false, why: 'tags', tags: missing };
@@ -162,7 +215,7 @@ export async function makeShot(cfg, { wallet, input, cost = null, now = Date.now
     if (specs.down.has('upscale')) return { ok: false, why: 'model_busy' };
     pick = { route: 'upscale', usd: upscaleUsd(s.res, s.seconds) };
   } else {
-    pick = pickRoute(s.model, { res: s.res, seconds: s.seconds, ratio: s.ratio, ...counts, vidSeconds, promptLength: words.length, draft: s.draft }, { down: specs.down });
+    pick = pickRoute(s.model, { res: s.res, seconds: s.seconds, ratio: s.ratio || '16:9', ...counts, vidSeconds, promptLength: words.length, draft: s.draft, edit: s.tool === 'edit' }, { down: specs.down });
     if (!pick.route) return { ok: false, why: pick.why === 'busy' ? 'model_busy' : 'settings', field: pick.why };
   }
   const credits = toCredits(pick.usd);
@@ -175,7 +228,8 @@ export async function makeShot(cfg, { wallet, input, cost = null, now = Date.now
     words ? checkPrompt(cfg, s.prompt).catch((err) => ({ ok: null, err })) : { ok: true },
     upIds.length && !(s.tool === 'upscale') ? refLinks(cfg, rows, { now }) : { ok: true, refs: [] },
     extendFrame ? assetFrom(cfg, extendFrame, 'image', 'image/jpeg') : null,
-    s.tool === 'upscale' ? (s.upload ? refLinks(cfg, rows, { now }) : videoAsset(cfg, src)) : null,
+    s.tool === 'upscale' ? (s.upload ? refLinks(cfg, rows, { now }) : videoAsset(cfg, src))
+      : s.tool === 'edit' && !s.upload ? videoAsset(cfg, src) : null,
   ]);
   if (est !== null && toCredits(est) > credits) {
     console.warn(`[videos] the price list is out of date: ${pick.route} at ${s.res} for ${s.seconds} s costs $${est}, AGI Studio asks ${credits} credits (src/video-studio/catalog.js)`);
@@ -186,9 +240,14 @@ export async function makeShot(cfg, { wallet, input, cost = null, now = Date.now
   if (!links.ok) return links;
   if (extendFrame && !frameLink) return { ok: false, why: 'busy' };
   let images = links.refs.filter((x) => x.kind === 'image').map((x) => x.url);
-  const videos = links.refs.filter((x) => x.kind === 'video').map((x) => ({ url: x.url, duration: Math.max(1, Math.round(x.seconds || 0)) }));
+  let videos = links.refs.filter((x) => x.kind === 'video' && x.id !== s.upload).map((x) => ({ url: x.url, duration: Math.max(1, Math.round(x.seconds || 0)) }));
   const audios = links.refs.filter((x) => x.kind === 'audio').map((x) => ({ url: x.url, duration: Math.max(1, Math.round(x.seconds || 0)) }));
   if (frameLink) images = [frameLink, ...images];
+  if (s.tool === 'edit') {
+    const link = s.upload ? links.refs.find((x) => x.id === s.upload)?.url : sourceLink;
+    if (!link) return { ok: false, why: 'busy' };
+    videos = [{ url: link, duration: s.seconds }];
+  }
   let upVideos = null;
   if (s.tool === 'upscale') {
     const link = s.upload ? (sourceLink?.ok ? sourceLink.refs[0]?.url : null) : sourceLink;
@@ -197,19 +256,26 @@ export async function makeShot(cfg, { wallet, input, cost = null, now = Date.now
   }
   const body = taskBody({
     route: pick.route, prompt: words, seconds: s.seconds, ratio: s.ratio, res: s.res, images, videos: upVideos || videos, audios,
-    draft: s.draft, from: s.final ? src.task : null,
+    draft: s.draft, from: s.final ? src.task : null, edit: s.tool === 'edit',
   }, specs.names?.[pick.route]);
   // its credits, and its row
   const id = newOrderId();
   const settings = {
     images: s.images, videos: s.videos, audios: s.audios, upload: s.upload || null, vidSeconds, final: s.final === true,
-    ...(s.tool === 'extend' || s.final || s.tool === 'upscale' ? { fromSeconds: src?.seconds ?? null, fromRes: src?.res ?? null } : {}),
+    ...(s.tool === 'extend' || s.final || s.tool === 'upscale' || s.tool === 'edit' ? { fromSeconds: src?.seconds ?? (s.tool === 'edit' ? s.seconds : null), fromRes: src?.res ?? null } : {}),
   };
-  const st = await rpc(cfg, 'vid_start', {
-    p_id: id, p_wallet: code, p_tool: s.tool, p_model: s.model, p_route: pick.route, p_prompt: s.final ? (src.prompt || null) : (s.prompt || null),
-    p_settings: settings, p_seconds: s.seconds, p_res: s.res, p_ratio: s.ratio, p_draft: s.draft, p_from: s.from, p_cost: credits,
-    p_usd: Math.round(pick.usd * 1e6) / 1e6, p_request: body, p_active_cap: cfg.vidActiveCap, p_day_cap: cfg.vidDayCap,
-  }, 'videos');
+  let st;
+  try {
+    st = await rpc(cfg, 'vid_start', {
+      p_id: id, p_wallet: code, p_tool: s.tool, p_model: s.model, p_route: pick.route, p_prompt: s.final ? (src.prompt || null) : (s.prompt || null),
+      p_settings: settings, p_seconds: s.seconds, p_res: s.res, p_ratio: s.ratio, p_draft: s.draft, p_from: s.from, p_cost: credits,
+      p_usd: Math.round(pick.usd * 1e6) / 1e6, p_request: body, p_active_cap: cfg.vidActiveCap, p_day_cap: cfg.vidDayCap,
+    }, 'videos');
+  } catch (err) {
+    // videos.sql from before Edit (its tools' check has no 'edit'): nothing was spent; every other tool works
+    if (err?.code === '23514' && s.tool === 'edit') return { ok: false, why: 'edit_not_ready' };
+    throw err;
+  }
   if (st?.ok !== true) {
     const why = st?.why || 'busy';
     return { ok: false, why, ...(why === 'short' ? { have: (Number(st.paid) || 0) + (Number(st.free) || 0) + (Number(st.bonus) || 0), cost: credits } : {}) };
@@ -252,7 +318,7 @@ async function videoAsset(cfg, j) {
     if (parts.some((p) => !p)) return null;
     return (await fhAsset(cfg, { kind: 'video', bytes: Buffer.concat(parts), type: 'video/mp4', name: 'source.mp4' }, { timeoutMs: 20_000 })).url;
   } catch (err) {
-    console.warn(`[videos] a video for the upscaler: ${err.message}`);
+    console.warn(`[videos] a video for the upscaler or an edit: ${err.message}`);
     return null;
   }
 }
@@ -321,6 +387,20 @@ async function resend(cfg, j, { now = Date.now() } = {}) {
 
 // ---------- 2b: a made video, copied, framed and looked at (the clock) ----------
 // → { state: 'saving' (more next minute) | 'done' | 'failed', parts? }
+// Its row while it's kept. p_c2pa goes only with a video that has Content Credentials, and when the database still has
+// vid_saving from before them (videos.sql of the morning of 2026-11-30: no p_c2pa), it's kept all the same, untagged, only
+// unmarked until videos.sql is run again: so this code never stops videos being saved, whichever videos.sql was run last.
+let oldSaving = false;
+export async function savingRow(cfg, args, c2pa) {
+  if (c2pa) {
+    try { return await rpc(cfg, 'vid_saving', { ...args, p_c2pa: true }, 'videos'); } catch (err) {
+      if (err?.code !== 'PGRST202') throw err;
+      if (!oldSaving) { oldSaving = true; console.warn('[videos] vid_saving has no p_c2pa: run supabase/videos.sql again (Content Credentials kept, not marked)'); }
+    }
+  }
+  return rpc(cfg, 'vid_saving', args, 'videos');
+}
+
 export async function save(cfg, j, { deadline, files = null, frames = null } = {}) {
   const F = files || await import('./studio-files.js');
   const left = () => deadline - Date.now();
@@ -338,16 +418,24 @@ export async function save(cfg, j, { deadline, files = null, frames = null } = {
   let total = Number(j.bytes) || 0, saved = Number(j.saved) || 0, parts = Number(j.parts) || 0;
   const ps = Number(j.part_size) || VJ.PART;
   let tagged = j.tagged === true;
+  const c2pa = j.c2pa === true;
   if (!total) {
     let head;
     try { head = await fhRead(url, { start: 0, end: 15, max: 64 }); } catch { return { state: 'saving', later: true }; }
     const size = Number(head.total);
     if (!(size > 1000)) return { state: 'saving', later: true };
     if (size > VJ.MAX_BYTES) { await fail(cfg, j.id, 'too_big', `${size} bytes`, true); return { state: 'failed' }; }
-    tagged = head.bytes.toString('latin1', 4, 8) === 'ftyp';
+    const mp4 = head.bytes.toString('latin1', 4, 8) === 'ftyp';
+    // its maker's Content Credentials, if it has them: then it's kept exactly as made (our tag would break their signature)
+    let credentials = false;
+    if (mp4) {
+      try { credentials = await hasC2pa(async (start, end) => (await fhRead(url, { start, end, max: 64, timeoutMs: 6000 })).bytes, size); } catch { return { state: 'saving', later: true }; }
+    }
+    tagged = mp4 && !credentials;
     total = size;
     parts = Math.ceil(size / ps);
-    await rpc(cfg, 'vid_saving', { p_id: j.id, p_bytes: size + (tagged ? TAG.length : 0), p_parts: parts, p_part_size: ps, p_saved: 0, p_mime: 'video/mp4', p_tagged: tagged }, 'videos');
+    await savingRow(cfg, { p_id: j.id, p_bytes: size + (tagged ? TAG.length : 0), p_parts: parts, p_part_size: ps, p_saved: 0, p_mime: 'video/mp4', p_tagged: tagged }, credentials);
+    j = { ...j, c2pa: credentials };
   } else if (tagged) total -= TAG.length;
   // its parts, as many as there's time for
   while (saved < total && left() > VJ.PART_NEEDS_MS) {
@@ -366,7 +454,7 @@ export async function save(cfg, j, { deadline, files = null, frames = null } = {
       return { state: 'saving', later: true };
     }
     saved = end + 1;
-    await rpc(cfg, 'vid_saving', { p_id: j.id, p_bytes: total + (tagged ? TAG.length : 0), p_parts: parts, p_part_size: ps, p_saved: saved, p_mime: 'video/mp4', p_tagged: tagged }, 'videos');
+    await savingRow(cfg, { p_id: j.id, p_bytes: total + (tagged ? TAG.length : 0), p_parts: parts, p_part_size: ps, p_saved: saved, p_mime: 'video/mp4', p_tagged: tagged }, j.c2pa === true || c2pa);
   }
   if (saved < total || left() < VJ.END_NEEDS_MS) return { state: 'saving', parts: Math.floor(saved / ps) };
   // its poster (the service's), its first and last frames (ffmpeg), and the AI's look at them
@@ -487,7 +575,7 @@ export function jobView(j) {
     error: j.status === 'failed' ? j.error || 'failed' : null,
     created: Date.parse(j.created_at) || null, sent: Date.parse(j.sent_at) || null, done: Date.parse(j.done_at) || null,
     bytes: done ? Number(j.bytes) || null : null, parts: done ? Number(j.parts) || null : null, partSize: done ? Number(j.part_size) || null : null,
-    poster: done && j.poster === true, frame: done && j.frame === true, hevc: j.res === '4k',
+    poster: done && j.poster === true, frame: done && j.frame === true, hevc: j.res === '4k', c2pa: done && j.c2pa === true,
     refs: { images: Array.isArray(s.images) ? s.images : [], videos: Array.isArray(s.videos) ? s.videos : [], audios: Array.isArray(s.audios) ? s.audios : [] },
     upload: typeof s.upload === 'string' ? s.upload : null, vidSeconds: Number(s.vidSeconds) || 0, final: s.final === true,
   };

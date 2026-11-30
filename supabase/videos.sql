@@ -26,7 +26,7 @@
 create table if not exists public.agi1_vid_jobs (
   id          text        primary key check (id ~ '^[A-Za-z0-9_-]{22}$'),
   wallet_code text        not null check (char_length(wallet_code) between 16 and 64),
-  tool        text        not null check (tool in ('text', 'image', 'frames', 'refs', 'motion', 'audio', 'extend', 'upscale')),
+  tool        text        not null check (tool in ('text', 'image', 'frames', 'refs', 'motion', 'audio', 'edit', 'extend', 'upscale')),
   model       text        not null check (model ~ '^[a-z0-9-]{2,24}$'),          -- the model picked (or 'upscale')
   route       text        not null check (route ~ '^[a-z0-9-]{2,24}$'),          -- the route it went through (ours, not the service's)
   prompt      text        check (char_length(prompt) <= 15000),
@@ -51,6 +51,7 @@ create table if not exists public.agi1_vid_jobs (
   part_size   integer     check (part_size between 1000000 and 50000000),
   mime        text        check (char_length(mime) <= 40),
   tagged      boolean     not null default false,                                -- our hidden "AI-generated" tag at its end
+  c2pa        boolean     not null default false,                                -- it carries its maker's C2PA Content Credentials (kept as they are)
   poster      boolean     not null default false,
   frame       boolean     not null default false,                                -- its last frame (for Extend)
   checked     boolean     not null default false,                                -- the AI check passed it
@@ -64,6 +65,7 @@ create table if not exists public.agi1_vid_jobs (
 );
 alter table public.agi1_vid_jobs add column if not exists request jsonb;
 alter table public.agi1_vid_jobs add column if not exists tagged boolean not null default false;
+alter table public.agi1_vid_jobs add column if not exists c2pa boolean not null default false;
 create index if not exists agi1_vid_jobs_due on public.agi1_vid_jobs (checked_at nulls first) where status in ('queued', 'making', 'saving');
 create index if not exists agi1_vid_jobs_mine on public.agi1_vid_jobs (wallet_code, created_at desc);
 create index if not exists agi1_vid_jobs_day on public.agi1_vid_jobs (created_at);
@@ -81,6 +83,12 @@ create table if not exists public.agi1_vid_uploads (
   updated_at  timestamptz not null default now()
 );
 create index if not exists agi1_vid_uploads_wallet on public.agi1_vid_uploads (wallet_code, created_at);
+
+-- (2026-11-30) Edit, a tool added after this file was first written: a table made before it learns its name too (this
+-- replaces only the list of tools a video may have been made with; nothing saved changes)
+alter table public.agi1_vid_jobs drop constraint if exists agi1_vid_jobs_tool_check;
+alter table public.agi1_vid_jobs add constraint agi1_vid_jobs_tool_check
+  check (tool in ('text', 'image', 'frames', 'refs', 'motion', 'audio', 'edit', 'extend', 'upscale'));
 
 alter table public.agi1_vid_jobs enable row level security;
 alter table public.agi1_vid_uploads enable row level security;
@@ -188,16 +196,18 @@ end;
 $$;
 
 -- Its file being copied: its size, its parts and how much is in
+-- (2026-11-30: p_c2pa, whether it carries its maker's C2PA Content Credentials; those videos are kept byte for byte, untagged)
 drop function if exists public.vid_saving(text, bigint, integer, integer, bigint, text);
+drop function if exists public.vid_saving(text, bigint, integer, integer, bigint, text, boolean);
 create or replace function public.vid_saving(p_id text, p_bytes bigint, p_parts integer, p_part_size integer, p_saved bigint, p_mime text,
-  p_tagged boolean)
+  p_tagged boolean, p_c2pa boolean default false)
 returns boolean
 language plpgsql
 set search_path = public
 as $$
 begin
   update agi1_vid_jobs set status = 'saving', bytes = p_bytes, parts = p_parts, part_size = p_part_size, saved = p_saved,
-    mime = left(p_mime, 40), tagged = coalesce(p_tagged, false), checked_at = now(), updated_at = now()
+    mime = left(p_mime, 40), tagged = coalesce(p_tagged, false), c2pa = coalesce(p_c2pa, false), checked_at = now(), updated_at = now()
   where id = p_id and status in ('making', 'saving');
   return found;
 end;
@@ -257,7 +267,7 @@ set search_path = public
 as $$
   select coalesce(json_agg(row_to_json(j) order by j.created_at desc), '[]'::json) from (
     select id, tool, model, route, prompt, settings, seconds, res, ratio, draft, from_job, cost, status, progress, error, bytes,
-      parts, part_size, mime, poster, frame, created_at, sent_at, done_at
+      parts, part_size, mime, poster, frame, c2pa, created_at, sent_at, done_at
     from agi1_vid_jobs where wallet_code = p_wallet and status not in ('deleted') and (p_before is null or created_at < p_before)
     order by created_at desc limit greatest(1, least(p_limit, 100))
   ) j;
@@ -272,7 +282,7 @@ set search_path = public
 as $$
   select coalesce(json_agg(row_to_json(j)), '[]'::json) from (
     select id, tool, model, route, prompt, settings, seconds, res, ratio, draft, from_job, cost, status, progress, error, bytes,
-      parts, part_size, mime, poster, frame, created_at, sent_at, done_at, task is not null as sent, checked_at, lease_until
+      parts, part_size, mime, poster, frame, c2pa, created_at, sent_at, done_at, task is not null as sent, checked_at, lease_until
     from agi1_vid_jobs where wallet_code = p_wallet and id = any (p_ids[1:40])
   ) j;
 $$;
@@ -378,7 +388,7 @@ begin
   foreach f in array array[
     'vid_start(text, text, text, text, text, text, jsonb, integer, text, text, boolean, text, integer, numeric, jsonb, integer, integer)',
     'vid_get(text)', 'vid_sent(text, text)', 'vid_step(text, text, integer)', 'vid_lease(text, integer)',
-    'vid_saving(text, bigint, integer, integer, bigint, text, boolean)', 'vid_done(text, boolean, boolean, boolean)',
+    'vid_saving(text, bigint, integer, integer, bigint, text, boolean, boolean)', 'vid_done(text, boolean, boolean, boolean)',
     'vid_fail(text, text, text, boolean)', 'vid_due(integer)', 'vid_mine(text, integer, timestamptz)', 'vid_some(text, text[])',
     'vid_delete(text, text)', 'vid_upload_open(text, text, text, text, integer, numeric, integer)', 'vid_upload_get(text)',
     'vid_upload_set(text, text, text, numeric)', 'vid_tidy(integer)'
@@ -392,11 +402,15 @@ $do$;
 -- Tell Supabase's web API to notice the new functions right away.
 notify pgrst, 'reload schema';
 
--- Check: videos_ready = 1 (its 16 functions, each exactly once, both tables, and the credits it spends from)
+-- Check: videos_ready = 1 (its 16 functions, each exactly once, both tables, Edit among the tools, and the credits it spends
+-- from)
 select (case when (select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname in ('vid_start', 'vid_get',
     'vid_sent', 'vid_step', 'vid_lease', 'vid_saving', 'vid_done', 'vid_fail', 'vid_due', 'vid_mine', 'vid_some', 'vid_delete',
     'vid_upload_open', 'vid_upload_get', 'vid_upload_set', 'vid_tidy')) = 16
   and to_regclass('public.agi1_vid_jobs') is not null and to_regclass('public.agi1_vid_uploads') is not null
+  and exists (select 1 from pg_constraint where conname = 'agi1_vid_jobs_tool_check' and pg_get_constraintdef(oid) like '%''edit''%')
+  and exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'agi1_vid_jobs' and column_name = 'c2pa')
+  and (select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname = 'vid_saving') = 1
   and exists (select 1 from pg_proc where pronamespace = 'public'::regnamespace and proname = 'inf_spend')
   and exists (select 1 from pg_proc where pronamespace = 'public'::regnamespace and proname = 'inf_refund')
   then 1 else 0 end) as videos_ready;

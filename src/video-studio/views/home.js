@@ -3,7 +3,7 @@
 // ($0.09 each: the owner's headline). Then: a prompt to start with, the rate card, every model, the tools, examples, how it
 // works, questions.
 import { h, add, icon, linkBtn, btn, reduceMotion } from '../ui.js';
-import { MODELS, MODEL_ORDER, ROUTES, RES, TOOLS, TOOL_ORDER, HEADLINE, pickRoute, fromRate, usdText } from '../catalog.js';
+import { MODELS, MODEL_GROUPS, modelsIn, ROUTES, RES, TOOLS, TOOL_ORDER, HEADLINE, pickRoute, fromRate, usdText } from '../catalog.js';
 import { HERO, REEL } from '../showcase.js';
 
 const RATE = HEADLINE.usd;
@@ -70,13 +70,13 @@ export async function render(ctx, route, root) {
   go.addEventListener('click', goCreate);
   ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) goCreate(); });
   const start = h('section', { class: 'vs-start' }, h('div', { class: 'vs-wrap' },
-    h('p', { class: 'vs-lead', text: 'Make video from words, pictures, clips and sound with Seedance 2.5 and six more models. Every second is sold at what it costs us, rounded up to the next cent. No subscription.' }),
+    h('p', { class: 'vs-lead', text: `Make video from words, pictures, clips and sound with Seedance 2.5 and six more models. Seedance 2.5 starts at ${usdText(ROUTES.sd25.rate['480p'])} a second: a pay-as-you-go rate, the same for everyone. No subscription required.` }),
     h('div', {},
       h('div', { class: 'vs-prompt-bar' }, ta, go),
       h('div', { class: 'vs-start-meta' },
-        h('span', {}, icon('check', { size: 16 }), 'Pay only for what you make'),
+        h('span', {}, icon('check', { size: 16 }), 'Pay as you go, one rate for everyone'),
         h('span', {}, icon('check', { size: 16 }), 'Credits back if a video fails'),
-        h('span', {}, icon('check', { size: 16 }), 'Up to 30 seconds a shot')))));
+        h('span', {}, icon('check', { size: 16 }), 'C2PA Content Credentials on every Seedance 2.5 clip')))));
 
   // the rate card: Seedance 2.5's four sizes, for a length you pick
   const lengths = h('input', { type: 'range', min: '4', max: '30', step: '1', value: '10', attrs: { 'aria-label': 'Length in seconds', id: 'vs-try-len' } });
@@ -100,29 +100,32 @@ export async function render(ctx, route, root) {
   };
   lengths.addEventListener('input', showTotals);
   showTotals();
-  const models = h('div', { class: 'vs-models' }, MODEL_ORDER.map((id) => {
-    const m = MODELS[id];
-    const allClip = m.routes.every((r) => ROUTES[r].per === 'clip');
-    const price = allClip
-      ? h('span', { class: 'vs-model-from' }, `${usdText(Math.min(...m.routes.flatMap((r) => Object.values(ROUTES[r].rate))), 2)} a clip`)
-      : h('span', { class: 'vs-model-from' }, h('small', { text: 'from' }), `${usdText(Math.min(...['480p', '720p', '768p', '1080p', '2k', '4k'].map((r) => fromRate(id, r, 10)).filter((x) => x !== null)))}/s`);
-    return h('a', { class: 'vs-model-row', href: `${ctx.href('/create')}?model=${id}`, dataset: { vsLink: '' } },
-      h('span', { class: 'vs-model-name', text: m.name }), h('span', { class: 'vs-model-line', text: m.line }), price);
-  }));
+  // every model, in its group: Seedance 2.5 at our price, then the two on Seedance's official API, then the rest
+  const models = h('div', { class: 'vs-models' }, MODEL_GROUPS.map((g) => h('div', { class: 'vs-model-group', dataset: { group: g.id } },
+    h('p', { class: 'vs-model-group-head' }, h('span', { class: 'vs-model-group-name', text: g.name }), h('span', { text: g.line })),
+    modelsIn(g.id).map((id) => {
+      const m = MODELS[id];
+      const allClip = m.routes.every((r) => ROUTES[r].per === 'clip');
+      const price = allClip
+        ? h('span', { class: 'vs-model-from' }, `${usdText(Math.min(...m.routes.flatMap((r) => Object.values(ROUTES[r].rate))), 2)} a clip`)
+        : h('span', { class: 'vs-model-from' }, h('small', { text: m.routes.every((r) => ROUTES[r].per === 'token') ? 'from ≈' : 'from' }), `${usdText(Math.min(...['480p', '720p', '768p', '1080p', '2k', '4k'].map((r) => fromRate(id, r, 10)).filter((x) => x !== null)))}/s`);
+      return h('a', { class: 'vs-model-row', href: `${ctx.href('/create')}?model=${id}`, dataset: { vsLink: '' } },
+        h('span', { class: 'vs-model-name' }, m.name, m.group === 'official' ? h('span', { class: 'vs-badge', text: 'Official' }) : null), h('span', { class: 'vs-model-line', text: m.line }), price);
+    }))));
   const rates = h('section', { class: 'vs-section', attrs: { 'aria-labelledby': 'vs-rates' } }, h('div', { class: 'vs-wrap' },
     h('div', { class: 'vs-section-head' },
       h('h2', { class: 'vs-h2', attrs: { id: 'vs-rates' }, text: 'The rate card' }),
-      h('p', { class: 'vs-lead', text: 'What Seedance 2.5 costs a second at each size. The lowest price for it in 4K that we have found. Slide to see a whole shot.' })),
+      h('p', { class: 'vs-lead', text: "What Seedance 2.5 costs a second at each size: our pay-as-you-go rate, the same for everyone. The lowest price for it in 4K that we have found. Every clip comes with C2PA Content Credentials, so you can verify its Seedance origin." })),
     h('div', { class: 'vs-rate' }, cells.map((c) => c.cell)),
     h('div', { class: 'vs-try' }, h('label', { attrs: { for: 'vs-try-len' }, text: 'A shot of' }), lengths, lenOut),
     models,
-    h('p', { class: 'vs-fine', text: '1 credit is 1 cent. A token-priced model (Seedance 2.5 Pro and Flash) is shown by its price a second. See every size on the prices page.' })));
+    h('p', { class: 'vs-fine', text: "1 credit is 1 cent. The two Seedance official models are billed per token at the official price, shown here by about what a second costs. See every size on the prices page." })));
 
   // the tools
   const tools = h('section', { class: 'vs-section', attrs: { 'aria-labelledby': 'vs-tools' } }, h('div', { class: 'vs-wrap' },
     h('div', { class: 'vs-section-head' },
       h('h2', { class: 'vs-h2', attrs: { id: 'vs-tools' }, text: 'Every way to start a shot' }),
-      h('p', { class: 'vs-lead', text: 'From a sentence, a picture, two pictures, a clip whose moves you like, or a song. Then extend it or take it to 4K.' })),
+      h('p', { class: 'vs-lead', text: 'From a sentence, a picture, two pictures, a clip whose moves you like, a song, or all of them at once. Then edit it, extend it or take it to 4K.' })),
     h('div', { class: 'vs-tools' }, TOOL_ORDER.map((id) => h('a', { class: 'vs-tool-tile', href: `${ctx.href('/create')}?tool=${id}`, dataset: { vsLink: '' } },
       icon(TOOLS[id].icon, { size: 24 }), h('span', { class: 'vs-h3', text: TOOLS[id].name }), h('p', { text: TOOLS[id].line }))))));
 
@@ -158,12 +161,14 @@ export async function render(ctx, route, root) {
   const faq = h('section', { class: 'vs-section', attrs: { 'aria-labelledby': 'vs-faq' } }, h('div', { class: 'vs-wrap' },
     h('div', { class: 'vs-section-head' }, h('h2', { class: 'vs-h2', attrs: { id: 'vs-faq' }, text: 'Questions' })),
     h('div', { class: 'vs-faq' }, [
-      ['Why is it this cheap?', 'Every model is sold at what it costs AGI Studio, rounded up to the next cent. No subscription and no markup. For Seedance 2.5 and MiniMax H3, AGI Studio also picks the cheapest way to make your exact shot.'],
+      ['Why is it this cheap?', 'Every model is sold at what it costs AGI Studio, rounded up to the next cent: pay as you go, at the same rate for everyone. No subscription required, and no markup. For Seedance 2.5 and MiniMax H3, AGI Studio also picks the cheapest way to make your exact shot.'],
+      ["What's the difference between Seedance 2.5 and Seedance official?", `${MODELS.seedance.name} is AGI Studio's lowest price for Seedance 2.5, billed by the second. ${MODELS['seedance-pro'].name} and ${MODELS['seedance-flash'].name} run on Seedance's official API, billed per token at the official price: they cost more, and they make drafts and edit clips.`],
       ['Will 4K play in my browser?', '4K comes as H.265 (HEVC). It plays in Safari on iPhone and Mac, and in Chrome or Edge on most recent computers. If yours can’t play it, download it, or pick 1080p.'],
-      ['What can I upload?', 'Pictures (JPEG, PNG, WebP), clips (MP4, MOV, WebM, 2 to 30 seconds) and sounds (MP3, WAV, M4A, OGG, 2 to 30 seconds). An AI safety check looks at each file first. A real person only with their OK, never a famous person, never anyone under 18.'],
+      ['What can I upload?', 'Pictures (JPEG, PNG, WebP), clips (MP4, MOV, WebM, 2 to 30 seconds) and sounds (MP3, WAV, M4A, OGG, 2 to 30 seconds), as files or by their public https link. An AI safety check looks at each one first. A real person only with their OK, never a famous person, never anyone under 18.'],
       ['How long are my videos kept?', `${keep} days from when they finish. Download the ones you want to keep.`],
       ['What if a video fails?', 'Its credits come back to you by themselves, including when the safety check refuses it.'],
-      ['Who owns what I make?', 'You download it and post it where you like. Every file carries a hidden “AI-generated” tag; label it as AI-made wherever you post it.'],
+      ['How can people tell it was made with Seedance?', 'Every Seedance 2.5 clip comes with C2PA Content Credentials, signed by its maker, so anyone can verify its Seedance origin: drop the file on contentcredentials.org/verify. AGI Studio keeps those clips byte for byte, so the credentials stay valid. Clips without them get AGI Studio’s own hidden “AI-generated” tag.'],
+      ['Who owns what I make?', 'You download it and post it where you like. Label it as AI-made wherever you post it.'],
     ].map(([q, a]) => h('details', {}, h('summary', { text: q }), h('p', { text: a })))),
     h('div', { class: 'vs-actions' }, linkBtn('See every price', ctx.href('/pricing'), { data: { vsLink: '' } }), linkBtn('Rules and help', ctx.href('/help'), { kind: 'quiet', data: { vsLink: '' } }))));
 

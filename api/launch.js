@@ -33,7 +33,7 @@
 // one from her bot, its picture the influencer's own look from our bucket ("studio:<influencer>/<job>-<n>"), no Telegram;
 // since 2026-10-11 its profile picture or one of its photos, framed as a square ("…-<n>@<x>,<y>,<s>": cut when it's read).
 // (2026-11-29) And AGI Studio as a video studio (the owner: "it will just pure video generation"): GET ?vid-info, ?vid-video=,
-// ?vid-poster=, ?vid-frame=, ?vid-dl=, POST actions "vid-…" (a shot's words may be long: up to VID_MAX_BODY) and its uploads
+// ?vid-poster=, ?vid-frame=, ?vid-dl=, ?vid-up-view= (a link's file, for its own page), POST actions "vid-…" (a shot's words may be long: up to VID_MAX_BODY) and its uploads
 // (POST ?vid-up=…, the file's bytes as the body), handled by server/vid-api.js (loaded only for them). AGI Studio's
 // influencers' own addresses above still answer (their data is kept: the owner's "Replace them, keep the data").
 import { getConfig } from '../server/config.js';
@@ -50,7 +50,7 @@ import { launchBurst, launchPictureBurst } from '../server/burst.js';
 
 const MAX_BODY = 4000;
 const VID_MAX_BODY = 40_000;               // (2026-11-29) a video's words: up to 15,000 characters
-const VID_GETS = ['vid-info', 'vid-video', 'vid-poster', 'vid-frame', 'vid-dl'];
+const VID_GETS = ['vid-info', 'vid-video', 'vid-poster', 'vid-frame', 'vid-dl', 'vid-up-view'];
 const isVidAction = (a) => typeof a === 'string' && /^vid-[a-z-]{2,12}$/.test(a);
 const STUDIO_GETS = ['studio', 'studio-file', 'studio-list', 'studio-info', 'studio-videos', 'studio-video', 'studio-video-dl'];
 const STUDIO_POSTS = ['studio-quote', 'studio-choose', 'studio-check', 'studio-redo', 'studio-mine', 'studio-video-mine', 'studio-video-quote',

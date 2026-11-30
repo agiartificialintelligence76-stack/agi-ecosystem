@@ -12,14 +12,15 @@
 // shot needs it and its link is older than ASSET_MS.
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { rpc } from './limits.js';
-import { loadSharp, putFile, getFile, deleteFiles, listFiles } from './studio-files.js';
+import { loadSharp, putFile, getFile, getRange, byteRange, deleteFiles, listFiles } from './studio-files.js';
 import { checkImage, checkClip, checkAudio } from './vid-ai.js';
 import { mp4Info } from './mp4.js';
 import { fhAsset } from './fh.js';
+import { fetchLink } from './vid-links.js';
 import { UPLOADS } from '../src/video-studio/catalog.js';
 
 export const VUP = {
-  PER_DAY: 80,                     // uploads one wallet may start a day
+  PER_DAY: 150,                    // uploads (and links) one wallet may start a day (2026-11-30: 80 → 150, References takes 50 a shot)
   TICKET_MS: 30 * 60_000,
   PART: 3_500_000,
   IMAGE_MAX: 4_000_000,            // a picture as the page sends it (JPEG, 2048 px at most)
@@ -28,6 +29,7 @@ export const VUP = {
   FRAME_BYTES: 300_000,
   FRAME_PX: 512,
   ASSET_MS: 10 * 3600_000,         // the video service's links last 12 hours: one older than 10 is sent again
+  VIEW_MAX: 4_000_000,             // a link's file shown back to its page: at most this much an answer (Vercel: 4.5 MB)
 };
 export const UPLOAD_ID = /^[A-Za-z0-9_-]{22}$/;
 const MAX_PIXELS = 50_000_000;
@@ -159,9 +161,10 @@ export async function receive(cfg, t, { part = null, frame = null, body }) {
 }
 
 // ---------- 3: a clip or a sound, put together and looked at ----------
+// (a link's: already kept whole, its length from its own bytes or as the page measured it: seconds)
 // → { ok: true, id, kind, seconds } or { ok: false, why } · throws (why 'ai') when the AI can't say (nothing decided: the
 // page asks again)
-export async function finish(cfg, t) {
+export async function finish(cfg, t, { seconds: measured = null } = {}) {
   const up = await rpc(cfg, 'vid_upload_get', { p_id: t.u }, 'videos');
   if (!up || up.wallet_code !== t.w || up.kind !== t.k || t.k === 'image') return { ok: false, why: 'gone' };
   if (up.status !== 'open') return up.status === 'ok' ? { ok: true, id: t.u, kind: t.k, seconds: Number(up.seconds) || null } : { ok: false, why: 'done' };
@@ -170,13 +173,20 @@ export async function finish(cfg, t) {
     await removeUpload(cfg, t.u, null).catch((err) => console.warn(`[videos] a refused upload's files: ${err.message}`));
     return { ok: false, why };
   };
-  const parts = await Promise.all(Array.from({ length: t.p }, (_, i) => getFile(cfg, `vup/${t.u}/${i}.part`, { max: VUP.PART + 1000, timeoutMs: 9000 })));
-  if (parts.some((p) => !p)) return { ok: false, why: 'parts' };
-  const file = Buffer.concat(parts);
+  const link = t.l === 1;
+  let file;
+  if (link) {
+    file = await getFile(cfg, filePath(t.u, t.x), { max: t.b + 1000, timeoutMs: 12_000 });
+    if (!file) return { ok: false, why: 'parts' };
+  } else {
+    const parts = await Promise.all(Array.from({ length: t.p }, (_, i) => getFile(cfg, `vup/${t.u}/${i}.part`, { max: VUP.PART + 1000, timeoutMs: 9000 })));
+    if (parts.some((p) => !p)) return { ok: false, why: 'parts' };
+    file = Buffer.concat(parts);
+  }
   if (file.length !== t.b) return refuse('parts');
   const ext = sniff(file);
-  if (!ext || KIND_OF[ext] !== t.k) return refuse(t.k === 'video' ? 'video' : 'audio');
-  let seconds = Number(t.s) || null;
+  if (!ext || KIND_OF[ext] !== t.k || (link && ext !== t.x)) return refuse(t.k === 'video' ? 'video' : 'audio');
+  let seconds = Number(t.s) || (link && Number.isFinite(Number(measured)) && Number(measured) > 0 ? Number(measured) : null);
   if (ext === 'mp4' || ext === 'mov') {
     const info = mp4Info(file);
     if (info?.seconds) seconds = info.seconds;
@@ -193,12 +203,89 @@ export async function finish(cfg, t) {
     verdict = await checkAudio(cfg, file, typeOf(ext));
   }
   if (!verdict.ok) return refuse(verdict.why);
-  await putFile(cfg, filePath(t.u, ext), file, ext === 'mp4' ? 'video/mp4' : 'application/octet-stream', { timeoutMs: 14_000 });
+  if (!link) await putFile(cfg, filePath(t.u, ext), file, ext === 'mp4' ? 'video/mp4' : 'application/octet-stream', { timeoutMs: 14_000 });
   const clean = Math.round(Math.min(Math.max(seconds, u.minSeconds), u.maxSeconds) * 100) / 100;
   await rpc(cfg, 'vid_upload_set', { p_id: t.u, p_status: 'ok', p_why: null, p_seconds: clean }, 'videos');
   await deleteFiles(cfg, [...Array.from({ length: t.p }, (_, i) => `vup/${t.u}/${i}.part`), ...Array.from({ length: VUP.FRAMES }, (_, i) => `vup/${t.u}/f${i}.jpg`)])
     .catch((err) => console.warn(`[videos] an upload's parts: ${err.message}`));
   return { ok: true, id: t.u, kind: t.k, seconds: Math.round(clean * 10) / 10 };
+}
+
+// ---------- a link instead of a file (2026-11-30) ----------
+// Downloaded here (server/vid-links.js: public https addresses only), then an upload like any other: a picture made plain
+// and looked at at once; a clip or a sound kept as it is (still "open": nothing can use it yet) and its ticket given to the
+// page, which measures it and takes a clip's three frames from our own address (?vid-up-view), then "done" (finish) looks at
+// it. The ticket also shows a picture's preview. → { ok: true, id, kind, ticket, seconds?, people?, real? } or { ok: false,
+// why: 'kind' | 'consent' | 'link' | 'link_down' | 'link_kind' | 'size' | 'length' | 'picture' | 'too_many' | 'banned' |
+// 'busy' | 'refused' (reason) } · throws (why 'ai') when the AI can't say (nothing kept)
+let linkFetcher = fetchLink;
+export const _setLinkFetcher = (fn) => { linkFetcher = fn || fetchLink; };            // tests and the local harness only
+export async function fromLink(cfg, { code, kind, url, consent, id, fetcher = linkFetcher }) {
+  const u = UPLOADS[kind];
+  if (!u) return { ok: false, why: 'kind' };
+  if (consent !== true) return { ok: false, why: 'consent' };
+  const got = await fetcher(url, { maxBytes: u.maxBytes });
+  if (!got?.ok) return { ok: false, why: ['link', 'link_down', 'size'].includes(got?.why) ? got.why : 'link_down' };
+  const bytes = got.bytes;
+  const open = async (ext, size, seconds) => {
+    const r = await rpc(cfg, 'vid_upload_open', { p_id: id, p_wallet: code, p_kind: kind, p_ext: ext, p_bytes: size, p_seconds: seconds, p_per_day: VUP.PER_DAY }, 'videos');
+    return r?.ok === true ? null : { ok: false, why: ['too_many', 'banned'].includes(r?.why) ? r.why : 'busy' };
+  };
+  const ticketFor = (ext, size, seconds) => makeTicket(cfg.passSecret, { u: id, w: code, k: kind, x: ext, b: size, p: 0, s: seconds, l: 1 });
+  if (kind === 'image') {
+    const jpeg = await plainJpeg(bytes);
+    if (!jpeg) return { ok: false, why: 'link_kind' };
+    if (jpeg.length < 1000) return { ok: false, why: 'picture' };
+    const no = await open('jpg', jpeg.length, null);
+    if (no) return no;
+    let verdict;
+    try { verdict = await checkImage(cfg, jpeg); } catch (err) {
+      await rpc(cfg, 'vid_upload_set', { p_id: id, p_status: 'refused', p_why: 'ai', p_seconds: null }, 'videos').catch(() => {});
+      throw Object.assign(err, { why: 'ai' });
+    }
+    if (!verdict.ok) {
+      await rpc(cfg, 'vid_upload_set', { p_id: id, p_status: 'refused', p_why: verdict.why, p_seconds: null }, 'videos');
+      return { ok: false, why: 'refused', reason: verdict.why };
+    }
+    await putFile(cfg, filePath(id, 'jpg'), jpeg, 'image/jpeg', { timeoutMs: 9000 });
+    await rpc(cfg, 'vid_upload_set', { p_id: id, p_status: 'ok', p_why: null, p_seconds: null }, 'videos');
+    return { ok: true, id, kind, ticket: ticketFor('jpg', jpeg.length, null), people: verdict.people, real: verdict.real };
+  }
+  const ext = sniff(bytes);
+  if (!ext || KIND_OF[ext] !== kind) return { ok: false, why: 'link_kind' };
+  let seconds = null;
+  if (ext === 'mp4' || ext === 'mov' || ext === 'm4a') seconds = mp4Info(bytes)?.seconds || null;
+  if (seconds !== null) {
+    if (!(seconds >= u.minSeconds - 0.25 && seconds <= u.maxSeconds + 0.5)) return { ok: false, why: 'length' };
+    seconds = Math.round(Math.min(Math.max(seconds, u.minSeconds), u.maxSeconds) * 100) / 100;
+  }
+  const no = await open(ext, bytes.length, seconds);
+  if (no) return no;
+  await putFile(cfg, filePath(id, ext), bytes, typeOf(ext), { timeoutMs: 14_000 });
+  return { ok: true, id, kind, ticket: ticketFor(ext, bytes.length, seconds), seconds };
+}
+
+// A link's file shown back to its own page (only with its ticket, only while it's open or passed): its length and a clip's
+// frames are read from it there, a picture shown. In parts, as the page's player asks (HTTP ranges). → a Response's parts:
+// { status, headers, body }
+export async function viewUpload(cfg, t, rangeHeader) {
+  if (t.l !== 1) return { status: 404, body: null };
+  const up = await rpc(cfg, 'vid_upload_get', { p_id: t.u }, 'videos');
+  if (!up || up.wallet_code !== t.w || up.kind !== t.k || up.ext !== t.x || !['open', 'ok'].includes(up.status)) return { status: 404, body: null };
+  const total = Number(t.b);
+  const type = t.k === 'image' ? 'image/jpeg' : typeOf(t.x);
+  const head = { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' };
+  const r = byteRange(rangeHeader || null, total);
+  if (r === 'bad') return { status: 416, headers: { 'Content-Range': `bytes */${total}`, 'Cache-Control': 'no-store' }, body: null };
+  if (!r && total <= VUP.VIEW_MAX) {
+    const bytes = await getFile(cfg, filePath(t.u, t.x), { max: total + 1000, timeoutMs: 9000 });
+    return bytes ? { status: 200, headers: { ...head, 'Content-Length': String(bytes.length) }, body: bytes } : { status: 404, body: null };
+  }
+  const start = r ? r.start : 0;
+  const end = Math.min(r ? r.end : total - 1, start + VUP.VIEW_MAX - 1, total - 1);
+  const bytes = await getRange(cfg, filePath(t.u, t.x), { start, end });
+  if (!bytes) return { status: 404, body: null };
+  return { status: 206, headers: { ...head, 'Content-Range': `bytes ${start}-${start + bytes.length - 1}/${total}`, 'Content-Length': String(bytes.length) }, body: bytes };
 }
 
 // An upload's files deleted

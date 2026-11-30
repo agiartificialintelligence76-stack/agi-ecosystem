@@ -1,7 +1,7 @@
 // AGI Studio, the video studio (2026-11-29): Help. Answers about making videos and paying for them, the rules, and a way to
 // reach a person: support tickets (the studio's own, kept with the wallet; a person on the team answers at /studio/mod).
 import { h, add, put, btn, linkBtn, busy, dialog, say, toast } from '../ui.js';
-import { UPLOADS, MODELS } from '../catalog.js';
+import { UPLOADS, MODELS, MAX_REFS, EDIT, ROUTES, usdText } from '../catalog.js';
 import { errorText, TICKET_TOPICS, TICKET_STATUS, ago } from '../words.js';
 
 const BODY_MAX = 1000;
@@ -13,13 +13,22 @@ export async function render(ctx, route, root) {
   const qa = (list) => h('div', { class: 'vs-faq' }, list.map(([q, a]) => h('details', {}, h('summary', { text: q }), ...[].concat(a).map((p) => h('p', { text: p })))));
   const making = qa([
     ['Which model should I pick?', [
-      `${MODELS.seedance.name} for the best motion and real-looking people, up to 4K. ${MODELS['seedance-pro'].name} when you want to see a cheap 480p draft first. ${MODELS.minimax.name} for the cheapest seconds and for start and end frames. ${MODELS.magi.name} for Full HD at a low price, ${MODELS.wan.name} for very long, detailed prompts.`,
+      `${MODELS.seedance.name} for the best motion and real-looking people, up to 4K, at AGI Studio's lowest price. ${MODELS['seedance-pro'].name} when you want to see a cheap 480p draft first, or to edit a clip. ${MODELS.minimax.name} for the cheapest seconds and for start and end frames. ${MODELS.magi.name} for Full HD at a low price, ${MODELS.wan.name} for very long, detailed prompts.`,
       'Every model shows its price a second at each size, and the Generate button shows the exact price of your shot before you press it.']],
+    ['What’s the difference between Seedance 2.5 and Seedance official?', [
+      `${MODELS.seedance.name} is AGI Studio's lowest price for Seedance 2.5: from ${usdText(ROUTES.sd25.rate['480p'])} a second, up to 4K for ${usdText(ROUTES.sd25.rate['4k'])} a second, billed by the second.`,
+      `${MODELS['seedance-pro'].name} and ${MODELS['seedance-flash'].name} run on Seedance's official API and are billed per token at the official price. They cost more, and they make drafts (${MODELS['seedance-pro'].name}) and edit clips (both).`]],
     ['How do I write a good prompt?', [
       'Say who or what is in the shot, where it is, what happens, how the camera moves, the light and the mood. One shot at a time works better than a whole story.',
       'The Shot builder under the prompt adds camera, light, lens and look phrases for you.']],
     ['What do @image1, @video1 and @audio1 mean?', [
-      'They point at what you attached, in order: @image1 is your first picture, @video2 your second clip. In Ingredients, tap a picture’s tag to put it in your prompt, like “@image1 wears the jacket from @image2”.']],
+      'They point at what you attached, in order: @image1 is your first picture, @video2 your second clip, @audio1 your first sound. Tap an attachment’s tag to put it in your prompt, like “@image1 wears the jacket from @image2, dancing to @audio1”.']],
+    ['How do References work?', [
+      `References takes pictures, clips and sounds together, as many as the model does: ${MODELS.seedance.name} takes up to ${MAX_REFS.img} pictures, ${MAX_REFS.vid} clips and ${MAX_REFS.aud} sounds. Pick or drop several at once, paste a picture, or paste a public https link to a file.`,
+      `Reference clips together, and sounds together, can be ${MAX_REFS.vidSeconds} seconds long at most.`]],
+    ['How do I edit a video?', [
+      `Pick Edit, then one of your videos (or upload a clip, or paste its link), ${EDIT.minSeconds} to ${EDIT.maxSeconds} seconds long. Say what to change, like “Replace the person in @video1 with @image1” or “Add falling snow”, and attach pictures or sounds if you like.`,
+      `The new video keeps your clip's length and shape. ${MODELS['seedance-pro'].name} and ${MODELS['seedance-flash'].name} edit clips; an edit is billed for your clip going in and the new one coming out.`]],
     ['How do Extend and Upscale work?', [
       'Extend continues one of your videos from its last frame: describe what happens next. Upscale makes one of your videos (or a clip you upload, up to 60 seconds) sharper at 720p, 1080p, 2K or 4K. Both are on every finished video.']],
     ['What’s a draft?', [
@@ -29,11 +38,15 @@ export async function render(ctx, route, root) {
     ['How long does a video take, and how long is it kept?', [
       `Most take 3 to 15 minutes; you can close the page and come back. Finished videos are kept ${keep} days: download the ones you want to keep. What you upload is kept 2 days, to make your shots.`]],
     ['What can I upload?', [
-      `Pictures: JPEG, PNG or WebP, under ${Math.round(UPLOADS.image.maxBytes / 1e6)} MB. Clips: MP4, MOV or WebM, ${UPLOADS.video.minSeconds} to ${UPLOADS.video.maxSeconds} seconds, under ${Math.round(UPLOADS.video.maxBytes / 1e6)} MB. Sounds: MP3, WAV, M4A or OGG, ${UPLOADS.audio.minSeconds} to ${UPLOADS.audio.maxSeconds} seconds. An AI safety check looks at each one first.`]],
+      `Pictures: JPEG, PNG or WebP, under ${Math.round(UPLOADS.image.maxBytes / 1e6)} MB. Clips: MP4, MOV or WebM, ${UPLOADS.video.minSeconds} to ${UPLOADS.video.maxSeconds} seconds, under ${Math.round(UPLOADS.video.maxBytes / 1e6)} MB. Sounds: MP3, WAV, M4A or OGG, ${UPLOADS.audio.minSeconds} to ${UPLOADS.audio.maxSeconds} seconds. An AI safety check looks at each one first.`,
+      'Instead of a file, you can paste a public https link to one: AGI Studio fetches it and checks it the same way.']],
+    ['How can I prove a video was made with Seedance?', [
+      'Every Seedance 2.5 clip comes with C2PA Content Credentials, signed by its maker, so you can verify its Seedance origin: download the video and drop it on contentcredentials.org/verify. A finished video that has them says “Content Credentials” under it.',
+      'AGI Studio keeps those clips byte for byte, so the credentials stay valid. If you edit or re-encode a video, they may no longer verify.']],
   ]);
   const money = qa([
     ['How do credits work?', [
-      '1 credit is 1 cent. Every model is sold at what it costs AGI Studio, rounded up to the next cent. You pay for each video before it’s made, and only for videos you make: no subscription.']],
+      '1 credit is 1 cent. Every model is sold at what it costs AGI Studio, rounded up to the next cent: pay as you go, at the same rate for everyone. You pay for each video before it’s made, and only for videos you make. No subscription required.']],
     ['How do I buy credits?', [
       'Press + next to your credits. Send USDG on Robinhood Chain from your connected wallet, in your own wallet app, to the address shown, then press “Check my payment”. Any amount from $1 counts. AGI Studio never asks your wallet to send anything.']],
     ['What if a video fails?', [
@@ -48,7 +61,7 @@ export async function render(ctx, route, root) {
     ['Real people only with their OK.', 'A picture or clip of a real person only if it’s you or an adult who said yes. Never a famous person, never anyone under 18.'],
     ['Your own work, or work you may use.', 'No well-known characters or brand mascots, and no uploads you have no right to use.'],
     ['Everything is checked.', 'An AI safety check looks at prompts, uploads and finished videos. What breaks the rules is refused, and its credits come back.'],
-    ['AI-made, and labeled.', 'Every download carries a hidden “AI-generated” tag. Label your posts as AI-made too.'],
+    ['AI-made, and labeled.', 'Every Seedance 2.5 clip carries its maker’s C2PA Content Credentials; clips without them carry AGI Studio’s hidden “AI-generated” tag. Label your posts as AI-made too.'],
     ['What’s kept.', `Your videos for ${keep} days, your uploads for 2 days, your credits, your support tickets, and a scrambled code of your wallet (never its address).`],
     ['Not financial advice.', 'Nothing here is.'],
   ].map(([b, t]) => h('li', {}, h('strong', { text: b }), ` ${t}`)));

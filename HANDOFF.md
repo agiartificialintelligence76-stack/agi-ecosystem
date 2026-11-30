@@ -101,6 +101,35 @@ any more), and what happens to prompts and uploads there; its other AGI Studio s
 (its data is kept). `tests/*` that read the old page now read `studio-team.html`. `api/launch.js` takes a video studio action
 up to 40,000 characters (its prompt), everything else at 4,000 as before.
 
+**Round 2, the afternoon of 2026-11-30: References, Edit, links, Seedance official apart, Content Credentials.** The owner
+showed the video service's own Video Studio (reference images 30, audio 10, video 10, each also by link) and asked for what
+was missing, then to tell the cheap Seedance 2.5 apart from Seedance official, to say "pay-as-you-go rate for everyone", "No
+subscription required" and "Every clip comes with C2PA Content Credentials so you can verify its Seedance origin" (the
+service's own X post says it). What changed, by file:
+- `src/video-studio/catalog.js`: `TOOLS.refs` is References (`needs: { any: 1 }`), `TOOLS.edit` new (9 tools), `EDIT`
+  (4–30 s), `editModels()`, `ROUTES[…].edit` on the two official routes, Flash 10/5/5, `routeNo`'s `edit` (any shape, the
+  clip's own length), `MODEL_GROUPS` and `modelsIn()`, the official models renamed (Seedance 2.5 Official, Seedance 2.5 Flash
+  Official) and badged.
+- `src/video-studio/views/create.js`: References' three kinds with counts, many files, drop, paste, links (their field
+  kept while uploads finish, a failed link back in it), the upload queue (one at first, then two), Edit (its clip, its
+  pictures and sounds, its sizes priced whole), the grouped model picker. `takes.js`: "Edit video", "Reuse settings",
+  "Content Credentials", Make again for edits. `uploads.js` `uploadLink`, `media.js` (a URL or a file).
+- `server/vid-links.js` (new): the link fetcher and its address checks. `server/vid-uploads.js`: `fromLink`, `finish` for a
+  link's file, `viewUpload`; 150 uploads a day. `server/vid-api.js`: `vid-up-link`, `?vid-up-view`, uploads under
+  `vidUpBurst`. `api/launch.js`: `vid-up-view` among the GETs.
+- `server/vid-jobs.js`: Edit read, priced and sent; `hasC2pa` and `C2PA_UUID`: a video with credentials kept untagged;
+  `jobView.c2pa`. `server/fh.js` `taskBody`: the edit body.
+- `supabase/videos.sql`: the tools' check with edit (dropped and added again: re-runnable), `c2pa`, `vid_saving`'s
+  `p_c2pa default false`, `vid_mine`/`vid_some` with `c2pa`, `videos_ready` checks them.
+- Words: Home, Prices, Help, `studio.html`'s descriptions.
+The code works with either videos.sql: with the morning's (no `p_c2pa`, no `c2pa` column, no 'edit' in the tools' check),
+`savingRow` sends `p_c2pa` only for a video with credentials and asks again without it on PGRST202 (kept untagged, only
+unmarked, a warning in the log once), and Edit answers `edit_not_ready` ("Editing a video opens very soon. Every other tool
+works now.", 503: the check fails inside `vid_start`'s one transaction, so nothing is spent). Checked against a database
+with the morning's SQL (a Seedance clip saved untagged, a WAN clip tagged, Edit refused with its sentence and nothing spent),
+then the new SQL run over it (2 videos kept, `videos_ready = 1`), then a Seedance clip marked and an Edit made. The old code
+also works with the new SQL (`p_c2pa` has a default). Not published as of these notes.
+
 **BETA beside the name (2026-11-30):** the owner: "can you add here on the side BETA, that is noticeable", then "publish it".
 An orange BETA pill beside "AGI Studio" in the bar (`.vs-beta`; `aria-hidden`, the logo link's label says "beta"). To fit, the
 bar from 761 to 900 px shows the wallet as its dot and its links closer (`white-space: nowrap` on the links and the wallet:
