@@ -122,14 +122,28 @@ async function studioCheck(request) {
   }
   if (!key || !sameSecret(request.headers.get('authorization') || '', `Bearer ${key}`)) return answer({ error: 'unauthorized' }, 401);
   const { infOn, infClock } = await import('../server/inf-jobs.js');
-  const meshy = studioOn(cfg), apps = infOn(cfg);
-  if (!meshy && !apps) return answer({ ok: true, off: 'no_key' });       // MESHY_API_KEY and FAL_KEY not set: nothing to move along
+  // (2026-11-29) the video studio's videos (server/vid-jobs.js: on once FRAMEHUSH_API_KEY is set)
+  const { vidOn, vidClock } = await import('../server/vid-jobs.js');
+  const meshy = studioOn(cfg), apps = infOn(cfg), vids = vidOn(cfg);
+  if (!meshy && !apps && !vids) return answer({ ok: true, off: 'no_key' });   // no video or 3D service's key: nothing to move along
   const now = Date.now();
   const deadline = now + 19_000;
   let out = { ok: true };
+  // (2026-11-29) first the videos being made, copied and looked at (most of the minute's time when there's a lot to copy;
+  // what's left goes to the rest below)
+  let vid = null;
+  if (vids) {
+    try { vid = await vidClock(cfg, { now, deadline: now + 16_000 }); } catch (err) {
+      if (err.code !== 'PGRST202' || !warnedVids) console.warn(`[videos] the clock stopped: ${err.message}`);
+      if (err.code === 'PGRST202') warnedVids = true;
+      vid = { error: err.code === 'PGRST202' ? 'not_set_up' : 'database' };
+    }
+    if (!meshy && !apps) return answer({ ok: true, vid });
+  }
+  if (vid) out.vid = vid;
   if (meshy) {
     try {
-      out = { ok: true, ...await studioClock(cfg, { now, deadline }) };
+      out = { ok: true, ...(vid ? { vid } : {}), ...await studioClock(cfg, { now, deadline }) };
     } catch (err) {
       console.warn(`[studio] the clock stopped: ${err.message}`);
       return answer({ error: err.code === 'PGRST202' ? 'not_set_up' : 'database' }, 502);
@@ -188,7 +202,7 @@ async function studioCheck(request) {
   }
   return answer(out);
 }
-let warnedApps = false, warnedAlerts = false, lastGamesAiNewsAt = 0;
+let warnedApps = false, warnedAlerts = false, warnedVids = false, lastGamesAiNewsAt = 0;
 
 // (round 4) the 5-minute clock: her Discord server's 👤 Stranger role, and nothing else (no Supabase, no Telegram)
 async function strangersCheck() {

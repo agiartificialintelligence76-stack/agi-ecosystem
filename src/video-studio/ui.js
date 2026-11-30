@@ -1,0 +1,172 @@
+// AGI Studio, the video studio (2026-11-29): the page's small toolkit. Everything is built with DOM calls and textContent
+// (never innerHTML: the site's CSP and our own rule); styles are classes in src/styles/video-studio.css.
+
+// ---------- elements ----------
+// h('button', { class: 'vs-btn', text: 'Go', on: { click }, attrs: { 'aria-label': … }, dataset: { … } }, ...children)
+export function h(tag, props = {}, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k === 'class') el.className = v;
+    else if (k === 'text') el.textContent = v;
+    else if (k === 'on') for (const [ev, fn] of Object.entries(v)) el.addEventListener(ev, fn);
+    else if (k === 'dataset') Object.assign(el.dataset, v);
+    else if (k === 'attrs') for (const [a, x] of Object.entries(v)) { if (x !== undefined && x !== null && x !== false) el.setAttribute(a, x === true ? '' : String(x)); }
+    else if (k in el && typeof v !== 'string') el[k] = v;
+    else el.setAttribute(k, v === true ? '' : String(v));
+  }
+  add(el, ...kids);
+  return el;
+}
+export function add(el, ...kids) {
+  for (const k of kids.flat(Infinity)) {
+    if (k === null || k === undefined || k === false) continue;
+    el.append(k instanceof Node ? k : document.createTextNode(String(k)));
+  }
+  return el;
+}
+export function put(el, ...kids) { el.replaceChildren(); return add(el, ...kids); }
+export const $ = (sel, root = document) => root.querySelector(sel);
+export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+
+// ---------- icons (24 × 24, drawn with lines) ----------
+const SVG = 'http://www.w3.org/2000/svg';
+const P = {
+  type: ['M5 7V5h14v2', 'M12 5v14', 'M9 19h6'],
+  image: ['M4 5h16v14H4z', 'm4 16 5-5 4 4 2.5-2.5L20 17', 'M15.5 9.5h.01'],
+  frames: ['M2.5 7h7v10h-7z', 'M14.5 7h7v10h-7z', 'M10.5 12h3', 'm12.3 10.5 1.5 1.5-1.5 1.5'],
+  layers: ['m12 4 8 4-8 4-8-4 8-4Z', 'm4 12 8 4 8-4', 'm4 16 8 4 8-4'],
+  motion: ['M13 4.5a1.5 1.5 0 1 0 0 .01', 'm9 20 2.5-5.5L14 17v3', 'm7.5 11 3-3 3 1 2 3 2.5.5', 'M11.5 14.5 10.5 8', 'M3 9h3M2 13h4'],
+  wave: ['M4 10v4', 'M8 7v10', 'M12 4v16', 'M16 8v8', 'M20 11v2'],
+  extend: ['M4 5.5v13l8.5-6.5L4 5.5Z', 'M17.5 8.5v7', 'M14 12h7'],
+  upscale: ['M4 9V4h5', 'M20 9V4h-5', 'M4 15v5h5', 'M20 15v5h-5', 'M9 12h6', 'M12 9v6'],
+  plus: ['M12 5v14', 'M5 12h14'],
+  close: ['m6 6 12 12', 'M18 6 6 18'],
+  download: ['M12 4v11', 'm7 10 5 5 5-5', 'M5 20h14'],
+  upload: ['M12 20V9', 'm7 14 5-5 5 5', 'M5 4h14'],
+  trash: ['M4 7h16', 'M10 4h4', 'M6 7l1 13h10l1-13', 'M10 11v6M14 11v6'],
+  copy: ['M8 8h11v12H8z', 'M5 16V4h11'],
+  play: ['M7 5v14l11-7L7 5Z'],
+  check: ['m5 12.5 4.5 4.5L19 7.5'],
+  alert: ['M12 4 2.5 20h19L12 4Z', 'M12 10v4.5', 'M12 17.5h.01'],
+  wallet: ['M4 7h15a1 1 0 0 1 1 1v11H5a1 1 0 0 1-1-1V7Z', 'M4 7l11-3v3', 'M16 13.5h.01'],
+  bolt: ['M13 3 5 14h6l-1 7 8-11h-6l1-7Z'],
+  clock: ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z', 'M12 7.5V12l3 2'],
+  refresh: ['M20 11a8 8 0 0 0-14.5-4.5L4 8', 'M4 4v4h4', 'M4 13a8 8 0 0 0 14.5 4.5L20 16', 'M20 20v-4h-4'],
+  film: ['M4 4h16v16H4z', 'M8 4v16M16 4v16', 'M4 8h4M4 12h4M4 16h4M16 8h4M16 12h4M16 16h4'],
+  chevron: ['m7 10 5 5 5-5'],
+  right: ['m10 7 5 5-5 5'],
+  left: ['m14 7-5 5 5 5'],
+  sparkle: ['M12 3c.6 4.4 2.6 6.4 7 7-4.4.6-6.4 2.6-7 7-.6-4.4-2.6-6.4-7-7 4.4-.6 6.4-2.6 7-7Z'],
+  menu: ['M4 7h16', 'M4 12h16', 'M4 17h16'],
+  external: ['M14 4h6v6', 'm20 4-8.5 8.5', 'M18 14v6H4V6h6'],
+  info: ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z', 'M12 11v5.5', 'M12 7.5h.01'],
+  repeat: ['M4 12a6 6 0 0 1 6-6h10', 'm17 3 3 3-3 3', 'M20 12a6 6 0 0 1-6 6H4', 'm7 21-3-3 3-3'],
+  at: ['M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z', 'M16 12v1.5a2.5 2.5 0 0 0 5 0V12a9 9 0 1 0-3.5 7.1'],
+  lock: ['M6 11h12v9H6z', 'M8.5 11V8a3.5 3.5 0 0 1 7 0v3'],
+  logout: ['M10 4H5v16h5', 'm15 8 4 4-4 4', 'M9 12h10'],
+  grid: ['M4 4h7v7H4z', 'M13 4h7v7h-7z', 'M4 13h7v7H4z', 'M13 13h7v7h-7z'],
+  rec: ['M12 16.5a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9Z'],
+  mute: ['M4 9h4l5-4v14l-5-4H4V9Z', 'm16 9.5 5 5', 'm21 9.5-5 5'],
+  sound: ['M4 9h4l5-4v14l-5-4H4V9Z', 'M16.5 8.5a5 5 0 0 1 0 7', 'M19 6a8.5 8.5 0 0 1 0 12'],
+};
+export function icon(name, { size = 20, cls = '' } = {}) {
+  const s = document.createElementNS(SVG, 'svg');
+  s.setAttribute('viewBox', '0 0 24 24');
+  s.setAttribute('width', String(size));
+  s.setAttribute('height', String(size));
+  s.setAttribute('fill', name === 'rec' ? 'currentColor' : 'none');
+  s.setAttribute('stroke', 'currentColor');
+  s.setAttribute('stroke-width', '1.8');
+  s.setAttribute('stroke-linecap', 'round');
+  s.setAttribute('stroke-linejoin', 'round');
+  s.setAttribute('aria-hidden', 'true');
+  s.setAttribute('class', `vs-icon${cls ? ` ${cls}` : ''}`);
+  for (const d of P[name] || P.info) {
+    const p = document.createElementNS(SVG, 'path');
+    p.setAttribute('d', d);
+    s.append(p);
+  }
+  return s;
+}
+
+// ---------- buttons ----------
+// kind: 'primary' (spends or starts something), 'secondary', 'quiet', 'danger'; size: 'sm' | 'md' | 'lg'
+export function btn(label, { kind = 'secondary', size = 'md', icon: ic = null, attrs = {}, on = {}, cls = '' } = {}) {
+  const b = h('button', { type: 'button', class: `vs-btn vs-btn-${kind} vs-btn-${size}${cls ? ` ${cls}` : ''}`, attrs, on });
+  if (ic) add(b, icon(ic, { size: size === 'sm' ? 16 : 18 }));
+  if (label) add(b, h('span', { text: label }));
+  return b;
+}
+export function linkBtn(label, href, { kind = 'secondary', size = 'md', icon: ic = null, attrs = {}, cls = '', data = null } = {}) {
+  const a = h('a', { href, class: `vs-btn vs-btn-${kind} vs-btn-${size}${cls ? ` ${cls}` : ''}`, attrs, dataset: data || undefined });
+  if (ic) add(a, icon(ic, { size: size === 'sm' ? 16 : 18 }));
+  if (label) add(a, h('span', { text: label }));
+  return a;
+}
+// A button busy while fn runs (its label says what's happening; never pressed twice)
+export async function busy(button, label, fn) {
+  if (button.dataset.busy === '1') return undefined;
+  button.dataset.busy = '1';
+  const before = [...button.childNodes];
+  button.disabled = true;
+  button.setAttribute('aria-busy', 'true');
+  put(button, h('span', { class: 'vs-spin', attrs: { 'aria-hidden': 'true' } }), h('span', { text: label }));
+  try { return await fn(); } finally {
+    put(button, ...before);
+    button.disabled = false;
+    button.removeAttribute('aria-busy');
+    delete button.dataset.busy;
+  }
+}
+export function say(el, text, kind = '') {
+  if (!el) return;
+  el.textContent = text || '';
+  el.hidden = !text;
+  el.dataset.kind = kind;
+}
+
+// ---------- dialogs (the browser's own <dialog>: focus kept inside, Escape closes) ----------
+const open = new Set();
+export function dialog({ title, sub = '', size = 'md', cls = '' } = {}) {
+  const head = h('header', { class: 'vs-dlg-head' }, h('div', {},
+    h('h2', { class: 'vs-dlg-title', text: title, attrs: { id: `dlg-${Math.random().toString(36).slice(2)}` } }),
+    sub ? h('p', { class: 'vs-dlg-sub', text: sub }) : null));
+  const x = h('button', { type: 'button', class: 'vs-dlg-x', attrs: { 'aria-label': 'Close' } }, icon('close'));
+  add(head, x);
+  const body = h('div', { class: 'vs-dlg-body' });
+  const foot = h('footer', { class: 'vs-dlg-foot', hidden: true });
+  const el = h('dialog', { class: `vs-dlg vs-dlg-${size}${cls ? ` ${cls}` : ''}`, attrs: { 'aria-labelledby': head.querySelector('h2').id } }, head, body, foot);
+  document.body.append(el);
+  let resolve;
+  const done = new Promise((r) => { resolve = r; });
+  const close = () => { if (el.open) el.close(); };
+  el.addEventListener('close', () => { open.delete(api); el.remove(); resolve(); });
+  el.addEventListener('click', (e) => { if (e.target === el) close(); });
+  x.addEventListener('click', close);
+  el.showModal();
+  const api = { el, body, foot, close, done, setFoot(...kids) { put(foot, ...kids); foot.hidden = !kids.flat().filter(Boolean).length; } };
+  open.add(api);
+  return api;
+}
+export const closeDialogs = () => { for (const d of [...open]) d.close(); };
+
+// ---------- toasts ----------
+export function toast(text, kind = 'info', { action = null, ms = 5200 } = {}) {
+  let tray = $('[data-vs-toasts]');
+  if (!tray) { tray = h('div', { class: 'vs-toasts', dataset: { vsToasts: '' }, attrs: { 'aria-live': 'polite' } }); document.body.append(tray); }
+  const t = h('div', { class: `vs-toast vs-toast-${kind}` }, icon(kind === 'good' ? 'check' : kind === 'bad' ? 'alert' : 'info', { size: 18 }), h('span', { text }));
+  if (action) {
+    const a = h('button', { type: 'button', class: 'vs-toast-act', text: action.label });
+    a.addEventListener('click', () => { action.run(); t.remove(); });
+    t.append(a);
+  }
+  tray.append(t);
+  setTimeout(() => t.classList.add('vs-toast-out'), ms);
+  setTimeout(() => t.remove(), ms + 400);
+}
+
+export async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch { return false; }
+}
+export const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;

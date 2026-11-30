@@ -23,7 +23,7 @@ import { helpGuide } from '../server/inf-help.js';
 
 const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
 const AI_NAMES = /\b(fal|kling|seedance|gemini|meshy|nano banana|google|bytedance|kuaishou|openai|claude|anthropic)\b/i;
-const VIEWS = ['studio.html', 'src/studio/views/explore.js', 'src/studio/views/gallery.js', 'src/studio/views/create.js', 'src/studio/views/workspace.js',
+const VIEWS = ['studio-team.html', 'src/studio/views/explore.js', 'src/studio/views/gallery.js', 'src/studio/views/create.js', 'src/studio/views/workspace.js',
   'src/studio/views/influencer.js', 'src/studio/views/me.js'];
 
 test('the guides: each page\'s steps (its own ids), their buttons on the pages, their words (PG-13, never an AI service named, never "buy"), their videos, when they show', () => {
@@ -298,7 +298,7 @@ test('each page offers its guide (the first time by itself, the bar\'s ? button 
   assert.match(app, /for \(const b of \$\$\('\[data-sa-guide\]'\)\) b\.hidden = route\.view === 'learn';/);
   // the first-time tips are gone: the guide took their place
   assert.doesNotMatch(app, /firstTip/);
-  const html = read('studio.html');
+  const html = read('studio-team.html');
   assert.match(html, /<button type="button" class="sa-guide-btn" data-sa-guide data-guide="guide" aria-label="Show me around this page" title="Show me around">/);
   assert.equal((html.match(/data-guide="nav"/g) || []).length, 2);
   assert.match(html, /data-sa-account data-guide="account"/);

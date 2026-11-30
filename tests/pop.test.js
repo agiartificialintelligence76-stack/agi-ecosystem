@@ -209,7 +209,7 @@ test('Pop mode: switching keeps your place (2026-09-27: it used to show another 
 });
 
 test('Studio shares the appearance switches: independent choices, saved on reload and followed across tabs', () => {
-  const studio = read('studio.html');
+  const studio = read('studio-team.html');
   assert.match(studio, /data-theme-toggle/);
   assert.match(studio, /data-skin-toggle aria-pressed="true"/);
   assert.match(studio, /<script src="\/theme\.js\?v=\d+"><\/script>/);

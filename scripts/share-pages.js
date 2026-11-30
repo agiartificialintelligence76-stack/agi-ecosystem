@@ -65,7 +65,7 @@ export function allSharePages(site) {
 // games' own, made from tools/cards/games-card.html, Ride 'Em, AGI!'s since 2026-11-08; trenchingsimulator.jpg since
 // 2026-10-20, its second game's, made from tools/cards/trenchingsimulator-card.html; games-all.jpg since 2026-11-08, AGI
 // games' own again, its wall of games: tools/cards/games-all.mjs)
-export const neededCards = () => [...LEVELS.map((l) => `level-${l.name.toLowerCase()}.png`), 'diary.png', 'home.jpg', 'roadmap.jpg',
+export const neededCards = () => [...LEVELS.map((l) => `level-${l.name.toLowerCase()}.png`), 'diary.png', 'home.jpg', 'studio.jpg', 'roadmap.jpg',
   'games.jpg', 'trenchingsimulator.jpg', 'games-all.jpg', 'ainews.jpg', 'clanktrade.jpg'];
 // (2026-11-08) the arcade kit's ten games: each its own link preview, cards/games/<id>.jpg (tools/games/covers.mjs)
 const KIT_GAMES = ['mergeagi', 'blockchain', 'heartbeat', 'scamslayer', 'lastmodel', 'singularity', 'jailbreak', 'stacked', 'jaywalk', 'robotaxi', 'realorai', 'notarobot', 'alignment', 'gradient', 'epochs', 'synapse', 'overclock', 'beattheagi', 'hallucination', 'guardrails', 'bubblesort', 'airgap', 'cookies', 'packetloss', 'autocomplete', 'overthinking', 'growthstock', 'goinglive', 'finalanswer', 'contextwindow', 'toomanytabs', 'scalinglaws', 'webscraper', 'hotfix'];
@@ -85,7 +85,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     await sharp(`public${thumbOf(meme)}`).jpeg({ quality: 88 }).toFile(`dist/memes/share/agi-${meme.id}.jpg`);
   }
   for (const [name, html] of Object.entries(allSharePages(site))) writeFileSync(`dist/share/${name}.html`, html);
-  for (const page of ['dist/index.html', 'dist/diary.html', 'dist/live.html', 'dist/studio.html', 'dist/roadmap.html', 'dist/stake.html',
+  for (const page of ['dist/index.html', 'dist/diary.html', 'dist/live.html', 'dist/studio.html', 'dist/studio-team.html', 'dist/roadmap.html', 'dist/stake.html',
     'dist/games.html', 'dist/giveaway.html', 'dist/rideemagi.html', 'dist/trenchingsimulator.html', 'dist/vladrunner2049.html', 'dist/skybreak.html', 'dist/mergeagi.html', 'dist/blockchain.html', 'dist/heartbeat.html', 'dist/scamslayer.html', 'dist/lastmodel.html', 'dist/singularity.html', 'dist/jailbreak.html', 'dist/stacked.html', 'dist/jaywalk.html', 'dist/robotaxi.html', 'dist/realorai.html', 'dist/notarobot.html', 'dist/alignment.html', 'dist/gradient.html', 'dist/epochs.html', 'dist/synapse.html', 'dist/overclock.html', 'dist/beattheagi.html', 'dist/hallucination.html', 'dist/guardrails.html', 'dist/bubblesort.html', 'dist/airgap.html', 'dist/cookies.html', 'dist/packetloss.html', 'dist/autocomplete.html', 'dist/overthinking.html', 'dist/growthstock.html', 'dist/goinglive.html', 'dist/finalanswer.html', 'dist/contextwindow.html', 'dist/toomanytabs.html', 'dist/scalinglaws.html', 'dist/webscraper.html', 'dist/hotfix.html',
     'dist/memes.html', 'dist/ainews.html', 'dist/clanktrade.html',
     'dist/pfp.html', 'dist/vote.html', 'dist/verify.html']) {

@@ -246,6 +246,14 @@ export function getConfig(env = process.env) {
     infRefPercent: Math.min(100, wholeOrZero(env.STUDIO_REF_PERCENT, 10)),
     infRefPerFriend: Math.min(999_999, wholeOrZero(env.STUDIO_REF_PER_FRIEND, 500)),
     infRefMonth: Math.min(999_999, wholeOrZero(env.STUDIO_REF_A_MONTH, 5000)),
+    // (2026-11-29) AGI Studio, the video studio (server/vid-api.js, server/vid-jobs.js): the video service's API key (secret:
+    // without it the studio says it opens soon), how many days a finished video's files are kept (STUDIO_VIDEO_KEEP_DAYS,
+    // 14), the videos one wallet may have being made at once (STUDIO_VIDEOS_AT_ONCE, 4) and the whole site's a day
+    // (STUDIO_VIDEOS_A_DAY, 1000: each is paid for in credits, so this is only a brake on something going wrong)
+    fhKey: String(env.FRAMEHUSH_API_KEY || '').trim(),
+    vidKeepDays: Math.max(1, Math.min(3650, wholeOrZero(env.STUDIO_VIDEO_KEEP_DAYS, 14) || 14)),
+    vidActiveCap: Math.max(1, Math.min(50, wholeOrZero(env.STUDIO_VIDEOS_AT_ONCE, 4) || 4)),
+    vidDayCap: Math.max(1, Math.min(1_000_000, wholeOrZero(env.STUDIO_VIDEOS_A_DAY, 1000) || 1000)),
     // Her live show (2026-10-02, server/live.js): the secret her stream runner (on the owner's own server) and our server
     // share (32+ characters); the owner's phone link is made from it. Without it, agi1.app/live says her show is coming soon
     liveSecret: String(env.LIVE_SECRET || '').trim(),

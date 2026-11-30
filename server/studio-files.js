@@ -333,7 +333,11 @@ const headers = (cfg) => ({ Authorization: `Bearer ${cfg.supabaseKey}`, apikey: 
 const ID = '[A-Za-z0-9_-]{22}';
 export const NAME = new RegExp(`^(?:${ID}\\.(?:glb|webp|png)|dl/${ID}\\.(?:glb|fbx|usdz|stl|zip)|videos/${ID}\\.mp4|inf/${ID}/${ID}(?:-[0-3]\\.(?:jpg|webp|hd\\.jpg)|\\.mp4|\\.dl\\.mp4|\\.poster\\.webp|\\.layer\\.png|\\.pic\\.jpg|\\.[pf][0-3]\\.(?:mp4|jpg))`
   + `|trends/${ID}(?:\\.mp4|\\.poster\\.webp)|examples/${ID}\\.webp|up/${ID}(?:\\.(?:jpg|mp4)|/(?:[0-9]{1,2}\\.part|f[0-9]\\.jpg))`
-  + '|agi1/(?:with|face)-[0-9a-f]{16}\\.jpg)$');
+  + '|agi1/(?:with|face)-[0-9a-f]{16}\\.jpg'
+  // (2026-11-29, the video studio: server/vid-files.js) a video's parts, poster and first and last frames, and an upload's
+  // file, its parts and its frames
+  + `|vid/${ID}/(?:v[0-9]{1,3}\\.mp4|poster\\.webp|(?:first|last)\\.jpg)`
+  + `|vup/${ID}(?:\\.(?:jpg|mp4|mov|webm|mp3|wav|m4a|ogg)|/(?:[0-9]{1,2}\\.part|f[0-9]\\.jpg)))$`);
 
 // One of a character's files, kept (or replaced). Throws when Storage says no.
 export async function putFile(cfg, name, bytes, type, { timeoutMs = 10_000 } = {}) {
@@ -480,7 +484,7 @@ export async function getFile(cfg, name, { timeoutMs = 8000, max = GLB_MAX + 500
 
 // AGI Studio (2026-10-10): the files in one of its folders (an influencer's, or an upload's parts), for deleting them.
 // → their names (whole paths) · throws when Storage says no
-const FOLDER = new RegExp(`^(?:inf/${ID}|up/${ID})$`);
+const FOLDER = new RegExp(`^(?:inf/${ID}|up/${ID}|vid/${ID}|vup/${ID})$`);   // (2026-11-29: and the video studio's)
 export async function listFiles(cfg, folder, { timeoutMs = 6000 } = {}) {
   if (!FOLDER.test(folder)) throw new Error('storage: a bad folder');
   let res;

@@ -1,5 +1,98 @@
 # HANDOFF: AGI games, TRENCHING SIMULATOR and VLAD RUNNER 2049 (2026-10-23)
 
+## AGI Studio is a video studio — 2026-11-29 (built and checked; not published)
+
+The owner: "can you completely redesign the whole AGI studio, it will just pure video generation will be marketed as the
+cheapest seedance 2.5 4k $0.09/s because ill be using https://www.framehush.com/ API (add all the models with complete
+tools) i already logged in my account make it user friendly and easy to use, be super creative on the design i dont want it
+too look like ai slop, make it marketable. different design from the main site, rather much better and look professional.
+make this better then continue". The owner's choices (asked first): **"Everything at cost"** (a video's credits are what
+FrameHush charges for it, rounded up to the next cent: 1 credit = 1 cent; no holder discounts on video, holders' monthly free
+credits stay), **"Smart groups"** (one name per model; our server picks the cheapest of its routes for each shot), **"Replace
+them, keep the data"** (the influencer pages go; nothing deleted; credits carry over), **"Keep USDG credits"**.
+
+**What it is.** agi1.app/studio (and studio.agi1.app) is only AI video now. Views (one page, `studio.html`, drawn by
+`src/video-studio/main.js` at their own addresses; `routes.js`):
+- **Home**: a viewfinder hero (a reel of the AGI team's own AI clips, "Examples, AI-generated"), its REC timecode running and,
+  in the corner, what that many seconds of Seedance 2.5 in 4K cost at $0.09 a second; the headline "Seedance 2.5 in 4K.
+  $0.09 a second."; a prompt that opens Create; the rate card (480p to 4K, a length slider showing whole-shot prices); the
+  seven models; the eight tools; examples; how it works; questions.
+- **Create** (`views/create.js`, `views/takes.js`): the shot on the left (its tool, model, attachments, prompt with @tags and
+  a shot builder, size with each size's price a second, length, shape, a draft toggle for Seedance 2.5 Pro) and the Generate
+  button with the exact price on it, always in view; the monitor and the takes on the right (phones: the shot first, the
+  Generate bar fixed above the tabs). The shot is kept in the tab (sessionStorage) until changed.
+- **Your videos** (`views/library.js`): every video, filters, Load more; one video at `/v/<id>` (Back and Forward open and
+  close it without redrawing the grid).
+- **Prices** (`views/pricing.js`), **Help** (`views/help.js`: answers, the rules, and support tickets: the studio's own,
+  read and answered by the team at /studio/mod).
+- Old addresses: an influencer or 3D model (`/i/<id>`, `/3d/<id>`, `/<id>`) shows "AGI Studio makes videos now" (credits
+  carried over, nothing deleted, write to the team); `/explore` and `/learn` open Home. The owner's gift links of free credits
+  (`#gift=`) open a claim dialog here (`vid-gift-peek`, `vid-gift-claim`), and their secret leaves the address at once.
+- **The owner's and the team's tools stay on the page from before**: `studio-team.html` (the old `studio.html`, untouched but
+  `noindex`) at /studio/owner and /studio/mod (vercel.json and the dev server: those rewrites come before the studio's own).
+  The wallet menu shows "Team tools" to the owner and the team. It needs `FAL_KEY` still set (the old app's API checks it).
+
+**Tools** (`src/video-studio/catalog.js` TOOLS): Text to video, Image to video (it opens the shot), Start & end frame,
+Ingredients (up to 30 pictures, tagged @image1…), Motion copy (a clip's moves and camera), Sound sync (music or a voice),
+Extend (a finished video's last frame, grabbed by ffmpeg in the clock, as @image1), Upscale (720p, 1080p, 2K, 4K; one of
+your videos or a clip you upload, up to 60 s). On every finished video: Download (one part: a signed link; more: the page
+puts its 32 MiB parts together), Extend, Upscale, Make again, Edit settings, Copy prompt, Delete; a Seedance 2.5 Pro draft
+also "Make it 720p" and "Make it 1080p" (that very shot, within a day).
+
+**Models and prices** (`catalog.js` MODELS/ROUTES, from FrameHush's price list read in the owner's signed-in Chrome on
+2026-11-29, the owner's group "default", multiplier 1.0; `server/fh-models.js` maps our route ids to FrameHush's model ids:
+only the server has them). Seedance 2.5 (480p $0.035, 720p $0.047, 1080p $0.08, 4K $0.09 a second; a $1.20 flat 720p clip
+route and three more routes picked when cheaper), Seedance 2.5 Pro (token-priced, drafts), Seedance 2.5 Flash (token-priced),
+MiniMax H3 (768p from $0.015 a second, or $0.20 a clip; 2K), MAGI-2 (1080p $0.06), WAN 3.0 ($0.03–0.097, prompts up to
+15,000 characters), Seedance 2.0 ($0.70 a clip), the upscaler ($0.003–0.018 an output second). Token routes are priced with
+2% to spare (a frame can be a few pixels bigger in other shapes); a reference clip bills at least 2/3 of the shot's length.
+What FrameHush says about its models right now (`/v1/video-studio/capabilities`, read every 10 minutes) narrows a route
+(never widens it) and marks routes down; our server also asks FrameHush's estimate before sending a per-second or per-clip
+shot and refuses one it would sell below cost (`price_list`). The page's price and the server's must agree (`price`).
+
+**How a video is made** (`server/vid-jobs.js`, `vid-uploads.js`, `vid-ai.js`, `vid-frames.js`, `fh.js`, `vid-api.js` inside
+`api/launch.js`: still 12 functions): 18+, a connected wallet (the site's sign-in), the human check; uploads checked by
+Gemini first (adults only, a real photo of a person only of an adult who agreed, never a famous person or a known
+character, nothing sexual or gory) and sent to FrameHush's own file store (12-hour links, sent again after 10); the prompt
+checked; credits spent (`vid_start` with `inf_spend`); the task sent once (a timeout is "lost" and gives the credits back,
+never sent again by itself); the clock (`/api/feed?studio`, Supabase Cron every minute, `vidClock`) and the page's looks ask
+FrameHush how it's going, then copy the finished video into our storage in 32 MiB parts (FrameHush keeps files 24 hours),
+with a hidden "AI-generated" XMP tag at the end, its poster (WebP), its first and last frames (ffmpeg, from FrameHush's
+address), and Gemini's look at them (a refused result gives its credits back). Kept `STUDIO_VIDEO_KEEP_DAYS` days (14), then
+deleted (`vid_tidy`); uploads 2 days. Played from our own address in parts (HTTP ranges, at most 4 MB an answer). 4K comes as
+10-bit H.265: the page checks whether the browser plays it (`media.js` canPlayHevc) and says to download it when it can't.
+
+**The look** ("Graded", `src/styles/video-studio.css`): petrol #10262a and deep #0a1b1e, projection white #f4eadf, tungsten
+#ff9f4a for prices and everything that spends credits, key teal #6fe3d6 for what's picked, a REC red #ff5a4e for what's
+being made (clapper stripes, a timer); one family, Archivo (variable, OFL: `public/fonts/Archivo-Variable.woff2`), condensed
+for titles, narrow for numbers. Dark only; no theme or Pop switch on this page. Its link preview `public/cards/studio.jpg`.
+Its example clips `public/video-studio/` (cut from the memes library's own AI videos).
+
+**Owner, before it goes live** (Claude can't type keys or click in Vercel):
+1. FrameHush (www.framehush.com, signed in): create an API key; in Vercel → agi-ecosystem → Settings → Environment
+   Variables, add `FRAMEHUSH_API_KEY` (Production and Preview). Top up FrameHush: its balance was $1.57 on 2026-11-29.
+2. Supabase → SQL editor: run `supabase/videos.sql`; it ends with `videos_ready = 1`.
+3. Optional: `STUDIO_VIDEO_KEEP_DAYS` (14), `STUDIO_VIDEOS_AT_ONCE` (4 a wallet), `STUDIO_VIDEOS_A_DAY` (1000 for the site).
+   Keep `FAL_KEY`, `GEMINI_API_KEY`, `STUDIO_PAY_TO` and `STUDIO_OPEN` as they are.
+4. Then the push: a branch first (its own preview link), then `main`.
+
+**Checked** (a cloud clone of GitHub `main` at `fbe3fd3`, Node 24): the full suite 2,220 tests, 2,214 passed, 0 failed, 4
+skipped, 2 cancelled (`goinglive.test.js` and `pfp.test.js` time out at 30 s here, before and after this change); the new
+`tests/video-studio.test.js` (23); Vite build, share pages, secret check. In a browser, against a local harness (the repo's
+real `/api/launch` on a real Postgres 16 with all the SQL run, a fake FrameHush and a fake Gemini; not part of the repo), the
+built pages under the site's real CSP on a computer and a phone: every view, every tool end to end (uploads of a picture, two
+ingredients with their tags, a sound and a clip; a draft and its 1080p render; Extend; Upscale; Make again; Delete), a
+render from Generate to playback, a failed one giving its credits back, Add credits, the wallet menu, 18+ and Connect, a gift
+link claimed, a support ticket, the team's page; no CSP violations, no console errors, no sideways scrolling.
+**Not checked:** a real FrameHush render (it costs money), a real wallet signature, a real USDG top-up, 4K H.265 playback in
+Safari or on an iPhone, FrameHush's live capabilities and estimate answers (read from its API guide, faked here).
+**Not published:** no commit, no push.
+
+**Also changed:** the home page's safety note says the video studio sells at cost and holders get free credits (no discount
+any more), and what happens to prompts and uploads there; its other AGI Studio sentences still describe the app from before
+(its data is kept). `tests/*` that read the old page now read `studio-team.html`. `api/launch.js` takes a video studio action
+up to 40,000 characters (its prompt), everything else at 4,000 as before.
+
 ## Five more AGI games — 2026-11-24
 
 The owner: "add 5 more original new addictive, fun games to agi1.app/games after ur done publish it directly to

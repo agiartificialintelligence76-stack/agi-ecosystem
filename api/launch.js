@@ -32,6 +32,10 @@
 // ?inf-cut=…, the file's bytes as the body), handled by server/inf-api.js (loaded only for them). An influencer's coin is a launch draft like
 // one from her bot, its picture the influencer's own look from our bucket ("studio:<influencer>/<job>-<n>"), no Telegram;
 // since 2026-10-11 its profile picture or one of its photos, framed as a square ("…-<n>@<x>,<y>,<s>": cut when it's read).
+// (2026-11-29) And AGI Studio as a video studio (the owner: "it will just pure video generation"): GET ?vid-info, ?vid-video=,
+// ?vid-poster=, ?vid-frame=, ?vid-dl=, POST actions "vid-…" (a shot's words may be long: up to VID_MAX_BODY) and its uploads
+// (POST ?vid-up=…, the file's bytes as the body), handled by server/vid-api.js (loaded only for them). AGI Studio's
+// influencers' own addresses above still answer (their data is kept: the owner's "Replace them, keep the data").
 import { getConfig } from '../server/config.js';
 import { clientIp, visitorCode } from '../server/security.js';
 import { readSession } from '../server/session.js';
@@ -45,6 +49,9 @@ import {
 import { launchBurst, launchPictureBurst } from '../server/burst.js';
 
 const MAX_BODY = 4000;
+const VID_MAX_BODY = 40_000;               // (2026-11-29) a video's words: up to 15,000 characters
+const VID_GETS = ['vid-info', 'vid-video', 'vid-poster', 'vid-frame', 'vid-dl'];
+const isVidAction = (a) => typeof a === 'string' && /^vid-[a-z-]{2,12}$/.test(a);
 const STUDIO_GETS = ['studio', 'studio-file', 'studio-list', 'studio-info', 'studio-videos', 'studio-video', 'studio-video-dl'];
 const STUDIO_POSTS = ['studio-quote', 'studio-choose', 'studio-check', 'studio-redo', 'studio-mine', 'studio-video-mine', 'studio-video-quote',
   'studio-video-check', 'studio-video-redo', 'studio-video-look'];
@@ -87,6 +94,10 @@ export async function GET(request) {
   if (keys.length === 1 && STUDIO_GETS.includes(keys[0])) {
     const { studioGet } = await import('../server/studio-api.js');
     return studioGet(getConfig(), request, keys[0], url.searchParams.get(keys[0]));
+  }
+  if (keys.length === 1 && VID_GETS.includes(keys[0])) {
+    const { vidGet } = await import('../server/vid-api.js');
+    return vidGet(getConfig(), request, keys[0], url.searchParams.get(keys[0]));
   }
   if (keys.length === 1 && INF_GETS.includes(keys[0])) {
     const { infGet } = await import('../server/inf-api.js');
@@ -131,6 +142,11 @@ export async function POST(request) {
   // (2026-10-10) an AGI Studio upload: the file's own bytes, with its ticket in the address
   const url = new URL(request.url);
   // (2026-10-12, the editor) …and a photo saved from the photo editor (?inf-photo=…), and a video editor's layer (?inf-cut=…)
+  // (2026-11-29) a video studio upload's bytes
+  if (url.searchParams.has('vid-up') && /^application\/octet-stream\b/i.test(request.headers.get('content-type') || '')) {
+    const { vidBinary } = await import('../server/vid-api.js');
+    return vidBinary(cfg, request, url);
+  }
   if ((url.searchParams.has('inf-up') || url.searchParams.has('inf-poster') || url.searchParams.has('inf-photo')
     || url.searchParams.has('inf-cut'))
     && /^application\/octet-stream\b/i.test(request.headers.get('content-type') || '')) {
@@ -139,9 +155,16 @@ export async function POST(request) {
   }
   if (!(request.headers.get('content-type') || '').includes('application/json')) return json(415, { error: 'bad_request' });
   const raw = await request.text();
-  if (raw.length > MAX_BODY) return json(413, { error: 'bad_request' });
+  if (raw.length > VID_MAX_BODY) return json(413, { error: 'bad_request' });
   let body;
-  try { body = JSON.parse(raw); } catch { return json(400, { error: 'bad_request' }); }
+  // (too big for anything but a video's words: 413, as it always was; only a video studio action may be longer)
+  try { body = JSON.parse(raw); } catch { return json(raw.length > MAX_BODY ? 413 : 400, { error: 'bad_request' }); }
+  if (body && typeof body === 'object' && isVidAction(body.action)) {
+    const { vidPost, VID_POSTS } = await import('../server/vid-api.js');
+    if (VID_POSTS.includes(body.action)) return vidPost(cfg, request, body);
+    return json(400, { error: 'bad_request' });
+  }
+  if (raw.length > MAX_BODY) return json(413, { error: 'bad_request' });
   if (body && typeof body === 'object' && STUDIO_POSTS.includes(body.action)) {
     if (STUDIO_MOVED.includes(body.action)) return json(410, { error: 'moved' });
     const { studioPost } = await import('../server/studio-api.js');

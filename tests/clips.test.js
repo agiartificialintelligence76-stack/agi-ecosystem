@@ -154,6 +154,8 @@ test('the clips aren\'t part of the website: not in its build, no new packages, 
   const { default: config } = await import('../vite.config.js');
   assert.deepEqual(config.build.rollupOptions.input, {
     main: 'index.html', diary: 'diary.html', launch: 'launch.html', live: 'live.html', cloakmesh: 'cloakmesh.html', studio: 'studio.html',
+    // (2026-11-29) AGI Studio is a video studio: the app from before stays for the owner's and the team's tools
+    studioTeam: 'studio-team.html',
     roadmap: 'roadmap.html', stake: 'stake.html', games: 'games.html', giveaway: 'giveaway.html', rideemagi: 'rideemagi.html',
     trenchingsimulator: 'trenchingsimulator.html', vladrunner2049: 'vladrunner2049.html', skybreak: 'skybreak.html', memes: 'memes.html', ainews: 'ainews.html', clanktrade: 'clanktrade.html', pfp: 'pfp.html', vote: 'vote.html',
     owner: 'owner-command.html', content: 'content.html', notfound: '404.html', verify: 'verify.html',

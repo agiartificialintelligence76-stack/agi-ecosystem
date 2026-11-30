@@ -456,7 +456,7 @@ test("a scene: the studio's rules (PG-13, never a real person or someone else's 
 // (2026-10-10) the old studio page's own words for its videos left with it: AGI Studio's are tests/influencer.test.js'
 test("visitor-facing words never name the video service (an AI video service): AGI Studio's page, its code and the safety note", () => {
   const strip = (t) => t.replace(/<!--[\s\S]*?-->/g, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`])\/\/.*$/gm, '$1');
-  const files = ['studio.html', 'index.html', ...readdirSync(new URL('../src/studio/', import.meta.url)).filter((f) => f.endsWith('.js')).map((f) => `src/studio/${f}`),
+  const files = ['studio-team.html', 'index.html', ...readdirSync(new URL('../src/studio/', import.meta.url)).filter((f) => f.endsWith('.js')).map((f) => `src/studio/${f}`),
     ...readdirSync(new URL('../src/studio/views/', import.meta.url)).map((f) => `src/studio/views/${f}`), 'src/styles/studio-app.css'];
   assert.ok(files.length >= 14, files.join(', '));
   for (const file of files) {
@@ -1269,7 +1269,7 @@ test("still 12 functions; fal.ai's key in the secret check (its value and its sh
   const fns = readdirSync(new URL('../api/', import.meta.url)).filter((f) => f.endsWith('.js'));
   assert.equal(fns.length, 12, fns.join(', '));
   const check = readFileSync(new URL('../scripts/check-secrets.js', import.meta.url), 'utf8');
-  assert.match(check, /'FAL_KEY'(?:, 'FAL_BILLING_KEY')?\]/);
+  assert.match(check, /'FAL_KEY'(?:, 'FAL_BILLING_KEY')?(?:, '[A-Z_]+')*\]/);
   const line = check.split('\n').find((l) => l.includes("'fal.ai key'"));
   const m = /re: \/(.+)\/([a-z]*) \}/.exec(line);
   const re = new RegExp(m[1], m[2]);

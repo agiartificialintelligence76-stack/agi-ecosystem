@@ -2572,20 +2572,21 @@ test("a character's page is the app's 3D view: its steps in words, its reactions
   assert.doesNotMatch(post, /\b(buy|sell|pump|moon|profit|price|invest|gains?|100x|financial)\b|\$AGI/i);
   // never the AI service's name where a visitor reads it (the owner's rule): the app's page, its code, its rules (their comments
   // aren't shipped: the build drops them)
-  for (const f of ['studio.html', 'src/studio/app.js', 'src/studio/app-words.js', 'src/studio/rules.js', 'src/studio/viewer.js', 'src/studio/views/model3d.js',
+  for (const f of ['studio-team.html', 'src/studio/app.js', 'src/studio/app-words.js', 'src/studio/rules.js', 'src/studio/viewer.js', 'src/studio/views/model3d.js',
     'src/studio/views/model-tool.js', 'src/studio/stage-tools.js']) {
     assert.doesNotMatch(strip(readFileSync(new URL(`../${f}`, import.meta.url), 'utf8')), /meshy/i, f);
   }
 });
 
 test("its old page's addresses open the app: agi1.app/studio/<id> (the rewrite, its destination /studio), studio.agi1.app; the old page's files are gone", () => {
-  const html = readFileSync(new URL('../studio.html', import.meta.url), 'utf8');
+  const html = readFileSync(new URL('../studio-team.html', import.meta.url), 'utf8');
   assert.match(html, /<html lang="en" data-page="studio">/);
   assert.match(html, /<script type="module" src="\/src\/studio\/app\.js"><\/script>/);
   assert.match(html, /meta property="og:url" content="__SITE__\/studio"/);
   const vercel = JSON.parse(readFileSync(new URL('../vercel.json', import.meta.url), 'utf8'));
-  assert.deepEqual(vercel.rewrites.filter((r) => r.source.startsWith('/studio')), [{ source: '/studio/:path+', destination: '/studio' }],
-    'every address under /studio (never /studio.html: cleanUrls drops ".html" before rewrites run)');
+  assert.deepEqual(vercel.rewrites.filter((r) => r.source.startsWith('/studio')), [{ source: '/studio/(owner|mod)', destination: '/studio-team' },
+    { source: '/studio/(owner|mod)/', destination: '/studio-team' }, { source: '/studio/:path+', destination: '/studio' }],
+    'every address under /studio (never /studio.html: cleanUrls drops ".html" before rewrites run); (2026-11-29) the owner\'s and the team\'s tools first, on this page from before the video studio');
   const vite = readFileSync(new URL('../vite.config.js', import.meta.url), 'utf8');
   assert.match(vite, /studio: 'studio\.html'/);
   assert.match(readFileSync(new URL('../scripts/share-pages.js', import.meta.url), 'utf8'), /'dist\/studio\.html'/);
@@ -2596,7 +2597,9 @@ test("its old page's addresses open the app: agi1.app/studio/<id> (the rewrite, 
   // the safety note (the home page's) says what AGI Studio does with money and data
   const index = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   for (const must of [/In AGI Studio \(studio\.agi1\.app\), you buy credits with USDG and spend them on what its AI services make: credits have no cash value and can't be withdrawn, sold or refunded, and something that can't be made gives its credits back\./,
-    /Holding \$AGI gives a discount there and free credits each month \(Crush 20% off and 100 credits; Soulmate 40% off, 400 credits and a free 3D model\): a thank-you for holding, not an investment\./,
+    // (2026-11-29) a video studio: at cost to everyone, holders' free credits each month
+    /Since it became a video studio \(2026-11-29\), its videos are sold at what they cost it, to everyone, and holding \$AGI brings free credits there each month \(Crush 100, Soulmate 400\): a thank-you for holding, not an investment\./,
+    /AGI Studio \(studio\.agi1\.app\) makes AI videos now: your prompts and the pictures, clips and sounds you attach go to AI video services that make them/,
     /a burn for more messages or for an unlock in AGI Studio, only ever to the burn address <span class="mono">0x000…dEaD<\/span> \(zeros, then dEaD\); and USDG for credits in AGI Studio, only ever to the studio's wallet that its page shows\./,
     /Under a scrambled code of your wallet \(never its address\) we keep your credits and what they paid for, your influencers and what was made for them, and a scrambled code of each USDG payment counted \(never the transaction\)/]) {
     assert.ok(index.search(must) > 0, String(must));

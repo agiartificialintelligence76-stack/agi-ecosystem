@@ -71,6 +71,12 @@ for (const fn of ['studio_dl_due', 'studio_dl_lease', 'studio_dl_put', 'studio_d
   MISSING[fn] = `${fn} not found: run supabase/studio.sql again in this Supabase project (the 3D tool's choices and downloads; it ends with studio_ready = 1), then supabase/influencers.sql again`;
 }
 
+// AGI Studio as a video studio (2026-11-29): supabase/videos.sql (after studio.sql and influencers.sql)
+for (const fn of ['vid_start', 'vid_get', 'vid_sent', 'vid_step', 'vid_lease', 'vid_saving', 'vid_done', 'vid_fail', 'vid_due', 'vid_mine',
+  'vid_some', 'vid_delete', 'vid_upload_open', 'vid_upload_get', 'vid_upload_set', 'vid_tidy']) {
+  MISSING[fn] = `${fn} not found: run supabase/videos.sql in this Supabase project (after studio.sql and influencers.sql; it ends with videos_ready = 1)`;
+}
+
 // AGI Studio, the AI influencer app (2026-10-10): supabase/influencers.sql (after studio.sql's version of the same day)
 for (const fn of ['inf_credits', 'inf_spend', 'inf_refund', 'inf_topup', 'inf_free', 'inf_upload_open', 'inf_upload_get', 'inf_upload_set',
   'inf_day_take', 'inf_start', 'inf_get', 'inf_pick', 'inf_reroll', 'inf_make', 'inf_job_get', 'inf_job_lease', 'inf_job_step', 'inf_job_wait',

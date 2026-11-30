@@ -1,0 +1,172 @@
+// AGI Studio, the video studio (2026-11-29): the home page. Its one loud moment is the viewfinder at the top: a reel of AI
+// video in a camera's frame, its REC timecode running and, beside it, what that many seconds of Seedance 2.5 in 4K cost here
+// ($0.09 each: the owner's headline). Then: a prompt to start with, the rate card, every model, the tools, examples, how it
+// works, questions.
+import { h, add, icon, linkBtn, btn, reduceMotion } from '../ui.js';
+import { MODELS, MODEL_ORDER, ROUTES, RES, TOOLS, TOOL_ORDER, HEADLINE, pickRoute, fromRate, usdText } from '../catalog.js';
+import { HERO, REEL } from '../showcase.js';
+
+const RATE = HEADLINE.usd;
+const FPS = 24;
+const tc = (s) => {
+  const f = Math.floor((s % 1) * FPS), t = Math.floor(s);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${p(Math.floor(t / 3600))}:${p(Math.floor(t / 60) % 60)}:${p(t % 60)}:${p(f)}`;
+};
+
+export function viewfinder({ video, poster, still = false, label = '' }) {
+  const vf = h('div', { class: 'vs-vf' });
+  if (still) add(vf, h('img', { class: 'vs-vf-pic', src: poster, alt: label }));
+  else {
+    const v = h('video', { src: video, poster, muted: true, loop: true, playsInline: true, autoplay: true, preload: 'auto', attrs: { 'aria-label': label, disablepictureinpicture: true } });
+    v.defaultMuted = true;
+    add(vf, v);
+  }
+  add(vf, h('div', { class: 'vs-vf-marks', attrs: { 'aria-hidden': 'true' } }, h('i'), h('i'), h('i'), h('i')));
+  return vf;
+}
+
+export async function render(ctx, route, root) {
+  document.title = 'AGI Studio · Seedance 2.5 in 4K for $0.09 a second';
+  const still = reduceMotion();
+  const vf = viewfinder({ video: HERO.video, poster: HERO.poster, still, label: 'Examples of AI video' });
+  const time = h('span', { class: 'vs-num', text: tc(still ? 10 : 0) });
+  const cost = h('span', { class: 'vs-osd-cost vs-num', text: `$${(still ? 10 * RATE : 0).toFixed(2)}` });
+  const costFor = h('span', { class: 'vs-osd-rate', text: `${still ? 10 : 0} seconds of 4K` });
+  add(vf,
+    h('div', { class: 'vs-osd vs-osd-tl', attrs: { 'aria-hidden': 'true' } }, h('span', { class: 'vs-rec', text: 'REC' }), time),
+    h('div', { class: 'vs-osd vs-osd-tr', attrs: { 'aria-hidden': 'true' } }, h('span', { class: 'vs-osd-tag', text: '4K' }), h('span', { class: 'vs-osd-tag', text: 'Seedance 2.5' })),
+    h('div', { class: 'vs-osd vs-osd-br', attrs: { 'aria-hidden': 'true' } }, cost, costFor),
+    h('p', { class: 'vs-hero-note', text: 'Examples, AI-generated' }));
+  const hero = h('section', { class: 'vs-hero', attrs: { 'aria-labelledby': 'vs-h1' } }, vf,
+    h('div', { class: 'vs-hero-copy' }, h('div', { class: 'vs-wrap' },
+      h('h1', { class: 'vs-title', attrs: { id: 'vs-h1', tabindex: '-1' } }, h('span', { text: 'Seedance 2.5 in 4K.' }), h('span', { class: 'vs-h1-price', text: '$0.09 a second.' })))));
+  // the REC counter: the seconds this page has been open, and what that much 4K would cost (it keeps counting, like a camera)
+  if (!still) {
+    const t0 = performance.now();
+    let raf = 0;
+    let frame = -1;
+    const step = (now) => {
+      const s = (now - t0) / 1000;
+      // written once a film frame (24 a second), not every screen refresh
+      const f = Math.floor(s * FPS);
+      if (f !== frame) {
+        frame = f;
+        time.textContent = tc(s);
+        cost.textContent = `$${(s * RATE).toFixed(2)}`;
+        const whole = Math.floor(s);
+        costFor.textContent = `${whole} second${whole === 1 ? '' : 's'} of 4K`;
+      }
+      raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    ctx.stop(() => cancelAnimationFrame(raf));
+  }
+
+  // start: a prompt straight away
+  const ta = h('textarea', { attrs: { rows: '2', maxlength: '15000', 'aria-label': 'Describe your shot', placeholder: 'A lighthouse keeper climbs the stairs at dawn, slow dolly in, 35mm film…' } });
+  const go = btn('Generate', { kind: 'primary', size: 'lg', icon: 'sparkle' });
+  const goCreate = () => ctx.nav(`${ctx.href('/create')}${ta.value.trim() ? `?prompt=${encodeURIComponent(ta.value.trim().slice(0, 4000))}` : ''}`);
+  go.addEventListener('click', goCreate);
+  ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) goCreate(); });
+  const start = h('section', { class: 'vs-start' }, h('div', { class: 'vs-wrap' },
+    h('p', { class: 'vs-lead', text: 'Make video from words, pictures, clips and sound with Seedance 2.5 and six more models. Every second is sold at what it costs us, rounded up to the next cent. No subscription.' }),
+    h('div', {},
+      h('div', { class: 'vs-prompt-bar' }, ta, go),
+      h('div', { class: 'vs-start-meta' },
+        h('span', {}, icon('check', { size: 16 }), 'Pay only for what you make'),
+        h('span', {}, icon('check', { size: 16 }), 'Credits back if a video fails'),
+        h('span', {}, icon('check', { size: 16 }), 'Up to 30 seconds a shot')))));
+
+  // the rate card: Seedance 2.5's four sizes, for a length you pick
+  const lengths = h('input', { type: 'range', min: '4', max: '30', step: '1', value: '10', attrs: { 'aria-label': 'Length in seconds', id: 'vs-try-len' } });
+  const lenOut = h('output', { attrs: { for: 'vs-try-len' }, text: '10 s' });
+  const cells = ['480p', '720p', '1080p', '4k'].map((res) => {
+    const total = h('span', { class: 'vs-rate-total' });
+    const note = h('span', { class: 'vs-rate-note' });
+    const cell = h('div', { class: 'vs-rate-cell', dataset: { top: res === '4k' ? '1' : '0' } },
+      h('span', { class: 'vs-rate-res', text: RES[res].label }), h('span', { class: 'vs-rate-tag', text: res === '4k' ? 'Ultra HD, H.265' : RES[res].tag }),
+      h('span', { class: 'vs-rate-ps' }, usdText(ROUTES.sd25.rate[res]), h('small', { text: 'a second' })), total, note);
+    return { res, cell, total, note };
+  });
+  const showTotals = () => {
+    const s = Number(lengths.value);
+    lenOut.textContent = `${s} s`;
+    for (const c of cells) {
+      const p = pickRoute('seedance', { res: c.res, seconds: s, ratio: '16:9', img: 0, vid: 0, aud: 0 }, { down: ctx.down() });
+      c.total.textContent = p.route ? `${s} seconds: ${usdText(p.usd, 2)}` : '';
+      c.note.textContent = p.route && ROUTES[p.route].per === 'clip' ? 'a flat price for this length' : '';
+    }
+  };
+  lengths.addEventListener('input', showTotals);
+  showTotals();
+  const models = h('div', { class: 'vs-models' }, MODEL_ORDER.map((id) => {
+    const m = MODELS[id];
+    const allClip = m.routes.every((r) => ROUTES[r].per === 'clip');
+    const price = allClip
+      ? h('span', { class: 'vs-model-from' }, `${usdText(Math.min(...m.routes.flatMap((r) => Object.values(ROUTES[r].rate))), 2)} a clip`)
+      : h('span', { class: 'vs-model-from' }, h('small', { text: 'from' }), `${usdText(Math.min(...['480p', '720p', '768p', '1080p', '2k', '4k'].map((r) => fromRate(id, r, 10)).filter((x) => x !== null)))}/s`);
+    return h('a', { class: 'vs-model-row', href: `${ctx.href('/create')}?model=${id}`, dataset: { vsLink: '' } },
+      h('span', { class: 'vs-model-name', text: m.name }), h('span', { class: 'vs-model-line', text: m.line }), price);
+  }));
+  const rates = h('section', { class: 'vs-section', attrs: { 'aria-labelledby': 'vs-rates' } }, h('div', { class: 'vs-wrap' },
+    h('div', { class: 'vs-section-head' },
+      h('h2', { class: 'vs-h2', attrs: { id: 'vs-rates' }, text: 'The rate card' }),
+      h('p', { class: 'vs-lead', text: 'What Seedance 2.5 costs a second at each size. The lowest price for it in 4K that we have found. Slide to see a whole shot.' })),
+    h('div', { class: 'vs-rate' }, cells.map((c) => c.cell)),
+    h('div', { class: 'vs-try' }, h('label', { attrs: { for: 'vs-try-len' }, text: 'A shot of' }), lengths, lenOut),
+    models,
+    h('p', { class: 'vs-fine', text: '1 credit is 1 cent. A token-priced model (Seedance 2.5 Pro and Flash) is shown by its price a second. See every size on the prices page.' })));
+
+  // the tools
+  const tools = h('section', { class: 'vs-section', attrs: { 'aria-labelledby': 'vs-tools' } }, h('div', { class: 'vs-wrap' },
+    h('div', { class: 'vs-section-head' },
+      h('h2', { class: 'vs-h2', attrs: { id: 'vs-tools' }, text: 'Every way to start a shot' }),
+      h('p', { class: 'vs-lead', text: 'From a sentence, a picture, two pictures, a clip whose moves you like, or a song. Then extend it or take it to 4K.' })),
+    h('div', { class: 'vs-tools' }, TOOL_ORDER.map((id) => h('a', { class: 'vs-tool-tile', href: `${ctx.href('/create')}?tool=${id}`, dataset: { vsLink: '' } },
+      icon(TOOLS[id].icon, { size: 24 }), h('span', { class: 'vs-h3', text: TOOLS[id].name }), h('p', { text: TOOLS[id].line }))))));
+
+  // examples
+  const reel = h('div', { class: 'vs-reel' }, REEL.map((r) => {
+    const v = h('video', { src: still ? undefined : r.video, poster: r.poster, muted: true, loop: true, playsInline: true, preload: 'none', attrs: { 'aria-label': r.caption } });
+    v.defaultMuted = true;
+    const fig = h('figure', {}, h('div', { class: 'vs-vf' }, v), h('figcaption', { text: r.caption }));
+    return fig;
+  }));
+  if (!still && 'IntersectionObserver' in window) {
+    const io = new IntersectionObserver((list) => {
+      for (const e of list) { const v = e.target; if (e.isIntersecting) v.play().catch(() => {}); else v.pause(); }
+    }, { threshold: 0.4 });
+    reel.querySelectorAll('video').forEach((v) => io.observe(v));
+    ctx.stop(() => io.disconnect());
+  }
+  const examples = h('section', { class: 'vs-section', attrs: { 'aria-labelledby': 'vs-ex' } }, h('div', { class: 'vs-wrap' },
+    h('div', { class: 'vs-section-head' },
+      h('h2', { class: 'vs-h2', attrs: { id: 'vs-ex' }, text: 'Photoreal, animated, anything between' }),
+      h('p', { class: 'vs-lead', text: 'Examples of AI video by the AGI team. Yours start with a sentence.' })),
+    reel));
+
+  // how it works (a real sequence)
+  const how = h('section', { class: 'vs-section', attrs: { 'aria-labelledby': 'vs-how' } }, h('div', { class: 'vs-wrap' },
+    h('div', { class: 'vs-section-head' }, h('h2', { class: 'vs-h2', attrs: { id: 'vs-how' }, text: 'How it works' })),
+    h('ol', { class: 'vs-steps' },
+      h('li', {}, h('span', { class: 'vs-h3', text: 'Add credits' }), h('p', { text: 'Connect your wallet and send USDG on Robinhood Chain, from $1. 1 credit is 1 cent. $AGI holders get free credits every month.' })),
+      h('li', {}, h('span', { class: 'vs-h3', text: 'Set up the shot' }), h('p', { text: 'Describe it, attach pictures, a clip or a sound, pick a model, size and length. The price is on the Generate button before you press it.' })),
+      h('li', {}, h('span', { class: 'vs-h3', text: 'Watch and download' }), h('p', { text: 'Most videos take 3 to 15 minutes. Keep working while they render. If one can’t be made, its credits come back.' })))));
+
+  const keep = ctx.info?.keepDays || 14;
+  const faq = h('section', { class: 'vs-section', attrs: { 'aria-labelledby': 'vs-faq' } }, h('div', { class: 'vs-wrap' },
+    h('div', { class: 'vs-section-head' }, h('h2', { class: 'vs-h2', attrs: { id: 'vs-faq' }, text: 'Questions' })),
+    h('div', { class: 'vs-faq' }, [
+      ['Why is it this cheap?', 'Every model is sold at what it costs AGI Studio, rounded up to the next cent. No subscription and no markup. For Seedance 2.5 and MiniMax H3, AGI Studio also picks the cheapest way to make your exact shot.'],
+      ['Will 4K play in my browser?', '4K comes as H.265 (HEVC). It plays in Safari on iPhone and Mac, and in Chrome or Edge on most recent computers. If yours can’t play it, download it, or pick 1080p.'],
+      ['What can I upload?', 'Pictures (JPEG, PNG, WebP), clips (MP4, MOV, WebM, 2 to 30 seconds) and sounds (MP3, WAV, M4A, OGG, 2 to 30 seconds). An AI safety check looks at each file first. A real person only with their OK, never a famous person, never anyone under 18.'],
+      ['How long are my videos kept?', `${keep} days from when they finish. Download the ones you want to keep.`],
+      ['What if a video fails?', 'Its credits come back to you by themselves, including when the safety check refuses it.'],
+      ['Who owns what I make?', 'You download it and post it where you like. Every file carries a hidden “AI-generated” tag; label it as AI-made wherever you post it.'],
+    ].map(([q, a]) => h('details', {}, h('summary', { text: q }), h('p', { text: a })))),
+    h('div', { class: 'vs-actions' }, linkBtn('See every price', ctx.href('/pricing'), { data: { vsLink: '' } }), linkBtn('Rules and help', ctx.href('/help'), { kind: 'quiet', data: { vsLink: '' } }))));
+
+  add(root, hero, start, rates, tools, examples, how, faq);
+  return null;
+}

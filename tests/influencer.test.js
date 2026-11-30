@@ -2290,7 +2290,7 @@ test('the app\'s words: every "no" our server sends has its own words, and never
     assert.notEqual(AW.wordsText(field, why), 'Try other words.', `${field} ${why}`);
   }
   // never an AI service's name in what visitors read (the owner's rule): the app, its views, its page
-  const files = ['studio.html', 'src/studio/app-words.js', 'src/studio/app.js', 'src/studio/ui.js', 'src/studio/media.js', 'src/studio/rules.js',
+  const files = ['studio-team.html', 'src/studio/app-words.js', 'src/studio/app.js', 'src/studio/ui.js', 'src/studio/media.js', 'src/studio/rules.js',
     ...readdirSync(new URL('../src/studio/views/', import.meta.url)).map((f) => `src/studio/views/${f}`)];
   for (const f of files) assert.doesNotMatch(strip(read(f)), PROVIDERS, f);
 });
@@ -6400,7 +6400,7 @@ function cssSelectors(css) {
 }
 
 test("the page: studio.html, the app's code (never HTML from strings, never a wallet transaction), its styles all scoped, its addresses", () => {
-  const html = read('studio.html');
+  const html = read('studio-team.html');
   assert.equal((html.match(/<script\b/g) || []).length, 2, 'saved appearance before paint, then the app');
   assert.match(html, /<script type="module" src="\/src\/studio\/app\.js"><\/script>/);
   assert.doesNotMatch(html, /<style\b|\sstyle="|\son[a-z]+="/i, 'no inline styles or handlers (the CSP)');
@@ -7063,7 +7063,7 @@ test('(round 4) the page: its X banner tool and strip, the captions sheet, the c
   for (const f of ['influencer.js', 'explore.js']) assert.doesNotMatch(views(f), /text: ' [↗→]'/, f);
   assert.match(views('influencer.js'), /text: '\\u00a0→'/);
   // the app's rules and the home page's safety note say what round 4 keeps and sends (every sentence stays true)
-  const rules = read('studio.html');
+  const rules = read('studio-team.html');
   for (const promise of ['<strong>X banners and captions.</strong>', 'captions written by AI are free too, 30 a day (only your influencer\'s name and what the post shows go to the AI service)',
     'posting is yours: "Post on X" only opens X\'s own post box', '<strong>Your clank.trade name, if you like.</strong>',
     'keeps the name only when the profile\'s wallet is the one you connected here', 'the clank.trade name you show (if you do)']) assert.ok(rules.includes(promise), promise);
@@ -7333,7 +7333,7 @@ test("(2026-10-11) who can use AGI Studio while it's private: the owner lets a w
   assert.equal(AW.INVITE_TEXT, "Invited? Send this wallet's address to whoever invited you. Once they've let it in, reload this page.");
   assert.equal(AW.FOLLOW_TEXT, 'Not invited? Follow @agi1dotapp on X to hear when it opens to everyone.');
   // what's kept, in AGI Studio's own rules (and the home page's safety note: the pages' test)
-  assert.match(read('studio.html'), /while AGI Studio is private whether your wallet is on its list \(its short address and the owner's note\), and a scrambled code of your wallet \(never its address\)\./);
+  assert.match(read('studio-team.html'), /while AGI Studio is private whether your wallet is on its list \(its short address and the owner's note\), and a scrambled code of your wallet \(never its address\)\./);
   // the owner's Testing tab: the card, read when the tab is first shown, every change through our server
   const owner = read('src/studio/views/owner.js');
   assert.match(owner, /export function accessSection\(ctx\) \{/);
@@ -7891,7 +7891,7 @@ test('(round 4, phase 2) the pages: Help & support (/help), Mod tools (/mod), th
   assert.match(app, /if \(p === '\/mod'\) return \{ view: 'mod', q \};/);
   assert.match(app, /const VIEWS = \{[^}]*\bhelp, mod,/);
   assert.match(app, /owner: 'me', help: 'me', mod: 'me'/);
-  const html = read('studio.html');
+  const html = read('studio-team.html');
   assert.match(html, /<a href="\/studio\/help" data-sa-path="\/help">Help &amp; support<\/a>/);
   assert.match(html, /<li><strong>Help and support\.<\/strong> The helper answers questions about AGI Studio with AI, from our own guide/);
   assert.match(html, /<li><strong>The team and bans\.<\/strong>/);
@@ -8883,7 +8883,7 @@ test("(round 4, phase 3) the page: its words (every gift's \"no\" under its own 
     assert.ok(css.includes(`.${c}`), c);
   }
   // the rules (studio.html) and the home page's safety note
-  const html = read('studio.html');
+  const html = read('studio-team.html');
   assert.match(html, /<li><strong>Gifts and invites\.<\/strong>/);
   for (const s of ['50,000', 'never buy credits from anyone', 'nobody from agi studio ever asks you to send credits', 'no cash value']) assert.ok(html.toLowerCase().includes(s), s);
   const index = read('index.html');
@@ -9014,7 +9014,7 @@ test("(2026-10-12) the owner's gift links on the page: Owner tools → Gifts (it
   assert.match(css, /\.sa-gift-note \{[^}]*white-space: pre-wrap;/);
   assert.match(css, /\.sa-olinks-made:focus-visible \{ outline: 2px solid var\(--sa-accent\); outline-offset: 2px; \}/);
   // the rules (studio.html) and the home page's safety note
-  const html = read('studio.html');
+  const html = read('studio-team.html');
   assert.match(html, /AGI Studio itself sends some gift links of free bonus credits, with a message: each is claimed once the same way, and while AGI Studio is private, claiming one lets that wallet in too\./);
   const index = read('index.html');
   assert.match(index, /claimed from a gift link \(AGI Studio's own gift links bring free bonus credits\)/);
@@ -9384,7 +9384,7 @@ test('(round 4, phase 4) Learn: /learn, its lessons (each ending where you try i
   assert.doesNotMatch(src, /\b(fal|kling|seedance|gemini|meshy|nano banana|google|bytedance|kuaishou)\b/i);
   assert.doesNotMatch(src, /innerHTML|insertAdjacentHTML/);
   assert.match(src, /never buy credits from anyone/);
-  assert.match(readFileSync(new URL('../studio.html', import.meta.url), 'utf8'), /<a href="\/studio\/learn" data-sa-path="\/learn">How it works<\/a>/);
+  assert.match(readFileSync(new URL('../studio-team.html', import.meta.url), 'utf8'), /<a href="\/studio\/learn" data-sa-path="\/learn">How it works<\/a>/);
   assert.match(readFileSync(new URL('../src/studio/views/help.js', import.meta.url), 'utf8'), /ctx\.href\('\/learn'\)/);
 });
 
@@ -12122,7 +12122,7 @@ test('(2026-10-12; 2026-10-13: "Remove watermark") the page: Download keeps the 
   // the photo editor: its toast for a clean one, the same words
   assert.match(readFileSync(new URL('../src/studio/views/photo-editor.js', import.meta.url), 'utf8'), /ctx\.toast\(clean \? removeMarkText\(r\.data\) : 'Downloaded, with its "Made with AGI Studio · AI-generated" watermark', 'good'\);/);
   // said where people read how it works: its rules, Learn, the AI helper
-  assert.match(readFileSync(new URL('../studio.html', import.meta.url), 'utf8'), /On your own creations, "Remove watermark" downloads them without it while your wallet holds 1,000\+ \$AGI \(or burned them for messages\): a thank-you for holding, not an investment\./);
+  assert.match(readFileSync(new URL('../studio-team.html', import.meta.url), 'utf8'), /On your own creations, "Remove watermark" downloads them without it while your wallet holds 1,000\+ \$AGI \(or burned them for messages\): a thank-you for holding, not an investment\./);
   assert.match(readFileSync(new URL('../src/studio/views/learn.js', import.meta.url), 'utf8'), /Holding 1,000\+ \$AGI\? "Remove watermark" downloads your own without it\./);
   assert.match(readFileSync(new URL('../server/inf-help.js', import.meta.url), 'utf8'), /open one of your own and tap "Remove watermark" to download it without the mark while your wallet holds 1,000\+ \$AGI \(held, or burned for messages\); "Download" keeps the mark\./);
   // (an HD photo's full-size copy and a long video's join are kept with our tag too, like every video: see the tests above)

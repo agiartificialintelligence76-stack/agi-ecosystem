@@ -1,121 +1,89 @@
 <!doctype html>
-<html lang="en" data-page="studio">
+<html lang="en" data-page="video-studio">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>AGI Studio · make your own AI influencer</title>
-    <meta name="description" content="Make your own AI influencer: design one in a few taps or start from a photo. Then photos in any scene, trend videos, short videos, a 3D model and a coin with its face. 18+ · PG-13 · AI-generated." />
-    <meta name="color-scheme" content="dark light" />
-    <meta name="theme-color" content="#f8f5ff" />
-    <script src="/theme.js?v=8"></script>
+    <title>AGI Studio · Seedance 2.5 in 4K for $0.09 a second</title>
+    <meta name="description" content="Make AI video with Seedance 2.5 in 4K for $0.09 a second, and six more models, every one sold at cost. Text, image, start and end frames, ingredients, motion copy, sound sync, extend and upscale. No subscription." />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#10262a" />
     <!-- link previews (X and others). __SITE__ becomes the site's address at build time (scripts/share-pages.js) -->
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="AGI" />
-    <meta property="og:title" content="AGI Studio · make your own AI influencer" />
-    <meta property="og:description" content="Design an AI influencer or start from a photo: photos, trend videos, 3D and a coin with its face. 18+ · PG-13." />
-    <meta property="og:image" content="__SITE__/cards/home.jpg" />
+    <meta property="og:title" content="AGI Studio · Seedance 2.5 in 4K for $0.09 a second" />
+    <meta property="og:description" content="AI video at cost: Seedance 2.5 up to 4K, MiniMax H3, MAGI-2, WAN 3.0 and more. Every tool, no subscription." />
+    <meta property="og:image" content="__SITE__/cards/studio.jpg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta property="og:url" content="__SITE__/studio" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="canonical" href="__SITE__/studio" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <link rel="preload" href="/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin />
-    <link rel="preload" href="/fonts/Anybody-Variable.woff2" as="font" type="font/woff2" crossorigin />
-    <script type="module" src="/src/studio/app.js"></script>
+    <link rel="preload" href="/fonts/Archivo-Variable.woff2" as="font" type="font/woff2" crossorigin />
+    <script type="module" src="/src/video-studio/main.js"></script>
   </head>
-  <body class="sa">
-    <a class="sa-skip" href="#sa-main">Skip to content</a>
+  <body class="vs">
+    <a class="vs-skip" href="#vs-main">Skip to content</a>
 
-    <!-- AGI Studio (2026-10-10, studio.agi1.app; also agi1.app/studio): one page, its views drawn by src/studio/app.js at
-         their own addresses (Explore, Create, an influencer, My studio, a 3D model, the owner's tools; since round 4, phase 2
-         Help & support and the team's Mod tools). The main page's bright print-inspired look
-         (src/styles/studio-pop.css, studio-home.css and studio-details.css); a pro tool's layout: controls on the left,
-         the gallery on the right (src/studio/views/workspace.js). -->
-    <header class="sa-bar">
-      <div class="sa-bar-in">
-        <a class="sa-logo" href="/studio/explore" data-sa-path="/explore" aria-label="AGI Studio: Explore">
-          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" class="sa-logo-mark"><path d="M12 3c.7 4.6 2.6 7 7 8-4.4 1-6.3 3.4-7 9-.7-5.6-2.6-8-7-9 4.4-1 6.3-3.4 7-8Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
-          <span class="sa-logo-agi">AGI</span><span class="sa-logo-studio">Studio</span>
+    <!-- AGI Studio, the video studio (2026-11-29, the owner: "completely redesign the whole AGI studio, it will just pure video
+         generation"). One page, its views drawn by src/video-studio/main.js at their own addresses: Home, Create, Your videos
+         (and one video, /v/<id>), Prices and Help. Its own look ("Graded": src/styles/video-studio.css). The owner's and the
+         team's tools stay on the page from before (studio-team.html). -->
+    <header class="vs-bar">
+      <div class="vs-bar-in">
+        <a class="vs-logo" href="/studio" data-vs-path="/" aria-label="AGI Studio: home">
+          <svg class="vs-logo-mark" viewBox="0 0 26 26" fill="none" aria-hidden="true">
+            <path d="M2 8V2h6M18 2h6v6M2 18v6h6M24 18v6h-6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+            <circle cx="13" cy="13" r="3.6" fill="currentColor" />
+          </svg>
+          <span class="vs-logo-word">AGI<span>Studio</span></span>
         </a>
-        <nav class="sa-nav" aria-label="AGI Studio" data-guide="nav">
-          <a href="/studio/explore" data-sa-path="/explore" data-sa-route="explore">Explore</a>
-          <a href="/studio/create" data-sa-path="/create" data-sa-route="create">Create</a>
-          <a href="/studio/me" data-sa-path="/me" data-sa-route="me">My studio</a>
+        <nav class="vs-nav" aria-label="AGI Studio">
+          <a href="/studio/create" data-vs-path="/create" data-vs-route="create">Create</a>
+          <a href="/studio/library" data-vs-path="/library" data-vs-route="library">Your videos</a>
+          <a href="/studio/pricing" data-vs-path="/pricing" data-vs-route="pricing">Prices</a>
+          <a href="/studio/help" data-vs-path="/help" data-vs-route="help">Help</a>
         </nav>
-        <a class="sa-universe" href="https://agi1.app/">AGI universe ↗</a>
-        <div class="sa-appearance" role="group" aria-label="Appearance">
-          <button class="sa-appearance-btn" type="button" data-theme-toggle aria-label="Switch theme" title="Light or dark theme">
-            <svg class="sa-theme-moon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
-            <svg class="sa-theme-sun" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="1.7"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
-          </button>
-          <button class="sa-appearance-btn" type="button" data-skin-toggle aria-pressed="true" aria-label="Pop mode" title="Pop mode: the bold AGI look">
-            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3.5c.6 4.2 2.3 6.4 6.5 7.3-4.2.9-5.9 3.1-6.5 7.7-.6-4.6-2.3-6.8-6.5-7.7 4.2-.9 5.9-3.1 6.5-7.3Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M18.6 3.8v3M17.1 5.3h3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
-          </button>
-        </div>
-        <!-- (2026-10-11) the guide: this page's, again (src/studio/guide.js) -->
-        <button type="button" class="sa-guide-btn" data-sa-guide data-guide="guide" aria-label="Show me around this page" title="Show me around">
-          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z" stroke="currentColor" stroke-width="1.8"/><path d="M9.6 9.4a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.2-2.4 3.7M12 17h.01" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        </button>
-        <div class="sa-account" data-sa-account data-guide="account"></div>
+        <div class="vs-bar-end" data-vs-account></div>
       </div>
     </header>
 
-    <main id="sa-main" class="sa-main" tabindex="-1">
-      <div class="sa-view" data-sa-view>
-        <noscript><p class="sa-banner">AGI Studio needs JavaScript switched on.</p></noscript>
+    <main id="vs-main" class="vs-main" tabindex="-1">
+      <div class="vs-view" data-vs-view>
+        <noscript><p class="vs-wrap vs-banner">AGI Studio needs JavaScript switched on.</p></noscript>
       </div>
     </main>
 
-    <footer class="sa-foot">
-      <div class="sa-foot-in">
-        <details class="sa-rules">
-          <summary>How AGI Studio works, and its rules</summary>
-          <ul>
-            <li><strong>18+, PG-13, AI-generated.</strong> Everything here is made by AI services and labeled as AI-made. Adults only, nothing sexual or violent, never a child or anyone made to look like one.</li>
-            <li><strong>Real people only with their OK.</strong> "From a photo" takes a photo of you, of an adult who said you may use it, or a character of your own: you tick a box saying so first. Never a famous person, never someone who didn't agree, never someone else's character or a brand's mascot. An influencer made from a photo of a real person stays private (never in Explore, never liked or boosted: only people with its link see it), and deleting it deletes its photo and everything made from it.</li>
-            <li><strong>Credits.</strong> 1 credit = 1 cent. You buy them with USDG, sent from your own wallet app to the studio's wallet: this page never asks your wallet to send anything, and our server only reads the payment on the chain. Credits have no cash value: they can't be withdrawn, sold or refunded. Something that can't be made gives its credits back.</li>
-            <li><strong>Holder perks.</strong> Crush (10,000+ $AGI held or burned for messages): 20% off and 100 free credits a month. Soulmate (1,000,000+): 40% off, 400 free credits a month and a free 3D model once a month. A thank-you for holding, not an investment.</li>
-            <li><strong>Gifts and invites.</strong> You can give some of the credits you bought (or got as a gift) to another wallet, by its address or the clank.trade name it shows here, or as a gift link anyone with it can claim once: held until then, you can take it back while nobody has, and after 30 days it comes back by itself. AGI Studio itself sends some gift links of free bonus credits, with a message: each is claimed once the same way, and while AGI Studio is private, claiming one lets that wallet in too. From 10 credits a gift, up to 50,000 a day; this month's free credits and bonus credits can't be given. Your invite link brings a friend who never bought credits 100 bonus credits with their first top-up of $5 or more, and you 10% of what they buy as bonus credits (up to 500 from each friend, 5,000 a month). Bonus credits are spent after your free ones and before bought ones, and never run out. Credits have no cash value: a gift is a gift, never a sale. Never buy credits from anyone: nobody from AGI Studio ever asks you to send credits.</li>
-            <li><strong>Burns.</strong> You can burn $AGI from your own wallet app (to the burn address, where nobody can reach it) for a 3D model without credits, for one more influencer, or to boost one of yours in Explore for a day. A burn is gone for good: not an investment, no refunds, not financial advice.</li>
-            <li><strong>Likes and the spotlight of the week.</strong> A connected wallet can like other people's photos and videos. Holders' likes pick the spotlight of the week; its maker may get a prize in $AGI, sent to the wallet that made it: a thank-you for making, not an investment.</li>
-            <li><strong>Downloads carry a small watermark.</strong> Photos and videos you download say "Made with AGI Studio · AI-generated" in a corner, so a post that travels says it's AI, and every download says so inside its file too. On your own creations, "Remove watermark" downloads them without it while your wallet holds 1,000+ $AGI (or burned them for messages): a thank-you for holding, not an investment. A long video and one from the video editor keep theirs (it's part of the video). Post AI-made things with your app's AI label.</li>
-            <li><strong>X banners and captions.</strong> An X banner is a photo made exactly 1500 × 500 for your X header. Ready-made captions are free and instant; captions written by AI are free too, 30 a day (only your influencer's name and what the post shows go to the AI service). Every caption says it's AI-made with a hashtag and never talks about money or coins, and posting is yours: "Post on X" only opens X's own post box.</li>
-            <li><strong>Your clank.trade name, if you like.</strong> It shows as "by @name" on your public influencers and in Explore. Our server reads that public clank.trade profile and keeps the name only when the profile's wallet is the one you connected here (read again about once a week). You can remove it anytime in My studio.</li>
-            <li><strong>A coin with its face.</strong> You launch it from your own wallet on the launch page, on clank.trade's own contracts: the coin is yours, and we never promote it. A coin is public and permanent. Meme coins can lose all of their value.</li>
-            <li><strong>Help and support.</strong> The helper answers questions about AGI Studio with AI, from our own guide: only your question (and your one or two before it) goes to the AI service, and its answers can be wrong. For anything else, open a ticket in Help &amp; support: a person on the team answers you there. Never write a seed phrase, a private key or a password anywhere: we never ask for one, and we never ask you to send money, sign anything or connect your wallet to another site.</li>
-            <li><strong>The team and bans.</strong> The owner and moderators look at reports and can take things down. A wallet that breaks these rules can be banned: it can't make anything here any more (its credits stay, and anything still being made stops and gives its credits back), and its influencers, their pictures and their videos are hidden from everyone. It can still open a support ticket to ask why, and a moderator can lift a ban.</li>
-            <li><strong>What's kept.</strong> Your influencers, their pictures and videos, their likes, the clank.trade name you show (if you do), your support tickets (what you write and the team's answers), your gifts (who each was for or from, as a clank.trade name or a short address, and its note) and who invited you, while AGI Studio is private whether your wallet is on its list (its short address and the owner's note), and a scrambled code of your wallet (never its address). Photos and clips you upload are checked by an AI service before they're kept, and a photo is deleted once its influencer is made. Anyone can report anything here; what shouldn't be here comes down.</li>
-            <li><strong>Not financial advice.</strong> Nothing here is.</li>
-          </ul>
-        </details>
-        <p class="sa-foot-line">AI-generated · 18+ · PG-13 · not financial advice</p>
-        <nav class="sa-foot-links" aria-label="More from AGI">
-          <a href="/studio/learn" data-sa-path="/learn">How it works</a>
-          <a href="/studio/help" data-sa-path="/help">Help &amp; support</a>
+    <footer class="vs-foot">
+      <div class="vs-wrap">
+        <span>AI-generated video, for adults (18+), kept PG-13. Not financial advice.</span>
+        <nav aria-label="More from AGI">
+          <a href="/studio/help" data-vs-path="/help">Help and rules</a>
+          <a href="/studio/pricing" data-vs-path="/pricing">Prices</a>
           <a href="https://agi1.app/">agi1.app</a>
-          <a href="https://agi1.app/#safety">Safety note</a>
-          <a href="https://x.com/agi1dotapp" target="_blank" rel="noopener noreferrer">X @agi1dotapp ↗</a>
-          <a href="https://t.me/agi2dotapp" target="_blank" rel="noopener noreferrer">Telegram @agi2dotapp ↗</a>
+          <a href="https://x.com/agi1dotapp" target="_blank" rel="noopener noreferrer">X @agi1dotapp</a>
+          <a href="https://t.me/agi2dotapp" target="_blank" rel="noopener noreferrer">Telegram</a>
         </nav>
       </div>
     </footer>
 
-    <nav class="sa-tabs" aria-label="AGI Studio" data-guide="nav">
-      <a href="/studio/explore" data-sa-path="/explore" data-sa-route="explore">
-        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z" stroke="currentColor" stroke-width="1.8"/><path d="m15.5 8.5-2.2 4.8-4.8 2.2 2.2-4.8 4.8-2.2Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
-        <span>Explore</span>
+    <nav class="vs-tabs" aria-label="AGI Studio">
+      <a href="/studio" data-vs-path="/" data-vs-route="home">
+        <svg class="vs-icon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7V3h4M17 3h4v4M3 17v4h4M21 17v4h-4" /><path d="M12 14.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z" /></svg>
+        <span>Home</span>
       </a>
-      <a class="sa-tab-create" href="/studio/create" data-sa-path="/create" data-sa-route="create">
-        <span class="sa-tab-plus"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></span>
+      <a href="/studio/create" data-vs-path="/create" data-vs-route="create">
+        <svg class="vs-icon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3c.6 4.4 2.6 6.4 7 7-4.4.6-6.4 2.6-7 7-.6-4.4-2.6-6.4-7-7 4.4-.6 6.4-2.6 7-7Z" /></svg>
         <span>Create</span>
       </a>
-      <a href="/studio/me" data-sa-path="/me" data-sa-route="me">
-        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z" stroke="currentColor" stroke-width="1.8"/><path d="M4.5 20c1.2-3.4 4-5 7.5-5s6.3 1.6 7.5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-        <span>My studio</span>
+      <a href="/studio/library" data-vs-path="/library" data-vs-route="library">
+        <svg class="vs-icon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" /></svg>
+        <span>Videos</span>
+      </a>
+      <a href="/studio/pricing" data-vs-path="/pricing" data-vs-route="pricing">
+        <svg class="vs-icon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3 5 14h6l-1 7 8-11h-6l1-7Z" /></svg>
+        <span>Prices</span>
       </a>
     </nav>
-
-    <div class="sa-toasts" data-sa-toasts aria-live="polite"></div>
   </body>
 </html>
