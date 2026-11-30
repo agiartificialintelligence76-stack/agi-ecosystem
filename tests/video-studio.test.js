@@ -289,6 +289,14 @@ test('studio.html is the video studio: its own look and code, no theme switch, i
   assert.doesNotMatch(html, /src\/studio\/app\.js|theme\.js|data-theme-toggle|data-skin-toggle/);
   assert.match(html, /data-vs-view/);
   assert.match(html, /data-vs-account/);
+  assert.match(html, /<span class="vs-beta" aria-hidden="true">BETA<\/span>/, 'BETA beside the name (2026-11-30)');
+  assert.match(html, /aria-label="AGI Studio beta: home"/);
+  // with BETA there, the bar makes room: one line of links on a tablet (the wallet a dot), tighter on a small phone
+  const css = read('src/styles/video-studio.css');
+  assert.match(css, /\.vs-nav a \{[^}]*white-space: nowrap;/);
+  assert.match(css, /@media \(min-width: 761px\) and \(max-width: 900px\) \{\s*\.vs-bar \.vs-who-addr \{ display: none; \}/);
+  assert.match(css, /@media \(max-width: 420px\) \{[^@]*\.vs-beta \{/);
+  assert.match(css, /@media \(max-width: 350px\) \{ \.vs-logo-mark \{ display: none; \} \}/);
   assert.match(html, /<meta property="og:image" content="__SITE__\/cards\/studio\.jpg" \/>/);
   assert.ok(existsSync(new URL('../public/cards/studio.jpg', import.meta.url)));
   assert.match(html, /Seedance 2\.5 in 4K for \$0\.09 a second/);

@@ -112,8 +112,14 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .vs-logo-mark { width: 26px; height: 26px; color: var(--tungsten); }
 .vs-logo-word { font-stretch: 70%; font-weight: 820; font-size: 22px; letter-spacing: -0.005em; line-height: 1; }
 .vs-logo-word span { color: var(--mist); font-weight: 600; margin-left: 4px; }
+/* (2026-11-30, the owner: "add here on the side BETA, that is noticeable") */
+.vs-beta {
+  display: inline-flex; align-items: center; height: 21px; padding: 0 7px; margin-left: 2px; border-radius: 5px;
+  background: var(--tungsten); color: var(--tungsten-ink); font-stretch: 75%; font-weight: 850; font-size: 12.5px; letter-spacing: 0.08em; line-height: 1;
+  box-shadow: 0 0 0 1px rgba(255, 159, 74, 0.35), 0 0 14px rgba(255, 159, 74, 0.35);
+}
 .vs-nav { display: flex; gap: 4px; }
-.vs-nav a { text-decoration: none; color: var(--mist); font-weight: 550; font-size: 15px; padding: 8px 12px; border-radius: 999px; }
+.vs-nav a { text-decoration: none; color: var(--mist); font-weight: 550; font-size: 15px; padding: 8px 12px; border-radius: 999px; white-space: nowrap; }
 .vs-nav a:hover { color: var(--light); background: rgba(157, 184, 182, 0.08); }
 .vs-nav a[aria-current='page'] { color: var(--light); background: var(--raised); }
 .vs-bar-end { margin-left: auto; display: flex; align-items: center; gap: 10px; }
@@ -122,7 +128,7 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .vs-credits-n .vs-icon { color: var(--tungsten); }
 .vs-credits-add { height: 100%; width: 36px; display: grid; place-items: center; border: 0; border-left: 1px solid var(--line); background: transparent; cursor: pointer; color: var(--tungsten); }
 .vs-credits-add:hover { background: rgba(255, 159, 74, 0.12); }
-.vs-who { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: transparent; cursor: pointer; font-weight: 550; font-size: 14px; color: var(--light); }
+.vs-who { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: transparent; cursor: pointer; font-weight: 550; font-size: 14px; color: var(--light); white-space: nowrap; }
 .vs-who:hover { background: var(--raised); }
 .vs-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--mist); }
 .vs-dot-2 { background: #ff8ab0; }
@@ -143,6 +149,24 @@ button, input, textarea, select { font: inherit; color: inherit; }
   .vs-tabs a[aria-current='page'] .vs-icon { color: var(--tungsten); }
   body.vs { padding-bottom: calc(68px + env(safe-area-inset-bottom)); }
 }
+
+/* With BETA beside the name, the bar makes room: on a tablet the wallet shows only its dot (as on a phone) and the
+   links sit closer; on a small phone everything in the bar is a little tighter; on the smallest the mark goes. */
+@media (min-width: 761px) and (max-width: 900px) {
+  .vs-bar .vs-who-addr { display: none; }
+  .vs-bar-in { gap: 16px; }
+  .vs-nav a { padding: 8px 10px; }
+}
+@media (max-width: 420px) {
+  .vs-bar-in { gap: 10px; }
+  .vs-logo { gap: 7px; }
+  .vs-logo-word { font-size: 20px; }
+  .vs-beta { height: 19px; padding: 0 5px; margin-left: 0; font-size: 11px; letter-spacing: 0.06em; box-shadow: 0 0 0 1px rgba(255, 159, 74, 0.35), 0 0 10px rgba(255, 159, 74, 0.35); }
+  .vs-bar-end { gap: 6px; }
+  .vs-credits-n { padding: 0 8px 0 10px; }
+  .vs-credits-add { width: 32px; }
+}
+@media (max-width: 350px) { .vs-logo-mark { display: none; } }
 
 main.vs-main { display: block; min-height: calc(100vh - var(--bar-h)); }
 main.vs-main:focus { outline: none; }
