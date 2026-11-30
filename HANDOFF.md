@@ -128,7 +128,9 @@ unmarked, a warning in the log once), and Edit answers `edit_not_ready` ("Editin
 works now.", 503: the check fails inside `vid_start`'s one transaction, so nothing is spent). Checked against a database
 with the morning's SQL (a Seedance clip saved untagged, a WAN clip tagged, Edit refused with its sentence and nothing spent),
 then the new SQL run over it (2 videos kept, `videos_ready = 1`), then a Seedance clip marked and an Edit made. The old code
-also works with the new SQL (`p_c2pa` has a default). Not published as of these notes.
+also works with the new SQL (`p_c2pa` has a default). **Published as `554830e` to `main` on 2026-11-30** (straight to
+production, the owner's wish); Vercel production `F2kyNVutvRkKv8gJGeDsitZAgq9L`, Ready; checked live, signed out (the 9
+tools, References' limits and links, Edit, the three model groups, Prices and Home, no console errors).
 
 **BETA beside the name (2026-11-30):** the owner: "can you add here on the side BETA, that is noticeable", then "publish it".
 An orange BETA pill beside "AGI Studio" in the bar (`.vs-beta`; `aria-hidden`, the logo link's label says "beta"). To fit, the

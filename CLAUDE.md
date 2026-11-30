@@ -42,6 +42,13 @@
 > shape), a picture pasted; Content Credentials on the tile and `tagged = false`; Home, Prices, Help, Create at 1440, 820,
 > 390 and 360 px: nothing sideways, no CSP violations or page errors. **Not checked:** a real edit, a real link download,
 > the official routes' and the other Seedance routes' credentials (the owner pointed at the service's own statement).
+> **Published as `554830e` to `main` on 2026-11-30** (straight to production, the owner's wish: "publish it on production
+> directly"). Vercel production `F2kyNVutvRkKv8gJGeDsitZAgq9L`, Ready (its build ran the full suite). Live in the owner's
+> Chrome, signed out: Create's 9 tools (References: 30 pictures, 10 clips, 10 sounds, each with "Paste a link"; Edit on
+> Seedance 2.5 Flash Official: 10 pictures, 5 sounds), the model picker's three groups, Prices' and Home's new words and
+> groups, the live prices from all 14 routes, nothing sideways, no console errors. Still the owner's: run the new
+> `supabase/videos.sql` (until then Edit answers "opens very soon" and Content Credentials aren't marked), and FrameHush's
+> balance.
 
 > **AGI Studio: BETA beside the name (2026-11-30):** the owner: "can you add here on the side BETA, that is noticeable",
 > then "publish it". An orange BETA pill beside "AGI Studio" in the studio's bar (`studio.html`, `.vs-beta` in
