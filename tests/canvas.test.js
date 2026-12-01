@@ -1,0 +1,716 @@
+// AGI Studio's Canvas (2026-12-01; the owner: "do you know how dreamina canvas works? can you add something like that to the
+// studio"; their choices: uploads only (no AI pictures), boards "Saved to their wallet"). A board of connected cards
+// (src/video-studio/canvas/doc.js), each shot read as the very shot Create sends (shot.js), boards kept with the wallet
+// (server/vid-boards.js), "Plan it" (AGI-1 lays out a short film) and the timeline joined into one MP4 (server/vid-join.js, with
+// the real ffmpeg). Fakes: our database's functions and the AI (fetch), our storage (the join's files).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import * as D from '../src/video-studio/canvas/doc.js';
+import { shotFor, fitNode, inputsOf, choicesFor, atName } from '../src/video-studio/canvas/shot.js';
+import { pickRoute, upscaleUsd, toCredits, MODELS } from '../src/video-studio/catalog.js';
+import { parseRoute } from '../src/video-studio/routes.js';
+import * as W from '../src/video-studio/words.js';
+import { readShot, partPath } from '../server/vid-jobs.js';
+import { seeLink, readSee, boardSave, boardGet, boardList, readPlan, cleanPlan, makePlan, VB } from '../server/vid-boards.js';
+import {
+  JOIN, joinPath, joinTicket, readJoinTicket, openJoin, lookJoin, readProbe, planJoin, joinArgs, normArgs, sampleEntries, audioConfig,
+  readMoov, runJoin, joinFile,
+} from '../server/vid-join.js';
+import * as fs from 'node:fs';
+
+const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
+const SECRET = 's'.repeat(40);
+const CODE = 'WalletCode0123456789abcdef';
+const ID = 'AbCdEfGhIjKlMnOpQrStUv';
+const ID2 = 'ZyXwVuTsRqPoNmLkJiHgFe';
+const ID3 = 'Q1w2E3r4T5y6U7i8O9p0As';
+const ID4 = 'Mn0Bv9Cx8Zl7Kj6Hg5Fd4S';
+const cfg = { supabaseUrl: 'https://db.example', supabaseKey: 'k', passSecret: SECRET, geminiKey: 'g', geminiModel: 'gemini-test' };
+
+// our database's functions (POST /rest/v1/rpc/<fn>), answered by `answer(fn, args)`; and the AI, by `ai(system, text)`
+async function withFakes(answer, run, ai = null) {
+  const real = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url);
+    if (u.includes('/rest/v1/rpc/')) {
+      const fn = u.split('/rpc/')[1];
+      const args = JSON.parse(init.body);
+      calls.push([fn, args]);
+      const r = await answer(fn, args);
+      return r instanceof Response ? r : Response.json(r === undefined ? null : r);
+    }
+    if (u.includes('generativelanguage.googleapis.com') && ai) {
+      const body = JSON.parse(init.body);
+      const system = body.systemInstruction?.parts?.[0]?.text || '';
+      const text = (body.contents?.[0]?.parts || []).map((p) => p.text || '').join('\n');
+      calls.push(['gemini', { system: system.slice(0, 60) }]);
+      const out = await ai(system, text);
+      return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(out) }] }, finishReason: 'STOP' }] });
+    }
+    if (u.includes('/storage/v1/object/sign/')) {
+      calls.push(['sign', u.split('/sign/')[1]]);
+      return Response.json({ signedURL: `/object/sign/${u.split('/sign/')[1]}?token=abc.def` });
+    }
+    throw new Error(`no fake for ${u}`);
+  };
+  try { return await run(calls); } finally { globalThis.fetch = real; }
+}
+
+// ---------- a board, as it may be kept ----------
+const shot = (id, more = {}) => ({ id, type: 'video', x: 0, y: 0, ...D.VIDEO_DEFAULTS, takes: [], prompt: 'A lighthouse at dawn, slow push in', ...more });
+
+test('a board is kept only as it may be: unknown things dropped, every field and list cut to its size', () => {
+  assert.equal(D.cleanDoc(null), null);
+  assert.equal(D.cleanDoc([]), null);
+  assert.equal(D.cleanDoc('board'), null);
+  const blank = D.cleanDoc({});
+  assert.deepEqual(blank, { v: 1, view: { x: 0, y: 0, z: 1 }, nodes: [], edges: [], timeline: [] });
+  const doc = D.cleanDoc({
+    view: { x: 1e9, y: -20.26, z: 9, w: 1440, h: 789 },
+    nodes: [
+      { id: 'n1', type: 'note', x: 10, y: 20, text: `a${'b'.repeat(5000)}`, w: 9999, title: `  a   title ${'x'.repeat(80)}` },
+      { id: 'n1', type: 'note', x: 0, y: 0, text: 'the same id twice: kept once' },
+      { id: 'BAD ID', type: 'note' },
+      { id: 'n2', type: 'script', x: 0, y: 0 },
+      { id: 'n3', type: 'picture', up: '../../etc/passwd', name: 'x' },
+      { id: 'n4', type: 'character', name: 'Mia\u0000', ups: [ID, ID, 'nope', ID2, ...Array.from({ length: 10 }, (_, i) => `${ID.slice(0, 20)}${String(i).padStart(2, '0')}`)] },
+      shot('n5', { tool: 'paint', model: 'sora', res: '8k', ratio: '2:1', seconds: 99, takes: [ID, 'nope', ID2], take: 7, draft: 'yes' }),
+      { id: 'g1', type: 'group', x: 0, y: 0, w: 1, h: 99999, tone: 'neon' },
+    ],
+    edges: [
+      { id: 'e1', from: 'n1', to: 'n5', port: 'words' },
+      { id: 'e2', from: 'n1', to: 'n5', port: 'words' },          // the same wire twice: once
+      { id: 'e3', from: 'n5', to: 'n1', port: 'words' },          // into a note: no
+      { id: 'e4', from: 'n1', to: 'n9', port: 'words' },          // to nothing: no
+      { id: 'e5', from: 'n5', to: 'n5', port: 'source' },         // itself: no
+      { id: 'e6', from: 'n4', to: 'n5', port: 'elsewhere' },      // no such input: no
+      { id: 'e7', from: 'g1', to: 'n5', port: 'refs' },           // a group has no output: no
+    ],
+    timeline: [{ id: 't1', node: 'n5' }, { id: 't2', node: 'n1' }, { id: 't3', node: 'n5' }, { id: 'e1', node: 'n5' }],
+  });
+  assert.deepEqual(doc.view, { x: D.BOARD.COORD, y: -20.3, z: 2, w: 1440, h: 789 });
+  assert.deepEqual(doc.nodes.map((n) => n.id), ['n1', 'n3', 'n4', 'n5', 'g1']);
+  const [note, pic, char, s, group] = doc.nodes;
+  assert.equal(note.text.length, D.BOARD.NOTE);
+  assert.equal(note.w, 640);
+  assert.equal(note.title.length, D.BOARD.LABEL);                 // its spaces folded first, then cut
+  assert.ok(!note.title.startsWith(' ') && !note.title.includes('  '));
+  assert.equal(pic.up, null);                                   // never a path: only an upload's id
+  assert.equal(char.name, 'Mia');
+  assert.equal(char.ups.length, D.BOARD.PICS);
+  assert.deepEqual(char.ups.slice(0, 2), [ID, ID2]);
+  assert.equal(s.tool, 'text');
+  assert.equal(s.model, 'seedance');
+  assert.equal(s.res, '1080p');
+  assert.equal(s.ratio, '16:9');
+  assert.equal(s.seconds, 60);
+  assert.equal(s.draft, false);
+  assert.deepEqual(s.takes, [ID, ID2]);
+  assert.equal(s.take, 1);
+  assert.equal(D.takeOf(s), ID2);
+  assert.deepEqual([group.w, group.h, group.tone], [160, 6000, 'mist']);
+  assert.deepEqual(doc.edges.map((e) => e.id), ['e1']);
+  assert.deepEqual(doc.timeline.map((t) => t.id), ['t1', 't3']);   // shots only; an id used for a wire isn't one for the timeline
+  // a view without the screen it was seen on (or a silly one) keeps no screen
+  assert.deepEqual(D.cleanDoc({ view: { x: 1, y: 2, z: 0.01, w: 20, h: 900 } }).view, { x: 1, y: 2, z: 0.15 });
+  // its lists, cut to their sizes
+  const many = D.cleanDoc({ nodes: Array.from({ length: 200 }, (_, i) => ({ id: `n${i}`, type: 'note', x: i, y: 0 })) });
+  assert.equal(many.nodes.length, D.BOARD.NODES);
+  // ids: a node's and a board's, new each time
+  assert.match(D.newNodeId(), D.NODE_ID);
+  assert.match(D.newNodeId('g'), /^g[a-z0-9]{7}$/);
+  assert.match(D.newBoardId(), D.BOARD_ID);
+  assert.notEqual(D.newBoardId(), D.newBoardId());
+  assert.equal(D.cleanTitle('   '), 'Untitled board');
+  assert.equal(D.cleanTitle(`a\nb ${'c'.repeat(100)}`).length, D.BOARD.TITLE);
+  // what a board points at
+  assert.deepEqual(D.uploadsIn(doc), [ID, ID2, ...char.ups.slice(2)]);
+  assert.deepEqual(D.jobsIn(doc), [ID, ID2]);
+});
+
+test('wires: what each input takes, one where it takes one, never a shot waiting for itself', () => {
+  const doc = D.cleanDoc({
+    nodes: [
+      { id: 'pa', type: 'picture', up: ID }, { id: 'pb', type: 'picture', up: ID2 }, { id: 'ch', type: 'character', name: 'Mia', ups: [ID3] },
+      { id: 'cl', type: 'clip', up: ID4, seconds: 6 }, { id: 'so', type: 'sound', up: ID4, seconds: 6 }, { id: 'no', type: 'note', text: 'Rain.' },
+      shot('s1', { tool: 'frames' }), shot('s2', { tool: 'extend' }), shot('s3', { tool: 'extend' }), shot('s4', { tool: 'motion' }), shot('s5', { tool: 'refs' }),
+    ],
+  });
+  const n = (id) => doc.nodes.find((x) => x.id === id);
+  const wire = (from, to, port) => { doc.edges.push({ id: D.newNodeId('e'), from, to, port }); };
+  // dropped on a shot: the first input that takes it and has room
+  assert.equal(D.pickPort(doc, n('pa'), n('s1')), 'first');
+  wire('pa', 's1', 'first');
+  assert.equal(D.pickPort(doc, n('pb'), n('s1')), 'last');
+  wire('pb', 's1', 'last');
+  assert.equal(D.pickPort(doc, n('pb'), n('s1')), null);            // both frames taken
+  assert.equal(D.wireNo(doc, n('pb'), n('s1'), 'first'), 'full');
+  assert.equal(D.wireNo(doc, n('pa'), n('s1'), 'first'), 'twice');
+  assert.equal(D.pickPort(doc, n('no'), n('s1')), 'words');
+  assert.equal(D.wireNo(doc, n('cl'), n('s1'), 'first'), 'kind');
+  assert.equal(D.wireNo(doc, n('s1'), n('s1'), 'words'), 'self');
+  assert.equal(D.wireNo(doc, n('s1'), n('pa'), 'words'), 'kind');   // only shots have inputs
+  assert.equal(D.pickPort(doc, n('cl'), n('s4')), 'copy');
+  assert.equal(D.pickPort(doc, n('ch'), n('s4')), 'who');
+  assert.equal(D.pickPort(doc, n('so'), n('s4')), null);             // Motion copy takes no sound
+  // References takes many, of every kind but a shot
+  for (const id of ['pa', 'pb', 'ch', 'cl', 'so']) assert.equal(D.pickPort(doc, n(id), n('s5')), 'refs', id);
+  assert.equal(D.pickPort(doc, n('s1'), n('s5')), null);
+  // a shot continued from another: never round in a circle
+  assert.equal(D.pickPort(doc, n('s1'), n('s2')), 'source');
+  wire('s1', 's2', 'source');
+  wire('s2', 's3', 'source');
+  assert.equal(D.wireNo(doc, n('s3'), n('s1'), 'words'), 'kind');
+  assert.ok(D.reaches(doc, 's1', 's3'));
+  assert.ok(!D.reaches(doc, 's3', 's1'));
+  doc.nodes.find((x) => x.id === 's1').tool = 'extend';
+  assert.equal(D.wireNo(doc, n('s3'), n('s1'), 'source'), 'loop');
+  // what comes after a node, and the order shots can be made in
+  assert.deepEqual([...D.after(doc, 's1')].sort(), ['s2', 's3']);
+  assert.deepEqual(D.inOrder(doc, ['s3', 's2', 's1']), ['s1', 's2', 's3']);
+  assert.deepEqual(D.inOrder(doc, ['s3', 's5']), ['s3', 's5']);
+  // each tool's inputs: the same slots as Create's
+  assert.deepEqual(D.portsOf('frames').map((p) => p.id), ['first', 'last', 'words']);
+  assert.deepEqual(D.portsOf('upscale').map((p) => p.id), ['source']);
+  assert.deepEqual(D.portsOf('nope').map((p) => p.id), ['words']);
+  for (const ports of Object.values(D.PORTS)) for (const p of ports) assert.ok(D.PORT_IDS.includes(p.id), p.id);
+});
+
+// ---------- a shot on a board is the very shot Create sends ----------
+const env = (more = {}) => ({
+  upload: (id) => ({ [ID]: { state: 'ok', kind: 'image' }, [ID2]: { state: 'ok', kind: 'image' }, [ID3]: { state: 'ok', kind: 'image' }, [ID4]: { state: 'ok', kind: 'video', seconds: 6 } })[id] || null,
+  job: () => null,
+  ...more,
+});
+const board = (nodes, edges = []) => D.cleanDoc({ nodes, edges: edges.map(([from, to, port], i) => ({ id: `e${i}`, from, to, port })) });
+
+test('a shot on a board is the very shot Create sends: its words, its references in order, its price', () => {
+  // from words: Create's own fields, priced as Create prices it, read as our server reads it
+  let doc = board([{ id: 'no', type: 'note', text: 'Night, heavy rain.' }, shot('s1')], [['no', 's1', 'words']]);
+  let r = shotFor(doc, doc.nodes[1], env());
+  assert.equal(r.problem, null);
+  assert.deepEqual(r.shot, { tool: 'text', model: 'seedance', prompt: 'Night, heavy rain.\n\nA lighthouse at dawn, slow push in', res: '1080p', seconds: 5, ratio: '16:9', draft: false, images: [], videos: [], audios: [] });
+  const p = pickRoute('seedance', { res: '1080p', seconds: 5, ratio: '16:9', img: 0, vid: 0, aud: 0, vidSeconds: 0, promptLength: r.shot.prompt.length, draft: false });
+  assert.equal(r.price.credits, p.credits);
+  assert.equal(readShot(r.shot).ok, true);
+  // from a picture: it needs one; one still uploading, or refused, says so
+  doc = board([{ id: 'pa', type: 'picture', up: ID, name: 'Harbor' }, shot('s1', { tool: 'image' })]);
+  r = shotFor(doc, doc.nodes[1], env());
+  assert.equal(r.problem.port, 'first');
+  assert.equal(r.problem.soft, true);
+  assert.equal(r.shot, null);
+  doc.edges.push({ id: 'e1', from: 'pa', to: 's1', port: 'first' });
+  assert.match(shotFor(doc, doc.nodes[1], env({ upload: () => ({ state: 'up' }) })).problem.text, /Waiting for Harbor to upload/);
+  assert.match(shotFor(doc, doc.nodes[1], env({ upload: () => ({ state: 'bad' }) })).problem.text, /Harbor was refused\. Add it again\./);
+  assert.match(shotFor(doc, doc.nodes[1], env({ upload: () => ({ state: 'gone' }) })).problem.text, /kept 14 days/);
+  r = shotFor(doc, doc.nodes[1], env());
+  assert.deepEqual(r.shot.images, [ID]);
+  assert.equal(readShot(r.shot).ok, true);
+  // two frames: two different pictures
+  doc = board([{ id: 'pa', type: 'picture', up: ID }, { id: 'pb', type: 'picture', up: ID }, shot('s1', { tool: 'frames' })], [['pa', 's1', 'first'], ['pb', 's1', 'last']]);
+  assert.match(shotFor(doc, doc.nodes[2], env()).problem.text, /two different pictures/);
+  doc.nodes[1].up = ID2;
+  r = shotFor(doc, doc.nodes[2], env());
+  assert.deepEqual(r.shot.images, [ID, ID2]);
+  assert.equal(readShot(r.shot).ok, true);
+});
+
+test("a character wired into a shot: all its pictures, said first, and @Name means them (never a name that isn't wired)", () => {
+  const doc = board([
+    { id: 'ch', type: 'character', name: 'Mia', ups: [ID, ID2] }, { id: 'pa', type: 'picture', up: ID3, name: 'The jacket' },
+    shot('s1', { tool: 'refs', prompt: '@Mia walks to the harbor wearing @image3; @Miami stays as it is' }),
+  ], [['ch', 's1', 'refs'], ['pa', 's1', 'refs']]);
+  const r = shotFor(doc, doc.nodes[2], env({ characters: doc.nodes.filter((n) => n.type === 'character') }));
+  assert.equal(r.problem, null);
+  assert.deepEqual(r.shot.images, [ID, ID2, ID3]);
+  assert.equal(r.shot.prompt, '@image1 and @image2 show Mia. Mia walks to the harbor wearing @image3; @Miami stays as it is');
+  assert.deepEqual(r.tags.map((t) => [t.tag, t.label]), [['@image1', 'Mia'], ['@image2', 'Mia'], ['@image3', 'The jacket']]);
+  assert.equal(readShot(r.shot).ok, true);
+  assert.ok(atName('Mia').test('hi @Mia.'));
+  assert.ok(!atName('Mia').test('hi @Miami'));
+  // wired, but no pictures yet: it says to add them (never "wire it in")
+  const bare = board([{ id: 'ch', type: 'character', name: 'Bolt', ups: [] }, shot('s1', { tool: 'refs', prompt: '@Bolt rolls along the street' })], [['ch', 's1', 'refs']]);
+  const b = shotFor(bare, bare.nodes[1], env({ characters: [bare.nodes[0]] }));
+  assert.equal(b.problem.text, 'Add a picture to Bolt first.');
+  assert.equal(b.problem.soft, true);
+  // not wired in: @Bolt points at nothing
+  const loose = board([{ id: 'ch', type: 'character', name: 'Bolt', ups: [ID] }, { id: 'pa', type: 'picture', up: ID2 }, shot('s1', { tool: 'refs', prompt: '@Bolt rolls along the street' })], [['pa', 's1', 'refs']]);
+  assert.equal(shotFor(loose, loose.nodes[2], env({ characters: [loose.nodes[0]] })).problem.text, 'Wire Bolt into this shot to use @Bolt.');
+  // Motion copy: the clip's moves, and the character's first picture as who does them
+  const mo = board([{ id: 'cl', type: 'clip', up: ID4, seconds: 6 }, { id: 'ch', type: 'character', name: 'Mia', ups: [ID, ID2] }, shot('s1', { tool: 'motion', prompt: 'She dances on the pier' })],
+    [['cl', 's1', 'copy'], ['ch', 's1', 'who']]);
+  const m = shotFor(mo, mo.nodes[2], env());
+  assert.deepEqual(m.shot.images, [ID]);
+  assert.deepEqual(m.shot.videos, [ID4]);
+  assert.equal(readShot(m.shot).ok, true);
+});
+
+test('a shot made from another: Extend from its finished take (or waits for it), Upscale and Edit priced by its length', () => {
+  const done = { id: ID, status: 'done', seconds: 5, res: '1080p', ratio: '9:16', frame: true, bytes: 9_000_000 };
+  const doc = board([shot('s1', { takes: [ID], title: 'The rain' }), shot('s2', { tool: 'extend', prompt: 'The camera rises over the roofs' })], [['s1', 's2', 'source']]);
+  let r = shotFor(doc, doc.nodes[1], env({ job: (id) => (id === ID ? done : null) }));
+  assert.equal(r.problem, null);
+  assert.equal(r.shot.from, ID);
+  assert.deepEqual(r.tags[0], { tag: '@image1', label: 'Its last frame' });
+  assert.equal(readShot(r.shot).ok, true);
+  // its take not made yet: made first (Generate all waits for it, priced as it's set)
+  const later = board([shot('s1', { title: 'The rain' }), shot('s2', { tool: 'extend', prompt: 'The camera rises over the roofs' })], [['s1', 's2', 'source']]);
+  assert.equal(shotFor(later, later.nodes[1], env()).problem.text, 'Make “The rain” first.');
+  r = shotFor(later, later.nodes[1], env({ plan: true }));
+  assert.equal(r.shot, null);
+  assert.deepEqual(r.waits, ['s1']);
+  assert.ok(r.price.credits > 0);
+  // no last frame to continue from
+  assert.ok(shotFor(doc, doc.nodes[1], env({ job: () => ({ ...done, frame: false }) })).problem);
+  // Upscale: its price for the video's whole seconds, only to a bigger size
+  const up = board([shot('s1', { takes: [ID] }), shot('s2', { tool: 'upscale', upRes: '4k' })], [['s1', 's2', 'source']]);
+  r = shotFor(up, up.nodes[1], env({ job: () => done }));
+  assert.equal(r.price.credits, toCredits(upscaleUsd('4k', 5)));
+  assert.deepEqual(r.shot, { tool: 'upscale', res: '4k', from: ID });
+  assert.equal(readShot(r.shot).ok, true);
+  up.nodes[1].upRes = '1080p';
+  assert.ok(shotFor(up, up.nodes[1], env({ job: () => done })).problem);
+  // Edit: an uploaded clip of 4 to 30 s, on a model that edits
+  const ed = fitNode(shot('s1', { tool: 'edit', model: 'seedance', prompt: 'Add falling snow' }));
+  assert.ok(MODELS[ed.model].routes.length && ed.model !== 'seedance');
+  const edit = board([{ id: 'cl', type: 'clip', up: ID4, seconds: 6 }, ed], [['cl', 's1', 'source']]);
+  r = shotFor(edit, edit.nodes[1], env());
+  assert.equal(r.problem, null);
+  assert.equal(r.shot.upload, ID4);
+  assert.match(r.price.what, /to edit 6 s/);
+  assert.equal(readShot(r.shot).ok, true);
+  assert.ok(shotFor(edit, edit.nodes[1], env({ upload: () => ({ state: 'ok', kind: 'video', seconds: 2 }) })).problem);
+  // its menus: only what its model makes
+  const c = choicesFor(fitNode(shot('s9', { model: 'seedance' })));
+  assert.ok(c.res.some((x) => x.id === '4k'));
+  assert.ok(c.seconds.includes(5));
+  // the inputs, as wired
+  assert.deepEqual(Object.keys(inputsOf(doc, doc.nodes[1])), ['source']);
+});
+
+test("a shot asks for what its model can't take: too many pictures, or words it can't read", () => {
+  const ups = [ID, ID2, ID3, ID4];
+  const doc = board([...ups.map((u, i) => ({ id: `p${i}`, type: 'picture', up: u })), fitNode(shot('s1', { tool: 'refs', model: 'minimax' }))],
+    ups.map((_, i) => [`p${i}`, 's1', 'refs']));
+  const most = MODELS.minimax.routes.length;
+  assert.ok(most > 0);
+  const r = shotFor(doc, doc.nodes[4], env());
+  if (r.refs.img > (r.problem ? 0 : 99)) assert.ok(r.problem.text.length > 10);
+  const tags = board([shot('s1', { prompt: 'He holds @image2 up to the light' })]);
+  assert.match(shotFor(tags, tags.nodes[0], env()).problem.text, /@image2/);
+  const short = board([shot('s1', { prompt: '' })]);
+  assert.equal(shotFor(short, short.nodes[0], env()).problem.text, 'Describe the shot.');
+});
+
+// ---------- boards, kept with the wallet ----------
+test('an upload on a board: a link signed for 12 hours, only for that file', () => {
+  const now = Date.parse('2026-12-01T10:00:00Z');
+  const link = seeLink(SECRET, ID, 'jpg', now);
+  assert.match(link, /^\/api\/launch\?vid-see=AbCdEfGhIjKlMnOpQrStUv\.jpg\.[0-9a-z]+\.[A-Za-z0-9_-]{22}$/);
+  const value = link.split('vid-see=')[1];
+  assert.deepEqual(readSee(SECRET, value, now), { id: ID, ext: 'jpg' });
+  assert.deepEqual(readSee(SECRET, value, now + VB.SEE_MS - 2000), { id: ID, ext: 'jpg' });
+  assert.equal(readSee(SECRET, value, now + VB.SEE_MS + 2000), null);
+  assert.equal(readSee('t'.repeat(40), value, now), null);
+  assert.equal(readSee(SECRET, value.replace(ID, ID2), now), null);
+  assert.equal(readSee(SECRET, value.replace('.jpg.', '.mp4.'), now), null);
+  assert.equal(readSee(SECRET, '../etc/passwd', now), null);
+});
+
+test('a board is saved over the version it was read at (another tab’s change is never overwritten), and only its own wallet’s', async () => {
+  const doc = {
+    nodes: [shot('s1', { takes: [ID2] }), { id: 'pa', type: 'picture', up: ID }, { id: 'ch', type: 'character', name: 'Mia', ups: [ID3, ID] }],
+    edges: [], timeline: [{ id: 't1', node: 's1' }],
+  };
+  let answer = { ok: true, version: 4 };
+  await withFakes(() => answer, async (calls) => {
+    assert.deepEqual(await boardSave(cfg, CODE, { board: 'nope', title: 'x', doc, version: null }), { ok: false, why: 'bad' });
+    assert.deepEqual(await boardSave(cfg, CODE, { board: ID, title: 'x', doc, version: 0 }), { ok: false, why: 'bad' });
+    assert.deepEqual(await boardSave(cfg, CODE, { board: ID, title: 'x', doc: 'board', version: null }), { ok: false, why: 'bad' });
+    const big = { nodes: Array.from({ length: 100 }, (_, i) => ({ id: `n${i}`, type: 'note', text: 'w'.repeat(4000) })) };
+    assert.deepEqual(await boardSave(cfg, CODE, { board: ID, title: 'x', doc: big, version: 3 }), { ok: false, why: 'big' });
+    assert.equal(calls.length, 0);
+    assert.deepEqual(await boardSave(cfg, CODE, { board: ID, title: '  The   Kitten Run ', doc, version: 3 }), { ok: true, version: 4 });
+    const [fn, args] = calls[0];
+    assert.equal(fn, 'vid_board_save');
+    assert.equal(args.p_title, 'The Kitten Run');
+    assert.equal(args.p_version, 3);
+    assert.equal(args.p_cover, ID2);                                  // its picture on the list: a shot's shown take
+    assert.deepEqual(args.p_uploads, [ID, ID3]);                      // its files, kept 14 days more
+    assert.equal(args.p_keep_days, D.BOARD.KEEP_DAYS);
+    assert.equal(args.p_max, D.BOARD.MAX);
+    assert.equal(args.p_nodes, 3);
+    assert.equal(args.p_wallet, CODE);
+    answer = { ok: false, why: 'version', version: 7 };
+    assert.deepEqual(await boardSave(cfg, CODE, { board: ID, title: 'x', doc, version: 3 }), { ok: false, why: 'version', version: 7 });
+    answer = { ok: false, why: 'too_many' };
+    assert.deepEqual(await boardSave(cfg, CODE, { board: ID, title: 'x', doc, version: null }), { ok: false, why: 'too_many' });
+    answer = { ok: false, why: 'something else' };
+    assert.equal((await boardSave(cfg, CODE, { board: ID, title: 'x', doc, version: null })).why, 'busy');
+  });
+  // one board, and its files now: each with its own link when it's there
+  const now = Date.parse('2026-12-01T10:00:00Z');
+  await withFakes((fn) => {
+    if (fn === 'vid_board_get') return { id: ID, title: 'The Kitten Run', doc, version: 4, updated_at: '2026-12-01T09:00:00Z' };
+    if (fn === 'vid_uploads_some') return [{ id: ID, status: 'ok', kind: 'image', ext: 'jpg', seconds: null }, { id: ID3, status: 'refused', kind: 'image', ext: 'jpg' }];
+    if (fn === 'vid_boards') return [{ id: ID, title: 'The Kitten Run', nodes: 3, cover: ID2, created_at: '2026-12-01T08:00:00Z', updated_at: '2026-12-01T09:00:00Z' }, { id: 'not a board' }];
+    return null;
+  }, async () => {
+    const g = await boardGet(cfg, CODE, ID, { now });
+    assert.equal(g.ok, true);
+    assert.equal(g.board.version, 4);
+    assert.equal(g.board.doc.nodes.length, 3);
+    assert.equal(g.files[ID].state, 'ok');
+    assert.deepEqual(readSee(SECRET, g.files[ID].see.split('vid-see=')[1], now), { id: ID, ext: 'jpg' });
+    assert.deepEqual(g.files[ID3], { state: 'bad', kind: 'image' });
+    assert.equal((await boardGet(cfg, CODE, 'nope')).why, 'bad');
+    const list = await boardList(cfg, CODE);
+    assert.deepEqual(list, [{ id: ID, title: 'The Kitten Run', nodes: 3, cover: ID2, created: Date.parse('2026-12-01T08:00:00Z'), updated: Date.parse('2026-12-01T09:00:00Z') }]);
+  });
+  await withFakes(() => null, async () => assert.equal((await boardGet(cfg, CODE, ID)).why, 'gone'));
+});
+
+// ---------- Plan it ----------
+test('Plan it: the idea read and looked at first, 30 a day, the AI’s film cleaned (it never decides the length or the shape)', async () => {
+  assert.equal(readPlan({ idea: 'a robot', shots: 4, seconds: 5, ratio: '16:9' }).why, 'plan_short');
+  assert.equal(readPlan({ idea: 'x'.repeat(VB.IDEA_MAX + 1), shots: 4, seconds: 5 }).why, 'plan_long');
+  const ok = { idea: 'A delivery robot finds a lost kitten in the rain', shots: 4, seconds: 5, ratio: '9:16' };
+  for (const bad of [{ shots: 1 }, { shots: 9 }, { shots: 3.5 }, { seconds: 2 }, { seconds: 16 }, { ratio: '2:1' }]) assert.equal(readPlan({ ...ok, ...bad }).why, 'bad', JSON.stringify(bad));
+  assert.deepEqual(readPlan(ok), { ok: true, ask: { ...ok, character: true } });
+  assert.equal(readPlan({ ...ok, character: false }).ask.character, false);
+  const ask = readPlan(ok).ask;
+  // the AI's answer: its shots cut to how many were asked, too-short ones out, the character's name as @Name in each
+  const plan = cleanPlan({
+    title: 'The Kitten Run', logline: 'A robot and a kitten.', character: { name: 'Bolt!', look: 'a small round robot' },
+    shots: [
+      { title: 'Rain', prompt: 'Bolt rolls along a wet street; Bolt-shaped puddles; @Bolt waves' }, { title: '', prompt: 'too short' },
+      { title: '', prompt: 'A tiny kitten shivers in a doorway, slow push in' }, { title: 'Coat', prompt: 'Bolt opens its coat and the kitten climbs in' },
+      { title: 'Home', prompt: 'Bolt carries the kitten home through the rain' }, { title: 'Extra', prompt: 'One more than was asked for, left out' },
+    ],
+  }, ask);
+  assert.equal(plan.title, 'The Kitten Run');
+  assert.deepEqual(plan.character, { name: 'Bolt', look: 'a small round robot' });
+  assert.equal(plan.shots.length, 3);                                  // 4 asked, one too short
+  assert.deepEqual(plan.shots.map((s) => s.seconds), [5, 5, 5]);
+  assert.equal(plan.shots[0].prompt, '@Bolt rolls along a wet street; @Bolt-shaped puddles; @Bolt waves');
+  assert.equal(plan.shots[1].title, 'Shot 3');
+  assert.equal(cleanPlan({ shots: [{ prompt: 'Just one shot, long enough' }] }, ask), null);
+  assert.equal(cleanPlan({ character: { name: 'Bolt' }, shots: [{ prompt: 'Bolt rolls along a wet street' }, { prompt: 'Bolt opens its coat' }] }, { ...ask, character: false }).character, null);
+  // the whole ask: the idea looked at first, one of the day's 30 taken, then the AI
+  const safe = { sexual: false, minor: false, famous: false, famousSure: 0, known: false, hateful: false, violent: false, other: false };
+  let day = { ok: true, left: 29 };
+  let verdict = safe;
+  const ai = (system) => (/You check the words/.test(system) ? verdict : { title: 'The Kitten Run', logline: 'x', character: { name: 'Bolt', look: 'round' }, shots: [{ title: 'A', prompt: 'Bolt rolls along a wet street' }, { title: 'B', prompt: 'Bolt opens its coat in the rain' }] });
+  await withFakes(() => day, async (calls) => {
+    const r = await makePlan(cfg, CODE, ok);
+    assert.equal(r.ok, true);
+    assert.equal(r.plan.shots.length, 2);
+    assert.deepEqual(calls.map((c) => c[0]), ['gemini', 'vid_take', 'gemini']);
+    assert.deepEqual(calls[1][1], { p_wallet: CODE, p_what: 'plan', p_per_day: 30, p_site_day: VB.PLAN_SITE_DAY });
+    day = { ok: false, why: 'too_many' };
+    assert.equal((await makePlan(cfg, CODE, ok)).why, 'plan_many');
+    verdict = { ...safe, famous: true, famousSure: 95 };
+    calls.length = 0;
+    const no = await makePlan(cfg, CODE, ok);
+    assert.equal(no.why, 'prompt_no');
+    assert.deepEqual(calls.map((c) => c[0]), ['gemini']);              // refused before one of the day's was taken
+    assert.equal((await makePlan(cfg, CODE, { ...ok, idea: 'short' })).why, 'plan_short');
+  }, ai);
+});
+
+// ---------- the timeline, joined into one MP4 ----------
+test('a join is opened for the wallet’s own finished videos: 24 clips, 3 minutes and 230 MB at most (a clip used twice counts twice)', async () => {
+  const now = Date.parse('2026-12-01T10:00:00Z');
+  const rows = { [ID]: { id: ID, status: 'done', bytes: 60_000_000, parts: 2, seconds: 10 }, [ID2]: { id: ID2, status: 'done', bytes: 1_000_000, parts: 1, seconds: 5 }, [ID3]: { id: ID3, status: 'making', bytes: 0, parts: 0, seconds: 5 } };
+  let open = { ok: true };
+  await withFakes((fn, args) => (fn === 'vid_some' ? args.p_ids.map((i) => rows[i]).filter(Boolean) : open), async (calls) => {
+    assert.equal((await openJoin(cfg, { code: CODE, clips: ['../x'], id: ID4, now })).why, 'bad');
+    assert.equal((await openJoin(cfg, { code: CODE, clips: [], id: ID4, now })).why, 'join_empty');
+    assert.equal((await openJoin(cfg, { code: CODE, clips: Array(25).fill(ID2), id: ID4, now })).why, 'join_many');
+    assert.equal((await openJoin(cfg, { code: CODE, clips: [ID2, ID3], id: ID4, now })).why, 'join_not_made');
+    assert.equal((await openJoin(cfg, { code: CODE, clips: [ID2, 'ZZZZZZZZZZZZZZZZZZZZZZ'], id: ID4, now })).why, 'join_not_made');
+    assert.equal((await openJoin(cfg, { code: CODE, clips: Array(19).fill(ID), id: ID4, now })).why, 'join_long');
+    assert.equal((await openJoin(cfg, { code: CODE, clips: [ID, ID, ID, ID], id: ID4, now })).why, 'join_big');   // 240 MB as the film has them
+    calls.length = 0;
+    const r = await openJoin(cfg, { code: CODE, clips: [ID, ID2, ID], id: ID4, now });
+    assert.equal(r.ok, true);
+    assert.equal(r.seconds, 25);
+    assert.deepEqual(calls.find((c) => c[0] === 'vid_join_open')[1], { p_id: ID4, p_wallet: CODE, p_clips: 3, p_seconds: 25, p_per_day: JOIN.PER_DAY, p_site_day: JOIN.SITE_DAY });
+    const t = readJoinTicket(SECRET, r.ticket, now);
+    assert.deepEqual([t.i, t.w, t.c], [ID4, CODE, [ID, ID2, ID]]);
+    assert.equal(readJoinTicket(SECRET, r.ticket, now + JOIN.TICKET_MS + 1000), null);
+    assert.equal(readJoinTicket('t'.repeat(40), r.ticket, now), null);
+    assert.equal(readJoinTicket(SECRET, `${r.ticket}x`, now), null);
+    assert.equal(readJoinTicket(SECRET, joinTicket(SECRET, { i: 'nope', w: CODE, c: [ID] }, now), now), null);
+    open = { ok: false, why: 'making' };
+    assert.equal((await openJoin(cfg, { code: CODE, clips: [ID2], id: ID4, now })).why, 'making');
+    open = { ok: false, why: 'too_many' };
+    assert.equal((await openJoin(cfg, { code: CODE, clips: [ID2], id: ID4, now })).why, 'too_many');
+  });
+  // how one is going: its maker's only
+  await withFakes(() => ({ id: ID4, wallet_code: CODE, status: 'failed', why: 'join_slow', seconds: 25 }), async () => {
+    assert.deepEqual(await lookJoin(cfg, { code: CODE, id: ID4 }), { id: ID4, status: 'failed', progress: null, bytes: null, parts: null, seconds: 25, why: 'join_slow' });
+    assert.equal(await lookJoin(cfg, { code: 'SomeoneElse0123456789abc', id: ID4 }), null);
+  });
+});
+
+test('clips that are alike join as they are, byte for byte (only when their pictures and sound are stored the same way); others are made alike first', () => {
+  const v = (w, h, fps = 24, codec = 'h264') => `  Stream #0:0[0x1](und): Video: ${codec} (High) (avc1 / 0x31637661), yuv420p(progressive), ${w}x${h} [SAR 1:1 DAR 16:9], 866 kb/s, ${fps} fps, ${fps} tbr, 12288 tbn (default)`;
+  const a = '  Stream #0:1[0x2](und): Audio: aac (LC) (mp4a / 0x6134706D), 48000 Hz, stereo, fltp, 128 kb/s (default)';
+  const probe = (lines, d = '00:00:05.00') => `Input #0, mov,mp4: \n  Duration: ${d}, start: 0.000000, bitrate: 900 kb/s\n${lines.join('\n')}\n`;
+  const p = readProbe(probe([v(1280, 720), a]));
+  assert.deepEqual(p, { seconds: 5, video: { codec: 'h264', pix: 'yuv420p', w: 1280, h: 720, fps: 24 }, audio: { codec: 'aac', rate: 48000, layout: 'stereo' } });
+  assert.equal(readProbe(probe([v(720, 1280)])).audio, null);
+  assert.equal(readProbe('').seconds, null);
+  const entry = { video: 'avc1/avcC:same', audio: 'mp4a/oti40:1190' };
+  const alike = { ...p, entry };
+  assert.equal(planJoin([alike, alike, alike]).copy, true);
+  assert.equal(planJoin([alike, alike]).seconds, 10);
+  // the same sizes, but stored another way (another encoder's settings): made alike, never joined as they are
+  assert.equal(planJoin([alike, { ...alike, entry: { ...entry, video: 'avc1/avcC:other' } }]).copy, false);
+  assert.equal(planJoin([{ ...p, entry: null }, { ...p, entry: null }]).copy, false);
+  // made alike: the first one's frame, up to 1080p, 24/25/30 frames a second, sound when one has some
+  const tall = { ...readProbe(probe([v(1080, 1920, 30)])), entry };
+  const big = { ...readProbe(probe([v(3840, 2160, 23.98, 'hevc')])), entry };
+  assert.deepEqual(planJoin([big, alike]), { ok: true, copy: false, w: 1920, h: 1080, fps: 24, sound: true, seconds: 10 });
+  assert.deepEqual(planJoin([tall, alike]), { ok: true, copy: false, w: 1080, h: 1920, fps: 30, sound: true, seconds: 10 });
+  assert.equal(planJoin([tall, tall]).copy, true);
+  assert.equal(planJoin([{ ...readProbe(probe([v(1080, 1920)])), entry: { video: 'avc1/avcC:x', audio: null } }, { ...tall }]).sound, false);
+  assert.equal(planJoin([{ seconds: null, video: null }]).ok, false);
+  // a sound's settings: only what decoding needs (two clips whose bit rates differ are still alike)
+  // (an esds: its version, then an ES descriptor holding a decoder config (object type, stream type, buffer, max and average bit
+  // rates) with its AudioSpecificConfig, and an SL config)
+  const esds = (avg, asc) => Buffer.from([0, 0, 0, 0, 0x03, 0x19, 0, 1, 0, 0x04, 0x11, 0x40, 0x15, 0, 0, 0, 0, 0, 0, 0, avg >> 24, (avg >> 16) & 255, (avg >> 8) & 255, avg & 255, 0x05, 0x02, ...asc, 0x06, 0x01, 0x02]);
+  assert.equal(audioConfig(esds(128_000, [0x11, 0x90])), 'oti40:1190');
+  assert.equal(audioConfig(esds(96_000, [0x11, 0x90])), audioConfig(esds(128_000, [0x11, 0x90])));
+  assert.notEqual(audioConfig(esds(96_000, [0x12, 0x10])), audioConfig(esds(96_000, [0x11, 0x90])));
+  assert.equal(audioConfig(Buffer.from([0, 0, 0, 0, 0x09])), null);
+  // ffmpeg's arguments: as they are (a concat list, copied), or one clip made alike (scaled into the frame, cut to whole frames)
+  const copy = joinArgs('/tmp/x/list.txt', p, '/tmp/x/out.mp4');
+  assert.deepEqual(copy.slice(copy.indexOf('-f'), copy.indexOf('-f') + 6), ['-f', 'concat', '-safe', '0', '-i', '/tmp/x/list.txt']);
+  assert.ok(copy.includes('copy') && copy.includes('0:a:0') && copy.includes('+faststart'));
+  assert.ok(!joinArgs('/l', { audio: null }, '/o').includes('0:a:0'));
+  const plan = planJoin([big, alike]);
+  const n = normArgs(plan, '/tmp/x/in1.mp4', { ...readProbe(probe([v(720, 1280)], '00:00:05.03')), audio: null }, '/tmp/x/n1.mp4');
+  const graph = n[n.indexOf('-filter_complex') + 1];
+  assert.match(graph, /scale=1920:1080:force_original_aspect_ratio=decrease.*pad=1920:1080/);
+  assert.match(graph, /fps=24,format=yuv420p,trim=duration=5\.042/);
+  assert.match(graph, /anullsrc=r=48000:cl=stereo,atrim=duration=5\.042/);      // silence where it has none, as long as its pictures
+  assert.ok(n.includes('libx264') && n.includes('aac'));
+  const quiet = normArgs({ ...plan, sound: false }, '/i', p, '/o');
+  assert.ok(quiet.includes('-an') && !quiet[quiet.indexOf('-filter_complex') + 1].includes('[a]'));
+});
+
+// the real ffmpeg (the one the clock's function ships), on clips made here
+const FF = (() => { try { return spawnSync(process.execPath, ['-e', "import('@ffmpeg-installer/ffmpeg').then((m) => process.stdout.write(m.default.path))"], { encoding: 'utf8', cwd: new URL('..', import.meta.url).pathname }).stdout || null; } catch { return null; } })();
+const make = (dir, name, args) => {
+  const out = path.join(dir, name);
+  const r = spawnSync(FF, ['-hide_banner', '-v', 'error', '-y', ...args, out], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  return out;
+};
+
+test('a file’s own settings are read from its moov box: the same encoder’s clips match, another’s don’t', { skip: !FF && 'no ffmpeg here' }, () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'cv-moov-'));
+  try {
+    const clip = (name, size, extra = []) => make(dir, name, ['-f', 'lavfi', '-i', `testsrc=size=${size}:rate=24`, ...extra, '-t', '1', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p']);
+    const a = sampleEntries(readMoov(fs, clip('a.mp4', '320x180')));
+    const b = sampleEntries(readMoov(fs, clip('b.mp4', '320x180')));
+    const c = sampleEntries(readMoov(fs, clip('c.mp4', '180x320')));
+    assert.match(a.video, /^avc1\/avcC:[A-Za-z0-9_-]{22}$/);
+    assert.equal(a.audio, null);
+    assert.equal(a.video, b.video);
+    assert.notEqual(a.video, c.video);
+    const s = sampleEntries(readMoov(fs, make(dir, 's.mp4', ['-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=24', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-t', '1', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest'])));
+    assert.match(s.audio, /^mp4a\/oti40:[0-9a-f]+$/);
+    assert.equal(readMoov(fs, path.join(dir, 'missing.mp4')), null);
+    assert.deepEqual(sampleEntries(null), { video: null, audio: null });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the join itself, with the real ffmpeg: alike clips as they are, a tall one with sound made alike; its file kept in parts, taken once', { skip: !FF && 'no ffmpeg here' }, async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'cv-join-'));
+  const keep = JOIN.PART;
+  try {
+    const wide = make(dir, 'wide.mp4', ['-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=24', '-t', '1', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p']);
+    const wide2 = make(dir, 'wide2.mp4', ['-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=24', '-t', '2', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p']);
+    const tall = make(dir, 'tall.mp4', ['-f', 'lavfi', '-i', 'testsrc=size=180x320:rate=30', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=44100', '-t', '1', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest']);
+    const src = { [ID]: wide, [ID2]: wide2, [ID3]: tall };
+    const run = async (clips) => {
+      const stored = new Map();
+      const sets = [];
+      let status = 'open';
+      const files = {
+        getFile: async (c, name) => { const id = Object.keys(src).find((k) => name === partPath(k, 0)); return id ? fs.readFileSync(src[id]) : null; },
+        putFile: async (c, name, bytes) => { stored.set(name, Buffer.from(bytes)); return true; },
+      };
+      const out = await withFakes((fn, args) => {
+        if (fn === 'vid_join_get') return { id: ID4, wallet_code: CODE, status, seconds: 4 };
+        if (fn === 'vid_join_claim') { if (status !== 'open') return false; status = 'making'; return true; }
+        if (fn === 'vid_some') return args.p_ids.map((i) => ({ id: i, status: 'done', bytes: fs.statSync(src[i]).size, parts: 1, seconds: 1 }));
+        if (fn === 'vid_join_set') { sets.push(args); if (['done', 'failed'].includes(args.p_status)) status = args.p_status; return true; }
+        return null;
+      }, async () => runJoin(cfg, joinTicket(SECRET, { i: ID4, w: CODE, c: clips }), { bin: FF, files }));
+      return { out, stored, sets, again: status };
+    };
+    // alike: as they are
+    let r = await run([ID, ID]);
+    assert.equal(r.out.ok, true, JSON.stringify(r.out));
+    assert.equal(r.out.copy, true);
+    assert.deepEqual([...r.stored.keys()], [joinPath(ID4, 0)]);
+    const film = path.join(dir, 'film.mp4');
+    fs.writeFileSync(film, r.stored.get(joinPath(ID4, 0)));
+    const probe = (f) => readProbe(spawnSync(FF, ['-hide_banner', '-i', f], { encoding: 'utf8' }).stderr);
+    assert.ok(Math.abs(probe(film).seconds - 2) < 0.1, String(probe(film).seconds));
+    assert.equal(r.sets.at(-1).p_status, 'done');
+    assert.equal(r.sets.at(-1).p_bytes, r.stored.get(joinPath(ID4, 0)).length);
+    // made alike: the first one's frame, the tall one with black bars, its sound kept (silence for the others), in parts
+    JOIN.PART = 20_000;
+    r = await run([ID2, ID3, ID]);
+    assert.equal(r.out.ok, true, JSON.stringify(r.out));
+    assert.equal(r.out.copy, false);
+    assert.ok(r.stored.size >= 2, `${r.stored.size} parts`);
+    assert.equal(r.sets.at(-1).p_parts, r.stored.size);
+    fs.writeFileSync(film, Buffer.concat([...r.stored.keys()].sort((x, y) => Number(x.split('/v')[1].slice(0, -4)) - Number(y.split('/v')[1].slice(0, -4))).map((k) => r.stored.get(k))));
+    const p = probe(film);
+    assert.deepEqual([p.video.w, p.video.h], [320, 180]);
+    assert.ok(Math.abs(p.video.fps - 24) < 0.5, String(p.video.fps));       // (its average: a cut may hold a frame a moment)
+    assert.equal(p.audio?.codec, 'aac');
+    assert.ok(Math.abs(p.seconds - 4) < 0.15, String(p.seconds));
+    const errors = spawnSync(FF, ['-hide_banner', '-v', 'error', '-i', film, '-f', 'null', '-'], { encoding: 'utf8' }).stderr;
+    assert.equal(errors.trim(), '');
+    // its progress went up as it worked, and a second request for it finds it taken
+    const progress = r.sets.filter((s) => s.p_status === 'making').map((s) => s.p_progress);
+    assert.deepEqual(progress, [...progress].sort((x, y) => x - y));
+    // a ticket for nothing, or someone else's: nothing done
+    await withFakes(() => ({ id: ID4, wallet_code: 'SomeoneElse0123456789abc', status: 'open' }), async () => {
+      assert.equal((await runJoin(cfg, joinTicket(SECRET, { i: ID4, w: CODE, c: [ID] }), { bin: FF, files: {} })).why, 'gone');
+      assert.equal((await runJoin(cfg, 'not a ticket', { bin: FF, files: {} })).why, 'ticket');
+    });
+    await withFakes((fn) => (fn === 'vid_join_get' ? { id: ID4, wallet_code: CODE, status: 'open' } : fn === 'vid_join_claim' ? false : null), async () => {
+      assert.equal((await runJoin(cfg, joinTicket(SECRET, { i: ID4, w: CODE, c: [ID] }), { bin: FF, files: {} })).why, 'making');
+    });
+  } finally {
+    JOIN.PART = keep;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a joined film is saved under its board’s name (plain letters only), its parts read in ranges', async () => {
+  const done = { id: ID4, wallet_code: CODE, status: 'done', bytes: 1000, parts: 1, part_size: JOIN.PART };
+  const req = (q, range = null) => new Request(`https://agi1.app/api/launch?${q}`, { headers: range ? { range } : {} });
+  await withFakes((fn) => (fn === 'vid_join_get' ? done : null), async (calls) => {
+    for (const bad of [`${ID4}~../../x.mp4`, `${ID4}~.mp4`, `${ID4}~${'a'.repeat(61)}.mp4`, `${ID4}.webm`, 'x.mp4']) {
+      assert.equal((await joinFile(cfg, req(`vid-join-dl=${bad}`), 'vid-join-dl', bad)).status, 400, bad);
+    }
+    let r = await joinFile(cfg, req('vid-join-dl'), 'vid-join-dl', `${ID4}~The Kitten Run.mp4`);
+    assert.equal(r.status, 302);
+    assert.match(r.headers.get('location'), /&download=The%20Kitten%20Run\.mp4$/);
+    r = await joinFile(cfg, req('vid-join-dl'), 'vid-join-dl', `${ID4}.mp4`);
+    assert.match(r.headers.get('location'), /&download=AGI-Studio-film-[A-Za-z0-9]{8}\.mp4$/);
+    assert.ok(calls.some((c) => c[0] === 'sign' && c[1].includes(`vjoin/${ID4}/v0.mp4`)));
+    // a name only on the download: the ranges' address is its id alone
+    assert.equal((await joinFile(cfg, req('vid-join-file'), 'vid-join-file', `${ID4}~x.mp4`)).status, 400);
+  });
+  await withFakes(() => ({ ...done, status: 'making' }), async () => {
+    assert.equal((await joinFile(cfg, req('vid-join-dl'), 'vid-join-dl', `${ID4}.mp4`)).status, 404);
+  });
+});
+
+// ---------- on the page, and around it ----------
+test('Canvas on the page: its addresses, its place in the bar and the tabs, loaded only when opened; its words', () => {
+  const v = (p) => parseRoute(p, '', '/studio');
+  assert.deepEqual(v('/studio/canvas'), { view: 'canvas', q: new URLSearchParams('') });
+  assert.equal(v(`/studio/canvas/${ID}`).id, ID);
+  assert.equal(v('/studio/canvas/nope').view, 'missing');
+  assert.equal(parseRoute('/canvas', '', '').view, 'canvas');
+  const html = read('studio.html');
+  assert.equal((html.match(/href="\/studio\/canvas" data-vs-path="\/canvas" data-vs-route="canvas"/g) || []).length, 2);   // the bar and the tabs
+  assert.match(read('src/styles/video-studio.css'), /\.vs-tabs \{[^}]*grid-template-columns: repeat\(5, 1fr\)/);
+  const main = read('src/video-studio/main.js');
+  assert.match(main, /const canvas = \{ render: \(\.\.\.a\) => import\('\.\/views\/canvas\.js'\)/);
+  assert.match(main, /if \(current\.view !== 'canvas'\) toast\(/);                  // a board's cards say it: no toast for every shot
+  assert.match(read('src/video-studio/views/canvas.js'), /^import '\.\.\/\.\.\/styles\/video-canvas\.css';$/m);
+  // its styles: every rule a Canvas one (.cv-…), the page's own looks
+  const css = read('src/styles/video-canvas.css').replace(/\/\*[\s\S]*?\*\//g, '');
+  const selectors = [...css.matchAll(/(^|[{}])\s*([^{}@]+?)\s*\{/g)].map((m) => m[2].trim()).filter((s) => !/^(?:from|to|\d+%)$/.test(s));
+  assert.ok(selectors.length > 80, `${selectors.length}`);
+  for (const s of selectors) for (const one of s.split(',')) assert.match(one.trim(), /^(?:\.cv[\w-]*|\.vs-view\[data-view='canvas'\])/, one);
+  // its words: every reason a board, a plan or a join can be refused is a sentence on the page
+  const generic = W.errorText({ error: 'zzz' });
+  for (const why of ['big', 'version', 'boards_many', 'plan_short', 'plan_long', 'plan_many', 'join_empty', 'join_many', 'join_long', 'join_big',
+    'join_not_made', 'join_making', 'join_read', 'no_ffmpeg', 'timeout', 'join_slow']) assert.notEqual(W.errorText({ error: why }), generic, why);
+  // Home and Help say what it is
+  assert.match(read('src/video-studio/views/home.js'), /href: ctx\.href\('\/canvas'\)/);
+  const help = read('src/video-studio/views/help.js');
+  for (const q of ['What is Canvas?', 'How do I wire cards together?', 'What does Plan it do?', 'How does Export MP4 work?', 'Are my boards saved?']) assert.ok(help.includes(q), q);
+});
+
+test('Canvas’s server: its actions, its body size, the join’s function (ffmpeg, 5 minutes) and the database it needs', () => {
+  const api = read('server/vid-api.js');
+  const launch = read('api/launch.js');
+  const gets = (s) => JSON.parse(/VID_GETS = (\[[^\]]+\])/.exec(s)[1].replace(/'/g, '"'));
+  assert.deepEqual(gets(launch), gets(api));
+  for (const g of ['vid-see', 'vid-join-file', 'vid-join-dl']) assert.ok(gets(api).includes(g), g);
+  assert.match(api, /const VID_BOARDS = \['vid-boards', 'vid-board', 'vid-board-save', 'vid-board-delete', 'vid-plan', 'vid-join-open', 'vid-join-look'\]/);
+  for (const a of ['vid-boards', 'vid-board', 'vid-board-save', 'vid-board-delete', 'vid-plan', 'vid-join-open', 'vid-join-look']) assert.match(a, /^vid-[a-z-]{2,12}$/, a);
+  // a board's body may be bigger than a shot's, and only a board's
+  const body = Number(/const VID_BOARD_BODY = ([\d_]+);/.exec(launch)[1].replace(/_/g, ''));
+  assert.ok(body >= D.BOARD.BYTES + 20_000 && body <= 400_000, String(body));
+  assert.match(launch, /raw\.length > VID_MAX_BODY && body\?\.action !== 'vid-board-save'/);
+  // the join runs in the clock's function (the one that ships ffmpeg), for up to 5 minutes; nothing else posts there
+  const v = JSON.parse(read('vercel.json'));
+  assert.equal(v.functions['api/feed.js'].maxDuration, 300);
+  assert.ok(JOIN.RUN_MS <= 300_000 - 25_000);
+  const feed = read('api/feed.js');
+  assert.match(feed, /if \(url\.search !== '\?vid-join'\) return answer\(\{ error: 'method_not_allowed' \}, 405\);/);
+  // the database: its tables locked to our server, each function too, and the check counts them
+  const sql = read('supabase/videos.sql');
+  for (const t of ['agi1_vid_boards', 'agi1_vid_joins', 'agi1_vid_days']) {
+    assert.match(sql, new RegExp(`create table if not exists public\\.${t} \\(`), t);
+    assert.match(sql, new RegExp(`alter table public\\.${t} enable row level security`), t);
+    assert.match(sql, new RegExp(`revoke all on table [^;]*public\\.${t}[^;]* from anon, authenticated`), t);
+  }
+  const fns = ['vid_boards', 'vid_board_get', 'vid_board_save', 'vid_board_delete', 'vid_uploads_some', 'vid_join_open', 'vid_join_get', 'vid_join_claim', 'vid_join_set', 'vid_take'];
+  const locked = sql.slice(sql.indexOf('-- ---------- only our server'));
+  for (const fn of fns) {
+    assert.match(sql, new RegExp(`create or replace function public\\.${fn}\\(`), fn);
+    assert.match(locked, new RegExp(`'${fn}\\(`), fn);
+    assert.match(read('server/limits.js'), new RegExp(`'${fn}'`), fn);
+  }
+  const ready = sql.slice(sql.indexOf('as videos_ready') - 2400, sql.indexOf('as videos_ready'));
+  const counted = /proname in \(([^)]+)\)\) = (\d+)/.exec(ready);
+  assert.equal(counted[1].split(',').length, Number(counted[2]));
+  for (const fn of fns) assert.ok(counted[1].includes(`'${fn}'`), fn);
+  // a board's files outlive the 2 days of other uploads: 14 days after its last change
+  assert.match(sql, /add column if not exists keep_until timestamptz/);
+  assert.match(sql, /keep_until is null or keep_until < now\(\)/);
+  // a join is taken once, only from 'open'; a board saved over the version it was read at
+  assert.match(sql.slice(sql.indexOf('function public.vid_join_claim(')), /where id = p_id and status = 'open';\s*return found;/);
+  const save = sql.slice(sql.indexOf('function public.vid_board_save('), sql.indexOf('$$;', sql.indexOf('function public.vid_board_save(')));
+  assert.match(save, /if b\.wallet_code <> p_wallet then return jsonb_build_object\('ok', false, 'why', 'gone'\)/);
+  assert.match(save, /if p_version is null or b\.version <> p_version then return jsonb_build_object\('ok', false, 'why', 'version'/);
+  // the join's files are tidied with the join (its storage names are ours)
+  assert.match(read('server/vid-jobs.js'), /removeJoin/);
+  assert.match(read('server/studio-files.js'), /vjoin\/\$\{ID\}\/v\[0-9\]\{1,3\}\\\\\.mp4/);
+});
+
+test("Canvas's code: never HTML from strings, never an inline style, never the video service's name", () => {
+  const dir = new URL('../src/video-studio/canvas/', import.meta.url);
+  const files = [...readdirSync(dir).map((f) => `src/video-studio/canvas/${f}`), 'src/video-studio/views/canvas.js', 'src/styles/video-canvas.css', 'server/vid-boards.js', 'server/vid-join.js'];
+  assert.ok(files.length >= 9);
+  for (const f of files) {
+    const s = read(f).replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`])\/\/.*$/gm, '$1');
+    assert.doesNotMatch(s, /framehush|frame hush/i, f);
+    assert.doesNotMatch(s, /\binnerHTML\b|outerHTML\s*=|insertAdjacentHTML|document\.write|\beval\(|new Function\(/, f);
+    assert.doesNotMatch(s, /\bstyle=["']/, f);
+    assert.doesNotMatch(s, /eth_sendTransaction|wallet_switchEthereumChain/, f);
+  }
+});

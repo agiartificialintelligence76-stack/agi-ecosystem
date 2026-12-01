@@ -337,6 +337,8 @@ export const NAME = new RegExp(`^(?:${ID}\\.(?:glb|webp|png)|dl/${ID}\\.(?:glb|f
   // (2026-11-29, the video studio: server/vid-files.js) a video's parts, poster and first and last frames, and an upload's
   // file, its parts and its frames
   + `|vid/${ID}/(?:v[0-9]{1,3}\\.mp4|poster\\.webp|(?:first|last)\\.jpg)`
+  // (2026-12-01, Canvas: server/vid-join.js) a timeline joined into one MP4, its parts
+  + `|vjoin/${ID}/v[0-9]{1,3}\\.mp4`
   + `|vup/${ID}(?:\\.(?:jpg|mp4|mov|webm|mp3|wav|m4a|ogg)|/(?:[0-9]{1,2}\\.part|f[0-9]\\.jpg)))$`);
 
 // One of a character's files, kept (or replaced). Throws when Storage says no.

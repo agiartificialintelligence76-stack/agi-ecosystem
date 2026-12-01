@@ -117,6 +117,22 @@ export function errorText(d = {}, ctx = {}) {
   if (e === 'ticket_busy_day') return 'The team has a lot of tickets today. Try again tomorrow.';
   if (e === 'ticket_closed') return 'That ticket is closed. Open a new one.';
   if (e === 'secret') return 'That looks like a seed phrase or a private key, so it wasn’t sent. Never share one: nobody from AGI Studio will ever ask.';
+  // (2026-12-01) Canvas
+  if (e === 'big') return 'This board is too big to save. Remove some nodes, or shorten long notes and prompts.';
+  if (e === 'version') return 'This board was changed in another tab or on another device. Open it again to see the latest.';
+  if (e === 'boards_many') return 'You have 50 boards, the most there can be. Delete one you don’t need first.';
+  if (e === 'plan_short') return 'Describe your film in a sentence or two first.';
+  if (e === 'plan_long') return 'That’s too long: describe your film in 1,200 characters at most.';
+  if (e === 'plan_many') return 'You’ve planned 30 films today, the most for a day. Try again tomorrow.';
+  if (e === 'join_empty') return 'Add finished shots to the timeline first.';
+  if (e === 'join_many') return 'A timeline joins 24 clips at most. Remove some first.';
+  if (e === 'join_long') return 'A timeline joins 3 minutes at most. Remove a clip first.';
+  if (e === 'join_big') return 'These clips are too big to join together. Remove a 4K clip, or join fewer at a time.';
+  if (e === 'join_not_made') return 'Every clip on the timeline must be finished first.';
+  if (e === 'join_making') return 'One of your timelines is being joined already. Wait for it to finish.';
+  if (e === 'join_read' || e === 'no_ffmpeg') return 'Those clips couldn’t be joined. Try again, or download them one by one.';
+  if (e === 'timeout') return 'Joining took too long. Try fewer or shorter clips.';
+  if (e === 'join_slow') return 'These clips have different sizes or shapes, so each is made alike first, and that’s too much for one go. Join fewer at a time, or use shots of the same model, size and shape: those join in seconds.';
   return "Something went wrong. Try again in a minute.";
 }
 

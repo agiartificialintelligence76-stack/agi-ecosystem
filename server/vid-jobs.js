@@ -557,11 +557,16 @@ export async function tidy(cfg, { files = null } = {}) {
   let deleted = 0;
   for (const u of Array.isArray(t?.uploads) ? t.uploads : []) deleted += await removeUpload(cfg, u.id, u.ext).catch(() => 0);
   for (const v of Array.isArray(t?.files) ? t.files : []) deleted += await removeFiles(cfg, v.id, v.parts, F).catch(() => 0);
+  // (2026-12-01) canvas timelines joined into one MP4, after their 2 days (a videos.sql from before them has none)
+  if (Array.isArray(t?.joins) && t.joins.length) {
+    const { removeJoin } = await import('./vid-join.js');
+    for (const j of t.joins) deleted += await removeJoin(cfg, j.id, j.parts, F).catch(() => 0);
+  }
   let stuck = 0;
   for (const id of Array.isArray(t?.stuck) ? t.stuck : []) {
     if ((await fail(cfg, id, 'timeout', 'stuck for a day', true).catch(() => null))) stuck += 1;
   }
-  return { uploads: t?.uploads?.length || 0, expired: t?.files?.length || 0, files: deleted, stuck };
+  return { uploads: t?.uploads?.length || 0, expired: t?.files?.length || 0, files: deleted, stuck, joins: t?.joins?.length || 0 };
 }
 
 // ---------- what a page sees of one ----------

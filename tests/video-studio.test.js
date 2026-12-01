@@ -652,7 +652,7 @@ test('the words: money is never a promise, and the price page says "at cost" and
 test('supabase/videos.sql has every function our server calls, locked to the server, and says when it ran', () => {
   const sql = read('supabase/videos.sql');
   const used = new Set();
-  for (const f of ['server/vid-jobs.js', 'server/vid-api.js', 'server/vid-uploads.js', 'server/vid-me.js']) for (const m of read(f).matchAll(/'(vid_[a-z_]+)'/g)) used.add(m[1]);
+  for (const f of ['server/vid-jobs.js', 'server/vid-api.js', 'server/vid-uploads.js', 'server/vid-me.js', 'server/vid-boards.js', 'server/vid-join.js']) for (const m of read(f).matchAll(/'(vid_[a-z_]+)'/g)) used.add(m[1]);
   assert.ok(used.size >= 12);
   for (const fn of used) {
     assert.match(sql, new RegExp(`create or replace function public\\.${fn}\\(`), fn);

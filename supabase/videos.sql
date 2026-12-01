@@ -20,7 +20,13 @@
 --                     progress, why it couldn't be made, and once made its file's size, parts and shape. Deleted by its
 --                     maker: its row goes a week later, its files at once. Its files are kept STUDIO_VIDEO_KEEP_DAYS days.
 --   agi1_vid_uploads  each picture, clip or sound uploaded for a video: its wallet code, its kind and type, its size and
---                     length, and whether the AI check passed it (the files are deleted after 2 days)
+--                     length, and whether the AI check passed it (the files are deleted after 2 days, or (2026-12-01) 14 days
+--                     after the last change to a canvas board they're on: keep_until)
+--   agi1_vid_boards   (2026-12-01) Canvas: each board of a wallet, its title and its nodes, wires and timeline (a JSON
+--                     document our server checked: server/vid-boards.js). Only ids of its uploads and videos, never a file
+--   agi1_vid_joins    (2026-12-01) a canvas timeline joined into one MP4: its clips, its length and its file's parts (kept 2
+--                     days)
+--   agi1_vid_days     (2026-12-01) what a wallet asked for today that has a daily limit of its own (Canvas's "Plan it")
 -- Never an address, a transaction, an IP address or anything else about anyone.
 
 create table if not exists public.agi1_vid_jobs (
@@ -83,6 +89,46 @@ create table if not exists public.agi1_vid_uploads (
   updated_at  timestamptz not null default now()
 );
 create index if not exists agi1_vid_uploads_wallet on public.agi1_vid_uploads (wallet_code, created_at);
+-- (2026-12-01) an upload on a canvas board is kept until 14 days after the board was last changed (never less than 2 days)
+alter table public.agi1_vid_uploads add column if not exists keep_until timestamptz;
+
+-- (2026-12-01) Canvas, the studio's board of connected shots (the owner: "do you know how dreamina canvas works? can you add
+-- something like that to the studio"; the owner's choices: no AI pictures, uploads only; "Saved to their wallet")
+create table if not exists public.agi1_vid_boards (
+  id          text        primary key check (id ~ '^[A-Za-z0-9_-]{22}$'),
+  wallet_code text        not null check (char_length(wallet_code) between 16 and 64),
+  title       text        not null check (char_length(title) between 1 and 80),
+  doc         jsonb       not null default '{}'::jsonb,                           -- its nodes, wires, timeline and view
+  nodes       smallint    not null default 0 check (nodes between 0 and 1000),
+  cover       text        check (cover ~ '^[A-Za-z0-9_-]{22}$'),                -- a finished video on it: the list's picture
+  version     integer     not null default 1 check (version >= 1),             -- one more each save (two tabs never overwrite)
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+create index if not exists agi1_vid_boards_mine on public.agi1_vid_boards (wallet_code, updated_at desc);
+create table if not exists public.agi1_vid_joins (
+  id          text        primary key check (id ~ '^[A-Za-z0-9_-]{22}$'),
+  wallet_code text        not null check (char_length(wallet_code) between 16 and 64),
+  clips       smallint    not null check (clips between 1 and 40),
+  seconds     numeric     not null check (seconds > 0 and seconds <= 600),
+  status      text        not null default 'open' check (status in ('open', 'making', 'done', 'failed')),
+  progress    smallint    check (progress between 0 and 100),
+  why         text        check (char_length(why) <= 40),
+  bytes       bigint      check (bytes >= 0),
+  parts       smallint    check (parts between 1 and 200),
+  part_size   integer     check (part_size between 1000000 and 50000000),
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+create index if not exists agi1_vid_joins_mine on public.agi1_vid_joins (wallet_code, created_at);
+create index if not exists agi1_vid_joins_day on public.agi1_vid_joins (created_at);
+create table if not exists public.agi1_vid_days (
+  wallet_code text        not null check (char_length(wallet_code) between 16 and 64),
+  day         date        not null,
+  what        text        not null check (what in ('plan')),
+  n           integer     not null default 0 check (n >= 0),
+  primary key (wallet_code, day, what)
+);
 
 -- (2026-11-30) Edit, a tool added after this file was first written: a table made before it learns its name too (this
 -- replaces only the list of tools a video may have been made with; nothing saved changes)
@@ -92,7 +138,11 @@ alter table public.agi1_vid_jobs add constraint agi1_vid_jobs_tool_check
 
 alter table public.agi1_vid_jobs enable row level security;
 alter table public.agi1_vid_uploads enable row level security;
+alter table public.agi1_vid_boards enable row level security;
+alter table public.agi1_vid_joins enable row level security;
+alter table public.agi1_vid_days enable row level security;
 revoke all on table public.agi1_vid_jobs, public.agi1_vid_uploads from anon, authenticated;
+revoke all on table public.agi1_vid_boards, public.agi1_vid_joins, public.agi1_vid_days from anon, authenticated;
 
 -- ---------- a video asked for ----------
 -- Its credits spent (this month's free ones first, then bonus ones, then bought ones: inf_spend) and its row kept, unless:
@@ -354,9 +404,10 @@ end;
 $$;
 
 -- ---------- the tidy-up (the clock, every half hour) ----------
--- Uploads older than 2 days, videos kept longer than p_keep_days ('expired': their files go, their row stays so its maker
--- reads why), deleted ones' rows after a week, and videos stuck being made for a day (given back). → what our server
--- deletes the files of: {"uploads": [{id, kind, ext}], "files": [{id, parts}], "stuck": [id]}
+-- Uploads older than 2 days (one on a canvas board: once its keep_until is past too), videos kept longer than p_keep_days
+-- ('expired': their files go, their row stays so its maker reads why), deleted ones' rows after a week, videos stuck being
+-- made for a day (given back), and (2026-12-01) joined timelines after 2 days and old day counts. → what our server deletes
+-- the files of: {"uploads": [{id, kind, ext}], "files": [{id, parts}], "stuck": [id], "joins": [{id, parts}]}
 create or replace function public.vid_tidy(p_keep_days integer)
 returns json
 language plpgsql
@@ -366,9 +417,14 @@ declare
   ups json;
   old json;
   stuck text[];
+  joins json;
 begin
-  with d as (delete from agi1_vid_uploads where created_at < now() - interval '2 days' returning id, kind, ext)
+  with d as (delete from agi1_vid_uploads where created_at < now() - interval '2 days' and (keep_until is null or keep_until < now())
+             returning id, kind, ext)
   select coalesce(json_agg(json_build_object('id', id, 'kind', kind, 'ext', ext)), '[]'::json) into ups from d;
+  with j as (delete from agi1_vid_joins where created_at < now() - interval '2 days' returning id, parts)
+  select coalesce(json_agg(json_build_object('id', id, 'parts', coalesce(parts, 0))), '[]'::json) into joins from j;
+  delete from agi1_vid_days where day < (now() at time zone 'utc')::date - 3;
   with e as (update agi1_vid_jobs set status = 'expired', updated_at = now()
              where status = 'done' and done_at < now() - make_interval(days => greatest(1, least(p_keep_days, 3650)))
              returning id, parts)
@@ -376,7 +432,7 @@ begin
   delete from agi1_vid_jobs where status = 'deleted' and deleted_at < now() - interval '7 days';
   select coalesce(array_agg(id), '{}') into stuck from agi1_vid_jobs
   where status in ('queued', 'making', 'saving') and created_at < now() - interval '1 day';
-  return json_build_object('uploads', ups, 'files', old, 'stuck', stuck);
+  return json_build_object('uploads', ups, 'files', old, 'stuck', stuck, 'joins', joins);
 end;
 $$;
 
@@ -433,6 +489,189 @@ as $$
   ) x;
 $$;
 
+-- ---------- Canvas (2026-12-01) ----------
+-- A wallet's boards, the latest changed first (60 at most: our server keeps a wallet to BOARD.MAX of them)
+create or replace function public.vid_boards(p_wallet text)
+returns jsonb
+language sql
+stable
+set search_path = public
+as $$
+  select coalesce(jsonb_agg(jsonb_build_object('id', b.id, 'title', b.title, 'nodes', b.nodes, 'cover', b.cover,
+    'created_at', b.created_at, 'updated_at', b.updated_at) order by b.updated_at desc), '[]'::jsonb)
+  from (select * from agi1_vid_boards where wallet_code = p_wallet order by updated_at desc limit 60) b;
+$$;
+
+-- One board, only for its own wallet (null: not there, or not theirs)
+create or replace function public.vid_board_get(p_id text, p_wallet text)
+returns jsonb
+language sql
+stable
+set search_path = public
+as $$
+  select jsonb_build_object('id', id, 'title', title, 'doc', doc, 'version', version, 'created_at', created_at, 'updated_at', updated_at)
+  from agi1_vid_boards where id = p_id and wallet_code = p_wallet;
+$$;
+
+-- A board saved (made, the first time: p_max boards a wallet at most): only over the version its page last read (p_version;
+-- null: a new board), so two tabs never overwrite each other ('version': the board changed meanwhile). The uploads on it
+-- (p_uploads: its wallet's own, passed) are kept p_keep_days from now. → {ok, version} | {ok: false, why: 'bad' | 'gone' |
+-- 'version' (version) | 'too_many'}
+create or replace function public.vid_board_save(p_id text, p_wallet text, p_title text, p_doc jsonb, p_nodes integer, p_cover text,
+  p_version integer, p_uploads text[], p_keep_days integer, p_max integer)
+returns jsonb
+language plpgsql
+set search_path = public
+as $$
+declare
+  b agi1_vid_boards%rowtype;
+  v integer;
+begin
+  if p_id is null or p_id !~ '^[A-Za-z0-9_-]{22}$' or p_wallet is null or char_length(p_wallet) not between 16 and 64
+     or p_title is null or char_length(p_title) not between 1 and 80 or p_doc is null or jsonb_typeof(p_doc) <> 'object'
+     or (p_cover is not null and p_cover !~ '^[A-Za-z0-9_-]{22}$') then
+    return jsonb_build_object('ok', false, 'why', 'bad');
+  end if;
+  select * into b from agi1_vid_boards where id = p_id for update;
+  if found then
+    if b.wallet_code <> p_wallet then return jsonb_build_object('ok', false, 'why', 'gone'); end if;
+    if p_version is null or b.version <> p_version then return jsonb_build_object('ok', false, 'why', 'version', 'version', b.version); end if;
+    update agi1_vid_boards set title = p_title, doc = p_doc, nodes = greatest(0, least(coalesce(p_nodes, 0), 1000)), cover = p_cover,
+      version = b.version + 1, updated_at = now()
+    where id = p_id returning version into v;
+  else
+    if p_version is not null then return jsonb_build_object('ok', false, 'why', 'gone'); end if;
+    if (select count(*) from agi1_vid_boards where wallet_code = p_wallet) >= greatest(1, coalesce(p_max, 50)) then
+      return jsonb_build_object('ok', false, 'why', 'too_many');
+    end if;
+    insert into agi1_vid_boards (id, wallet_code, title, doc, nodes, cover)
+    values (p_id, p_wallet, p_title, p_doc, greatest(0, least(coalesce(p_nodes, 0), 1000)), p_cover)
+    returning version into v;
+  end if;
+  if p_uploads is not null and cardinality(p_uploads) > 0 then
+    update agi1_vid_uploads set keep_until = greatest(coalesce(keep_until, created_at),
+      now() + make_interval(days => greatest(1, least(coalesce(p_keep_days, 14), 60))))
+    where id = any(p_uploads[1:400]) and wallet_code = p_wallet and status = 'ok';
+  end if;
+  return jsonb_build_object('ok', true, 'version', v);
+end;
+$$;
+
+-- A board deleted for good (the uploads on it are kept until their time is up, then go like any other)
+create or replace function public.vid_board_delete(p_id text, p_wallet text)
+returns jsonb
+language plpgsql
+set search_path = public
+as $$
+begin
+  delete from agi1_vid_boards where id = p_id and wallet_code = p_wallet;
+  if not found then return jsonb_build_object('ok', false, 'why', 'gone'); end if;
+  return jsonb_build_object('ok', true);
+end;
+$$;
+
+-- Some of a wallet's uploads, as a board shows them (gone ones aren't there): their kind, file type, length and state
+create or replace function public.vid_uploads_some(p_wallet text, p_ids text[])
+returns jsonb
+language sql
+stable
+set search_path = public
+as $$
+  select coalesce(jsonb_agg(jsonb_build_object('id', id, 'kind', kind, 'ext', ext, 'bytes', bytes, 'seconds', seconds, 'status', status,
+    'created_at', created_at, 'keep_until', keep_until)), '[]'::jsonb)
+  from agi1_vid_uploads where wallet_code = p_wallet and id = any(p_ids[1:400]);
+$$;
+
+-- A timeline joined into one MP4: at most p_per_day a wallet a day, p_site_day the whole site, one at a time per wallet
+-- (one being made in the last 6 minutes). → {ok} | {ok: false, why: 'bad' | 'too_many' | 'busy_day' | 'making'}
+create or replace function public.vid_join_open(p_id text, p_wallet text, p_clips integer, p_seconds numeric, p_per_day integer, p_site_day integer)
+returns jsonb
+language plpgsql
+set search_path = public
+as $$
+begin
+  if p_id is null or p_id !~ '^[A-Za-z0-9_-]{22}$' or p_wallet is null or char_length(p_wallet) not between 16 and 64
+     or p_clips is null or p_clips not between 1 and 40 or p_seconds is null or p_seconds <= 0 or p_seconds > 600 then
+    return jsonb_build_object('ok', false, 'why', 'bad');
+  end if;
+  perform pg_advisory_xact_lock(hashtext('vid_join:' || p_wallet));
+  if exists (select 1 from agi1_vid_joins where wallet_code = p_wallet and status in ('open', 'making') and updated_at > now() - interval '6 minutes') then
+    return jsonb_build_object('ok', false, 'why', 'making');
+  end if;
+  if (select count(*) from agi1_vid_joins where wallet_code = p_wallet and created_at > now() - interval '1 day') >= greatest(1, coalesce(p_per_day, 20)) then
+    return jsonb_build_object('ok', false, 'why', 'too_many');
+  end if;
+  if (select count(*) from agi1_vid_joins where created_at > now() - interval '1 day') >= greatest(1, coalesce(p_site_day, 400)) then
+    return jsonb_build_object('ok', false, 'why', 'busy_day');
+  end if;
+  insert into agi1_vid_joins (id, wallet_code, clips, seconds) values (p_id, p_wallet, p_clips, p_seconds);
+  return jsonb_build_object('ok', true);
+end;
+$$;
+
+create or replace function public.vid_join_get(p_id text)
+returns jsonb
+language sql
+stable
+set search_path = public
+as $$
+  select to_jsonb(j) from agi1_vid_joins j where id = p_id;
+$$;
+
+-- A join taken by the one request that makes it: only from 'open' (a second request for the same join finds it taken)
+create or replace function public.vid_join_claim(p_id text)
+returns boolean
+language plpgsql
+set search_path = public
+as $$
+begin
+  update agi1_vid_joins set status = 'making', progress = 1, updated_at = now() where id = p_id and status = 'open';
+  return found;
+end;
+$$;
+
+-- A join's state: 'making' (its progress), 'done' (its file's size and parts), 'failed' (why)
+create or replace function public.vid_join_set(p_id text, p_status text, p_progress integer, p_why text, p_bytes bigint, p_parts integer, p_part_size integer)
+returns boolean
+language plpgsql
+set search_path = public
+as $$
+begin
+  if p_status not in ('making', 'done', 'failed') then return false; end if;
+  update agi1_vid_joins set status = p_status, progress = case when p_progress between 0 and 100 then p_progress else progress end,
+    why = left(p_why, 40), bytes = coalesce(p_bytes, bytes), parts = coalesce(p_parts, parts), part_size = coalesce(p_part_size, part_size),
+    updated_at = now()
+  where id = p_id and status in ('open', 'making');
+  return found;
+end;
+$$;
+
+-- One of a wallet's daily asks (p_what: 'plan'): at most p_per_day a wallet, p_site_day the whole site. → {ok, left} | {ok:
+-- false, why: 'bad' | 'too_many' | 'busy_day'}
+create or replace function public.vid_take(p_wallet text, p_what text, p_per_day integer, p_site_day integer)
+returns jsonb
+language plpgsql
+set search_path = public
+as $$
+declare
+  today date := (now() at time zone 'utc')::date;
+  mine integer;
+begin
+  if p_wallet is null or char_length(p_wallet) not between 16 and 64 or p_what is null or p_what not in ('plan')
+     or p_per_day is null or p_per_day < 1 or p_site_day is null or p_site_day < 1 then
+    return jsonb_build_object('ok', false, 'why', 'bad');
+  end if;
+  insert into agi1_vid_days (wallet_code, day, what) values (p_wallet, today, p_what) on conflict do nothing;
+  select n into mine from agi1_vid_days where wallet_code = p_wallet and day = today and what = p_what for update;
+  if mine >= p_per_day then return jsonb_build_object('ok', false, 'why', 'too_many'); end if;
+  if (select coalesce(sum(n), 0) from agi1_vid_days where day = today and what = p_what) >= p_site_day then
+    return jsonb_build_object('ok', false, 'why', 'busy_day');
+  end if;
+  update agi1_vid_days set n = n + 1 where wallet_code = p_wallet and day = today and what = p_what;
+  return jsonb_build_object('ok', true, 'left', p_per_day - mine - 1);
+end;
+$$;
+
 -- ---------- only our server ----------
 do $do$
 declare
@@ -444,7 +683,11 @@ begin
     'vid_saving(text, bigint, integer, integer, bigint, text, boolean, boolean)', 'vid_done(text, boolean, boolean, boolean)',
     'vid_fail(text, text, text, boolean)', 'vid_due(integer)', 'vid_mine(text, integer, timestamptz)', 'vid_some(text, text[])',
     'vid_delete(text, text)', 'vid_upload_open(text, text, text, text, integer, numeric, integer)', 'vid_upload_get(text)',
-    'vid_upload_set(text, text, text, numeric)', 'vid_tidy(integer)', 'vid_admin_stats()', 'vid_admin_latest(integer)'
+    'vid_upload_set(text, text, text, numeric)', 'vid_tidy(integer)', 'vid_admin_stats()', 'vid_admin_latest(integer)',
+    'vid_boards(text)', 'vid_board_get(text, text)',
+    'vid_board_save(text, text, text, jsonb, integer, text, integer, text[], integer, integer)', 'vid_board_delete(text, text)',
+    'vid_uploads_some(text, text[])', 'vid_join_open(text, text, integer, numeric, integer, integer)', 'vid_join_get(text)',
+    'vid_join_claim(text)', 'vid_join_set(text, text, integer, text, bigint, integer, integer)', 'vid_take(text, text, integer, integer)'
   ] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
     execute format('grant execute on function public.%s to service_role', f);
@@ -455,12 +698,17 @@ $do$;
 -- Tell Supabase's web API to notice the new functions right away.
 notify pgrst, 'reload schema';
 
--- Check: videos_ready = 1 (its 18 functions, each exactly once, both tables, Edit among the tools, and the credits it spends
--- from)
+-- Check: videos_ready = 1 (its 28 functions, each exactly once, its five tables, Edit among the tools, and the credits it
+-- spends from)
 select (case when (select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname in ('vid_start', 'vid_get',
     'vid_sent', 'vid_step', 'vid_lease', 'vid_saving', 'vid_done', 'vid_fail', 'vid_due', 'vid_mine', 'vid_some', 'vid_delete',
-    'vid_upload_open', 'vid_upload_get', 'vid_upload_set', 'vid_tidy', 'vid_admin_stats', 'vid_admin_latest')) = 18
+    'vid_upload_open', 'vid_upload_get', 'vid_upload_set', 'vid_tidy', 'vid_admin_stats', 'vid_admin_latest',
+    'vid_boards', 'vid_board_get', 'vid_board_save', 'vid_board_delete', 'vid_uploads_some', 'vid_join_open', 'vid_join_get',
+    'vid_join_claim', 'vid_join_set', 'vid_take')) = 28
   and to_regclass('public.agi1_vid_jobs') is not null and to_regclass('public.agi1_vid_uploads') is not null
+  and to_regclass('public.agi1_vid_boards') is not null and to_regclass('public.agi1_vid_joins') is not null
+  and to_regclass('public.agi1_vid_days') is not null
+  and exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'agi1_vid_uploads' and column_name = 'keep_until')
   and exists (select 1 from pg_constraint where conname = 'agi1_vid_jobs_tool_check' and pg_get_constraintdef(oid) like '%''edit''%')
   and exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'agi1_vid_jobs' and column_name = 'c2pa')
   and (select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname = 'vid_saving') = 1

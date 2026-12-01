@@ -240,7 +240,8 @@ async function loadMore() {
 let unseen = 0;
 function finished(j) {
   if (j.status === 'done') {
-    toast(j.draft ? 'Your draft is ready' : 'Your video is ready', 'good', { action: { label: 'Watch', run: () => nav(href(`/v/${j.id}`)) } });
+    // (on a canvas board, its shot's card shows it, so no toast: Generate all would stack one for every shot)
+    if (current.view !== 'canvas') toast(j.draft ? 'Your draft is ready' : 'Your video is ready', 'good', { action: { label: 'Watch', run: () => nav(href(`/v/${j.id}`)) } });
     if (document.hidden) {
       unseen += 1;
       document.title = `(${unseen}) Ready · AGI Studio`;
@@ -440,7 +441,9 @@ function markNav(view) {
 // ---------- the router ----------
 // (2026-12-01) Owner tools: loaded only when the owner opens them (none of it in the pages everyone loads)
 const owner = { render: (...a) => import('./views/owner.js').then((m) => m.render(...a)) };
-const VIEWS = { home, create, library, pricing, help, moved, owner, team: { render: teamView }, missing: { render: missingView } };
+// (2026-12-01) Canvas: loaded when it's opened (its board, nodes and timeline are only for the people who use it)
+const canvas = { render: (...a) => import('./views/canvas.js').then((m) => m.render(...a)) };
+const VIEWS = { home, create, canvas, library, pricing, help, moved, owner, team: { render: teamView }, missing: { render: missingView } };
 // (on agi1.app a rewrite opens the team's own page there first: this shows only where none did)
 function teamView(ctx, route, root) {
   document.title = 'Team tools · AGI Studio';

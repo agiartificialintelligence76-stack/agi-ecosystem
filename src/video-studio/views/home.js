@@ -145,7 +145,11 @@ export async function render(ctx, route, root) {
       h('h2', { class: 'vs-h2', attrs: { id: 'vs-tools' }, text: 'Every way to start a shot' }),
       h('p', { class: 'vs-lead', text: 'From a sentence, a picture, two pictures, a clip whose moves you like, a song, or all of them at once. Then edit it, extend it or take it to 4K.' })),
     h('div', { class: 'vs-tools' }, TOOL_ORDER.map((id) => h('a', { class: 'vs-tool-tile', href: `${ctx.href('/create')}?tool=${id}`, dataset: { vsLink: '' } },
-      icon(TOOLS[id].icon, { size: 24 }), h('span', { class: 'vs-h3', text: TOOLS[id].name }), h('p', { text: TOOLS[id].line }))))));
+      icon(TOOLS[id].icon, { size: 24 }), h('span', { class: 'vs-h3', text: TOOLS[id].name }), h('p', { text: TOOLS[id].line }))),
+      // (2026-12-01) and a whole film: Canvas
+      h('a', { class: 'vs-tool-tile vs-tool-wide', href: ctx.href('/canvas'), dataset: { vsLink: '' } },
+        icon('canvas', { size: 24 }), h('span', { class: 'vs-h3' }, 'Canvas', h('span', { class: 'vs-badge', text: 'New' })),
+        h('p', { text: 'A whole film on one board: wire your pictures, characters and notes into shots, make them, then play them in order and export one MP4.' })))));
 
   // examples
   const reel = h('div', { class: 'vs-reel' }, REEL.map((r) => {

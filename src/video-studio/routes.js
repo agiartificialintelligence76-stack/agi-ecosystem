@@ -4,9 +4,9 @@ export const ID = '[A-Za-z0-9_-]{22}';
 export const baseOf = (pathname) => (/^\/studio(?:\/|$)/.test(String(pathname || '')) ? '/studio' : '');
 export const hrefFor = (base, path = '/') => `${base}${path === '/' && base ? '' : path}` || '/';
 
-// → { view, id?, q }: home, create, library (and one video: id), pricing, help, owner (the owner's tools, 2026-12-01), team (the
-// team's tools: their own page, studio-team.html, opened by vercel.json's rewrites), moved (an address from before the video
-// studio), missing
+// → { view, id?, q }: home, create, canvas (and one board: id), library (and one video: id), pricing, help, owner (the owner's
+// tools, 2026-12-01), team (the team's tools: their own page, studio-team.html, opened by vercel.json's rewrites), moved (an
+// address from before the video studio), missing
 export function parseRoute(pathname, search = '', base = '') {
   let p = String(pathname || '/');
   if (base && (p === base || p.startsWith(`${base}/`))) p = p.slice(base.length);
@@ -17,6 +17,10 @@ export function parseRoute(pathname, search = '', base = '') {
   if (p === '/library' || p === '/me') return { view: 'library', q };
   if (p === '/pricing') return { view: 'pricing', q };
   if (p === '/help') return { view: 'help', q };
+  // (2026-12-01) Canvas: a wallet's boards, and one board
+  if (p === '/canvas') return { view: 'canvas', q };
+  const b = new RegExp(`^/canvas/(${ID})$`).exec(p);
+  if (b) return { view: 'canvas', id: b[1], q };
   const m = new RegExp(`^/v/(${ID})$`).exec(p);
   if (m) return { view: 'library', id: m[1], q };
   if (p === '/owner') return { view: 'owner', q };

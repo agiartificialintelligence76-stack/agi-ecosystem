@@ -6483,7 +6483,8 @@ test("the page: studio.html, the app's code (never HTML from strings, never a wa
   // (round 2) the camera off for every page again (no selfies), and the share mark's ffmpeg bundled with the clock's function only
   const policy = v.headers.find((h) => h.source === '/(.*)').headers.find((x) => x.key === 'Permissions-Policy').value;
   assert.match(policy, /(?:^|, )camera=\(\)(?:,|$)/);
-  assert.deepEqual(v.functions['api/feed.js'], { maxDuration: 25, includeFiles: 'node_modules/@ffmpeg-installer/linux-x64/**' });
+  // (2026-12-01) 5 minutes: it also joins a Canvas timeline into one MP4 (POST /api/feed?vid-join); its clocks keep their own 20 s
+  assert.deepEqual(v.functions['api/feed.js'], { maxDuration: 300, includeFiles: 'node_modules/@ffmpeg-installer/linux-x64/**' });
   assert.ok(!Object.entries(v.functions).some(([k, f]) => k !== 'api/feed.js' && f.includeFiles), 'only the clock gets ffmpeg');
   assert.ok(v.rewrites.some((x) => x.source === '/studio/:path+' && x.destination === '/studio'));
   assert.ok(v.rewrites.some((x) => x.source === '/:path*' && x.destination === '/studio' && x.has?.[0]?.type === 'host' && x.has[0].value === 'studio.agi1.app'));

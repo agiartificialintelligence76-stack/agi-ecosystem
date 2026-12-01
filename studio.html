@@ -26,9 +26,10 @@
     <a class="vs-skip" href="#vs-main">Skip to content</a>
 
     <!-- AGI Studio, the video studio (2026-11-29, the owner: "completely redesign the whole AGI studio, it will just pure video
-         generation"). One page, its views drawn by src/video-studio/main.js at their own addresses: Home, Create, Your videos
-         (and one video, /v/<id>), Prices and Help. Its own look ("Graded": src/styles/video-studio.css). The owner's and the
-         team's tools stay on the page from before (studio-team.html). -->
+         generation"). One page, its views drawn by src/video-studio/main.js at their own addresses: Home, Create, Canvas
+         (2026-12-01: boards of connected shots, /canvas and /canvas/<id>), Your videos (and one video, /v/<id>), Prices and
+         Help. Its own look ("Graded": src/styles/video-studio.css). The owner's and the team's tools stay on the page from
+         before (studio-team.html). -->
     <header class="vs-bar">
       <div class="vs-bar-in">
         <a class="vs-logo" href="/studio" data-vs-path="/" aria-label="AGI Studio beta: home">
@@ -41,6 +42,7 @@
         </a>
         <nav class="vs-nav" aria-label="AGI Studio">
           <a href="/studio/create" data-vs-path="/create" data-vs-route="create">Create</a>
+          <a href="/studio/canvas" data-vs-path="/canvas" data-vs-route="canvas">Canvas</a>
           <a href="/studio/library" data-vs-path="/library" data-vs-route="library">Your videos</a>
           <a href="/studio/pricing" data-vs-path="/pricing" data-vs-route="pricing">Prices</a>
           <a href="/studio/help" data-vs-path="/help" data-vs-route="help">Help</a>
@@ -76,6 +78,10 @@
       <a href="/studio/create" data-vs-path="/create" data-vs-route="create">
         <svg class="vs-icon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3c.6 4.4 2.6 6.4 7 7-4.4.6-6.4 2.6-7 7-.6-4.4-2.6-6.4-7-7 4.4-.6 6.4-2.6 7-7Z" /></svg>
         <span>Create</span>
+      </a>
+      <a href="/studio/canvas" data-vs-path="/canvas" data-vs-route="canvas">
+        <svg class="vs-icon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 4h7v5.5h-7zM13.5 14.5h7V20h-7z" /><path d="M10.5 6.75h2.75a2 2 0 0 1 2 2v5.75" /></svg>
+        <span>Canvas</span>
       </a>
       <a href="/studio/library" data-vs-path="/library" data-vs-route="library">
         <svg class="vs-icon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" /></svg>

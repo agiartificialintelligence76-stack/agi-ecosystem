@@ -23,6 +23,9 @@
 //   POST { action: 'vid-tickets' | 'vid-ticket' | 'vid-ticket-open' | 'vid-ticket-say' | 'vid-ticket-close', session, ticket?,
 //        topic?, body? } → its support tickets (the studio's own: server/inf-team.js; the team answers at /studio/mod). They
 //        work for a banned wallet too (to ask why), and without the video service
+//   (2026-12-01) Canvas, its boards (server/vid-boards.js) and its timeline joined into one MP4 (server/vid-join.js):
+//   POST { action: 'vid-boards' | 'vid-board' | 'vid-board-save' | 'vid-board-delete' | 'vid-plan' | 'vid-join-open' |
+//        'vid-join-look', session, … }; GET ?vid-see=<an upload's link on a board> · ?vid-join-file=<id>.mp4 · ?vid-join-dl=<id>.mp4
 // Every answer is "no-store" but ?vid-info and the files. POST answers carry `session` when the wallet's level was read again
 // (the page keeps it), or `signedOut: true`. A visitor never sees the video service's name, its task ids or its own words.
 import { clientIp, visitorCode, makePass, checkPass } from './security.js';
@@ -40,6 +43,8 @@ export const vidLookBurst = makeBurstLimit({ max: 90, windowMs: 60_000 });
 export const vidActBurst = makeBurstLimit({ max: 24, windowMs: 60_000 });
 export const vidUpBurst = makeBurstLimit({ max: 120, windowMs: 60_000 });
 export const vidFileBurst = makeBurstLimit({ max: 600, windowMs: 60_000 });
+// (2026-12-01) a board saves itself as it's changed (a few seconds apart at most)
+export const vidBoardBurst = makeBurstLimit({ max: 90, windowMs: 60_000 });
 
 const json = (status, body, cache = 'no-store') => Response.json(body, { status, headers: { 'Cache-Control': cache } });
 const ready = (cfg) => Boolean(cfg.supabaseUrl && cfg.supabaseKey && cfg.passSecret.length >= 32);
@@ -57,7 +62,7 @@ function dbTrouble(err, what) {
 export const _resetVidApi = () => { warned = false; infoCache = null; };
 
 // ---------- GET ----------
-export const VID_GETS = ['vid-info', 'vid-video', 'vid-poster', 'vid-frame', 'vid-dl', 'vid-up-view'];
+export const VID_GETS = ['vid-info', 'vid-video', 'vid-poster', 'vid-frame', 'vid-dl', 'vid-up-view', 'vid-see', 'vid-join-file', 'vid-join-dl'];
 let infoCache = null;
 export async function vidGet(cfg, request, key, value) {
   if (key === 'vid-info') {
@@ -77,6 +82,29 @@ export async function vidGet(cfg, request, key, value) {
   if (!ready(cfg)) return json(503, { error: 'not_ready' });
   const who = visitorCode(cfg.passSecret, clientIp(request));
   if (!vidFileBurst(who)) return json(429, { error: 'too_fast' });
+  // (2026-12-01) an upload on a board (its 12-hour link, signed for the board's page) and a joined timeline's file
+  if (key === 'vid-see') {
+    const { readSee, seeFile } = await import('./vid-boards.js');
+    const ref = readSee(cfg.passSecret, value);
+    if (!ref) return json(401, { error: 'ticket' });
+    try {
+      const r = await seeFile(cfg, ref, request.headers.get('range'));
+      if (!r.body) return new Response(null, { status: r.status, headers: { 'Cache-Control': 'no-store', ...(r.headers || {}) } });
+      return new Response(r.body, { status: r.status, headers: { ...MEDIA, ...r.headers } });
+    } catch (err) {
+      if (err?.code) return dbTrouble(err, 'a board\'s file');
+      console.warn(`[videos] a board's file: ${err.message}`);
+      return json(502, { error: 'storage' });
+    }
+  }
+  if (key === 'vid-join-file' || key === 'vid-join-dl') {
+    const { joinFile } = await import('./vid-join.js');
+    try { return await joinFile(cfg, request, key, value); } catch (err) {
+      if (err?.code) return dbTrouble(err, 'a joined film');
+      console.warn(`[videos] a joined film's file: ${err.message}`);
+      return json(502, { error: 'storage' });
+    }
+  }
   // (2026-11-30) a link's file, back to its own page (its ticket is the only key): its length and frames are read there
   if (key === 'vid-up-view') {
     const { readTicket, viewUpload } = await import('./vid-uploads.js');
@@ -163,8 +191,9 @@ export async function vidBinary(cfg, request, url) {
 
 // ---------- POST: the app's actions ----------
 export const VID_TICKETS = ['vid-tickets', 'vid-ticket', 'vid-ticket-open', 'vid-ticket-say', 'vid-ticket-close'];
+export const VID_BOARDS = ['vid-boards', 'vid-board', 'vid-board-save', 'vid-board-delete', 'vid-plan', 'vid-join-open', 'vid-join-look'];
 export const VID_POSTS = ['vid-me', 'vid-more', 'vid-look', 'vid-make', 'vid-delete', 'vid-up-open', 'vid-up-done', 'vid-up-link', 'vid-topup', ...VID_TICKETS,
-  'vid-gift-peek', 'vid-gift-claim'];
+  'vid-gift-peek', 'vid-gift-claim', ...VID_BOARDS];
 const WHY_STATUS = {
   closed: 403, banned: 403, short: 402, too_many: 429, cooldown: 429, busy_day: 429, price: 409, price_list: 409, from: 409,
   no_frame: 409, draft_old: 409, too_big: 409, upload: 409, expired: 409, refs_long: 422, tags: 422, settings: 422, prompt_no: 422,
@@ -175,6 +204,8 @@ const WHY_STATUS = {
   ticket_topic: 400, ticket_empty: 400, ticket_long: 400, ticket_too_many: 429, ticket_busy_day: 429, ticket_closed: 409,
   too_many_open: 429, secret: 422, not_yours: 404,
   gifts_off: 403, gift_gone: 404, gift_claimed: 409, gift_canceled: 409, gift_expired: 409, gift_own: 409, gift_held: 409, gift_state: 409,
+  big: 413, version: 409, boards_many: 429, plan_short: 400, plan_long: 400, plan_many: 429,
+  join_empty: 400, join_many: 400, join_long: 422, join_big: 422, join_not_made: 409, join_making: 409,
 };
 const TICKET_WHY = { topic: 'ticket_topic', empty: 'ticket_empty', long: 'ticket_long', too_many: 'ticket_too_many', busy_day: 'ticket_busy_day', closed: 'ticket_closed', bad: 'bad_request' };
 async function human(cfg, body, ip, who) {
@@ -193,10 +224,12 @@ export async function vidPost(cfg, request, body) {
   }
   const ip = clientIp(request), who = visitorCode(cfg.passSecret, ip);
   const now = Date.now();
-  const looking = ['vid-me', 'vid-more', 'vid-look', 'vid-tickets', 'vid-ticket', 'vid-gift-peek'].includes(body.action);
+  const looking = ['vid-me', 'vid-more', 'vid-look', 'vid-tickets', 'vid-ticket', 'vid-gift-peek', 'vid-boards', 'vid-board', 'vid-join-look'].includes(body.action);
   // (2026-11-30) attaching many files at once (References takes up to 50): uploads count against the uploads' own limit
   const uploading = ['vid-up-open', 'vid-up-done', 'vid-up-link'].includes(body.action);
-  if (!(looking ? vidLookBurst(who) : uploading ? vidUpBurst(who) : vidActBurst(who))) return json(429, { error: 'too_fast' });
+  // (2026-12-01) a board saving itself as it's changed: its own limit
+  const saving = body.action === 'vid-board-save' || body.action === 'vid-board-delete';
+  if (!(looking ? vidLookBurst(who) : uploading ? vidUpBurst(who) : saving ? vidBoardBurst(who) : vidActBurst(who))) return json(429, { error: 'too_fast' });
   // a gift link, as anyone with it sees it: what it is and from whom (its secret only ever in a POST's body)
   if (body.action === 'vid-gift-peek') {
     const G = await import('./inf-gifts.js');
@@ -231,6 +264,7 @@ export async function vidPost(cfg, request, body) {
       return json(200, { ok: true, got: r.credits, from: r.from, owner: r.owner, letIn, credits: await creditsOf(cfg, code), ...extra });
     }
     if (ticketing) return await tickets(cfg, body, w, extra);
+    if (VID_BOARDS.includes(body.action)) return await boards(cfg, body, { w, code, extra, refuse, canUse, whoIs, now });
     if (body.action === 'vid-me') {
       const { me } = await import('./vid-me.js');
       return json(200, { ...await me(cfg, { wallet: w.wallet, level: w.level, code, now }), ...extra });
@@ -341,6 +375,46 @@ export async function vidPost(cfg, request, body) {
     console.error(`[videos] ${body.action}: ${err?.message}`);
     return json(503, { error: 'busy', ...extra });
   }
+}
+
+// (2026-12-01) Canvas: a wallet's boards (anyone signed in sees theirs; saving, "Plan it" and joining a timeline only for a
+// wallet that may make videos), "Plan it", and a timeline joined into one MP4
+async function boards(cfg, body, { w, code, extra, refuse, canUse, whoIs, now }) {
+  const B = await import('./vid-boards.js');
+  if (body.action === 'vid-boards') return json(200, { boards: await B.boardList(cfg, code), max: (await import('../src/video-studio/canvas/doc.js')).BOARD.MAX, ...extra });
+  if (body.action === 'vid-board') {
+    const r = await B.boardGet(cfg, code, body.board, { now });
+    if (!r.ok) return refuse(r);
+    return json(200, { board: r.board, files: r.files, ...extra });
+  }
+  if (body.action === 'vid-board-delete') {
+    const r = await B.boardDelete(cfg, code, body.board);
+    return r.ok ? json(200, { ok: true, ...extra }) : refuse(r);
+  }
+  if (body.action === 'vid-join-look') {
+    const { lookJoin } = await import('./vid-join.js');
+    const r = await lookJoin(cfg, { code, id: body.join });
+    return r ? json(200, { join: r, ...extra }) : refuse({ why: 'gone' });
+  }
+  // what changes something: only a wallet that may make videos here, never a banned one
+  if (!(await canUse(cfg, w.wallet, { now }))) return refuse({ why: 'closed' });
+  const t = await whoIs(cfg, w.wallet, { now }).catch(() => null);
+  if (t?.banned) return refuse({ why: 'banned' });
+  if (body.action === 'vid-board-save') {
+    const r = await B.boardSave(cfg, code, { board: body.board, title: body.title, doc: body.doc, version: body.version ?? null });
+    if (!r.ok) return refuse(r.why === 'too_many' ? { ...r, why: 'boards_many' } : r);
+    return json(200, { ok: true, version: r.version, ...extra });
+  }
+  if (body.action === 'vid-plan') {
+    const r = await B.makePlan(cfg, code, body);
+    return r.ok ? json(200, { plan: r.plan, ...extra }) : refuse(r);
+  }
+  // vid-join-open
+  const { openJoin } = await import('./vid-join.js');
+  const r = await openJoin(cfg, { code, clips: body.clips, id: newOrderId(), now });
+  if (!r.ok) return refuse(r.why === 'making' ? { why: 'join_making' } : r);
+  const { ok, ...rest } = r;
+  return json(200, { ok, ...rest, ...extra });
 }
 
 // Support tickets: the studio's own, read and written as the old app did (a person on the team answers at /studio/mod)

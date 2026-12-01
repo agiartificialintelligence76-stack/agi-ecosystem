@@ -50,7 +50,8 @@ import { launchBurst, launchPictureBurst } from '../server/burst.js';
 
 const MAX_BODY = 4000;
 const VID_MAX_BODY = 40_000;               // (2026-11-29) a video's words: up to 15,000 characters
-const VID_GETS = ['vid-info', 'vid-video', 'vid-poster', 'vid-frame', 'vid-dl', 'vid-up-view'];
+const VID_BOARD_BODY = 330_000;            // (2026-12-01) a canvas board saved (src/video-studio/canvas/doc.js BOARD.BYTES and its title)
+const VID_GETS = ['vid-info', 'vid-video', 'vid-poster', 'vid-frame', 'vid-dl', 'vid-up-view', 'vid-see', 'vid-join-file', 'vid-join-dl'];
 const isVidAction = (a) => typeof a === 'string' && /^vid-[a-z-]{2,12}$/.test(a);
 const STUDIO_GETS = ['studio', 'studio-file', 'studio-list', 'studio-info', 'studio-videos', 'studio-video', 'studio-video-dl'];
 const STUDIO_POSTS = ['studio-quote', 'studio-choose', 'studio-check', 'studio-redo', 'studio-mine', 'studio-video-mine', 'studio-video-quote',
@@ -155,10 +156,12 @@ export async function POST(request) {
   }
   if (!(request.headers.get('content-type') || '').includes('application/json')) return json(415, { error: 'bad_request' });
   const raw = await request.text();
-  if (raw.length > VID_MAX_BODY) return json(413, { error: 'bad_request' });
+  if (raw.length > VID_BOARD_BODY) return json(413, { error: 'bad_request' });
   let body;
-  // (too big for anything but a video's words: 413, as it always was; only a video studio action may be longer)
+  // (too big for anything but a video's words: 413, as it always was; only a video studio action may be longer, and only a
+  // canvas board saved longer still)
   try { body = JSON.parse(raw); } catch { return json(raw.length > MAX_BODY ? 413 : 400, { error: 'bad_request' }); }
+  if (raw.length > VID_MAX_BODY && body?.action !== 'vid-board-save') return json(413, { error: 'bad_request' });
   if (body && typeof body === 'object' && isVidAction(body.action)) {
     const { vidPost, VID_POSTS } = await import('../server/vid-api.js');
     if (VID_POSTS.includes(body.action)) return vidPost(cfg, request, body);

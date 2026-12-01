@@ -140,7 +140,7 @@ button, input, textarea, select { font: inherit; color: inherit; }
   .vs-nav, .vs-bar .vs-who-addr { display: none; }
   .vs-bar-in { padding: 0 14px; gap: 12px; }
   .vs-tabs {
-    display: grid; grid-template-columns: repeat(4, 1fr); position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
+    display: grid; grid-template-columns: repeat(5, 1fr); position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
     background: rgba(10, 27, 30, 0.94); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
     border-top: 1px solid var(--line-soft); padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
   }
@@ -281,7 +281,11 @@ main.vs-main:focus { outline: none; }
 .vs-tool-tile:hover { background: var(--raised); }
 .vs-tool-tile .vs-icon { color: var(--key); }
 .vs-tool-tile p { margin: 0; color: var(--mist); font-size: 14.5px; }
-@media (max-width: 980px) { .vs-tools { grid-template-columns: repeat(2, minmax(0, 1fr)); } .vs-tool-tile:last-child:nth-child(odd) { grid-column: 1 / -1; min-height: 0; } }
+@media (max-width: 980px) { .vs-tools { grid-template-columns: repeat(2, minmax(0, 1fr)); } .vs-tool-tile:last-child:nth-child(odd), .vs-tool-tile:nth-last-child(2):nth-child(odd) { grid-column: 1 / -1; min-height: 0; } }
+/* (2026-12-01) Canvas, under the tools: the whole row */
+.vs-tool-wide { grid-column: 1 / -1; min-height: 0; display: grid; grid-template-columns: auto auto minmax(0, 1fr); align-items: center; gap: 10px 16px; }
+.vs-tool-wide .vs-h3 { display: inline-flex; align-items: center; gap: 8px; }
+@media (max-width: 640px) { .vs-tool-wide { grid-template-columns: auto minmax(0, 1fr); } .vs-tool-wide p { grid-column: 1 / -1; } }
 
 /* the examples: a strip of film */
 .vs-reel { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }

@@ -73,7 +73,8 @@ for (const fn of ['studio_dl_due', 'studio_dl_lease', 'studio_dl_put', 'studio_d
 
 // AGI Studio as a video studio (2026-11-29): supabase/videos.sql (after studio.sql and influencers.sql)
 for (const fn of ['vid_start', 'vid_get', 'vid_sent', 'vid_step', 'vid_lease', 'vid_saving', 'vid_done', 'vid_fail', 'vid_due', 'vid_mine',
-  'vid_some', 'vid_delete', 'vid_upload_open', 'vid_upload_get', 'vid_upload_set', 'vid_tidy', 'vid_admin_stats', 'vid_admin_latest']) {
+  'vid_some', 'vid_delete', 'vid_upload_open', 'vid_upload_get', 'vid_upload_set', 'vid_tidy', 'vid_admin_stats', 'vid_admin_latest',
+  'vid_boards', 'vid_board_get', 'vid_board_save', 'vid_board_delete', 'vid_uploads_some', 'vid_join_open', 'vid_join_get', 'vid_join_claim', 'vid_join_set', 'vid_take']) {
   MISSING[fn] = `${fn} not found: run supabase/videos.sql in this Supabase project (after studio.sql and influencers.sql; it ends with videos_ready = 1)`;
 }
 

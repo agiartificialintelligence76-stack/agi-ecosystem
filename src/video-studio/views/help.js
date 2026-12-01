@@ -31,6 +31,19 @@ export async function render(ctx, route, root) {
       `The new video keeps your clip's length and shape. ${MODELS['seedance-pro'].name} and ${MODELS['seedance-flash'].name} edit clips; an edit is billed for your clip going in and the new one coming out.`]],
     ['How do Extend and Upscale work?', [
       'Extend continues one of your videos from its last frame: describe what happens next. Upscale makes one of your videos (or a clip you upload, up to 60 seconds) sharper at 720p, 1080p, 2K or 4K. Both are on every finished video.']],
+    // (2026-12-01) Canvas
+    ['What is Canvas?', [
+      'A board where you lay out a film as cards: pictures, clips, sounds, characters and notes, wired into shots. Each shot is made with the same tools, models and prices as Create, and its takes stay on its card.',
+      'Put finished shots on the timeline, play them back to back, and export them as one MP4, free.']],
+    ['How do I wire cards together?', [
+      'Drag the dot on a card’s right onto a shot, or onto one of its inputs. On a phone, tap the dot, then tap the shot. To take a wire off, tap it, then its ×.',
+      'A character wired into a shot sends all its pictures, so the person looks the same in every shot, and @Name in the shot’s words means them.']],
+    ['What does Plan it do?', [
+      'Describe a short film and AGI-1 writes its shots: a frame on your board with its main character, a note and one shot each, in order on the timeline. Nothing is made or charged until you press Generate or Generate all, and you can change every shot first. You can plan 30 films a day.']],
+    ['How does Export MP4 work?', [
+      `It joins the timeline’s finished shots into one MP4, free: up to 24 clips and 3 minutes. Shots of the same model, size and shape join in seconds; others are made alike first (into the first shot’s frame, up to 1080p), which takes longer. The film is kept 2 days after it’s made: it downloads as soon as it’s ready.`]],
+    ['Are my boards saved?', [
+      `Every change is saved to your wallet a moment later, so a board opens on any device you connect from. You can have 50 boards. Files you add to a board are kept 14 days after you last change it; its videos, ${keep} days like all your videos.`]],
     ['What’s a draft?', [
       `With ${MODELS['seedance-pro'].name}, “Draft first” makes a quick 480p take. If you like it, “Make it 720p” or “Make it 1080p” renders that very shot in HD, within a day.`]],
     ['Why won’t my 4K video play?', [
@@ -62,7 +75,7 @@ export async function render(ctx, route, root) {
     ['Your own work, or work you may use.', 'No well-known characters or brand mascots, and no uploads you have no right to use.'],
     ['Everything is checked.', 'An AI safety check looks at prompts, uploads and finished videos. What breaks the rules is refused, and its credits come back.'],
     ['AI-made, and labeled.', 'Every Seedance 2.5 clip carries its maker’s C2PA Content Credentials; clips without them carry AGI Studio’s hidden “AI-generated” tag. Label your posts as AI-made too.'],
-    ['What’s kept.', `Your videos for ${keep} days, your uploads for 2 days, your credits, your support tickets, and a scrambled code of your wallet (never its address).`],
+    ['What’s kept.', `Your videos for ${keep} days, your uploads for 2 days (on a Canvas board, 14 days after you last change it), your boards, your credits, your support tickets, and a scrambled code of your wallet (never its address).`],
     ['Not financial advice.', 'Nothing here is.'],
   ].map(([b, t]) => h('li', {}, h('strong', { text: b }), ` ${t}`)));
 
