@@ -1,5 +1,20 @@
 # $AGI — Artificial Girlfriend Intelligence (AGI-1, live at agi1.app)
 
+> **AGI Studio's examples: three of the four are the owner's (2026-12-01):** the owner, with screenshots of three of the
+> home page's four examples and of their Desktop folder `all examples`: "can you change the three examples on the site with
+> the 3rd image its in the folder", then "Publish it". Under "Photoreal, animated, anything between": the first 5 s of
+> `AGI-1_Face_Tour_4K_clean.mp4` ("Photoreal face tour, filmed up close"), "Anime character, hand-drawn look" as before,
+> 28.5–33.7 s of `thanos_agi_ram_parody_4K_clean.mp4` cropped to 16:9 ("Cinematic parody, a cube crushed in one hand":
+> only AGI-1 and the cube; the parody's look-alikes of real people and OpenAI's logo are in its other shots, not on the
+> site) and the whole 6 s Dreamina clip of AGI-1 swapped into a clip as anime, cropped to 16:9 ("Anime character swapped
+> into a clip"). `public/video-studio/ex-face-tour`, `ex-parody`, `ex-swap` (.mp4: 640 × 360, H.264, no sound, 368–548
+> KB; .webp: their first frames); the portrait, flying-car and headquarters clips removed; `src/video-studio/showcase.js`;
+> `tests/video-studio.test.js` checks every file it lists is there and nothing unused is. From the originals in the
+> owner's folder (left as they were; the parody, 247 MB, was cut on their computer first: the working files are in
+> `output/video-studio-20261129/examples-work/`). Checked: the studio's tests and the four other suites that read
+> `public/` (247 tests), Vite, the built home page under the real CSP at 1440 and 390 px (all four play, no violations,
+> nothing sideways). **No new setting, SQL, function or service.**
+
 > **AGI Studio, round 2: References, Edit, links, Seedance official apart, Content Credentials (2026-11-30, afternoon):**
 > the owner, with a screenshot of the video service's own Video Studio ("#41 · Seedance 2.5 · 480p–1080p · Video ref":
 > reference images 30, audio 10, video 10, each with "Or paste a public HTTPS link"): "some tools are missing … check what

@@ -609,7 +609,12 @@ test("the video studio's code never shows the video service's name, never builds
   }
   // its pictures: nothing from another site
   assert.doesNotMatch(read('src/video-studio/showcase.js'), /https?:\/\//);
-  for (const f of ['hero.mp4', 'hero.webp', 'ex-portrait.mp4', 'ex-anime.mp4', 'ex-scifi.mp4', 'ex-city.mp4']) assert.ok(existsSync(new URL(`../public/video-studio/${f}`, import.meta.url)), f);
+  // every clip and poster the home page lists is in public/video-studio/, and nothing there is left unused
+  const show = read('src/video-studio/showcase.js');
+  const listed = [...show.matchAll(/'\/video-studio\/([a-z0-9-]+\.(?:mp4|webp))'/g)].map((m) => m[1]);
+  assert.ok(listed.length >= 10, `${listed.length} files listed`);   // the hero's 2 and the reel's 4 pairs
+  for (const f of listed) assert.ok(existsSync(new URL(`../public/video-studio/${f}`, import.meta.url)), f);
+  assert.deepEqual(readdirSync(new URL('../public/video-studio/', import.meta.url)).sort(), [...new Set(listed)].sort());
 });
 
 test("every code our server answers with is a sentence on the page (never the generic one), and every failure's too", () => {

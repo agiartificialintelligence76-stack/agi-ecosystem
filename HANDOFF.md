@@ -101,6 +101,14 @@ any more), and what happens to prompts and uploads there; its other AGI Studio s
 (its data is kept). `tests/*` that read the old page now read `studio-team.html`. `api/launch.js` takes a video studio action
 up to 40,000 characters (its prompt), everything else at 4,000 as before.
 
+**The examples, 2026-12-01.** The owner swapped three of the home page's four example loops for their own videos
+(their Desktop folder `all examples`): `ex-face-tour` (the face tour's first 5 s), `ex-parody` (the parody's 28.5–33.7 s,
+cropped to 16:9 at x = 200 of a 1652 × 720 cut: only AGI-1 and the cube; its other shots have look-alikes of real people
+and OpenAI's logo, kept off the site) and `ex-swap` (the Dreamina clip, cropped to 16:9 at y = 90); `ex-anime` stays. Made
+with ffmpeg: 640 × 360, libx264 slow, CRF 25 (the swap 27), no sound, +faststart, bt709; posters are the loops' first
+frames as WebP (quality 80). `showcase.js` lists them; its test checks the files and that nothing unused is in
+`public/video-studio/`.
+
 **Round 2, the afternoon of 2026-11-30: References, Edit, links, Seedance official apart, Content Credentials.** The owner
 showed the video service's own Video Studio (reference images 30, audio 10, video 10, each also by link) and asked for what
 was missing, then to tell the cheap Seedance 2.5 apart from Seedance official, to say "pay-as-you-go rate for everyone", "No
