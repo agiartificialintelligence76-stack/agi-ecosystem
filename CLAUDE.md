@@ -23,7 +23,8 @@
 > `69dCZ37ZcNLH8EsTx6hV7ztvgAhk`, Ready (its build ran the full suite). Live in Chrome, signed out: agi1.app/studio/owner
 > is the new page ("Connect the owner's wallet to see this page"; its code the same bytes as the tested build), /studio/mod
 > still the team's page, the server answers `inf-admin` without a wallet with 401, no console errors. **Not checked:** the
-> page signed in with the owner's real wallet (it takes the owner's own signature). Still the owner's: run the newest
+> page signed in with the owner's real wallet (it takes the owner's own signature). Its actions are the influencer app's
+> (`inf-*`): keep `FAL_KEY` in Vercel, or they answer "not ready". Still the owner's: run the newest
 > `supabase/videos.sql` (for the video numbers and the latest videos) and FrameHush's balance. See "Owner tools,
 > 2026-12-01" in `HANDOFF.md`.
 

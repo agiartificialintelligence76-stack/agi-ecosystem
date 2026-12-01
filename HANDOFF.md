@@ -144,7 +144,8 @@ opens Gifts; arrow keys move between them):
 The page from before's Content tab (the influencer app's spotlight, trend clips, example pictures and reports) isn't here:
 the video studio has none of them. **SQL**: `supabase/videos.sql` gains `vid_admin_stats()` and `vid_admin_latest(p_limit)`
 (server only, in `videos_ready`'s count and `limits.js`'s hints; re-runnable). Until the owner runs it again, the numbers and
-Videos say "run the newest videos.sql" and the service shows "Couldn't check it" (everything else works). Tests:
+Videos say "run the newest videos.sql" and the service shows "Couldn't check it" (everything else works). Its actions are the
+influencer app's server actions (`inf-*`), which answer only while `FAL_KEY` is set (`infOn`): keep it in Vercel. Tests:
 `tests/video-studio.test.js` (35: the service's states and alert, the two functions and their privacy, the page's checks),
 `tests/influencer.test.js` reads videos.sql's functions too. **Published as `ee84138` to `main` on 2026-12-01** (Vercel
 production `69dCZ37ZcNLH8EsTx6hV7ztvgAhk`, Ready); live in Chrome signed out (the new page, its code the tested bytes;
