@@ -25,7 +25,9 @@
 > `hero.mp4` removed. And its counter: the price now counts the whole seconds its label says ($0.09 each: it read
 > "$0.15 / 1 second of 4K" at 1.67 s). Checked: the studio's tests (32), Vite, the built page under the real CSP at 1440
 > and 390 px (the wide and the tall cut playing, 3 s = $0.27, a resize past 900 px and back, reduced motion's still: the
-> tall poster, $0.90 for 10 s).
+> tall poster, $0.90 for 10 s). **Published as `f1a9565` to `main` on 2026-12-01**; Vercel production
+> `EjYDTKiWFsE9gq6wtVXbQfHtuHE3`, Ready. Live in the owner's Chrome: the wide reel playing at 1920 px, the counter at 9 s
+> $0.81, 11 s $0.99, 13 s $1.17, the tall cut served (1.5 MB), the old `hero.mp4` 404, no console errors.
 
 > **AGI Studio, round 2: References, Edit, links, Seedance official apart, Content Credentials (2026-11-30, afternoon):**
 > the owner, with a screenshot of the video service's own Video Studio ("#41 · Seedance 2.5 · 480p–1080p · Video ref":
