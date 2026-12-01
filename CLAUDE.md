@@ -36,7 +36,22 @@
 > the total, and "Generate N · credits". A shot's tool changed keeps the wires it takes (moved to the right input) and takes
 > the rest off, with Undo. On phones Undo and Redo sit by the zoom. **SQL:** `supabase/videos.sql` gains `vid_reroute`
 > (`videos_ready` counts 29; re-runnable): until the owner runs it, a rerouted video is still made and billed as shown, its
-> row only keeps the first route. **No new setting or service.**
+> row only keeps the first route. **No new setting or service.** Checked: the full suite with a stand-in FrameHush key
+> (UTC: 2,253 tests, 0 failed; goinglive and pfp only time out here, 72 of 72 alone; `tests/canvas.test.js` 23,
+> `tests/video-studio.test.js` 36), Vite, share pages, secret check; the SQL on the harness's database (`videos_ready = 1`);
+> the built pages under the real CSP against the harness (its fake service now turns down #39 shots whose pictures aren't
+> the frame's size): Simple at 1440, 390 and 360 px (two pictures and a video at 21:9: the shots sent with the fitted
+> pictures and taken; no files and One take at 9:16; the film joined by itself and playing; a failed shot's Try again; Pro
+> showing the same board; a reload), Pro (Plan it's every option, One take's chain, a rename and its Undo, Generate all
+> before and after the character's picture, a tool change, the top bar at 390, 360 and 820 px, the timeline's Export), a
+> `[size-no]` shot rerouted to `sd25-b` at the price shown; no console errors or CSP reports. **Not checked:** a real render
+> or a real Plan it seeing pictures, real phones. **Published as `ba00f81` to `main` on 2026-12-01** (straight to
+> production, the owner's wish); Vercel production `CfHNZgN3K8HrY1LCq41h3612R5A5`, Ready (its build ran the full suite).
+> Live in the owner's Chrome (signed in with their wallet, so nothing was made or saved): /studio/canvas's "Make a film" and
+> "New board" and new words (the board list answered, so Canvas's SQL had been run), its code the tested build's chunks
+> (board, simple, plan, timeline by name), Create's "Resolution" and "Aspect ratio", Help's new answers, no console errors.
+> Still the owner's: run the newest `supabase/videos.sql` (for `vid_reroute`). Vercel showed "Overdue: Payment failed" on
+> the team that evening: only the owner can pay it. See "Canvas, round 2" in `HANDOFF.md`.
 
 > **AGI Studio: Canvas, a board of connected shots (2026-12-01):** the owner: "do you know how dreamina canvas works? can
 > you add something like that to the studio"; their choices: **uploads only** (no AI pictures), boards **"Saved to their

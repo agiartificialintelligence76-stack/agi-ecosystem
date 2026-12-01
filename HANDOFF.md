@@ -270,6 +270,10 @@ owner's five screenshots and asks (CLAUDE.md has them word for word). What chang
   `?site-content`: its 404s aside).
 - **Not checked**: a real render or a real Plan it with Gemini seeing pictures; whether route #39 also refuses some sizes
   with no pictures at all (the reroute covers that); real phones.
+**Published as `ba00f81` to `main` on 2026-12-01** (Vercel production `CfHNZgN3K8HrY1LCq41h3612R5A5`, Ready); live in the
+owner's Chrome (signed in, so nothing was made or saved): the list's new buttons and words, the tested build's chunks,
+Create's labels, Help's answers. Then a notes commit that also makes the board's bar opaque in Simple mode (it's sticky
+there, under the studio's). Still the owner's: run the newest `supabase/videos.sql` (`vid_reroute`).
 
 **Round 2, the afternoon of 2026-11-30: References, Edit, links, Seedance official apart, Content Credentials.** The owner
 showed the video service's own Video Studio (reference images 30, audio 10, video 10, each also by link) and asked for what

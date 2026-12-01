@@ -289,7 +289,7 @@
 .cv-hud-undo { display: none; }
 .cv[data-mode='simple'] { height: auto; min-height: calc(100dvh - var(--bar-h, 64px)); }
 /* (Simple mode scrolls with the page: its bar, with the mode switch, stays under the studio's) */
-.cv[data-mode='simple'] .cv-top { position: sticky; top: var(--bar-h, 60px); z-index: 12; background: rgba(16, 38, 42, 0.92); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+.cv[data-mode='simple'] .cv-top { position: sticky; top: var(--bar-h, 60px); z-index: 12; }
 
 /* ---------- "Plan it", and the pieces Simple mode shares with it ---------- */
 .cv-plan-dlg .vs-dlg-body { display: flex; flex-direction: column; gap: 18px; }
