@@ -151,6 +151,57 @@ influencer app's server actions (`inf-*`), which answer only while `FAL_KEY` is 
 production `69dCZ37ZcNLH8EsTx6hV7ztvgAhk`, Ready); live in Chrome signed out (the new page, its code the tested bytes;
 /studio/mod still the team's page). Not checked signed in with the owner's real wallet.
 
+**Canvas, 2026-12-01.** The owner: "do you know how dreamina canvas works? can you add something like that to the studio";
+their choices: uploads only (no AI pictures: no fal.ai here), boards saved to their wallet, publish to production.
+- **What it is.** /studio/canvas (`views/canvas.js`: the wallet's boards, "New board", "Plan a film"; signed out it asks for
+  the wallet) and /studio/canvas/<id> (`canvas/board.js`: one board). A board is one JSON document (`canvas/doc.js`, pure, the
+  server checks every save with it): `view` (with the screen it was seen on, so another screen opens the same place fitted to
+  it), `nodes` (note, picture, clip, sound, character, video (a shot), group), `edges` (a node's output into a shot's input:
+  each tool's inputs are Create's slots, `PORTS`), `timeline`. Only upload and video ids are kept, never a file. Sizes:
+  `BOARD` (50 boards, 160 nodes, 320 wires, 40 on the timeline, 300 KB).
+- **A shot** (`canvas/shot.js` `shotFor`): from its settings and what's wired in, the very shot Create sends (`send()` from
+  `views/takes.js`, POST `vid-make`: the server's own checks and price), its price on its Generate, its problem (an empty
+  input, a file still uploading, refused or gone, a model that can't take that many pictures, a tag pointing at nothing), what
+  it waits for (Extend from a shot not made yet: Generate all makes that first), its tags. A character wired in adds its
+  pictures (all of them; Motion copy and Sound sync take its first) and a lead sentence ("@image1 and @image2 show Mia."),
+  and @Mia in the words becomes Mia; @Mia with Mia not wired in is a problem. Takes stay on the card (20); Extend, Edit and
+  Upscale on a take make a new shot wired to it; a draft's 720p/1080p from its take menu.
+- **The board** (`board.js`, `nodes.js`): the stage pans (the background; on a phone also a card's body, `cvCard`) and zooms
+  (pinch, Ctrl/⌘ and the wheel, the buttons, Fit); a card's head moves it (picked ones and a group's cards with it); wires are
+  an SVG under the cards (a dot dragged onto a shot or one of its inputs; on a phone a tap on the dot, then on the shot; a
+  wire tapped shows its ×); undo and redo (60), keys (Delete, Ctrl D, Ctrl A, arrows, +/−, Shift 1); files dropped or pasted
+  become cards and upload at once (`uploadFile`, one or two at a time). Every change is saved a moment later
+  (`vid-board-save` over the version it read: another tab's change shows a dialog instead of being overwritten; keepalive on
+  leaving when it's small). On the canvas, a finished shot shows on its card, so `main.js` doesn't toast it.
+- **Plan it** (`canvas/plan.js`, `vid-plan`, `server/vid-boards.js` `makePlan`): the idea (12–1,200 characters) looked at
+  first with the prompts' safety check, then one of the wallet's 30 a day (`vid_take`), then Gemini writes the shots; the page
+  chooses how many (3–8), how long and the shape, never the AI. Laid out in a frame: its character (pictures to add), a note,
+  the shots in order on the timeline, each wired to the character.
+- **The timeline and Export MP4** (`canvas/timeline.js`, `server/vid-join.js`): plays the shots back to back (the next one
+  preloaded); Export opens a join (`vid-join-open`: the wallet's own finished videos, 24 clips, 3 minutes, 230 MB counting a
+  clip used twice, 20 a day, one at a time; a 10-minute ticket), then POSTs `/api/feed?vid-join` (`api/feed.js`: the one
+  function shipping ffmpeg; `vercel.json` gives it 300 s, its clocks keep their own 20 s) and watches `vid-join-look`. The
+  join: the clips read from our storage into /tmp; joined as they are (`-c copy`) when their codec, size, frames a second,
+  sound and sample entries (`avcC`/`hvcC`, and the AudioSpecificConfig, compared byte for byte: `sampleEntries`) are the same;
+  else each made alike on its own (the first one's frame fitted into 1080p with black bars, 24/25/30 fps, H.264 CRF 21, AAC
+  with silence where a clip has none, or no sound when none has any), then those joined as they are. Too slow to finish in
+  time: it stops after 15 s and says so (`join_slow`). Its file is kept in parts (`vjoin/<id>/v<n>.mp4`, 2 days: `vid_tidy`)
+  and saved under the board's name (`?vid-join-dl=<id>~<name>.mp4`, or ranges from `?vid-join-file` when it has parts).
+  `vid_join_claim` lets one request make it. Measured here on one CPU: a 10 s 4K HEVC clip took 23 s to make alike.
+- **Files on a board** are kept 14 days after its last change (`agi1_vid_uploads.keep_until`, set by every save); a board's
+  page shows them through 12-hour signed links (`?vid-see=`).
+- **SQL** (`supabase/videos.sql`, re-runnable): `keep_until`; `agi1_vid_boards`, `agi1_vid_joins`, `agi1_vid_days` (RLS on,
+  only our server); `vid_boards`, `vid_board_get`, `vid_board_save`, `vid_board_delete`, `vid_uploads_some`, `vid_join_open`,
+  `vid_join_get`, `vid_join_claim`, `vid_join_set`, `vid_take`; `vid_tidy` keeps a board's uploads and deletes old joins;
+  `videos_ready` counts 28 functions. Until it's run, Canvas says it opens very soon (`not_ready`) and the rest of the studio
+  works as before.
+- **Tests:** `tests/canvas.test.js` (17: the board's rules, wires, every tool's shot read by `readShot`, characters, Plan it
+  with a fake AI, saving over a version, the join with the real ffmpeg (as they are, made alike, in parts), the download's
+  name, the page's and the server's wiring, the SQL); `tests/video-studio.test.js` reads the two new server files' functions;
+  `tests/influencer.test.js` expects `maxDuration` 300.
+**Published as `816eb6f` to `main` on 2026-12-01** (Vercel production `DYiuFi5BWqkZwm2YVfs1mrZjwFUD`, Ready); live in Chrome
+signed out. Not checked: a real render, a real Plan it, a real 4K join on Vercel, real phones.
+
 **Round 2, the afternoon of 2026-11-30: References, Edit, links, Seedance official apart, Content Credentials.** The owner
 showed the video service's own Video Studio (reference images 30, audio 10, video 10, each also by link) and asked for what
 was missing, then to tell the cheap Seedance 2.5 apart from Seedance official, to say "pay-as-you-go rate for everyone", "No

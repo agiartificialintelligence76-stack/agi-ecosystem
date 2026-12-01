@@ -1,5 +1,38 @@
 # $AGI — Artificial Girlfriend Intelligence (AGI-1, live at agi1.app)
 
+> **AGI Studio: Canvas, a board of connected shots (2026-12-01):** the owner: "do you know how dreamina canvas works? can
+> you add something like that to the studio"; their choices: **uploads only** (no AI pictures), boards **"Saved to their
+> wallet"**, **"Publish to production"**. agi1.app/studio/canvas: a wallet's boards (50), each an infinite board you pan
+> (drag the background, or a card's body with a finger) and zoom (pinch, Ctrl and the wheel, the buttons). Its cards: notes,
+> pictures, clips, sounds (uploads), characters (their pictures: every shot they're wired into gets all of them, and @Name in
+> its words means them), shots and groups. A shot is one of Create's 9 tools and its models, priced on its Generate and sent
+> exactly as Create sends it (`vid-make`; `src/video-studio/canvas/shot.js`); its takes stay on its card; Extend, Edit and
+> Upscale on a take make a new wired shot; "Generate all" makes the unmade ones in order (a shot waits for the one it
+> continues). Wires: drag a card's dot onto a shot (on a phone: tap it, then the shot). **Plan it**: AGI-1 (Gemini, the idea
+> looked at first, 30 a wallet a day) lays out a short film (a frame, its main character, a note, its shots in order on the
+> timeline); nothing is made or charged until Generate. **The timeline** plays the shots back to back and **Export MP4**
+> joins them, free (24 clips, 3 minutes, 230 MB): as they are when alike (`server/vid-join.js` compares their sample entries
+> byte for byte), else each made alike first (the first one's frame up to 1080p, one clip at a time), in `api/feed.js` (the
+> one function with ffmpeg, now `maxDuration` 300); saved under the board's name. Boards save themselves to the wallet
+> (`vid-board-save` over the version read: another tab's change is never overwritten), their uploads kept 14 days after the
+> last change (`keep_until`). Code: `src/video-studio/canvas/` (`doc.js`, `shot.js`, `board.js`, `nodes.js`, `timeline.js`,
+> `plan.js`), `views/canvas.js`, `src/styles/video-canvas.css`, `server/vid-boards.js`, `server/vid-join.js`; the bar and the
+> phone tabs gain Canvas, Home a Canvas tile, Help five answers. **SQL:** `supabase/videos.sql` gains `agi1_vid_boards`,
+> `agi1_vid_joins`, `agi1_vid_days` and 11 functions (`videos_ready` counts 28; re-runnable): until the owner runs it, Canvas
+> says "Canvas opens very soon". **No new setting or service.** Checked: the full suite with a stand-in FrameHush key (UTC:
+> 2,240 tests, 0 failed; goinglive and pfp only time out here, 72 of 72 alone; `tests/canvas.test.js` 17, with the real
+> ffmpeg), Vite, share pages, secret check; the SQL on the harness's database (`videos_ready = 1`, its board and join
+> functions called by hand); the built pages under the real CSP against the harness at 1440, 1024, 900, 820, 768, 761, 390
+> and 360 px (a board from Plan it with a character's two pictures, Generate all, Extend, a picture wired by a drag, a note by
+> taps, pan, pinch, Export MP4 as they are and made alike, a reload keeping it all; no CSP violations or page errors). **Not
+> checked:** a real render or a real Plan it, a join of real 4K clips on Vercel's machine (one 4K HEVC clip took 2.3 times its
+> length to make alike on one CPU here: too much for one go says so at once), real phones. **Published as `816eb6f` to
+> `main` on 2026-12-01** (straight to production, the owner's choice). Vercel production `DYiuFi5BWqkZwm2YVfs1mrZjwFUD`,
+> Ready (its build ran the full suite). Live in Chrome, signed out: /studio/canvas and a board's address ask for a wallet,
+> Home's Canvas tile, the canvas code the same bytes as the tested build, `vid-boards` 401 without a wallet, `/api/feed?vid-join`
+> 401 for a bad ticket, no console errors. Still the owner's: run the newest `supabase/videos.sql`. See "Canvas, 2026-12-01"
+> in `HANDOFF.md`.
+
 > **AGI Studio: Owner tools in the video studio (2026-12-01):** the owner, of agi1.app/studio/owner (still the influencer
 > app's page, with its fal.ai and Meshy cards and its Content tab): "can you also fix this … and after ur done publish to
 > production". /studio/owner is the video studio's own page now, in its design (`src/video-studio/views/owner.js`, loaded
