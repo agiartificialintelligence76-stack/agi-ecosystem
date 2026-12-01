@@ -6,7 +6,15 @@
 // the first 5 s of AGI-1_Face_Tour_4K_clean.mp4; the whole Dreamina clip of AGI-1 swapped into a clip as anime (cropped
 // to 16:9); and 28.5-33.7 s of thanos_agi_ram_parody_4K_clean.mp4 (only AGI-1 and the cube, cropped to 16:9: the parody's
 // look-alikes of real people and OpenAI's logo are in other shots, not on the site).
-export const HERO = { video: '/video-studio/hero.mp4', poster: '/video-studio/hero.webp', seconds: 10 };
+// The hero (2026-12-01, the owner: "did you change this also like u did with that if not match it"): a 10 s reel of the same
+// three videos (the face tour's wave 0-3 s, the parody's cube 29.5-33.7 s, the swap's hearts and wave 3-6 s), cut twice from
+// the originals: wide (2.39:1, 1440 x 602) for the frame above 900 px, and tall (4:5, 720 x 900) for a phone's frame, each
+// subject centred in its own cut; the poster is its first frame.
+export const HERO = {
+  video: '/video-studio/hero-reel.mp4', poster: '/video-studio/hero-reel.webp',
+  tall: { video: '/video-studio/hero-reel-tall.mp4', poster: '/video-studio/hero-reel-tall.webp' },
+  seconds: 10,
+};
 export const REEL = [
   { video: '/video-studio/ex-face-tour.mp4', poster: '/video-studio/ex-face-tour.webp', caption: 'Photoreal face tour, filmed up close' },
   { video: '/video-studio/ex-anime.mp4', poster: '/video-studio/ex-anime.webp', caption: 'Anime character, hand-drawn look' },

@@ -615,6 +615,13 @@ test("the video studio's code never shows the video service's name, never builds
   assert.ok(listed.length >= 10, `${listed.length} files listed`);   // the hero's 2 and the reel's 4 pairs
   for (const f of listed) assert.ok(existsSync(new URL(`../public/video-studio/${f}`, import.meta.url)), f);
   assert.deepEqual(readdirSync(new URL('../public/video-studio/', import.meta.url)).sort(), [...new Set(listed)].sort());
+  // the hero's counter: the price is for the whole seconds its label says (it read "$0.15 / 1 second of 4K" before)
+  const home = read('src/video-studio/views/home.js');
+  assert.match(home, /const whole = Math\.floor\(s\);\s*cost\.textContent = `\$\$\{\(whole \* RATE\)\.toFixed\(2\)\}`;/);
+  assert.doesNotMatch(home, /\(s \* RATE\)/);
+  // a phone's 4:5 frame gets the tall cut, at the same width as the stylesheet's
+  assert.match(home, /matchMedia\('\(max-width: 900px\)'\)/);
+  assert.match(read('src/styles/video-studio.css'), /@media \(max-width: 900px\) \{\s*\.vs-hero \.vs-vf \{ aspect-ratio: 4 \/ 5;/);
 });
 
 test("every code our server answers with is a sentence on the page (never the generic one), and every failure's too", () => {

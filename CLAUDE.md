@@ -16,7 +16,16 @@
 > nothing sideways). **No new setting, SQL, function or service.** **Published as `27d83f7` to `main` on 2026-12-01**
 > (straight to production, the owner's OK). Vercel production `2bKS9Q1p7LuQKtU5LyjwTqSxydev`, Ready. Live in the owner's
 > Chrome: agi1.app/studio's four examples play the new clips with their captions, the old portrait clip answers 404, no
-> console errors.
+> console errors. **Then the hero** (the owner, with a screenshot of it: "did you change this also like u did with that if
+> not match it", then "Publish it"): the viewfinder at the top plays a 10 s reel of the same three videos (the face tour's
+> wave, 0–3 s; the parody's cube, 29.5–33.7 s; the swap's hearts and wave, 3–6 s), cut twice from the originals: wide
+> (2.39:1, 1440 × 602, `hero-reel.mp4`, 1.8 MB) for frames over 900 px, tall (4:5, 720 × 900, `hero-reel-tall.mp4`,
+> 1.5 MB) for a phone's 4:5 frame, each subject centred in its own cut (`HERO.tall` in `showcase.js`; `home.js` picks it
+> with the stylesheet's `(max-width: 900px)` and changes over when the window crosses it); the phone-on-a-table
+> `hero.mp4` removed. And its counter: the price now counts the whole seconds its label says ($0.09 each: it read
+> "$0.15 / 1 second of 4K" at 1.67 s). Checked: the studio's tests (32), Vite, the built page under the real CSP at 1440
+> and 390 px (the wide and the tall cut playing, 3 s = $0.27, a resize past 900 px and back, reduced motion's still: the
+> tall poster, $0.90 for 10 s).
 
 > **AGI Studio, round 2: References, Edit, links, Seedance official apart, Content Credentials (2026-11-30, afternoon):**
 > the owner, with a screenshot of the video service's own Video Studio ("#41 · Seedance 2.5 · 480p–1080p · Video ref":

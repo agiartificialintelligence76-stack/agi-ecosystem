@@ -107,7 +107,13 @@ cropped to 16:9 at x = 200 of a 1652 × 720 cut: only AGI-1 and the cube; its ot
 and OpenAI's logo, kept off the site) and `ex-swap` (the Dreamina clip, cropped to 16:9 at y = 90); `ex-anime` stays. Made
 with ffmpeg: 640 × 360, libx264 slow, CRF 25 (the swap 27), no sound, +faststart, bt709; posters are the loops' first
 frames as WebP (quality 80). `showcase.js` lists them; its test checks the files and that nothing unused is in
-`public/video-studio/`.
+`public/video-studio/`. The hero then got the same three videos as a 10 s reel (face 0–3 s, parody 29.5–33.7 s, swap
+3–6 s; hard cuts, all at 24 fps), cut twice: `hero-reel.mp4` (2.39:1 crops: the face tour 3840 × 1607 at y = 330, the
+parody 3764 × 1575 at y = 32, the swap 1450 × 607 at y = 100; 1440 × 602, CRF 27) and `hero-reel-tall.mp4` (4:5 crops:
+1728 × 2160 at x = 1056, 1312 × 1640 at x = 1040, 864 × 1080 at x = 293; 720 × 900, CRF 27); the parody's crops were made
+from the 4K original on the owner's computer (`output/video-studio-20261129/examples-work/`). `home.js` shows the tall cut
+at `(max-width: 900px)`, where `video-studio.css` makes the frame 4:5, and swaps on a change; the REC counter's price is
+whole seconds × $0.09, like its label.
 
 **Round 2, the afternoon of 2026-11-30: References, Edit, links, Seedance official apart, Content Credentials.** The owner
 showed the video service's own Video Studio (reference images 30, audio 10, video 10, each also by link) and asked for what

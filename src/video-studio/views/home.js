@@ -29,7 +29,24 @@ export function viewfinder({ video, poster, still = false, label = '' }) {
 export async function render(ctx, route, root) {
   document.title = 'AGI Studio · Seedance 2.5 in 4K for $0.09 a second';
   const still = reduceMotion();
-  const vf = viewfinder({ video: HERO.video, poster: HERO.poster, still, label: 'Examples of AI video' });
+  // the tall cut where the frame is 4:5 (video-studio.css: 900 px and narrower), the wide one elsewhere; it changes over
+  // when the window crosses that width (a phone turned, a window resized)
+  const narrow = matchMedia('(max-width: 900px)');
+  const cut = () => (narrow.matches && HERO.tall ? HERO.tall : HERO);
+  const vf = viewfinder({ video: cut().video, poster: cut().poster, still, label: 'Examples of AI video' });
+  if (HERO.tall) {
+    let shown = cut();
+    const swap = () => {
+      const c = cut();
+      if (c === shown) return;
+      shown = c;
+      const v = vf.querySelector('video'), pic = vf.querySelector('img.vs-vf-pic');
+      if (v) { v.poster = c.poster; v.src = c.video; v.play().catch(() => {}); }
+      if (pic) pic.src = c.poster;
+    };
+    narrow.addEventListener('change', swap);
+    ctx.stop(() => narrow.removeEventListener('change', swap));
+  }
   const time = h('span', { class: 'vs-num', text: tc(still ? 10 : 0) });
   const cost = h('span', { class: 'vs-osd-cost vs-num', text: `$${(still ? 10 * RATE : 0).toFixed(2)}` });
   const costFor = h('span', { class: 'vs-osd-rate', text: `${still ? 10 : 0} seconds of 4K` });
@@ -41,7 +58,8 @@ export async function render(ctx, route, root) {
   const hero = h('section', { class: 'vs-hero', attrs: { 'aria-labelledby': 'vs-h1' } }, vf,
     h('div', { class: 'vs-hero-copy' }, h('div', { class: 'vs-wrap' },
       h('h1', { class: 'vs-title', attrs: { id: 'vs-h1', tabindex: '-1' } }, h('span', { text: 'Seedance 2.5 in 4K.' }), h('span', { class: 'vs-h1-price', text: '$0.09 a second.' })))));
-  // the REC counter: the seconds this page has been open, and what that much 4K would cost (it keeps counting, like a camera)
+  // the REC counter: the seconds this page has been open, and what that much 4K would cost (it keeps counting, like a camera;
+  // the price is for the whole seconds its label says, $0.09 each, so "1 second of 4K" is always $0.09)
   if (!still) {
     const t0 = performance.now();
     let raf = 0;
@@ -53,8 +71,8 @@ export async function render(ctx, route, root) {
       if (f !== frame) {
         frame = f;
         time.textContent = tc(s);
-        cost.textContent = `$${(s * RATE).toFixed(2)}`;
         const whole = Math.floor(s);
+        cost.textContent = `$${(whole * RATE).toFixed(2)}`;
         costFor.textContent = `${whole} second${whole === 1 ? '' : 's'} of 4K`;
       }
       raf = requestAnimationFrame(step);
