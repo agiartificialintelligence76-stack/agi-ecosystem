@@ -14,7 +14,18 @@
 > alerts on the clock tells the owner (at most every 6 hours). The team's tools stay on the page from before at /studio/mod
 > (`studio-team.html`). **SQL:** `supabase/videos.sql` gains `vid_admin_stats()` and `vid_admin_latest(p_limit)` (server
 > only; re-runnable): until the owner runs it again, the numbers and Videos say so and the rest works. **No new setting,
-> function or service.** See "Owner tools, 2026-12-01" in `HANDOFF.md`.
+> function or service.** Checked: the full suite with a stand-in FrameHush key (UTC: 2,232 tests, 0 failed; goinglive and
+> pfp only time out here, 72 of 72 alone), Vite, share pages, secret check; the SQL on the harness's database
+> (`videos_ready = 1`); the built page under the real CSP against the harness as the owner, another wallet and signed out, at
+> 1440, 820, 390 and 360 px (every tab; a team member added and taken off; a gift link made, claimed by another wallet in the
+> studio's claim dialog and taken back; a wallet let in; credits given; nothing sideways, no CSP violations or page errors).
+> **Published as `ee84138` to `main` on 2026-12-01** (straight to production, the owner's wish). Vercel production
+> `69dCZ37ZcNLH8EsTx6hV7ztvgAhk`, Ready (its build ran the full suite). Live in Chrome, signed out: agi1.app/studio/owner
+> is the new page ("Connect the owner's wallet to see this page"; its code the same bytes as the tested build), /studio/mod
+> still the team's page, the server answers `inf-admin` without a wallet with 401, no console errors. **Not checked:** the
+> page signed in with the owner's real wallet (it takes the owner's own signature). Still the owner's: run the newest
+> `supabase/videos.sql` (for the video numbers and the latest videos) and FrameHush's balance. See "Owner tools,
+> 2026-12-01" in `HANDOFF.md`.
 
 > **AGI Studio's examples: three of the four are the owner's (2026-12-01):** the owner, with screenshots of three of the
 > home page's four examples and of their Desktop folder `all examples`: "can you change the three examples on the site with

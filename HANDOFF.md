@@ -146,7 +146,9 @@ the video studio has none of them. **SQL**: `supabase/videos.sql` gains `vid_adm
 (server only, in `videos_ready`'s count and `limits.js`'s hints; re-runnable). Until the owner runs it again, the numbers and
 Videos say "run the newest videos.sql" and the service shows "Couldn't check it" (everything else works). Tests:
 `tests/video-studio.test.js` (35: the service's states and alert, the two functions and their privacy, the page's checks),
-`tests/influencer.test.js` reads videos.sql's functions too.
+`tests/influencer.test.js` reads videos.sql's functions too. **Published as `ee84138` to `main` on 2026-12-01** (Vercel
+production `69dCZ37ZcNLH8EsTx6hV7ztvgAhk`, Ready); live in Chrome signed out (the new page, its code the tested bytes;
+/studio/mod still the team's page). Not checked signed in with the owner's real wallet.
 
 **Round 2, the afternoon of 2026-11-30: References, Edit, links, Seedance official apart, Content Credentials.** The owner
 showed the video service's own Video Studio (reference images 30, audio 10, video 10, each also by link) and asked for what
