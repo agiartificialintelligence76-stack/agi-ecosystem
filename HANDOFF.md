@@ -28,9 +28,10 @@ them, keep the data"** (the influencer pages go; nothing deleted; credits carry 
 - Old addresses: an influencer or 3D model (`/i/<id>`, `/3d/<id>`, `/<id>`) shows "AGI Studio makes videos now" (credits
   carried over, nothing deleted, write to the team); `/explore` and `/learn` open Home. The owner's gift links of free credits
   (`#gift=`) open a claim dialog here (`vid-gift-peek`, `vid-gift-claim`), and their secret leaves the address at once.
-- **The owner's and the team's tools stay on the page from before**: `studio-team.html` (the old `studio.html`, untouched but
-  `noindex`) at /studio/owner and /studio/mod (vercel.json and the dev server: those rewrites come before the studio's own).
-  The wallet menu shows "Team tools" to the owner and the team. It needs `FAL_KEY` still set (the old app's API checks it).
+- **The team's tools stay on the page from before**: `studio-team.html` (the old `studio.html`, untouched but `noindex`) at
+  /studio/mod (vercel.json and the dev server: that rewrite comes before the studio's own). It needs `FAL_KEY` still set (the
+  old app's API checks it). **The owner's tools are the video studio's own page since 2026-12-01** (/studio/owner: see "Owner
+  tools, 2026-12-01" below); the wallet menu shows "Owner tools" to the owner and "Team tools" to the owner and the team.
 
 **Tools** (`src/video-studio/catalog.js` TOOLS): Text to video, Image to video (it opens the shot), Start & end frame,
 Ingredients (up to 30 pictures, tagged @image1…), Motion copy (a clip's moves and camera), Sound sync (music or a voice),
@@ -114,6 +115,38 @@ parody 3764 × 1575 at y = 32, the swap 1450 × 607 at y = 100; 1440 × 602, CRF
 from the 4K original on the owner's computer (`output/video-studio-20261129/examples-work/`). `home.js` shows the tall cut
 at `(max-width: 900px)`, where `video-studio.css` makes the frame 4:5, and swaps on a change; the REC counter's price is
 whole seconds × $0.09, like its label.
+
+**Owner tools, 2026-12-01.** The owner, of agi1.app/studio/owner (still the influencer app's page): "can you also fix this
+… and after ur done publish to production". It's the video studio's own view now, `src/video-studio/views/owner.js` (loaded
+only when opened: `import()` in `main.js`; its styles at the end of `video-studio.css`, all `vs-o*` and `vs-ostate`, never
+another part's: `.vs-badge` is the model badges'), at /studio/owner (and /owner on studio.agi1.app): `routes.js` → view
+`owner`; only /studio/mod (/mod) still goes to `studio-team.html`, and the old app sends an owner link there with a full load.
+Signed out, it asks for the owner's wallet; another wallet is told it's the owner's page (a team member gets a link to Team
+tools); nothing is asked of our server before `vid-me` says `owner`, and every action it uses is in `OWNER_ACTIONS`
+(server/inf-api.js; the test checks). Four tabs, in its address (`?tab=videos|team|gifts`; the page from before's `testing`
+opens Gifts; arrow keys move between them):
+- **Overview**: the video service: "Taking videos", "Refused a video" (in its own words, when it was) or "Not set up" (no
+  `FRAMEHUSH_API_KEY`); what it charged in 24 hours, 7 and 30 days (`usd` of the videos made); the last video it took; its
+  Balance and top-ups and Task log links. Its API has no balance call (checked in its API guide), so the state comes from our
+  own rows: a video it refused itself (`error = 'service'`: only a submit refused for its key, balance or access, never a
+  render) after the last one it took (`sent_at` with a task) means it's refusing now (`videoService` in `server/inf-admin.js`).
+  With the owner's Telegram alerts on, the clock says so (`adminClock`: in its balances' turn, at most every 30 minutes;
+  `alert:low:video`, at most every 6 hours; `refusedText`). Then the numbers (8 tiles: videos made, credits they took,
+  failed and refunded, being made now, seconds of video; credits bought, free credits, support tickets), the wallets our
+  server reads (the studio's USDG, the prize wallet, the gas wallet; the influencer app's fal.ai and Meshy aren't shown), alerts
+  on Telegram, their levels (the prize wallet's and the gas wallet's), and the other services' own pages.
+- **Videos**: the latest 40, everyone's, newest first: when, the first six letters of the wallet's scrambled code, the tool and
+  model, size and length, credits, what it cost, its state (a failure's reason and the service's words). Never a prompt.
+- **Team**: who's on it (Take off: a second tap), Add someone (address, nickname, Mod or Support). Their tools: /studio/mod.
+- **Gifts**: gift links (credits, quick amounts, the owner's message of up to 200 characters; 20,000 or more takes a second
+  tap; Copy link, Take back; they open `/studio#gift=…`, the claim dialog), who can use AGI Studio while it's private (and who's
+  in without the list), credits for testing (the owner's wallet or a tester's).
+The page from before's Content tab (the influencer app's spotlight, trend clips, example pictures and reports) isn't here:
+the video studio has none of them. **SQL**: `supabase/videos.sql` gains `vid_admin_stats()` and `vid_admin_latest(p_limit)`
+(server only, in `videos_ready`'s count and `limits.js`'s hints; re-runnable). Until the owner runs it again, the numbers and
+Videos say "run the newest videos.sql" and the service shows "Couldn't check it" (everything else works). Tests:
+`tests/video-studio.test.js` (35: the service's states and alert, the two functions and their privacy, the page's checks),
+`tests/influencer.test.js` reads videos.sql's functions too.
 
 **Round 2, the afternoon of 2026-11-30: References, Edit, links, Seedance official apart, Content Credentials.** The owner
 showed the video service's own Video Studio (reference images 30, audio 10, video 10, each also by link) and asked for what

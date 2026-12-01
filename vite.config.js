@@ -27,9 +27,10 @@ const talkPage = () => {
     else if (KIT_GAME.test(path)) req.url = `/${path.match(KIT_GAME)[1]}.html${q}`;   // (2026-11-08) the arcade kit's ten games
     else if (/^\/vote\/owner\/?$/.test(path)) req.url = `/vote.html${q}`;   // (2026-10-24) the owner's votes page
     else if (/^\/discord\/verify\/?$/.test(path)) req.url = `/verify.html${q}`;   // (2026-10-29) her Discord holder roles' page
-    // (2026-11-29) the owner's and the team's tools keep AGI Studio's page from before the video studio
-    else if (/^\/studio\/(?:owner|mod)\/?$/.test(path)) req.url = `/studio-team.html${q}`;
-    else if (STUDIO_HOST.test(String(req.headers.host || '')) && /^\/(?:owner|mod)\/?$/.test(path)) req.url = `/studio-team.html${q}`;
+    // (2026-11-29) the team's tools keep AGI Studio's page from before the video studio (since 2026-12-01 the owner's are
+    // the video studio's own: /studio/owner is studio.html)
+    else if (/^\/studio\/mod\/?$/.test(path)) req.url = `/studio-team.html${q}`;
+    else if (STUDIO_HOST.test(String(req.headers.host || '')) && /^\/mod\/?$/.test(path)) req.url = `/studio-team.html${q}`;
     else if (/^\/studio\/.+/.test(path)) req.url = `/studio.html${q}`;
     else if (STUDIO_HOST.test(String(req.headers.host || '')) && STUDIO_VIEW.test(path)) req.url = `/studio.html${q}`;
     else if (/^\/owner\/?$/.test(path)) req.url = `/owner-command.html${q}`;

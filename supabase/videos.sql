@@ -380,6 +380,59 @@ begin
 end;
 $$;
 
+-- ---------- the owner's tools (2026-12-01) ----------
+-- The numbers: videos made (in the last day, 7 days, 30 days, ever), the credits they took and what the video service charged
+-- for them (failed ones are refunded, by both), failed and being made, the wallets that made one this week, the last video
+-- the service took, and the last it refused itself (a balance or a key: its own words, for the owner)
+create or replace function public.vid_admin_stats()
+returns jsonb
+language sql
+stable
+set search_path = public
+as $$
+  select jsonb_build_object(
+    'made', jsonb_build_object(
+      'day', count(*) filter (where done_at >= now() - interval '1 day'),
+      'week', count(*) filter (where done_at >= now() - interval '7 days'),
+      'month', count(*) filter (where done_at >= now() - interval '30 days'),
+      'all', count(*) filter (where done_at is not null)),
+    'seconds', jsonb_build_object(
+      'week', coalesce(sum(seconds) filter (where done_at >= now() - interval '7 days'), 0),
+      'month', coalesce(sum(seconds) filter (where done_at >= now() - interval '30 days'), 0)),
+    'credits', jsonb_build_object(
+      'day', coalesce(sum(cost) filter (where done_at >= now() - interval '1 day'), 0),
+      'week', coalesce(sum(cost) filter (where done_at >= now() - interval '7 days'), 0),
+      'month', coalesce(sum(cost) filter (where done_at >= now() - interval '30 days'), 0)),
+    'usd', jsonb_build_object(
+      'day', coalesce(sum(usd) filter (where done_at >= now() - interval '1 day'), 0),
+      'week', coalesce(sum(usd) filter (where done_at >= now() - interval '7 days'), 0),
+      'month', coalesce(sum(usd) filter (where done_at >= now() - interval '30 days'), 0)),
+    'failed', jsonb_build_object(
+      'day', count(*) filter (where status = 'failed' and updated_at >= now() - interval '1 day'),
+      'week', count(*) filter (where status = 'failed' and updated_at >= now() - interval '7 days')),
+    'making', count(*) filter (where status in ('queued', 'making', 'saving')),
+    'wallets_week', count(distinct wallet_code) filter (where created_at >= now() - interval '7 days'),
+    'last_sent', max(sent_at) filter (where task is not null),
+    'last_service', (select jsonb_build_object('at', j.updated_at, 'detail', j.detail) from agi1_vid_jobs j
+                     where j.status = 'failed' and j.error = 'service' order by j.updated_at desc limit 1))
+  from agi1_vid_jobs;
+$$;
+
+-- The latest videos, everyone's (newest first, at most 100): never a prompt, a request or a wallet; only the first characters
+-- of its wallet's scrambled code (the same wallet, the same letters)
+create or replace function public.vid_admin_latest(p_limit integer)
+returns jsonb
+language sql
+stable
+set search_path = public
+as $$
+  select coalesce(jsonb_agg(to_jsonb(x) order by x.created_at desc), '[]'::jsonb) from (
+    select id, left(wallet_code, 6) as who, tool, model, res, seconds, cost, usd, status, error, detail, c2pa, draft, created_at, done_at
+    from agi1_vid_jobs where status <> 'deleted'
+    order by created_at desc limit greatest(1, least(coalesce(p_limit, 40), 100))
+  ) x;
+$$;
+
 -- ---------- only our server ----------
 do $do$
 declare
@@ -391,7 +444,7 @@ begin
     'vid_saving(text, bigint, integer, integer, bigint, text, boolean, boolean)', 'vid_done(text, boolean, boolean, boolean)',
     'vid_fail(text, text, text, boolean)', 'vid_due(integer)', 'vid_mine(text, integer, timestamptz)', 'vid_some(text, text[])',
     'vid_delete(text, text)', 'vid_upload_open(text, text, text, text, integer, numeric, integer)', 'vid_upload_get(text)',
-    'vid_upload_set(text, text, text, numeric)', 'vid_tidy(integer)'
+    'vid_upload_set(text, text, text, numeric)', 'vid_tidy(integer)', 'vid_admin_stats()', 'vid_admin_latest(integer)'
   ] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
     execute format('grant execute on function public.%s to service_role', f);
@@ -402,11 +455,11 @@ $do$;
 -- Tell Supabase's web API to notice the new functions right away.
 notify pgrst, 'reload schema';
 
--- Check: videos_ready = 1 (its 16 functions, each exactly once, both tables, Edit among the tools, and the credits it spends
+-- Check: videos_ready = 1 (its 18 functions, each exactly once, both tables, Edit among the tools, and the credits it spends
 -- from)
 select (case when (select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname in ('vid_start', 'vid_get',
     'vid_sent', 'vid_step', 'vid_lease', 'vid_saving', 'vid_done', 'vid_fail', 'vid_due', 'vid_mine', 'vid_some', 'vid_delete',
-    'vid_upload_open', 'vid_upload_get', 'vid_upload_set', 'vid_tidy')) = 16
+    'vid_upload_open', 'vid_upload_get', 'vid_upload_set', 'vid_tidy', 'vid_admin_stats', 'vid_admin_latest')) = 18
   and to_regclass('public.agi1_vid_jobs') is not null and to_regclass('public.agi1_vid_uploads') is not null
   and exists (select 1 from pg_constraint where conname = 'agi1_vid_jobs_tool_check' and pg_get_constraintdef(oid) like '%''edit''%')
   and exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'agi1_vid_jobs' and column_name = 'c2pa')

@@ -549,14 +549,15 @@ test('the addresses: under /studio on agi1.app, at the top on studio.agi1.app; t
   assert.equal(parseRoute(`/studio/v/${ID}`, '', '/studio').id, ID);
   assert.equal(v('/studio/pricing'), 'pricing');
   assert.equal(v('/studio/help/'), 'help');
-  assert.equal(v('/studio/owner'), 'team');
+  assert.equal(v('/studio/owner'), 'owner');
   assert.equal(v('/studio/mod'), 'team');
   assert.equal(v(`/studio/i/${ID}`), 'moved');
   assert.equal(v(`/studio/3d/${ID}`), 'moved');
   assert.equal(v(`/studio/${ID}`), 'moved');
   assert.equal(v('/studio/nope'), 'missing');
   assert.equal(v('/create', ''), 'create');
-  assert.equal(v('/owner', ''), 'team');
+  assert.equal(v('/owner', ''), 'owner');
+  assert.equal(v('/mod', ''), 'team');
 });
 
 test('studio.html is the video studio: its own look and code, no theme switch, its link preview', () => {
@@ -586,9 +587,11 @@ test('studio.html is the video studio: its own look and code, no theme switch, i
 test("vercel.json and the dev server open the team's page before the studio's own addresses", () => {
   const v = JSON.parse(read('vercel.json'));
   const i = (src, host = null) => v.rewrites.findIndex((r) => r.source === src && (host ? r.has?.[0]?.value === host : !r.has));
-  assert.ok(i('/studio/(owner|mod)') >= 0 && i('/studio/(owner|mod)') < i('/studio/:path+'));
-  assert.equal(v.rewrites[i('/studio/(owner|mod)')].destination, '/studio-team');
-  assert.ok(i('/(owner|mod)', 'studio.agi1.app') >= 0 && i('/(owner|mod)', 'studio.agi1.app') < i('/:path*', 'studio.agi1.app'));
+  assert.ok(i('/studio/mod') >= 0 && i('/studio/mod') < i('/studio/:path+'));
+  assert.equal(v.rewrites[i('/studio/mod')].destination, '/studio-team');
+  assert.ok(i('/mod', 'studio.agi1.app') >= 0 && i('/mod', 'studio.agi1.app') < i('/:path*', 'studio.agi1.app'));
+  // (2026-12-01) the owner's tools are the video studio's own now: no rewrite sends /studio/owner to the page from before
+  assert.ok(!v.rewrites.some((r) => /owner/.test(r.source) && r.destination === '/studio-team'));
   const vite = read('vite.config.js');
   assert.match(vite, /studioTeam: 'studio-team\.html'/);
   assert.ok(vite.indexOf('studio-team.html${q}') < vite.indexOf("/^\\/studio\\/.+/.test(path)"));
@@ -675,4 +678,116 @@ test('the video service’s key is a secret: on the secret check’s list, never
   assert.match(read('scripts/check-secrets.js'), /FRAMEHUSH_API_KEY/);
   assert.match(read('server/config.js'), /fhKey: String\(env\.FRAMEHUSH_API_KEY \|\| ''\)\.trim\(\)/);
   for (const f of readdirSync(new URL('../src/video-studio/', import.meta.url)).filter((x) => x.endsWith('.js'))) assert.doesNotMatch(read(`src/video-studio/${f}`), /FRAMEHUSH|VITE_FH/);
+});
+
+// ---------- the owner's tools (2026-12-01; the owner, of the page from before the video studio: "can you also fix this") ----------
+test("the owner's video service: off without its key, refused when its last refusal came after the last video it took", async () => {
+  const { videoService, refusedText, VIDEO_SERVICE } = await import('../server/inf-admin.js');
+  assert.equal(videoService({ fhKey: '' }, null).state, 'off');
+  assert.match(videoService({ fhKey: '' }, null).note, /FRAMEHUSH_API_KEY/);
+  assert.equal(videoService({ fhKey: 'k' }, null).state, 'unknown');
+  const base = { usd: { day: 0.4, week: 9.06, month: 12 }, last_sent: '2026-12-01T10:00:00Z' };
+  const ok = videoService({ fhKey: 'k' }, base);
+  assert.equal(ok.state, 'ok');
+  assert.deepEqual(ok.spent, { day: 0.4, week: 9.06, month: 12 });
+  assert.equal(ok.sentAt, Date.parse('2026-12-01T10:00:00Z'));
+  // an old refusal (it took videos after it): ok
+  assert.equal(videoService({ fhKey: 'k' }, { ...base, last_service: { at: '2026-12-01T09:00:00Z', detail: 'Insufficient balance' } }).state, 'ok');
+  // a refusal after the last one it took, or before it took any: refused, in its own words
+  const no = videoService({ fhKey: 'k' }, { ...base, last_service: { at: '2026-12-01T11:00:00Z', detail: 'Insufficient balance' } });
+  assert.equal(no.state, 'refused');
+  assert.equal(no.said, 'Insufficient balance');
+  assert.equal(no.refusedAt, Date.parse('2026-12-01T11:00:00Z'));
+  assert.equal(videoService({ fhKey: 'k' }, { last_service: { at: '2026-12-01T11:00:00Z', detail: null } }).state, 'refused');
+  // its name and links: only for the owner's page (our server sends them; the studio's code never names it)
+  assert.equal(no.link, VIDEO_SERVICE.link);
+  assert.match(VIDEO_SERVICE.link, /^https:\/\//);
+  // the alert on Telegram: when, in its words, where to top it up, and the owner's page
+  const t = refusedText(no);
+  assert.match(t, /2026-12-01 11:00 UTC/);
+  assert.match(t, /"Insufficient balance"/);
+  assert.ok(t.includes(VIDEO_SERVICE.link));
+  assert.match(t, /https:\/\/www\.agi1\.app\/studio\/owner/);
+});
+
+test("the owner's numbers and latest videos: read from videos.sql's two functions, never a prompt; an older videos.sql says so", async () => {
+  const { videoAdmin } = await import('../server/inf-admin.js');
+  const real = globalThis.fetch;
+  const calls = [];
+  let answer = 'ok';
+  globalThis.fetch = async (url, init) => {
+    const fn = String(url).split('/rpc/')[1];
+    calls.push([fn, JSON.parse(init.body)]);
+    if (answer === 'missing') return Response.json({ code: 'PGRST202', message: 'not found' }, { status: 404 });
+    if (answer === 'down') return Response.json({ code: 'XX000', message: 'down' }, { status: 500 });
+    if (fn === 'vid_admin_stats') {
+      return Response.json({ made: { day: 1, week: 18, month: 20, all: 25 }, seconds: { week: 90, month: 100 }, credits: { day: 40, week: 909, month: 1000 },
+        usd: { day: 0.4, week: 9.06, month: 9.9 }, failed: { day: 0, week: 2 }, making: 1, wallets_week: 3, last_sent: '2026-12-01T10:00:00Z', last_service: null });
+    }
+    return Response.json([
+      { id: ID, who: 'AkGCnaXYZ', tool: 'refs', model: 'seedance', res: '1080p', seconds: 5, cost: 40, usd: 0.4, status: 'done', error: null, detail: null,
+        c2pa: true, draft: false, created_at: '2026-12-01T09:00:00Z', done_at: '2026-12-01T09:01:00Z', prompt: 'never shown' },
+      { id: 'not an id', who: 'x' },
+    ]);
+  };
+  try {
+    const cfg = { supabaseUrl: 'https://db.example', supabaseKey: 'k', fhKey: 'k' };
+    const v = await videoAdmin(cfg, { limit: 40 });
+    assert.deepEqual(calls.map((c) => c[0]).sort(), ['vid_admin_latest', 'vid_admin_stats']);
+    assert.deepEqual(calls.find((c) => c[0] === 'vid_admin_latest')[1], { p_limit: 40 });
+    assert.deepEqual(v.stats.made, { day: 1, week: 18, month: 20, all: 25 });
+    assert.equal(v.stats.walletsWeek, 3);
+    assert.equal(v.latest.length, 1);                                  // a row that isn't a video's is left out
+    assert.equal(v.latest[0].who, 'AkGCna');                           // six letters of its scrambled code at most
+    assert.equal(v.latest[0].created, Date.parse('2026-12-01T09:00:00Z'));
+    assert.equal(v.latest[0].prompt, undefined);
+    assert.equal(v.service.state, 'ok');
+    answer = 'missing';
+    const m = await videoAdmin(cfg);
+    assert.equal(m.missing, true);
+    assert.equal(m.service.state, 'unknown');
+    answer = 'down';
+    assert.equal((await videoAdmin(cfg)).error, true);
+  } finally {
+    globalThis.fetch = real;
+  }
+  // the SQL: no prompt, no request, no wallet in what it gives; only our server may call it; videos_ready counts it
+  const sql = read('supabase/videos.sql');
+  const latest = sql.slice(sql.indexOf('create or replace function public.vid_admin_latest('), sql.indexOf('$$;', sql.indexOf('create or replace function public.vid_admin_latest(')));
+  assert.match(latest, /left\(j?\.?wallet_code, 6\)/);
+  assert.doesNotMatch(latest, /'prompt'|'request'|'wallet'|j\.prompt|j\.request/);
+  assert.match(latest, /limit greatest\(1, least\(coalesce\(p_limit, 40\), 100\)\)/);   // 1 to 100
+  const locked = sql.slice(sql.indexOf('-- ---------- only our server'));
+  for (const fn of ["'vid_admin_stats()'", "'vid_admin_latest(integer)'"]) assert.ok(locked.includes(fn), fn);
+  assert.match(read('server/limits.js'), /'vid_admin_stats', 'vid_admin_latest'/);
+});
+
+test("Owner tools are the video studio's own page now (the team's stay theirs), only the owner's wallet sees them", () => {
+  const v = read('src/video-studio/views/owner.js').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`])\/\/.*$/gm, '$1');   // its code
+  // drawn only when our server says the wallet is the owner's, and every action is one the server keeps to the owner
+  assert.match(v, /ctx\.me\.owner \? `owner:\$\{s\.wallet\}`/);
+  const owner = read('server/inf-api.js').match(/OWNER_ACTIONS = \[([\s\S]*?)\]/)?.[1] || '';
+  const used = [...v.matchAll(/ctx\.act\('([a-z-]+)'/g)].map((m) => m[1]);
+  assert.ok(used.length >= 10, used.join());
+  for (const a of used) assert.ok(owner.includes(`'${a}'`), `${a}: only the owner's`);
+  // its four tabs, in its address; the page from before's "testing" tab opens Gifts
+  for (const t of ['overview', 'videos', 'team', 'gifts']) assert.ok(v.includes(`['${t}', `), t);
+  assert.match(v, /route\.q\.get\('tab'\) === 'testing' \? 'gifts'/);
+  // the influencer app's AI services and its content tab aren't here any more
+  assert.match(v, /const SHOWN = new Set\(\['payto', 'prize', 'gas'\]\)/);
+  assert.doesNotMatch(v, /spotlight|trend clip|inf-week|inf-example|meshy|fal\.ai/i);
+  // a gift link opens the studio's own gift box, and a big gift takes a second tap
+  assert.match(v, /`\$\{location\.origin\}\$\{ctx\.href\('\/'\)\}#gift=\$\{token\}`/);
+  assert.match(v, /const BIG = 20_000;/);
+  // its own styles, never another part of the studio's: the model badges keep theirs
+  const css = read('src/styles/video-studio.css');
+  const mine = css.slice(css.indexOf('/* ---------- Owner tools (2026-12-01)'));
+  assert.doesNotMatch(mine.replace(/\/\*[\s\S]*?\*\//g, ''), /(^|\})\s*\.vs-badge\b/);
+  assert.match(css, /\.vs-badge \{ display: inline-block; margin-left: 8px;/);
+  // the wallet menu: the owner's tools in the studio, the team's in their own page
+  const main = read('src/video-studio/main.js');
+  assert.match(main, /state\.me\?\.owner \? linkBtn\('Owner tools', href\('\/owner'\)/);
+  assert.match(main, /import\('\.\/views\/owner\.js'\)/);
+  // the page from before sends an owner link here (a full load), never to its own owner view
+  assert.match(read('src/studio/app.js'), /view === 'owner'\) \{ location\.assign\(url\.href\); return; \}/);
 });

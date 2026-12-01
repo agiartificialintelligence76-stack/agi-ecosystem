@@ -4,8 +4,9 @@ export const ID = '[A-Za-z0-9_-]{22}';
 export const baseOf = (pathname) => (/^\/studio(?:\/|$)/.test(String(pathname || '')) ? '/studio' : '');
 export const hrefFor = (base, path = '/') => `${base}${path === '/' && base ? '' : path}` || '/';
 
-// → { view, id?, q }: home, create, library (and one video: id), pricing, help, team (the owner's and the team's tools: their
-// own page, studio-team.html, opened by vercel.json's rewrites), moved (an address from before the video studio), missing
+// → { view, id?, q }: home, create, library (and one video: id), pricing, help, owner (the owner's tools, 2026-12-01), team (the
+// team's tools: their own page, studio-team.html, opened by vercel.json's rewrites), moved (an address from before the video
+// studio), missing
 export function parseRoute(pathname, search = '', base = '') {
   let p = String(pathname || '/');
   if (base && (p === base || p.startsWith(`${base}/`))) p = p.slice(base.length);
@@ -18,7 +19,8 @@ export function parseRoute(pathname, search = '', base = '') {
   if (p === '/help') return { view: 'help', q };
   const m = new RegExp(`^/v/(${ID})$`).exec(p);
   if (m) return { view: 'library', id: m[1], q };
-  if (p === '/owner' || p === '/mod') return { view: 'team', q };
+  if (p === '/owner') return { view: 'owner', q };
+  if (p === '/mod') return { view: 'team', q };
   // AGI Studio before it was a video studio: an influencer, a 3D model
   if (new RegExp(`^/(?:i|3d)/${ID}$`).test(p) || new RegExp(`^/${ID}$`).test(p)) return { view: 'moved', q };
   return { view: 'missing', q };

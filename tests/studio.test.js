@@ -2585,9 +2585,9 @@ test("its old page's addresses open the app: agi1.app/studio/<id> (the rewrite, 
   assert.match(html, /<script type="module" src="\/src\/studio\/app\.js"><\/script>/);
   assert.match(html, /meta property="og:url" content="__SITE__\/studio"/);
   const vercel = JSON.parse(readFileSync(new URL('../vercel.json', import.meta.url), 'utf8'));
-  assert.deepEqual(vercel.rewrites.filter((r) => r.source.startsWith('/studio')), [{ source: '/studio/(owner|mod)', destination: '/studio-team' },
-    { source: '/studio/(owner|mod)/', destination: '/studio-team' }, { source: '/studio/:path+', destination: '/studio' }],
-    'every address under /studio (never /studio.html: cleanUrls drops ".html" before rewrites run); (2026-11-29) the owner\'s and the team\'s tools first, on this page from before the video studio');
+  assert.deepEqual(vercel.rewrites.filter((r) => r.source.startsWith('/studio')), [{ source: '/studio/mod', destination: '/studio-team' },
+    { source: '/studio/mod/', destination: '/studio-team' }, { source: '/studio/:path+', destination: '/studio' }],
+    'every address under /studio (never /studio.html: cleanUrls drops ".html" before rewrites run); (2026-11-29) the team\'s tools first, on this page from before the video studio (2026-12-01: the owner\'s are the video studio\'s own)');
   const vite = readFileSync(new URL('../vite.config.js', import.meta.url), 'utf8');
   assert.match(vite, /studio: 'studio\.html'/);
   assert.match(readFileSync(new URL('../scripts/share-pages.js', import.meta.url), 'utf8'), /'dist\/studio\.html'/);

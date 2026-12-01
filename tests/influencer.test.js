@@ -9040,7 +9040,8 @@ test("influencers.sql's promises: every function our server calls is there with 
   // inf_photo_add; 106, the video editor's inf_cut_add, inf_cut_done and inf_cut_due; 2026-10-14: 108, meme templates'
   // inf_cast_shown and inf_meme_add)
   assert.equal(fns.size, 108);
-  const known = new Map([...fns, ...sqlFunctions(read('supabase/studio.sql'))]);
+  // ((2026-12-01) and videos.sql's: the owner's tools read the video studio's numbers there, vid_admin_stats and vid_admin_latest)
+  const known = new Map([...fns, ...sqlFunctions(read('supabase/studio.sql')), ...sqlFunctions(read('supabase/videos.sql'))]);
   // (round 4, phase 2: the team, support, the helper and the owner's tab too; phase 3: gifts and invites)
   const files = ['server/influencer.js', 'server/inf-api.js', 'server/inf-jobs.js', 'server/inf-uploads.js', 'server/credits.js',
     'server/inf-week.js', 'server/inf-burns.js', 'server/inf-mark.js', 'server/clank-names.js', 'server/inf-captions.js',

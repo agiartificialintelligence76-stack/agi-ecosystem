@@ -430,6 +430,8 @@ async function show({ focus = false } = {}) {
 }
 function nav(path, { replace = false } = {}) {
   const url = new URL(path, location.origin);
+  // (2026-12-01) the owner's tools are the video studio's own page now (this page stays for the team's): a page load there
+  if (parseRoute(url.pathname, url.search).view === 'owner') { location.assign(url.href); return; }
   if (url.pathname + url.search + url.hash === location.pathname + location.search + location.hash) { show({ focus: true }); return; }
   history[replace ? 'replaceState' : 'pushState']({}, '', url.pathname + url.search + url.hash);
   scrollTo(0, 0);
@@ -443,7 +445,8 @@ document.addEventListener('click', (e) => {
   const url = new URL(a.href, location.href);
   if (url.origin !== location.origin) return;
   const inApp = BASE ? url.pathname === BASE || url.pathname.startsWith(`${BASE}/`) : parseRoute(url.pathname).view !== 'missing';
-  if (!inApp) return;
+  // (2026-12-01) …and a link to the owner's tools loads the video studio's page
+  if (!inApp || parseRoute(url.pathname).view === 'owner') return;
   e.preventDefault();
   if (url.pathname === location.pathname && url.search === location.search && url.hash && url.hash !== location.hash) {
     history.pushState({}, '', url.hash);

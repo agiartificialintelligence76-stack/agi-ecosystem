@@ -1,5 +1,21 @@
 # $AGI — Artificial Girlfriend Intelligence (AGI-1, live at agi1.app)
 
+> **AGI Studio: Owner tools in the video studio (2026-12-01):** the owner, of agi1.app/studio/owner (still the influencer
+> app's page, with its fal.ai and Meshy cards and its Content tab): "can you also fix this … and after ur done publish to
+> production". /studio/owner is the video studio's own page now, in its design (`src/video-studio/views/owner.js`, loaded
+> only when opened; its styles at the end of `src/styles/video-studio.css`), only for the owner's wallet (signed out: connect;
+> another wallet: "only for the owner's wallet"; every action it uses is one our server keeps to the owner). Four tabs:
+> **Overview** (the video service: taking videos, refused a video (in its own words) or not set up; what it charged in 24 h,
+> 7 and 30 days; its balance and task log links; the numbers; the wallets our server reads; Telegram alerts and their
+> levels; the other services), **Videos** (the latest 40, everyone's: never a prompt, a wallet only as six letters of its
+> scrambled code), **Team** (add and take off mods and support), **Gifts** (gift links with the owner's message, who can use
+> the studio while it's private, credits for testing). The video service's API has no balance call, so "refused" comes from
+> our own rows (a video it refused itself for its key, balance or access after the last one it took), and with Telegram
+> alerts on the clock tells the owner (at most every 6 hours). The team's tools stay on the page from before at /studio/mod
+> (`studio-team.html`). **SQL:** `supabase/videos.sql` gains `vid_admin_stats()` and `vid_admin_latest(p_limit)` (server
+> only; re-runnable): until the owner runs it again, the numbers and Videos say so and the rest works. **No new setting,
+> function or service.** See "Owner tools, 2026-12-01" in `HANDOFF.md`.
+
 > **AGI Studio's examples: three of the four are the owner's (2026-12-01):** the owner, with screenshots of three of the
 > home page's four examples and of their Desktop folder `all examples`: "can you change the three examples on the site with
 > the 3rd image its in the folder", then "Publish it". Under "Photoreal, animated, anything between": the first 5 s of

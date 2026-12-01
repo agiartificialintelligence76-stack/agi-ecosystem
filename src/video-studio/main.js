@@ -423,7 +423,9 @@ function walletMenu() {
       linkBtn('My videos', href('/library'), { kind: 'quiet', icon: 'grid', data: { vsLink: '' } }),
       linkBtn('Prices', href('/pricing'), { kind: 'quiet', icon: 'bolt', data: { vsLink: '' } }),
       linkBtn('Help and support', href('/help'), { kind: 'quiet', icon: 'info', data: { vsLink: '' } }),
-      state.me?.owner || state.me?.team ? linkBtn('Team tools', href(state.me.owner ? '/owner' : '/mod'), { kind: 'quiet', icon: 'lock', data: { vsFull: '' } }) : null,
+      // (2026-12-01) the owner's tools are this app's own page; the team's (support tickets, reports) open their own
+      state.me?.owner ? linkBtn('Owner tools', href('/owner'), { kind: 'quiet', icon: 'lock', data: { vsLink: '' } }) : null,
+      state.me?.team ? linkBtn('Team tools', href('/mod'), { kind: 'quiet', icon: 'lock', data: { vsFull: '' } }) : null,
       btn('Disconnect', { kind: 'quiet', icon: 'logout', on: { click: () => { d.close(); forget(); toast('Disconnected'); } } })),
     h('p', { class: 'vs-fine', text: 'Crush (10,000+ $AGI) gets 100 free credits a month and Soulmate (1,000,000+) 400: a thank-you for holding, not an investment. Not financial advice.' }));
   $$('a', d.body).forEach((a) => a.addEventListener('click', () => d.close()));
@@ -436,13 +438,15 @@ function markNav(view) {
 }
 
 // ---------- the router ----------
-const VIEWS = { home, create, library, pricing, help, moved, team: { render: teamView }, missing: { render: missingView } };
+// (2026-12-01) Owner tools: loaded only when the owner opens them (none of it in the pages everyone loads)
+const owner = { render: (...a) => import('./views/owner.js').then((m) => m.render(...a)) };
+const VIEWS = { home, create, library, pricing, help, moved, owner, team: { render: teamView }, missing: { render: missingView } };
 // (on agi1.app a rewrite opens the team's own page there first: this shows only where none did)
 function teamView(ctx, route, root) {
   document.title = 'Team tools · AGI Studio';
   add(root, h('section', { class: 'vs-wrap vs-empty' },
     h('h1', { class: 'vs-title', text: 'Team tools', attrs: { tabindex: '-1' } }),
-    h('p', { text: 'The owner’s and the team’s tools open in their own page.' }),
+    h('p', { text: 'The team’s tools open in their own page.' }),
     linkBtn('Open them', location.pathname, { kind: 'primary', data: { vsFull: '' } })));
 }
 let current = { stop: null, token: 0, view: null, onRoute: null };

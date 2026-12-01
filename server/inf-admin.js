@@ -11,6 +11,10 @@
 //   • alerts on Telegram, from her bot (the owner's link: /start with a signed, day-long code): a balance under its level (to
 //     the owner's chats only, at most every 6 hours each), and new support tickets and reports for the team (counts and the
 //     mod page's address, never anything anyone wrote), at most every 5 minutes. The studio's clock checks them (api/feed.js).
+//   • (2026-12-01, the video studio's Owner tools: the owner, "can you also fix this", of the old page) the videos: what was
+//     made and what it took, the latest ones (never a prompt), and the video service's state. Its API has no balance to read
+//     (its guide documents none), so the state is the service's own last word: a video it refused itself ('service': its
+//     balance or its key) after the last one it took is 'refused', with its words and a Telegram alert like a low balance.
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { privateKeyToAccount } from 'viem/accounts';
 import { rpc } from './limits.js';
@@ -239,6 +243,61 @@ export async function adminStats(cfg) {
   };
 }
 
+// ---------- the videos (2026-12-01) ----------
+// The video service, as the owner's page shows it: its name and links (only the owner's page gets them), and its state:
+// 'off' (no key), 'refused' (the last video it refused itself came after the last one it took: { at, said }), or 'ok'; and
+// what it charged for what was made (failed ones are refunded). `s`: vid_admin_stats' answer (null: not read).
+export const VIDEO_SERVICE = {
+  id: 'video', name: 'FrameHush (every video)', link: 'https://www.framehush.com/wallet', text: 'Balance and top-ups ↗',
+  logs: 'https://www.framehush.com/usage-logs/task',
+};
+export function videoService(cfg, s) {
+  const out = { ...VIDEO_SERVICE };
+  if (!cfg.fhKey) return { ...out, state: 'off', note: 'Not set up: FRAMEHUSH_API_KEY in Vercel, then Redeploy. No video is made without it.' };
+  const sent = ms(s?.last_sent), last = s?.last_service && typeof s.last_service === 'object' ? s.last_service : null;
+  const at = ms(last?.at);
+  out.sentAt = sent;
+  if (s) out.spent = { day: n0(s.usd?.day), week: n0(s.usd?.week), month: n0(s.usd?.month) };
+  if (at && (!sent || at > sent)) {
+    return { ...out, state: 'refused', refusedAt: at, said: typeof last.detail === 'string' ? last.detail.slice(0, 240) : null };
+  }
+  return { ...out, state: s ? 'ok' : 'unknown' };
+}
+const VIDEO_ROW = /^[A-Za-z0-9_-]{22}$/;
+// → { stats, latest, service } · { missing: true, service } (videos.sql is older than the owner's tools) · { error: true, service }
+export async function videoAdmin(cfg, { limit = 40 } = {}) {
+  let stats = null, latest = [];
+  try {
+    [stats, latest] = await Promise.all([
+      rpc(cfg, 'vid_admin_stats', {}, 'videos'),
+      rpc(cfg, 'vid_admin_latest', { p_limit: limit }, 'videos'),
+    ]);
+  } catch (err) {
+    if (err?.code === 'PGRST202') return { missing: true, service: videoService(cfg, null) };
+    console.warn(`[videos] the owner's numbers: ${err?.message}`);
+    return { error: true, service: videoService(cfg, null) };
+  }
+  const s = stats && typeof stats === 'object' ? stats : {};
+  const num = (o) => ({ day: n0(o?.day), week: n0(o?.week), month: n0(o?.month) });
+  return {
+    stats: {
+      made: { ...num(s.made), all: n0(s.made?.all) }, seconds: { week: n0(s.seconds?.week), month: n0(s.seconds?.month) },
+      credits: num(s.credits), usd: num(s.usd), failed: { day: n0(s.failed?.day), week: n0(s.failed?.week) },
+      making: n0(s.making), walletsWeek: n0(s.wallets_week),
+    },
+    latest: (Array.isArray(latest) ? latest : []).filter((j) => VIDEO_ROW.test(String(j?.id))).map((j) => ({
+      id: j.id, who: String(j.who || '').slice(0, 6), tool: String(j.tool || ''), model: String(j.model || ''), res: String(j.res || ''),
+      seconds: n0(j.seconds), cost: n0(j.cost), usd: n0(j.usd), status: String(j.status || ''), error: j.error ? String(j.error).slice(0, 40) : null,
+      detail: j.detail ? String(j.detail).slice(0, 240) : null, c2pa: j.c2pa === true, draft: j.draft === true, created: ms(j.created_at), done: ms(j.done_at),
+    })),
+    service: videoService(cfg, s),
+  };
+}
+export function refusedText(v) {
+  const when = Number.isFinite(v.refusedAt) ? new Date(v.refusedAt).toISOString().slice(0, 16).replace('T', ' ') : 'just now';
+  return `AGI Studio ⚠️ The video service refused a video (${when} UTC)${v.said ? `: "${v.said.slice(0, 160)}"` : ''}. Videos fail and are refunded until it's fixed: top it up or check its key.\nIts balance: ${v.link}\nYour Owner tools: ${SITE}/studio/owner`;
+}
+
 // ---------- alerts on Telegram ----------
 // The owner's link (and a team member's, from the mod page): her bot's /start with a code that says who and until when,
 // signed with PASS_SECRET (64 characters at most, Telegram's rule). "a" + 'o' (the owner) or 's' (a team member: the first 16
@@ -359,6 +418,14 @@ export async function adminClock(cfg, { now = Date.now(), deadline = Date.now() 
           const l = await claim(`alert:low:${x.id}`, ADMIN.LOW_EVERY_S);
           if (l?.ok === true) out.low += await tell(cfg, token, owners, lowText(x), deadline - 500);
         }
+        // (2026-12-01) the video service refusing videos itself (its balance or its key): like a low balance
+        if (cfg.fhKey && Date.now() < deadline - 2500) {
+          const v = (await videoAdmin(cfg, { limit: 1 })).service;
+          if (v.state === 'refused') {
+            const l = await claim('alert:low:video', ADMIN.LOW_EVERY_S);
+            if (l?.ok === true) out.low += await tell(cfg, token, owners, refusedText(v), deadline - 500);
+          }
+        }
       }
     }
   }
@@ -368,17 +435,17 @@ export async function adminClock(cfg, { now = Date.now(), deadline = Date.now() 
 // ---------- the owner's page ----------
 let kept = { at: -Infinity, list: null };
 export const _resetAdmin = () => { kept = { at: -Infinity, list: null }; };
-// → { stats, balances, thresholds, levels, links, team, read, alerts: { link, chats } }
+// → { stats, balances, thresholds, levels, links, team, read, alerts: { link, chats }, videos (videoAdmin's) }
 export async function adminPage(cfg, { now = Date.now(), fresh = false, env = process.env } = {}) {
   const thresholds = await thresholdsOf(cfg);
-  const [stats, team, chats, link] = await Promise.all([
-    adminStats(cfg), teamList(cfg), rpc(cfg, 'inf_alert_chats', {}, 'studio'), alertsLink(cfg, { who: 'owner', now }),
+  const [stats, team, chats, link, videos] = await Promise.all([
+    adminStats(cfg), teamList(cfg), rpc(cfg, 'inf_alert_chats', {}, 'studio'), alertsLink(cfg, { who: 'owner', now }), videoAdmin(cfg),
   ]);
   if (fresh || !kept.list || now - kept.at > ADMIN.CACHE_MS) kept = { at: now, list: await balances(cfg, { thresholds, env }) };
   // (the levels as they are now: a change shows at once, without reading the balances again)
   const list = withLevels(kept.list, thresholds);
   return {
-    stats, balances: list, thresholds, levels: LEVELS, links: LINKS, team, read: kept.at,
+    stats, balances: list, thresholds, levels: LEVELS, links: LINKS, team, read: kept.at, videos,
     alerts: { link, chats: (Array.isArray(chats) ? chats : []).filter((c) => c.who === 'owner').length },
   };
 }
