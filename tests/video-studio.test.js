@@ -12,8 +12,8 @@ import { parseRoute, baseOf, hrefFor } from '../src/video-studio/routes.js';
 import * as W from '../src/video-studio/words.js';
 import { FH_MODEL, resName, routeOf } from '../server/fh-models.js';
 import { fhError, scrubFh, taskBody, isAssetUrl, isContentUrl, fhSpecs, fhTask, fhCreate, _resetFh, TASK_ID } from '../server/fh.js';
-import { readShot, fullPrompt, failWhy, jobView, TAG, partPath, hasC2pa, C2PA_UUID } from '../server/vid-jobs.js';
-import { sniff, makeTicket, readTicket, filePath, VUP, fromLink, finish, viewUpload } from '../server/vid-uploads.js';
+import { readShot, fullPrompt, failWhy, jobView, TAG, partPath, hasC2pa, C2PA_UUID, frameSize, picturesFit, FITS_PICTURES, REROUTE } from '../server/vid-jobs.js';
+import { sniff, makeTicket, readTicket, filePath, VUP, fromLink, finish, viewUpload, fitFrame } from '../server/vid-uploads.js';
 import { v4Public, v6Public, linkUrl, publicAddress, fetchLink } from '../server/vid-links.js';
 import { EventEmitter } from 'node:events';
 
@@ -647,6 +647,42 @@ test('the words: money is never a promise, and the price page says "at cost" and
   assert.match(read('src/video-studio/main.js'), /Credits have no cash value/);
   // "the cheapest" is said as what we found, never as a fact about every site
   assert.doesNotMatch(all, /cheapest (?:in the world|anywhere|on the market)/i);
+});
+
+// (2026-12-01; the owner: "????" at "The model couldn't use these settings. Your credits are back.") Seedance 2.5's cheapest route
+// turned shots down at once with "size 不符合已配置分辨率及画幅；不自动更改尺寸": a picture of another shape than the video's
+test("a shot's pictures are made the frame's own size for the routes that need it: a first frame filled, a reference shown whole", async () => {
+  assert.deepEqual(frameSize('480p', '16:9'), { w: 854, h: 480 });
+  assert.deepEqual(frameSize('1080p', '21:9'), { w: 2520, h: 1080 });
+  assert.deepEqual(frameSize('720p', '9:16'), { w: 720, h: 1280 });
+  assert.deepEqual(frameSize('4k', '1:1'), { w: 2160, h: 2160 });
+  assert.deepEqual(frameSize('1080p', '3:4'), { w: 1080, h: 1440 });
+  for (const r of Object.keys(C.RATIOS)) for (const res of ['480p', '720p', '1080p', '4k']) { const f = frameSize(res, r); assert.ok(f.w % 2 === 0 && f.h % 2 === 0, `${res} ${r}`); }
+  assert.equal(FITS_PICTURES('sd25'), true);
+  assert.equal(FITS_PICTURES('sd25-b'), true);
+  assert.equal(FITS_PICTURES('sd25-pro'), false);                 // the official API fits pictures itself
+  assert.equal(FITS_PICTURES('sd25-flash'), false);
+  const A = 'A'.repeat(22), B = 'B'.repeat(22), Cc = 'C'.repeat(22);
+  assert.deepEqual(picturesFit({ tool: 'image', res: '480p', ratio: '21:9', images: [A, B] }), { [A]: { w: 1120, h: 480, mode: 'cover' }, [B]: { w: 1120, h: 480, mode: 'contain' } });
+  assert.deepEqual(Object.values(picturesFit({ tool: 'frames', res: '720p', ratio: '16:9', images: [A, B, Cc] })).map((x) => x.mode), ['cover', 'cover', 'contain']);
+  assert.deepEqual(Object.values(picturesFit({ tool: 'refs', res: '1080p', ratio: '9:16', images: [A] })), [{ w: 1080, h: 1920, mode: 'contain' }]);
+  assert.equal(picturesFit({ tool: 'edit', res: '1080p', ratio: null, images: [A] }), null);
+  assert.equal(picturesFit({ tool: 'text', res: '1080p', ratio: '16:9', images: [] }), null);
+  // the picture itself: exactly the frame's size, whatever its own shape
+  const { loadSharp } = await import('../server/studio-files.js');
+  const sharp = await loadSharp();
+  const tall = await sharp({ create: { width: 300, height: 600, channels: 3, background: { r: 200, g: 40, b: 90 } } }).jpeg().toBuffer();
+  for (const [w, h, mode] of [[1120, 480, 'contain'], [854, 480, 'cover'], [480, 854, 'contain'], [480, 480, 'cover']]) {
+    const out = await sharp(await fitFrame(tall, { w, h, mode }, { sharp })).metadata();
+    assert.deepEqual([out.width, out.height, out.format], [w, h, 'jpeg'], `${w}×${h} ${mode}`);
+  }
+  // turned down at once: the next route for the same shot, at most a quarter more (ours to pay), never after a safety refusal
+  assert.ok(REROUTE.MORE <= 1.25 && REROUTE.TRIES >= 1);
+  const src = read('server/vid-jobs.js');
+  assert.match(src, /turnedDown\(err\) && q && !s\.final/);
+  assert.match(src, /toCredits\(alt\.usd\) > Math\.ceil\(credits \* REROUTE\.MORE\)/);
+  assert.match(src, /const turnedDown = \(err\) => \['bad', 'access', 'gone'\]\.includes\(err\?\.why\) && !REFUSED\.test/);
+  assert.match(W.failText('settings'), /resolution or aspect ratio/);
 });
 
 test('supabase/videos.sql has every function our server calls, locked to the server, and says when it ran', () => {

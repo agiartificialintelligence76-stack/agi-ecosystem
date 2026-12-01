@@ -33,13 +33,16 @@ export async function render(ctx, route, root) {
       'Extend continues one of your videos from its last frame: describe what happens next. Upscale makes one of your videos (or a clip you upload, up to 60 seconds) sharper at 720p, 1080p, 2K or 4K. Both are on every finished video.']],
     // (2026-12-01) Canvas
     ['What is Canvas?', [
-      'A board where you lay out a film as cards: pictures, clips, sounds, characters and notes, wired into shots. Each shot is made with the same tools, models and prices as Create, and its takes stay on its card.',
-      'Put finished shots on the timeline, play them back to back, and export them as one MP4, free.']],
+      'Where you make a whole film. It has two modes, switched at the top of a board. Simple: add pictures or videos of who’s in it (or nothing), say what happens, pick a length, and press Make my film. AGI-1 writes the shots, makes every one and puts them together into one video; you just wait for it.',
+      'Pro: the same film as a board of cards (pictures, videos, sounds, characters and notes) wired into shots, each made with the same tools, models and prices as Create. Put finished shots on the timeline, play them back to back, and export them as one MP4, free. A film made in Simple mode opens in Pro as its board, to change anything.']],
     ['How do I wire cards together?', [
       'Drag the dot on a card’s right onto a shot, or onto one of its inputs. On a phone, tap the dot, then tap the shot. To take a wire off, tap it, then its ×.',
-      'A character wired into a shot sends all its pictures, so the person looks the same in every shot, and @Name in the shot’s words means them.']],
+      'A character wired into a shot sends all its pictures, videos and voice, so they look and sound the same in every shot, and @Name in the shot’s words means them. Rename the character and @Name changes in every shot and note with it.']],
     ['What does Plan it do?', [
-      'Describe a short film and AGI-1 writes its shots: a frame on your board with its main character, a note and one shot each, in order on the timeline. Nothing is made or charged until you press Generate or Generate all, and you can change every shot first. You can plan 30 films a day.']],
+      'Describe a short film (or pick a kind and roll the dice for an idea) and AGI-1 writes its shots: a frame on your board with its main character, a note and one shot each, in order on the timeline. Choose how many shots (up to 20, 3 minutes in all), how long each is, the resolution and aspect ratio, and how detailed each shot’s words are.',
+      'Cuts makes the shots side by side; One take starts each shot on the last frame of the one before, so the film flows without a cut (it’s made one shot after another, so it takes longer). Nothing is made or charged until you press Generate or Generate all, and you can change every shot first. You can plan 30 films a day.']],
+    ['What does Generate all do?', [
+      'It lists every shot on the board, by its frame, with a box each: the ones not made yet are ticked. Untick the ones you don’t want, tick a made one for a new take, and the total updates as you go. A shot made from another starts once that one is made, while the page is open; up to 4 are made at a time.']],
     ['How does Export MP4 work?', [
       `It joins the timeline’s finished shots into one MP4, free: up to 24 clips and 3 minutes. Shots of the same model, size and shape join in seconds; others are made alike first (into the first shot’s frame, up to 1080p), which takes longer. The film is kept 2 days after it’s made: it downloads as soon as it’s ready.`]],
     ['Are my boards saved?', [

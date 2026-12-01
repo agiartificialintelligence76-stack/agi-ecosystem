@@ -170,7 +170,8 @@ async function again(ctx, j) {
 }
 
 // Sends a shot (after 18+, the wallet and enough credits). → the new video, or null
-export async function send(ctx, shot, cost, button = null, { human = null } = {}) {
+// (quiet: no toast of its own, for shots sent one after another)
+export async function send(ctx, shot, cost, button = null, { human = null, quiet = false } = {}) {
   if (!(await ctx.requireAdult())) return null;
   if (!(await ctx.requireWallet())) return null;
   if (!ctx.me) await ctx.refreshMe();
@@ -183,7 +184,7 @@ export async function send(ctx, shot, cost, button = null, { human = null } = {}
       return null;
     }
     if (r.data.job) ctx.jobs.put(r.data.job);
-    toast(r.data.queued ? 'In line: it starts as soon as there’s room' : 'Rendering. It’s in your takes: most take 3 to 15 minutes.', 'good');
+    if (!quiet) toast(r.data.queued ? 'In line: it starts as soon as there’s room' : 'Rendering. It’s in your takes: most take 3 to 15 minutes.', 'good');
     return r.data.job;
   };
   return button ? busy(button, 'Sending…', run) : run();

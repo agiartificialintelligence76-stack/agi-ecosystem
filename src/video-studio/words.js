@@ -36,7 +36,7 @@ export function settingsNo(field, { model, res } = {}) {
   const m = MODELS[model]?.name || 'This model';
   if (field === 'res') return `${m} can't make ${resLabel(res)}. Pick another resolution.`;
   if (field === 'seconds') return `${m} can't make that length at ${resLabel(res)}. Change the length.`;
-  if (field === 'ratio') return `${m} can't make that shape. Pick another one.`;
+  if (field === 'ratio') return `${m} can't make that aspect ratio. Pick another one.`;
   if (field === 'img') return `${m} takes fewer images. Remove some.`;
   if (field === 'vid') return `${m} doesn't take that many reference clips at ${resLabel(res)}.`;
   if (field === 'aud') return `${m} doesn't take that many sounds.`;
@@ -124,6 +124,8 @@ export function errorText(d = {}, ctx = {}) {
   if (e === 'plan_short') return 'Describe your film in a sentence or two first.';
   if (e === 'plan_long') return 'That’s too long: describe your film in 1,200 characters at most.';
   if (e === 'plan_many') return 'You’ve planned 30 films today, the most for a day. Try again tomorrow.';
+  if (e === 'plan_shots') return `With words that detailed, a film has ${d.most || 12} shots at most. Pick fewer shots, or shorter words.`;
+  if (e === 'plan_film_long') return 'A film is 3 minutes at most, so it exports as one video. Pick fewer shots, or shorter ones.';
   if (e === 'join_empty') return 'Add finished shots to the timeline first.';
   if (e === 'join_many') return 'A timeline joins 24 clips at most. Remove some first.';
   if (e === 'join_long') return 'A timeline joins 3 minutes at most. Remove a clip first.';
@@ -140,7 +142,7 @@ export function errorText(d = {}, ctx = {}) {
 export function failText(why) {
   return {
     refused: 'The safety check refused it.',
-    settings: "The model couldn't use these settings.",
+    settings: "The model turned down this resolution or aspect ratio. Try another one, or another model.",
     timeout: 'It took too long.',
     expired: "It couldn't be saved in time.",
     busy: 'The video service was too busy.',

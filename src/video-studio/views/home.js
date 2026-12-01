@@ -149,7 +149,7 @@ export async function render(ctx, route, root) {
       // (2026-12-01) and a whole film: Canvas
       h('a', { class: 'vs-tool-tile vs-tool-wide', href: ctx.href('/canvas'), dataset: { vsLink: '' } },
         icon('canvas', { size: 24 }), h('span', { class: 'vs-h3' }, 'Canvas', h('span', { class: 'vs-badge', text: 'New' })),
-        h('p', { text: 'A whole film on one board: wire your pictures, characters and notes into shots, make them, then play them in order and export one MP4.' })))));
+        h('p', { text: 'A whole film in one go. Simple: show who’s in it, say what happens, get one video. Pro: wire pictures, characters and notes into shots on a board, then export one MP4.' })))));
 
   // examples
   const reel = h('div', { class: 'vs-reel' }, REEL.map((r) => {

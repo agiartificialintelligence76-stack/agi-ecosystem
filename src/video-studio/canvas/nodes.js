@@ -11,12 +11,13 @@ import { inputsOf, choicesFor } from './shot.js';
 const MAKING = new Set(['queued', 'making', 'saving']);
 // what an empty input asks for
 const EMPTY_PORT = (tool, p) => ({
-  first: 'Add a picture', last: 'Add a picture', refs: tool === 'edit' ? 'Pictures, sounds, characters (optional)' : 'Pictures, clips, sounds, characters',
-  copy: 'Add a clip', who: 'A picture or a character (optional)', sound: 'Add a sound', words: 'Add a note (optional)',
-  source: tool === 'extend' ? 'Wire a shot in' : 'Wire a shot or a clip in',
+  first: 'Add a picture', last: 'Add a picture',
+  refs: tool === 'edit' ? 'Pictures, sounds, characters (optional)' : tool === 'extend' ? 'Characters, pictures, videos (optional)' : 'Pictures, videos, sounds, characters',
+  copy: 'Add a video', who: 'A picture or a character (optional)', sound: 'Add a sound', words: 'Add a note (optional)',
+  source: tool === 'extend' ? 'Wire a shot in' : 'Wire a shot or a video in',
 })[p.id] || 'Add one';
 const TYPE_ICON = { note: 'note', picture: 'image', clip: 'film', sound: 'wave', character: 'user', video: 'sparkle', group: 'frame' };
-const TYPE_NAME = { note: 'Note', picture: 'Picture', clip: 'Clip', sound: 'Sound', character: 'Character', video: 'Shot', group: 'Group' };
+const TYPE_NAME = { note: 'Note', picture: 'Picture', clip: 'Video', sound: 'Sound', character: 'Character', video: 'Shot', group: 'Group' };
 export const titleOf = (n) => (n.type === 'video' ? n.title || 'Shot' : n.type === 'character' ? n.name || 'Character' : n.type === 'note' ? n.title || 'Note' : n.type === 'group' ? n.title || 'Scene' : n.title || n.name || TYPE_NAME[n.type]);
 
 // ---------- the parts every card has ----------
@@ -79,7 +80,7 @@ export function nodeView(api, n) {
       if (k === key) return;
       key = k;
       if (n.type === 'picture') put(body, mediaBox(api, n, 'picture'), h('p', { class: 'cv-file-name', text: n.name || 'Picture' }));
-      else if (n.type === 'clip') put(body, mediaBox(api, n, 'clip'), h('p', { class: 'cv-file-name', text: `${n.name || 'Clip'}${n.seconds ? ` · ${clock(n.seconds)}` : ''}` }));
+      else if (n.type === 'clip') put(body, mediaBox(api, n, 'clip'), h('p', { class: 'cv-file-name', text: `${n.name || 'Video'}${n.seconds ? ` · ${clock(n.seconds)}` : ''}` }));
       else if (n.type === 'sound') put(body, soundBox(api, n));
       else if (n.type === 'character') put(body, ...characterBody(api, n));
     },
@@ -94,11 +95,11 @@ function mediaBox(api, n, kind) {
   const src = api.preview(n.id, n.up);
   if (src && kind === 'picture') add(box, h('img', { src, alt: n.name || 'Picture', draggable: false, decoding: 'async' }));
   if (src && kind === 'clip') {
-    const v = h('video', { src, muted: true, playsInline: true, preload: 'metadata', loop: true, attrs: { 'aria-label': n.name || 'Clip' } });
+    const v = h('video', { src, muted: true, playsInline: true, preload: 'metadata', loop: true, attrs: { 'aria-label': n.name || 'Video' } });
     v.defaultMuted = true;
     box.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') v.play().catch(() => {}); });
     box.addEventListener('pointerleave', () => { v.pause(); });
-    add(box, v, h('span', { class: 'cv-badge cv-badge-br', text: n.seconds ? clock(n.seconds) : 'Clip' }));
+    add(box, v, h('span', { class: 'cv-badge cv-badge-br', text: n.seconds ? clock(n.seconds) : 'Video' }));
   }
   if (!src) add(box, h('div', { class: 'cv-media-empty' }, icon(kind === 'clip' ? 'film' : 'image', { size: 28 })));
   add(box, overlay(st));
@@ -138,35 +139,54 @@ function noteBody(api, n, body, redraw) {
 }
 const grow = (ta, most = 320) => { ta.style.height = 'auto'; ta.style.height = `${Math.min(most, ta.scrollHeight + 2)}px`; };
 
+// (2026-12-01; the owner: "theres no reference video???") a character's pictures, videos and sounds, its name (renamed, its @Name
+// changes in every shot and note: board.js renameCharacter)
 function characterBody(api, n) {
   const pics = h('div', { class: 'cv-pics' });
+  const counts = { image: 0, video: 0, audio: 0 };
   for (const up of n.ups) {
     const st = api.file(up);
+    const kind = st?.kind || 'image';
+    counts[kind] = (counts[kind] || 0) + 1;
     const src = api.preview(null, up);
-    const tile = h('div', { class: 'cv-pic', dataset: { state: st?.state || 'ok' } },
-      src ? h('img', { src, alt: '', draggable: false }) : icon('user', { size: 20 }),
+    let face;
+    if (kind === 'video') {
+      face = src ? h('video', { src, muted: true, playsInline: true, preload: 'metadata', attrs: { 'aria-hidden': 'true' } }) : icon('film', { size: 20 });
+      if (face.tagName === 'VIDEO') face.defaultMuted = true;
+    } else if (kind === 'audio') face = h('span', { class: 'cv-pic-sound' }, icon('wave', { size: 18 }));
+    else face = src ? h('img', { src, alt: '', draggable: false }) : icon('user', { size: 20 });
+    const label = kind === 'video' ? 'video' : kind === 'audio' ? 'voice' : 'picture';
+    const tile = h('div', { class: 'cv-pic', dataset: { state: st?.state || 'ok', kind }, attrs: { title: `${label[0].toUpperCase()}${label.slice(1)}${st?.seconds ? `, ${clock(st.seconds)}` : ''}` } },
+      face,
+      kind !== 'image' ? h('span', { class: 'cv-pic-kind' }, icon(kind === 'video' ? 'film' : 'wave', { size: 11 }), st?.seconds ? h('span', { class: 'vs-num', text: clock(st.seconds) }) : null) : null,
       st?.state === 'gone' || st?.state === 'bad' ? h('span', { class: 'cv-pic-bad', attrs: { title: st.state === 'gone' ? 'Its file is gone: add it again' : 'Refused' } }, icon('alert', { size: 14 })) : null);
-    const x = h('button', { type: 'button', class: 'cv-pic-x', attrs: { 'aria-label': 'Remove this picture' } }, icon('close', { size: 12 }));
+    const x = h('button', { type: 'button', class: 'cv-pic-x', attrs: { 'aria-label': `Remove this ${label}` } }, icon('close', { size: 12 }));
     x.addEventListener('click', (e) => { e.stopPropagation(); api.change(n.id, { ups: n.ups.filter((u) => u !== up) }); });
     add(tile, x);
     add(pics, tile);
   }
   for (const l of api.localPics(n.id) || []) {
-    add(pics, h('div', { class: 'cv-pic', dataset: { state: l.state } }, l.preview ? h('img', { src: l.preview, alt: '' }) : null,
+    add(pics, h('div', { class: 'cv-pic', dataset: { state: l.state, kind: l.kind || 'image' } },
+      l.preview && l.kind !== 'audio' ? (l.kind === 'video' ? h('video', { src: l.preview, muted: true, playsInline: true, preload: 'metadata', attrs: { 'aria-hidden': 'true' } }) : h('img', { src: l.preview, alt: '' })) : h('span', { class: 'cv-pic-sound' }, icon('wave', { size: 18 })),
       h('span', { class: 'cv-pic-up' }, l.state === 'bad' ? icon('alert', { size: 14 }) : h('span', { class: 'vs-spin' }))));
   }
-  if (n.ups.length + (api.localPics(n.id)?.length || 0) < BOARD.PICS) {
-    const addPic = h('button', { type: 'button', class: 'cv-pic cv-pic-add', attrs: { 'aria-label': `Add pictures of ${n.name || 'the character'}` } }, icon('plus', { size: 18 }));
-    addPic.addEventListener('click', (e) => { e.stopPropagation(); api.addCharacterPics(n.id); });
+  if (n.ups.length + (api.localPics(n.id)?.length || 0) < BOARD.CHAR_FILES) {
+    const addPic = h('button', { type: 'button', class: 'cv-pic cv-pic-add', attrs: { 'aria-label': `Add pictures, videos or a voice of ${n.name || 'the character'}`, title: 'Add pictures, videos or a voice' } }, icon('plus', { size: 18 }));
+    addPic.addEventListener('click', (e) => { e.stopPropagation(); api.addCharacterFiles(n.id); });
     add(pics, addPic);
   }
   const name = h('input', { class: 'cv-input', attrs: { type: 'text', maxlength: String(BOARD.NAME), placeholder: 'Their name', 'aria-label': 'The character’s name', value: n.name } });
   name.value = n.name;
   name.addEventListener('pointerdown', (e) => e.stopPropagation());
   name.addEventListener('focus', () => api.typing(n.id));
-  name.addEventListener('change', () => api.change(n.id, { name: name.value.replace(/\s+/g, ' ').trim().slice(0, BOARD.NAME) }));
+  name.addEventListener('keydown', (e) => { if (e.key === 'Enter') name.blur(); });
+  name.addEventListener('change', () => { if (!api.renameCharacter(n.id, name.value)) name.value = n.name; });
+  const who = n.name || 'Name';
+  const has = [counts.image ? `${counts.image} picture${counts.image === 1 ? '' : 's'}` : '', counts.video ? `${counts.video} video${counts.video === 1 ? '' : 's'}` : '', counts.audio ? 'a voice' : ''].filter(Boolean);
   return [name, pics,
-    h('p', { class: 'cv-hint', text: n.ups.length ? `Wired into a shot, these pictures are its references, and @${n.name || 'Name'} in its words means them.` : `Add pictures of ${n.name || 'them'} (theirs to use; two or three is plenty). Every shot it’s wired into keeps them looking the same.` })];
+    h('p', { class: 'cv-hint', text: n.ups.length
+      ? `${has.join(', ')}: every shot it’s wired into gets them all, and @${who} in its words means them. Rename it and @${who} changes in every shot.`
+      : `Add pictures of ${n.name || 'them'} (two or three is plenty), and a video or a voice if you have them. Only files that are yours to use.` })];
 }
 
 function groupView(api, n) {
@@ -309,12 +329,12 @@ function videoView(api, n) {
       return ids.length ? h('optgroup', { attrs: { label: g.name } }, ids.map((id) => h('option', { value: id, text: MODELS[id].name }))) : null;
     });
     const model = sel('Model', n.model, groups, (v) => api.setModel(n.id, v), { cls: 'cv-select-wide' });
-    const size = sel('Size', n.res, ch.res.map((r) => h('option', { value: r.id, text: `${r.label} · ${n.tool === 'edit' ? '' : `${usdText(fromRate(n.model, r.id, n.seconds))}/s`}`.replace(/ · $/, ''), disabled: n.draft && r.id !== '480p' })),
+    const size = sel('Resolution', n.res, ch.res.map((r) => h('option', { value: r.id, text: `${r.label} · ${n.tool === 'edit' ? '' : `${usdText(fromRate(n.model, r.id, n.seconds))}/s`}`.replace(/ · $/, ''), disabled: n.draft && r.id !== '480p' })),
       (v) => api.change(n.id, { res: v }, { fit: true }));
     const parts = [model, size];
     if (n.tool !== 'edit') {
       parts.push(sel('Length', n.seconds, ch.seconds.map((s) => h('option', { value: String(s), text: `${s} s` })), (v) => api.change(n.id, { seconds: Number(v) }, { fit: true })));
-      parts.push(sel('Shape', n.ratio, ch.ratios.map((r) => h('option', { value: r, text: `${r} ${RATIOS[r].label}` })), (v) => api.change(n.id, { ratio: v })));
+      parts.push(sel('Aspect ratio', n.ratio, ch.ratios.map((r) => h('option', { value: r, text: `${r} ${RATIOS[r].label}` })), (v) => api.change(n.id, { ratio: v })));
     }
     if (ch.draft && n.tool !== 'edit') {
       const box = h('input', { type: 'checkbox', checked: n.draft });

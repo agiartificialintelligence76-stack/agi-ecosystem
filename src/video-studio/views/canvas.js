@@ -15,18 +15,19 @@ export async function render(ctx, route, root) {
   }
   document.title = 'Canvas · AGI Studio';
   const body = h('div', { class: 'cv-list-body' });
-  const newBtn = btn('New board', { kind: 'primary', icon: 'plus' });
-  const planBtn = btn('Plan a film', { icon: 'sparkle' });
-  const acts = h('div', { class: 'vs-actions cv-list-acts', hidden: true }, planBtn, newBtn);
+  // (2026-12-01) Make a film: Simple mode (one form, AGI-1 makes it all); New board: Pro (the board, empty)
+  const filmBtn = btn('Make a film', { kind: 'primary', icon: 'sparkle' });
+  const newBtn = btn('New board', { icon: 'plus' });
+  const acts = h('div', { class: 'vs-actions cv-list-acts', hidden: true }, newBtn, filmBtn);
   add(root, h('section', { class: 'vs-wrap cv-list' },
     h('div', { class: 'cv-list-head' },
       h('div', {},
         h('h1', { class: 'vs-title', text: 'Canvas', attrs: { tabindex: '-1' } }),
-        h('p', { class: 'vs-lead', text: 'Lay out a film as connected shots. Wire your pictures, clips, sounds and characters into shots, make them, then play them in order and export one MP4.' })),
+        h('p', { class: 'vs-lead', text: 'Make a whole film in one go, or lay it out yourself as connected shots. Simple: show who’s in it, say what happens, get one video. Pro: wire your pictures, videos, sounds and characters into shots, make them, play them in order and export one MP4.' })),
       acts),
     body));
-  newBtn.addEventListener('click', () => newBoard(ctx, newBtn));
-  planBtn.addEventListener('click', () => newBoard(ctx, planBtn, { plan: true }));
+  newBtn.addEventListener('click', () => newBoard(ctx, newBtn, { mode: 'pro' }));
+  filmBtn.addEventListener('click', () => newBoard(ctx, filmBtn, { mode: 'simple' }));
 
   let shown = '';
   const draw = async () => {
@@ -51,11 +52,11 @@ export async function render(ctx, route, root) {
       put(body, h('div', { class: 'cv-list-empty' },
         art(),
         h('div', {},
-          h('h2', { class: 'vs-h3', text: 'Your first board' }),
-          h('p', { class: 'vs-muted', text: 'Start empty, or describe a short film and AGI-1 lays out its shots for you to make.' }),
+          h('h2', { class: 'vs-h3', text: 'Your first film' }),
+          h('p', { class: 'vs-muted', text: 'Make a film in one go: add who’s in it, say what happens, and AGI-1 makes every shot and puts them together. Or start an empty board and lay it out yourself.' }),
           h('div', { class: 'vs-actions' },
-            btn('New board', { kind: 'primary', icon: 'plus', on: { click: (e) => newBoard(ctx, e.currentTarget) } }),
-            btn('Plan a film', { icon: 'sparkle', on: { click: (e) => newBoard(ctx, e.currentTarget, { plan: true }) } })))));
+            btn('Make a film', { kind: 'primary', icon: 'sparkle', on: { click: (e) => newBoard(ctx, e.currentTarget, { mode: 'simple' }) } }),
+            btn('New board', { icon: 'plus', on: { click: (e) => newBoard(ctx, e.currentTarget, { mode: 'pro' }) } })))));
       return;
     }
     acts.hidden = false;
@@ -139,13 +140,13 @@ function boardMenu(ctx, b, reload) {
     h('p', { class: 'vs-fine', text: 'Deleting a board keeps its videos in Your videos. Its uploads go after their days are up.' }), del);
 }
 
-async function newBoard(ctx, button, { plan = false } = {}) {
+async function newBoard(ctx, button, { plan = false, mode = 'pro' } = {}) {
   if (!(await ctx.requireAdult())) return;
   if (!(await ctx.requireWallet())) return;
   const id = newBoardId();
-  await busy(button, 'Making it…', async () => {
+  await busy(button, 'Opening…', async () => {
     const r = await ctx.act('vid-board-save', { board: id, title: 'Untitled board', doc: blankDoc(), version: null });
     if (!r.ok) { toast(errorText(r.data), 'bad'); return; }
-    ctx.nav(ctx.href(`/canvas/${id}${plan ? '?plan=1' : ''}`));
+    ctx.nav(ctx.href(`/canvas/${id}${plan ? '?plan=1' : `?mode=${mode}`}`));
   });
 }

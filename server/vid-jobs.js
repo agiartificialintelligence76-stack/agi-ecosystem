@@ -14,7 +14,7 @@
 import { rpc } from './limits.js';
 import { fhOn, fhSpecs, fhEstimate, fhCreate, fhTask, fhArtifacts, fhRead, fhAsset, taskBody } from './fh.js';
 import { checkPrompt, checkResult } from './vid-ai.js';
-import { refLinks } from './vid-uploads.js';
+import { refLinks, fitFrame } from './vid-uploads.js';
 import { studioWallet, newOrderId } from './studio.js';
 import { AI_XMP, XMP_UUID } from '../src/studio/ai-tag.js';
 import {
@@ -138,6 +138,33 @@ export function readShot(input) {
 export const fullPrompt = (shot) => `${toolLead(shot.tool, { model: shot.model })}${shot.prompt}`.trim();
 
 // ---------- 1: a shot asked for ----------
+// (2026-12-01) A video's frame in pixels, at a resolution and an aspect ratio (480p 16:9 → 854 × 480, 21:9 → 1120 × 480,
+// 9:16 → 480 × 854; the short side is the resolution's)
+const SHORT = { '480p': 480, '720p': 720, '768p': 768, '1080p': 1080, '2k': 1440, '4k': 2160 };
+export function frameSize(res, ratio) {
+  const b = SHORT[res] || 1080;
+  const r = RATIOS[ratio] || RATIOS['16:9'];
+  const even = (n) => Math.max(2, Math.round(n / 2) * 2);
+  return r.w >= r.h ? { w: even((b * r.w) / r.h), h: b } : { w: b, h: even((b * r.h) / r.w) };
+}
+// The routes that take a picture only at the frame's own size and shape (every route but the official API's, which fits
+// pictures itself, and the upscaler, which takes none)
+export const FITS_PICTURES = (route) => !['sd25-pro', 'sd25-flash', 'upscale'].includes(route);
+// How each picture of a shot is fitted: its first (and last) frame filled and cropped to the frame; a reference shown whole
+// → { <upload id>: { w, h, mode } }
+export function picturesFit(shot) {
+  if (!['image', 'frames', 'refs', 'motion', 'audio', 'extend'].includes(shot.tool)) return null;
+  const size = frameSize(shot.res, shot.ratio);
+  const frames = shot.tool === 'image' ? 1 : shot.tool === 'frames' ? 2 : 0;
+  return Object.fromEntries(shot.images.map((id, i) => [id, { ...size, mode: i < frames ? 'cover' : 'contain' }]));
+}
+// (2026-12-01) A route that turned a shot down at once (its own 400 before any task, or the model not open to the key): the
+// next route that makes the same shot is asked, when it costs at most a quarter more (the difference ours: the page showed
+// the price). Never after a safety refusal, the account's own trouble (key, balance) or an answer that never came (it may
+// have been made).
+export const REROUTE = { MORE: 1.25, TRIES: 2 };
+const turnedDown = (err) => ['bad', 'access', 'gone'].includes(err?.why) && !REFUSED.test(String(err?.text || err?.message || ''));
+
 // → { ok: true, job, cost, credits, queued? } or { ok: false, why, …more } (its credits are never spent on a "no" before it's
 // sent; one the service refuses after is given back: refunded: true)
 const ests = new Map();                 // the service's estimates, kept 30 minutes per server copy (route|res|seconds → usd)
@@ -209,13 +236,14 @@ export async function makeShot(cfg, { wallet, input, cost = null, now = Date.now
     const missing = missingTags(words, counts);
     if (missing.length) return { ok: false, why: 'tags', tags: missing };
   }
-  let pick;
+  let pick, q = null;
   if (s.tool === 'upscale') {
     if (s.seconds > UPSCALE.maxSeconds) return { ok: false, why: 'seconds' };
     if (specs.down.has('upscale')) return { ok: false, why: 'model_busy' };
     pick = { route: 'upscale', usd: upscaleUsd(s.res, s.seconds) };
   } else {
-    pick = pickRoute(s.model, { res: s.res, seconds: s.seconds, ratio: s.ratio || '16:9', ...counts, vidSeconds, promptLength: words.length, draft: s.draft, edit: s.tool === 'edit' }, { down: specs.down });
+    q = { res: s.res, seconds: s.seconds, ratio: s.ratio || '16:9', ...counts, vidSeconds, promptLength: words.length, draft: s.draft, edit: s.tool === 'edit' };
+    pick = pickRoute(s.model, q, { down: specs.down });
     if (!pick.route) return { ok: false, why: pick.why === 'busy' ? 'model_busy' : 'settings', field: pick.why };
   }
   const credits = toCredits(pick.usd);
@@ -223,11 +251,13 @@ export async function makeShot(cfg, { wallet, input, cost = null, now = Date.now
   if (cost !== null && Number(cost) !== credits) return { ok: false, why: 'price', cost: credits };
   // the service's own price, the words' look and the references' links, at once
   const extendFrame = s.tool === 'extend' ? framePath(src.id, 'last') : null;
+  // (2026-12-01) pictures made the frame's size for the routes that need it (any route it may go to: the next one may too)
+  const fit = picturesFit(s);
   const [est, verdict, links, frameLink, sourceLink] = await Promise.all([
     estimate(cfg, pick.route, s.res, s.seconds, now),
     words ? checkPrompt(cfg, s.prompt).catch((err) => ({ ok: null, err })) : { ok: true },
-    upIds.length && !(s.tool === 'upscale') ? refLinks(cfg, rows, { now }) : { ok: true, refs: [] },
-    extendFrame ? assetFrom(cfg, extendFrame, 'image', 'image/jpeg') : null,
+    upIds.length && !(s.tool === 'upscale') ? refLinks(cfg, rows, { now, fit: fit && FITS_PICTURES(pick.route) ? fit : null }) : { ok: true, refs: [] },
+    extendFrame ? assetFrom(cfg, extendFrame, 'image', 'image/jpeg', { fit: FITS_PICTURES(pick.route) ? { ...frameSize(s.res, s.ratio), mode: 'cover' } : null }) : null,
     s.tool === 'upscale' ? (s.upload ? refLinks(cfg, rows, { now }) : videoAsset(cfg, src))
       : s.tool === 'edit' && !s.upload ? videoAsset(cfg, src) : null,
   ]);
@@ -254,10 +284,11 @@ export async function makeShot(cfg, { wallet, input, cost = null, now = Date.now
     if (!link) return { ok: false, why: sourceLink?.why === 'expired' ? 'expired' : 'busy' };
     upVideos = [{ url: link, duration: s.seconds }];
   }
-  const body = taskBody({
-    route: pick.route, prompt: words, seconds: s.seconds, ratio: s.ratio, res: s.res, images, videos: upVideos || videos, audios,
+  const bodyFor = (route) => taskBody({
+    route, prompt: words, seconds: s.seconds, ratio: s.ratio, res: s.res, images, videos: upVideos || videos, audios,
     draft: s.draft, from: s.final ? src.task : null, edit: s.tool === 'edit',
-  }, specs.names?.[pick.route]);
+  }, specs.names?.[route]);
+  const body = bodyFor(pick.route);
   // its credits, and its row
   const id = newOrderId();
   const settings = {
@@ -285,7 +316,34 @@ export async function makeShot(cfg, { wallet, input, cost = null, now = Date.now
     const t = await fhCreate(cfg, body);
     await rpc(cfg, 'vid_sent', { p_id: id, p_task: t.id }, 'videos');
     return { ok: true, id, cost: credits, credits: st.credits };
-  } catch (err) {
+  } catch (first) {
+    let err = first;
+    // (2026-12-01) turned down at once: the next route for the same shot (its pictures already the frame's size)
+    if (turnedDown(err) && q && !s.final) {
+      const tried = new Set([pick.route]);
+      for (let k = 0; k < REROUTE.TRIES; k++) {
+        const alt = pickRoute(s.model, q, { down: new Set([...specs.down, ...tried]) });
+        if (!alt.route || toCredits(alt.usd) > Math.ceil(credits * REROUTE.MORE)) break;
+        tried.add(alt.route);
+        const altBody = bodyFor(alt.route);
+        try {
+          const t = await fhCreate(cfg, altBody);
+          await rpc(cfg, 'vid_sent', { p_id: id, p_task: t.id }, 'videos');
+          const $ = (x) => `$${(Math.round(x * 1e4) / 1e4).toFixed(4).replace(/0+$/, '').replace(/\.$/, '')}`;
+          console.warn(`[videos] ${id}: ${pick.route} turned it down (${err.message}); made on ${alt.route} instead (${$(alt.usd)} for the ${$(pick.usd)} asked)`);
+          // its row says the route that makes it (videos.sql from before 2026-12-01 has no vid_reroute: the row keeps the first)
+          await rpc(cfg, 'vid_reroute', { p_id: id, p_route: alt.route, p_usd: Math.round(alt.usd * 1e6) / 1e6, p_request: altBody }, 'videos').catch(() => {});
+          return { ok: true, id, cost: credits, credits: st.credits, rerouted: true };
+        } catch (next) {
+          err = next;
+          if (err.why === 'busy') {
+            await rpc(cfg, 'vid_reroute', { p_id: id, p_route: alt.route, p_usd: Math.round(alt.usd * 1e6) / 1e6, p_request: altBody }, 'videos').catch(() => {});
+            break;
+          }
+          if (!turnedDown(err)) break;
+        }
+      }
+    }
     if (err.why === 'busy') {
       await rpc(cfg, 'vid_sent', { p_id: id, p_task: null }, 'videos');
       return { ok: true, id, cost: credits, credits: st.credits, queued: true };
@@ -300,10 +358,11 @@ export async function makeShot(cfg, { wallet, input, cost = null, now = Date.now
 }
 
 // One of our files sent to the service's file store → its link, or null (it isn't there, or the store didn't answer)
-async function assetFrom(cfg, path, kind, type) {
+async function assetFrom(cfg, path, kind, type, { fit = null } = {}) {
   const F = await import('./studio-files.js');
   try {
-    const bytes = await F.getFile(cfg, path, { max: 12_000_000, timeoutMs: 8000 });
+    let bytes = await F.getFile(cfg, path, { max: 12_000_000, timeoutMs: 8000 });
+    if (bytes && fit && kind === 'image') { bytes = await fitFrame(bytes, fit); type = 'image/jpeg'; }
     return bytes ? (await fhAsset(cfg, { kind, bytes, type, name: path.split('/').pop() })).url : null;
   } catch (err) {
     console.warn(`[videos] a file for the video service: ${err.message}`);

@@ -300,15 +300,21 @@ export async function removeUpload(cfg, id, ext) {
 // id, kind, url, seconds }] in their order. → { ok: true, refs } or { ok: false, why: 'expired' (its file is gone: older than
 // 2 days) | 'busy' (the service's file store didn't answer) }
 const links = new Map();                 // upload id → { url, until } (per server copy)
-export async function refLinks(cfg, rows, { now = Date.now() } = {}) {
+// fit: { <upload id>: { w, h, mode } }: a picture made the frame's size first (fitFrame), for the routes that won't change a
+// picture's size themselves
+export async function refLinks(cfg, rows, { now = Date.now(), fit = null } = {}) {
   try {
     const refs = await Promise.all(rows.map(async (u) => {
-      const have = links.get(u.id);
+      const f = u.kind === 'image' ? fit?.[u.id] || null : null;
+      const key = f ? `${u.id}|${f.w}x${f.h}|${f.mode}` : u.id;
+      const have = links.get(key);
       if (have && have.until - now > 15 * 60_000) return { id: u.id, kind: u.kind, url: have.url, seconds: Number(u.seconds) || null };
-      const bytes = await getFile(cfg, filePath(u.id, u.ext), { max: 45_000_000, timeoutMs: 12_000 });
+      let bytes = await getFile(cfg, filePath(u.id, u.ext), { max: 45_000_000, timeoutMs: 12_000 });
       if (!bytes) throw Object.assign(new Error('gone'), { why: 'expired' });
-      const a = await fhAsset(cfg, { kind: u.kind, bytes, type: typeOf(u.ext), name: `ref.${u.ext}` });
-      links.set(u.id, { url: a.url, until: Math.min(a.until, now + VUP.ASSET_MS) });
+      let type = typeOf(u.ext), name = `ref.${u.ext}`;
+      if (f) { bytes = await fitFrame(bytes, f); type = 'image/jpeg'; name = 'ref.jpg'; }
+      const a = await fhAsset(cfg, { kind: u.kind, bytes, type, name });
+      links.set(key, { url: a.url, until: Math.min(a.until, now + VUP.ASSET_MS) });
       return { id: u.id, kind: u.kind, url: a.url, seconds: Number(u.seconds) || null };
     }));
     return { ok: true, refs };
@@ -320,3 +326,22 @@ export async function refLinks(cfg, rows, { now = Date.now() } = {}) {
   }
 }
 export const _resetLinks = () => links.clear();
+
+// (2026-12-01) A picture made exactly a video's frame (w × h): a first frame filled and cropped to it ('cover', around what
+// matters in it), a reference fitted whole into it over a blurred copy of itself ('contain'). The video service's cheapest
+// Seedance 2.5 route turned shots down with "size 不符合已配置分辨率及画幅；不自动更改尺寸" (the picture's size isn't the
+// frame's, and it won't change it): a picture of another shape than the video's. → JPEG bytes
+export async function fitFrame(bytes, { w, h, mode = 'contain' }, { sharp = null } = {}) {
+  const s = sharp || await loadSharp();
+  const img = s(bytes, { limitInputPixels: MAX_PIXELS }).rotate();
+  const meta = await img.metadata();
+  const ow = meta.autoOrient?.width || meta.width, oh = meta.autoOrient?.height || meta.height;
+  const close = ow && oh ? Math.abs((ow / oh) / (w / h) - 1) < 0.02 : false;
+  if (mode === 'cover' || close) {
+    return s(bytes, { limitInputPixels: MAX_PIXELS }).rotate().resize(w, h, { fit: 'cover', position: s.strategy?.attention ?? 'centre' }).jpeg({ quality: 90 }).toBuffer();
+  }
+  const back = await s(bytes, { limitInputPixels: MAX_PIXELS }).rotate().resize(Math.max(8, Math.round(w / 16)), Math.max(8, Math.round(h / 16)), { fit: 'cover' })
+    .blur(2.5).modulate({ brightness: 0.62 }).resize(w, h, { kernel: 'cubic' }).toBuffer();
+  const front = await s(bytes, { limitInputPixels: MAX_PIXELS }).rotate().resize(w, h, { fit: 'inside' }).toBuffer();
+  return s(back).composite([{ input: front, gravity: 'centre' }]).jpeg({ quality: 90 }).toBuffer();
+}

@@ -1,49 +1,87 @@
 // AGI Studio's Canvas (2026-12-01): "Plan it". Describe a short film; AGI-1 (our server's AI: vid-plan) writes its shots, and
-// they're laid out on the board in a frame: its character (pictures to add: every shot is wired to them), one shot each, in
-// order on the timeline. Nothing is made until Generate (or Generate all) is pressed, and every shot can be changed first.
-import { h, add, btn, dialog, busy, toast } from '../ui.js';
-import { errorText, num } from '../words.js';
-import { RATIOS, MODELS } from '../catalog.js';
+// they're laid out on the board in a frame: its character (its pictures, videos and voice: every shot is wired to them), one
+// shot each, in order on the timeline. Nothing is made until Generate (or Generate all) is pressed, and every shot can be
+// changed first. (The owner, the same day: presets "they can roll the dice" on, "as many shots as they want … and on the seconds
+// as well … the limit only", every resolution, "name it Resolution why shape", how long each shot's words are, "seamless".)
+// Simple mode (simple.js) plans with the same pieces: its options, its price and lay().
+import { h, add, put, icon, btn, dialog, busy, toast } from '../ui.js';
+import { errorText, num, creditsText, usd, resLabel } from '../words.js';
+import { RATIOS, MODELS, MODEL_GROUPS, modelsIn, RES, modelSpan, secondsAt, snapSeconds, pickRoute, fromRate, usdText } from '../catalog.js';
 import { BOARD, newNodeId } from './doc.js';
 import { fitNode } from './shot.js';
+import { KINDS, kindOf, rollIdea, DETAIL, DETAIL_ORDER, FLOW } from './ideas.js';
 
-const IDEA = { MIN: 12, MAX: 1200 };
+export const IDEA = { MIN: 12, MAX: 1200 };
 
+// ---------- the options, kept within what the model can make ----------
+export const planDefaults = () => ({ idea: '', kind: null, shots: 4, seconds: 5, res: '1080p', ratio: '16:9', model: 'seedance', detail: 'normal', flow: 'cuts', character: true, name: '' });
+// The most shots: 20, fewer for very detailed words, and 3 minutes in all
+export const mostShots = (S) => Math.max(1, Math.min(BOARD.PLAN_SHOTS, DETAIL[S.detail].shots, Math.floor(BOARD.JOIN_SECONDS / Math.max(1, S.seconds))));
+export function fitPlan(S, { down = new Set() } = {}) {
+  const span = modelSpan(S.model, { down });
+  if (!span.res.includes(S.res)) S.res = span.res.includes('1080p') ? '1080p' : span.res.at(-1);
+  if (!span.ratios.includes(S.ratio)) S.ratio = span.ratios.includes('16:9') ? '16:9' : span.ratios[0];
+  S.seconds = snapSeconds(S.model, S.res, S.seconds, { down });
+  S.shots = Math.max(1, Math.min(mostShots(S), Math.round(S.shots) || 1));
+  return S;
+}
+// What making every shot costs (each shot's own price, as the board will show it). imgs: the main character's pictures
+export function planPrice(S, { imgs = 0, vids = 0, vidSeconds = 0, auds = 0, down = new Set() } = {}) {
+  const q = (extra) => ({ res: S.res, seconds: S.seconds, ratio: S.ratio, img: imgs + extra, vid: vids, aud: auds, vidSeconds, promptLength: Math.min(1200, DETAIL[S.detail].most), draft: false });
+  const first = pickRoute(S.model, q(0), { down });
+  const next = S.flow === 'one' ? pickRoute(S.model, q(1), { down }) : first;
+  if (!first.route || !next.route) return null;
+  const credits = first.credits + next.credits * (S.shots - 1);
+  return { credits, each: first.credits };
+}
+
+// ---------- the dialog (Pro) ----------
 export function openPlan(api) {
   const { ctx } = api;
-  const d = dialog({ title: 'Plan a short film', sub: 'Describe it, and AGI-1 lays out its shots on this board. Nothing is made, or charged, until you press Generate.', size: 'md' });
-  const idea = h('textarea', { class: 'vs-input cv-plan-idea', attrs: { rows: '4', maxlength: String(IDEA.MAX), placeholder: 'A delivery robot in a rainy neon city finds a lost kitten and takes it home.', 'aria-label': 'Your film' } });
+  const down = ctx.down();
+  const S = fitPlan(planDefaults(), { down });
+  const d = dialog({ title: 'Plan a short film', sub: 'Describe it, and AGI-1 lays out its shots on this board. Nothing is made, or charged, until you press Generate.', size: 'lg', cls: 'cv-plan-dlg' });
+  const idea = h('textarea', { class: 'vs-input cv-plan-idea', attrs: { rows: '3', maxlength: String(IDEA.MAX), placeholder: 'A delivery robot in a rainy neon city finds a lost kitten and takes it home.', 'aria-label': 'Your film' } });
   const count = h('span', { class: 'vs-hint vs-num', text: `0 / ${num(IDEA.MAX)}` });
-  idea.addEventListener('input', () => { count.textContent = `${num([...idea.value].length)} / ${num(IDEA.MAX)}`; });
-  const S = { shots: 4, seconds: 5, ratio: '16:9', character: true, model: 'seedance' };
-  const chips = (label, values, key, text = (v) => String(v)) => {
-    const row = h('div', { class: 'vs-filters', attrs: { role: 'radiogroup', 'aria-label': label } });
-    const draw = () => {
-      row.replaceChildren(...values.map((v) => {
-        const b = h('button', { type: 'button', class: 'vs-chip', text: text(v), attrs: { role: 'radio', 'aria-checked': String(S[key] === v) } });
-        b.addEventListener('click', () => { S[key] = v; draw(); });
-        return b;
-      }));
-    };
-    draw();
-    return h('div', { class: 'vs-field' }, h('span', { class: 'vs-label', text: label }), row);
-  };
-  const character = h('input', { type: 'checkbox', checked: true });
-  character.addEventListener('change', () => { S.character = character.checked; });
-  const model = h('select', { class: 'vs-input', attrs: { 'aria-label': 'Model' } }, Object.keys(MODELS).map((id) => h('option', { value: id, text: MODELS[id].name })));
-  model.value = S.model;
-  model.addEventListener('change', () => { S.model = model.value; });
+  const counted = () => { count.textContent = `${num([...idea.value].length)} / ${num(IDEA.MAX)}`; };
+  idea.addEventListener('input', () => { S.idea = idea.value; counted(); });
+  const kinds = kindPicker(S, (text) => { idea.value = text; S.idea = text; counted(); idea.focus(); });
+
+  const opts = h('div', { class: 'cv-plan-opts' });
+  const price = h('p', { class: 'cv-plan-price', attrs: { role: 'status' } });
   const msg = h('p', { class: 'vs-note', attrs: { role: 'status' }, hidden: true });
+  const draw = () => {
+    fitPlan(S, { down });
+    const span = modelSpan(S.model, { down });
+    const sec = secondsAt(S.model, S.res, { down }) || { min: 1, max: 15, steps: null };
+    const model = h('select', { class: 'vs-input', attrs: { 'aria-label': 'Model' } }, MODEL_GROUPS.map((g) => {
+      const ids = modelsIn(g.id);
+      return ids.length ? h('optgroup', { attrs: { label: g.name } }, ids.map((id) => h('option', { value: id, text: MODELS[id].name }))) : null;
+    }));
+    model.value = S.model;
+    model.addEventListener('change', () => { S.model = model.value; draw(); });
+    put(opts,
+      h('div', { class: 'cv-plan-nums' },
+        stepper('Shots', S.shots, 1, mostShots(S), (v) => { S.shots = v; draw(); }, { hint: `up to ${mostShots(S)}` }),
+        sec.steps
+          ? chipRow('Seconds each', sec.steps.map((v) => ({ v, label: `${v} s` })), S.seconds, (v) => { S.seconds = v; draw(); })
+          : stepper('Seconds each', S.seconds, sec.min, sec.max, (v) => { S.seconds = v; draw(); }, { hint: `${sec.min} to ${sec.max} s` }),
+        h('div', { class: 'cv-plan-total' }, h('span', { class: 'vs-label', text: 'Film' }), h('strong', { class: 'vs-num', text: total(S) }))),
+      h('label', { class: 'vs-field cv-plan-model' }, h('span', { class: 'vs-label', text: 'Model' }), model),
+      chipRow('Resolution', span.res.map((r) => ({ v: r, label: RES[r].label, note: `${usdText(fromRate(S.model, r, S.seconds))}/s` })), S.res, (v) => { S.res = v; draw(); }),
+      chipRow('Aspect ratio', span.ratios.map((r) => ({ v: r, label: r, note: RATIOS[r].label, glyph: r })), S.ratio, (v) => { S.ratio = v; draw(); }),
+      chipRow('Words for each shot', DETAIL_ORDER.map((k) => ({ v: k, label: DETAIL[k].name, note: DETAIL[k].hint })), S.detail, (v) => { S.detail = v; draw(); }),
+      chipRow('Flow', Object.entries(FLOW).map(([k, f]) => ({ v: k, label: f.name, note: f.hint })), S.flow, (v) => { S.flow = v; draw(); }),
+      characterRow(S));
+    const p = planPrice(S, { imgs: S.character ? 2 : 0, down });
+    put(price, p
+      ? h('span', {}, h('strong', { class: 'vs-num', text: `About ${creditsText(p.credits)}` }), ` (${usd(p.credits)}) to make all ${S.shots} shot${S.shots === 1 ? '' : 's'}, ${creditsText(p.each)} each. Charged only when you press Generate.`)
+      : h('span', { text: `${MODELS[S.model].name} can't make ${S.seconds} s at ${resLabel(S.res)}. Change the length or the resolution.` }));
+  };
+  draw();
   add(d.body,
-    h('div', { class: 'vs-field' }, h('div', { class: 'vs-field-head' }, h('label', { class: 'vs-label', text: 'Your film' }), count), idea),
-    h('div', { class: 'cv-plan-row' },
-      chips('Shots', [3, 4, 5, 6, 8], 'shots'),
-      chips('Each', [5, 8, 10], 'seconds', (v) => `${v} s`),
-      chips('Shape', ['16:9', '9:16', '1:1'], 'ratio', (v) => `${v} ${RATIOS[v].label}`)),
-    h('div', { class: 'cv-plan-row' },
-      h('label', { class: 'vs-field' }, h('span', { class: 'vs-label', text: 'Model' }), model),
-      h('label', { class: 'vs-toggle cv-plan-char' }, character, h('span', {}, 'One main character', h('small', { text: 'Add their pictures after: every shot uses them, so they look the same.' })))),
-    msg);
+    h('div', { class: 'vs-field' }, h('div', { class: 'vs-field-head' }, h('label', { class: 'vs-label', text: 'Your film' }), count), idea, kinds),
+    opts, price, msg);
   const go = btn('Plan it', { kind: 'primary', icon: 'sparkle' });
   d.setFoot(btn('Cancel', { kind: 'quiet', on: { click: () => d.close() } }), go);
   setTimeout(() => idea.focus(), 30);
@@ -52,48 +90,141 @@ export function openPlan(api) {
     const text = idea.value.trim();
     if ([...text].length < IDEA.MIN) { msg.hidden = false; msg.dataset.kind = 'bad'; msg.textContent = errorText({ error: 'plan_short' }); idea.focus(); return; }
     if (!(await ctx.requireAdult()) || !(await ctx.requireWallet())) return;
-    const r = await ctx.act('vid-plan', { idea: text, shots: S.shots, seconds: S.seconds, ratio: S.ratio, character: S.character });
+    const r = await askPlan(ctx, { ...S, idea: text });
     if (!r.ok) { msg.hidden = false; msg.dataset.kind = 'bad'; msg.textContent = errorText(r.data); return; }
-    lay(api, r.data.plan, S);
+    const laid = lay(api, r.data.plan, S);
+    if (!laid) return;
     d.close();
     toast(`${r.data.plan.shots.length} shots laid out${r.data.plan.character ? `: add pictures of ${r.data.plan.character.name}` : ''}`, 'good', { ms: 7000 });
   }));
 }
+// AGI-1 asked for the plan
+// (pics: up to 3 pictures of the main character for AGI-1 to see; refs: they have pictures or videos, so their look isn't
+// written; inline: they have none and no card, so each shot's words say how they look)
+export const askPlan = (ctx, S, { pics = [], refs = false, inline = false } = {}) => ctx.act('vid-plan', {
+  idea: S.idea, shots: S.shots, seconds: S.seconds, ratio: S.ratio, character: S.character, kind: S.kind, detail: S.detail, flow: S.flow,
+  name: S.name, refs: refs || pics.length > 0, pics, inline,
+});
 
-// The plan, on the board: right of what's there, in a frame, its character on the left, its shots in a row, on the timeline
-function lay(api, plan, S) {
+// ---------- the parts of the form ----------
+const total = (S) => { const t = S.shots * S.seconds; return t >= 60 ? `${Math.floor(t / 60)} min${t % 60 ? ` ${t % 60} s` : ''}` : `${t} s`; };
+// a number typed or stepped, kept within lo..hi
+export function stepper(label, value, lo, hi, onChange, { hint = '' } = {}) {
+  const input = h('input', { class: 'vs-input cv-step-in vs-num', attrs: { type: 'number', inputmode: 'numeric', min: String(lo), max: String(hi), step: '1', 'aria-label': label } });
+  input.value = String(value);
+  const set = (v) => { const n = Math.max(lo, Math.min(hi, Math.round(Number(v)) || lo)); input.value = String(n); if (n !== value) onChange(n); };
+  const minus = h('button', { type: 'button', class: 'cv-step-btn', attrs: { 'aria-label': `Fewer: ${label}`, disabled: value <= lo ? true : null } }, icon('minus', { size: 16 }));
+  const plus = h('button', { type: 'button', class: 'cv-step-btn', attrs: { 'aria-label': `More: ${label}`, disabled: value >= hi ? true : null } }, icon('plus', { size: 16 }));
+  minus.addEventListener('click', () => set(value - 1));
+  plus.addEventListener('click', () => set(value + 1));
+  input.addEventListener('change', () => set(input.value));
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); set(input.value); } });
+  return h('div', { class: 'vs-field cv-step' }, h('span', { class: 'vs-label', text: label }),
+    h('div', { class: 'cv-step-box' }, minus, input, plus),
+    hint ? h('span', { class: 'vs-hint', text: hint }) : null);
+}
+// one of a few, as chips: items [{ v, label, note?, glyph? }]
+export function chipRow(label, items, value, onChange) {
+  const row = h('div', { class: 'cv-chips', attrs: { role: 'radiogroup', 'aria-label': label } }, items.map((it) => {
+    const b = h('button', { type: 'button', class: 'cv-chip', attrs: { role: 'radio', 'aria-checked': String(value === it.v), title: it.note || '' } },
+      it.glyph ? ratioGlyph(it.glyph) : null, h('span', { text: it.label }), it.note ? h('small', { text: it.note }) : null);
+    b.addEventListener('click', () => { if (value !== it.v) onChange(it.v); });
+    return b;
+  }));
+  return h('div', { class: 'vs-field cv-chip-field' }, h('span', { class: 'vs-label', text: label }), row);
+}
+const ratioGlyph = (r) => {
+  const { w, h: hh } = RATIOS[r];
+  const g = h('span', { class: 'cv-ratio', attrs: { 'aria-hidden': 'true' } });
+  const big = Math.max(w, hh);
+  g.style.width = `${Math.round((w / big) * 16)}px`;
+  g.style.height = `${Math.round((hh / big) * 16)}px`;
+  return g;
+};
+// the kinds of film, and the dice: onIdea(text) puts an idea in
+export function kindPicker(S, onIdea, { label = 'Ideas' } = {}) {
+  const row = h('div', { class: 'cv-kinds', attrs: { role: 'radiogroup', 'aria-label': 'Kind of film' } });
+  const dice = h('button', { type: 'button', class: 'cv-dice', attrs: { 'aria-label': 'Roll an idea', title: 'Roll an idea' } }, icon('dice', { size: 18 }), h('span', { text: 'Roll an idea' }));
+  const draw = () => {
+    row.replaceChildren(...KINDS.map((k) => {
+      const b = h('button', { type: 'button', class: 'cv-kind', text: k.name, attrs: { role: 'radio', 'aria-checked': String(S.kind === k.id) } });
+      b.addEventListener('click', () => {
+        const picked = S.kind !== k.id;
+        S.kind = picked ? k.id : null;
+        draw();
+        // a kind picked with nothing written yet (or a rolled idea there): one of its ideas
+        if (picked && (!S.idea.trim() || S.rolled === S.idea)) roll();
+      });
+      return b;
+    }));
+  };
+  const roll = () => {
+    const r = rollIdea(S.kind, S.idea);
+    if (!S.kind) { S.kind = r.kind; draw(); }
+    S.rolled = r.idea;
+    onIdea(r.idea);
+    dice.classList.remove('is-rolling');
+    void dice.offsetWidth;
+    dice.classList.add('is-rolling');
+  };
+  dice.addEventListener('click', roll);
+  draw();
+  return h('div', { class: 'cv-kind-field' }, h('div', { class: 'cv-kind-head' }, h('span', { class: 'vs-label', text: label }), dice), row);
+}
+function characterRow(S) {
+  const box = h('input', { type: 'checkbox', checked: S.character });
+  const name = h('input', { class: 'vs-input cv-plan-name', attrs: { type: 'text', maxlength: String(BOARD.NAME), placeholder: 'Their name (optional)', 'aria-label': 'The main character’s name' } });
+  name.value = S.name;
+  name.disabled = !S.character;
+  name.addEventListener('input', () => { S.name = name.value.replace(/[^\p{L}\p{N} '-]/gu, '').slice(0, BOARD.NAME); });
+  box.addEventListener('change', () => { S.character = box.checked; name.disabled = !box.checked; });
+  return h('div', { class: 'cv-plan-char' },
+    h('label', { class: 'vs-toggle' }, box, h('span', {}, 'One main character', h('small', { text: 'Add their pictures, videos or voice after: every shot uses them, so they look the same.' }))),
+    name);
+}
+
+// ---------- the plan, on the board ----------
+// Right of what's there, in a frame: its character on the left (with files: ups), its shots in a row (one take: each continues
+// the one before), on the timeline. → { group, character, shots: [ids] } or null (no room)
+export function lay(api, plan, S, { ups = [] } = {}) {
   const before = api.snapshot();
   const doc = api.doc();
   const room = BOARD.NODES - doc.nodes.length;
-  if (room < plan.shots.length + 3) { api.say(`This board has room for ${room} more cards: start a new board for this film.`, 'bad'); return; }
+  if (room < plan.shots.length + 3) { api.say(`This board has room for ${room} more cards: start a new board for this film.`, 'bad'); return null; }
   const right = doc.nodes.length ? Math.max(...doc.nodes.map((n) => n.x + (n.type === 'group' ? n.w : 340))) + 160 : 0;
   const top = doc.nodes.length ? Math.min(...doc.nodes.map((n) => n.y)) : 0;
   const x0 = right, y0 = top;
   const step = 380;
   const made = [];
-  const char = plan.character ? { id: newNodeId('n'), type: 'character', x: x0 + 40, y: y0 + 90, name: plan.character.name, ups: [], title: plan.character.name } : null;
-  const note = { id: newNodeId('n'), type: 'note', x: x0 + 40, y: y0 + (char ? 380 : 90), w: 280, title: 'The film', text: [plan.logline, char && plan.character.look ? `${plan.character.name}: ${plan.character.look}` : ''].filter(Boolean).join('\n\n') };
+  const char = plan.character ? { id: newNodeId('n'), type: 'character', x: x0 + 40, y: y0 + 90, name: plan.character.name, ups: ups.slice(0, BOARD.CHAR_FILES), title: plan.character.name } : null;
+  const note = { id: newNodeId('n'), type: 'note', x: x0 + 40, y: y0 + (char ? 420 : 90), w: 280, title: 'The film', text: [plan.logline, char && plan.character.look ? `${plan.character.name}: ${plan.character.look}` : ''].filter(Boolean).join('\n\n') };
   if (char) made.push(char);
   made.push(note);
   const sx = x0 + 400;
+  const one = S.flow === 'one';
   const shots = plan.shots.map((s, i) => {
     const n = {
-      id: newNodeId('n'), type: 'video', x: sx + i * step, y: y0 + 90, title: s.title.slice(0, BOARD.LABEL), tool: char ? 'refs' : 'text',
-      model: S.model, res: '1080p', seconds: s.seconds, ratio: S.ratio, draft: false, upRes: '4k', prompt: s.prompt, takes: [], take: 0,
+      id: newNodeId('n'), type: 'video', x: sx + i * step, y: y0 + 90, title: s.title.slice(0, BOARD.LABEL), tool: one && i > 0 ? 'extend' : char ? 'refs' : 'text',
+      model: S.model, res: S.res, seconds: s.seconds || S.seconds, ratio: S.ratio, draft: false, upRes: '4k', prompt: s.prompt, takes: [], take: 0,
     };
     fitNode(n, { down: api.ctx.down(), hevc: api.ctx.hevc });
     return n;
   });
   made.push(...shots);
   const width = sx + shots.length * step - x0 + 20;
-  const group = { id: newNodeId('g'), type: 'group', x: x0, y: y0, w: width, h: 760, title: plan.title.slice(0, BOARD.LABEL), tone: 'tungsten' };
+  const group = { id: newNodeId('g'), type: 'group', x: x0, y: y0, w: width, h: 800, title: plan.title.slice(0, BOARD.LABEL), tone: 'tungsten' };
   doc.nodes.unshift(group);
   doc.nodes.push(...made);
-  if (char) for (const s of shots) doc.edges.push({ id: newNodeId('e'), from: char.id, to: s.id, port: 'refs' });
+  shots.forEach((s, i) => {
+    if (one && i > 0) doc.edges.push({ id: newNodeId('e'), from: shots[i - 1].id, to: s.id, port: 'source' });
+    if (char) doc.edges.push({ id: newNodeId('e'), from: char.id, to: s.id, port: 'refs' });
+  });
   for (const s of shots) if (doc.timeline.length < BOARD.TIMELINE) doc.timeline.push({ id: newNodeId('t'), node: s.id });
   if (/^Untitled board$/.test(api.title())) api.setTitle(plan.title);
   api.pushUndo(before);
   api.render();
   api.dirty();
   requestAnimationFrame(() => api.fit());
+  return { group: group.id, character: char?.id || null, shots: shots.map((s) => s.id) };
 }
+export { kindOf };

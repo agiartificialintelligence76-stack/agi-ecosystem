@@ -202,6 +202,75 @@ their choices: uploads only (no AI pictures: no fal.ai here), boards saved to th
 **Published as `816eb6f` to `main` on 2026-12-01** (Vercel production `DYiuFi5BWqkZwm2YVfs1mrZjwFUD`, Ready); live in Chrome
 signed out. Not checked: a real render, a real Plan it, a real 4K join on Vercel, real phones.
 
+**Canvas, round 2 (2026-12-01, night): Simple and Pro, Plan it's options, characters' videos, a refused size fixed.** The
+owner's five screenshots and asks (CLAUDE.md has them word for word). What changed, by file:
+- **The refusal** (`server/vid-jobs.js`, `server/vid-uploads.js`). Vercel's log and the video service's task log: route #39
+  (`seedance-2-5`, the cheapest Seedance 2.5) answered HTTP 400 `task_failed` "size 不符合已配置分辨率及画幅；不自动更改尺寸" at once
+  (nothing made, the credits given back by `fail`), on a 21:9 board whose character's pictures were tall; #39's success rate
+  that day was 43%. Two fixes. (1) `picturesFit(shot)` gives each of a shot's pictures the frame's exact size
+  (`frameSize(res, ratio)`: the short side is the resolution's, even numbers: 480p 16:9 is 854 × 480, 1080p 21:9 2520 ×
+  1080) and how to fit it: a first or last frame (Image, Frames; Extend's own last frame) `cover`, a reference `contain` over
+  a blurred, darker copy of itself; `refLinks(cfg, rows, { fit })` sends it so (`fitFrame`, sharp, JPEG 90; its asset link
+  cached under the id and the size). Only for routes in `FITS_PICTURES` (all but `sd25-pro`, `sd25-flash`, `upscale`).
+  (2) In `makeShot`, a create that fails with `why` bad, access or gone, and isn't a safety refusal (`REFUSED`), is sent to
+  the next route `pickRoute` gives with the routes tried marked down, at most `REROUTE.TRIES` (2) more, only while its price
+  is at most `REROUTE.MORE` (1.25) times the credits charged; the person is charged what the page showed (the difference is
+  the owner's), the log says `[videos] <id>: sd25 turned it down (…); made on sd25-b instead ($0.45 for the $0.4 asked)`,
+  and `vid_reroute(p_id, p_route, p_usd, p_request)` records the route (an older videos.sql: the call fails quietly and the
+  row keeps the first route). A draft's HD (`s.final`) and Upscale never reroute. `failText('settings')` now says to try
+  another resolution, aspect ratio or model. The harness's fake service turns down #39 shots whose pictures aren't the
+  frame's size, or whose prompt says `[size-no]`.
+- **Simple mode** (`canvas/simple.js`, new; `board.js` `setMode`): the top bar's `.cv-mode` (Simple | Pro, `?mode=` in the
+  address; a new board's mode: the address's, else Simple for a board with a `film`, Pro for one with cards, else the last
+  used, `localStorage cv_mode`, Simple at first). In Simple the stage, the timeline and Pro's buttons are hidden, keys don't
+  act on the board, a pasted picture goes to the form. The form: files (`api.uploadOne`, through the board's upload queue;
+  8 pictures, 3 videos, 3 sounds), an optional name, the idea with `kindPicker`, Length (`LENGTHS` in `ideas.js`: 10 s = 2 ×
+  5, 20 s = 4 × 5, 30 s = 5 × 6, 1 min = 6 × 10), aspect ratio, quality (720p, 1080p, 4K), flow; the price from `planPrice`.
+  "Make my film": 18+, the wallet, enough credits (else Add credits), `vid-plan` (with up to 3 pictures as `pics`, `refs` when
+  there are files, else `inline`: the character described in each shot's words and no card), `lay()`, `film = { at, auto:
+  true }`, `queueShots(…, { quiet })`. The film view reads the timeline: each shot's state, a bar (90% shots, 10% the join),
+  Try again on a failed one, "Make the rest" for shots never sent; every shot made and `film.auto`: `joinShots` (now in
+  `timeline.js`, the timeline's Export uses it too), then the player (`?vid-join-file`, ranges), Download (`saveJoin`), Make
+  another film (`newFilm`), Change it in Pro. `film.join` and `film.key` (`filmKey` of the takes in order) keep the film: a
+  take made again makes it out of date ("Make the film from these shots"); a join gone (2 days) the same. Left being made
+  and opened again within a day (`RESUME_MS`), the shots never sent are sent. While shots are waiting or rendering,
+  `ctx.keepAwake()` (`main.js`) keeps asking how videos are going with the page in the background too.
+- **Plan it** (`canvas/plan.js` rebuilt; `canvas/ideas.js` new; `server/vid-boards.js`): `readPlan` takes 1–20 shots of 1–30
+  s (the page keeps them in the model's own lengths), at most `BOARD.JOIN_SECONDS` (180) in all (`plan_film_long`), `detail`
+  (`DETAIL`: short, normal, detailed, very; its words' length and the most shots, 12 for very: `plan_shots`), `kind` (one
+  of `KINDS`' ids: its `look` goes into the brief from our file, never words from the page), `flow` (cuts or one), `name`,
+  `refs`, `pics` (3 upload ids: our server reads the wallet's own passed pictures, 384 px, into Gemini's request:
+  `picsFor`), `inline`. `planBrief(ask)` is the system prompt; `cleanPlan` cuts each prompt to the detail's length, keeps a
+  given name, puts @Name in unless inline. Gemini's tokens: 600 + shots × the detail's × 2, at most 8,000, 20 s. `lay()`
+  for One take: shot 1 References (or Text), the rest Extend, each wired from the one before and to the character.
+- **Characters** (`doc.js`, `shot.js`, `nodes.js`, `board.js`): `ups` holds any kind (`BOARD.CHAR_FILES` 14; the page keeps 8
+  pictures, 3 videos, 3 sounds: `addCharacterFiles`); `shotFor`'s `addChar` sorts them by kind (Edit's references: pictures
+  and sounds; Motion copy's and Sound sync's "who": the first picture), the lead sentence names them all; the tag chips show
+  @Name for a character's files and places only for the rest. `renameCharacter` (the card's field and Rename, with "Also
+  change @Old …" ticked) uses `renameMentions` and says how many with Undo; an empty name or another character's is refused.
+  `PORTS.extend` has a `refs` input.
+- **Generate all** (`board.js` `shotRows`, `generateAll`, `queueShots`): every shot, by the smallest frame it's inside, in the
+  timeline's order then the board's; each row's box, thumbnail, tool, model, length, note, price; `blockedBy` follows waits
+  all the way back; "All shots"; the total and the button; Add credits when short. Sends are quiet (`send(…, { quiet })`),
+  one toast for all.
+- **Words**: "Video" for an uploaded clip, "Aspect ratio" and "Resolution" (Canvas and Create), errors `plan_shots` and
+  `plan_film_long`, Help's Canvas answers (two modes, Plan it's options, Generate all), Home's Canvas tile.
+- **SQL**: `vid_reroute` (in the locked list, `limits.js`'s missing list and `videos_ready`, now 29). Run on the harness's
+  database: `videos_ready = 1`.
+- **Tests**: `tests/canvas.test.js` (23: characters' videos and voice, Extend's references, renaming, Plan it's limits, brief
+  and cleaning, the kinds and the dice, the film's record and key, Simple and Pro on the page);
+  `tests/video-studio.test.js` (36: the frame sizes, what's fitted how, the fitted pictures' sizes, the reroute's rules).
+- **Checked** in the built pages under the real CSP against the harness: Simple at 1440, 390 and 360 px (two pictures and a
+  video, the dice, 21:9 720p: the four shots sent with "@image1 and @image2 show Mia. @video1 shows Mia moving.", #39 taking
+  the fitted pictures, the film joined by itself and playing, Pro showing the same board, a reload keeping it; no files and
+  One take at 9:16; a failed shot with Try again); Pro (Plan it with Anime fight, 7 then 4 shots of 4 s, 480p, 4:3, Very
+  detailed capping at 12, One take, a name; the chain laid out; a rename to AGI-1 and its Undo; Generate all before and after
+  the character's picture; a tool change taking two wires off); the top bar at 390, 360 and 820 px; the timeline's Export;
+  a `[size-no]` shot rerouted to `sd25-b` at the price shown. No console errors or CSP reports (the harness has no
+  `?site-content`: its 404s aside).
+- **Not checked**: a real render or a real Plan it with Gemini seeing pictures; whether route #39 also refuses some sizes
+  with no pictures at all (the reroute covers that); real phones.
+
 **Round 2, the afternoon of 2026-11-30: References, Edit, links, Seedance official apart, Content Credentials.** The owner
 showed the video service's own Video Studio (reference images 30, audio 10, video 10, each also by link) and asked for what
 was missing, then to tell the cheap Seedance 2.5 apart from Seedance official, to say "pay-as-you-go rate for everyone", "No

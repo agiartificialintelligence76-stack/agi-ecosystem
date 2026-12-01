@@ -204,7 +204,7 @@ const WHY_STATUS = {
   ticket_topic: 400, ticket_empty: 400, ticket_long: 400, ticket_too_many: 429, ticket_busy_day: 429, ticket_closed: 409,
   too_many_open: 429, secret: 422, not_yours: 404,
   gifts_off: 403, gift_gone: 404, gift_claimed: 409, gift_canceled: 409, gift_expired: 409, gift_own: 409, gift_held: 409, gift_state: 409,
-  big: 413, version: 409, boards_many: 429, plan_short: 400, plan_long: 400, plan_many: 429,
+  big: 413, version: 409, boards_many: 429, plan_short: 400, plan_long: 400, plan_many: 429, plan_shots: 400, plan_film_long: 400,
   join_empty: 400, join_many: 400, join_long: 422, join_big: 422, join_not_made: 409, join_making: 409,
 };
 const TICKET_WHY = { topic: 'ticket_topic', empty: 'ticket_empty', long: 'ticket_long', too_many: 'ticket_too_many', busy_day: 'ticket_busy_day', closed: 'ticket_closed', bad: 'bad_request' };

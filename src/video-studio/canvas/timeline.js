@@ -164,35 +164,10 @@ export function mountTimeline(api, box) {
       update();
       const show = (p, words) => { bar.style.width = `${Math.max(3, Math.min(100, p))}%`; state.querySelector('.cv-join-what').textContent = words; };
       try {
-        const r = await ctx.act('vid-join-open', { clips: list.map((x) => x.j.id) });
-        if (!r.ok) { show(0, errorText(r.data)); toast(errorText(r.data), 'bad'); return; }
-        const { id, ticket } = r.data;
-        show(4, 'Reading your shots…');
-        let finished = null;
-        // how it's going, every 2.5 s, while our server works
-        const look = setInterval(async () => {
-          const l = await ctx.act('vid-join-look', { join: id });
-          const jn = l.ok ? l.data.join : null;
-          if (!jn || finished) return;
-          if (jn.status === 'making') show(jn.progress || 5, jn.progress > 20 ? `Joining… ${jn.progress}%` : 'Reading your shots…');
-          if (jn.status === 'done' || jn.status === 'failed') finished = jn;
-        }, 2500);
-        let res = null;
-        try {
-          const resp = await fetch('/api/feed?vid-join', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ticket }) });
-          res = await resp.json().catch(() => null);
-          if (!resp.ok) res = { error: res?.error || 'busy' };
-        } catch { res = null; }
-        // the request may be cut before the work is done (a connection dropped): its state says
-        for (let k = 0; res === null && !finished && k < 120; k++) {
-          await new Promise((rr) => setTimeout(rr, 2500));
-          if (!ctx.alive()) break;
-        }
-        clearInterval(look);
-        const doneJoin = res?.ok ? { status: 'done', bytes: res.bytes, parts: res.parts } : finished;
-        if (doneJoin?.status !== 'done') { const why = res?.error || finished?.why || 'busy'; show(0, errorText({ error: why })); toast(errorText({ error: why }), 'bad', { ms: 9000 }); return; }
+        const r = await joinShots(ctx, list.map((x) => x.j.id), show);
+        if (!r.ok) { show(0, errorText(r.data)); toast(errorText(r.data), 'bad', { ms: 9000 }); return; }
         show(96, 'Saving your file…');
-        await saveJoin(id, doneJoin);
+        await saveJoin(r.id, r.join, api.title());
         show(100, 'Exported. It’s in your downloads.');
         toast('Your film is exported', 'good');
       } finally {
@@ -202,30 +177,6 @@ export function mountTimeline(api, box) {
       }
     });
   });
-  const saveJoin = async (id, j) => {
-    const name = `${api.title().replace(/[^\p{L}\p{N} _-]+/gu, '').trim().slice(0, 60) || 'AGI-Studio-film'}.mp4`;
-    if (Number(j.parts) === 1) {
-      // (saved from our storage under the board's name, in plain letters: the link's own name is ignored there)
-      const plain = api.title().normalize('NFKD').replace(/[^A-Za-z0-9 _-]+/g, '').replace(/\s+/g, ' ').replace(/^[^A-Za-z0-9]+/, '').trim().slice(0, 60);
-      const a = h('a', { href: `/api/launch?vid-join-dl=${id}${plain ? `~${encodeURIComponent(plain)}` : ''}.mp4`, download: name });
-      document.body.append(a);
-      a.click();
-      a.remove();
-      return;
-    }
-    const totalBytes = Number(j.bytes);
-    const chunks = [];
-    let at = 0;
-    while (at < totalBytes) {
-      const res = await fetch(`/api/launch?vid-join-file=${id}.mp4`, { headers: { Range: `bytes=${at}-` } });
-      if (res.status !== 206) throw new Error('download');
-      const b = new Uint8Array(await res.arrayBuffer());
-      if (!b.length) throw new Error('download');
-      chunks.push(b);
-      at += b.length;
-    }
-    saveBlob(new Blob(chunks, { type: 'video/mp4' }), name);
-  };
 
   // ---------- a shot dropped on it from the board ----------
   return {
@@ -238,4 +189,65 @@ export function mountTimeline(api, box) {
       if (now !== over) { over = now; el.dataset.drop = now ? '1' : '0'; }
     },
   };
+}
+
+// ---------- one MP4 of shots, made on our server (the timeline's Export, and Simple mode's film) ----------
+// ids: their videos, in order. show(percent, words): how it's going. → { ok: true, id, join: { status, bytes, parts } } or
+// { ok: false, data: { error } }
+export async function joinShots(ctx, ids, show = () => {}) {
+  const r = await ctx.act('vid-join-open', { clips: ids });
+  if (!r.ok) return { ok: false, data: r.data };
+  const { id, ticket } = r.data;
+  show(4, 'Reading your shots…');
+  let finished = null;
+  // how it's going, every 2.5 s, while our server works
+  const look = setInterval(async () => {
+    const l = await ctx.act('vid-join-look', { join: id });
+    const jn = l.ok ? l.data.join : null;
+    if (!jn || finished) return;
+    if (jn.status === 'making') show(jn.progress || 5, jn.progress > 20 ? `Joining… ${jn.progress}%` : 'Reading your shots…');
+    if (jn.status === 'done' || jn.status === 'failed') finished = jn;
+  }, 2500);
+  let res = null;
+  try {
+    const resp = await fetch('/api/feed?vid-join', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ticket }) });
+    res = await resp.json().catch(() => null);
+    if (!resp.ok) res = { error: res?.error || 'busy' };
+  } catch { res = null; }
+  // the request may be cut before the work is done (a connection dropped): its state says
+  for (let k = 0; res === null && !finished && k < 120; k++) {
+    await new Promise((rr) => setTimeout(rr, 2500));
+    if (!ctx.alive()) break;
+  }
+  clearInterval(look);
+  const done = res?.ok ? { status: 'done', bytes: res.bytes, parts: res.parts } : finished;
+  if (done?.status !== 'done') return { ok: false, data: { error: res?.error || finished?.why || 'busy' } };
+  return { ok: true, id, join: done };
+}
+// A joined film's address, to play it here (ranges, across its parts)
+export const joinUrl = (id) => `/api/launch?vid-join-file=${id}.mp4`;
+// A joined film saved to the device, under the board's title
+export async function saveJoin(id, j, title) {
+  const name = `${String(title || '').replace(/[^\p{L}\p{N} _-]+/gu, '').trim().slice(0, 60) || 'AGI-Studio-film'}.mp4`;
+  if (Number(j.parts) === 1) {
+    // (saved from our storage under the board's name, in plain letters: the link's own name is ignored there)
+    const plain = String(title || '').normalize('NFKD').replace(/[^A-Za-z0-9 _-]+/g, '').replace(/\s+/g, ' ').replace(/^[^A-Za-z0-9]+/, '').trim().slice(0, 60);
+    const a = h('a', { href: `/api/launch?vid-join-dl=${id}${plain ? `~${encodeURIComponent(plain)}` : ''}.mp4`, download: name });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    return;
+  }
+  const totalBytes = Number(j.bytes);
+  const chunks = [];
+  let at = 0;
+  while (at < totalBytes) {
+    const res = await fetch(joinUrl(id), { headers: { Range: `bytes=${at}-` } });
+    if (res.status !== 206) throw new Error('download');
+    const b = new Uint8Array(await res.arrayBuffer());
+    if (!b.length) throw new Error('download');
+    chunks.push(b);
+    at += b.length;
+  }
+  saveBlob(new Blob(chunks, { type: 'video/mp4' }), name);
 }

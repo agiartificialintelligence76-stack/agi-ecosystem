@@ -254,13 +254,21 @@ function finished(j) {
 addEventListener('visibilitychange', () => { if (!document.hidden && unseen) { unseen = 0; document.title = titleNow; } });
 let titleNow = document.title;
 let watching = null;
+// (2026-12-01) a film being made in Simple mode keeps asking with the page in the background, so its next shots start
+let awake = 0;
+function keepAwake() {
+  awake++;
+  watch();
+  let done = false;
+  return () => { if (!done) { done = true; awake = Math.max(0, awake - 1); } };
+}
 function watch() {
   if (watching) return;
   const tick = async () => {
     watching = null;
     const ids = jobList().filter((j) => MAKING.has(j.status)).map((j) => j.id).slice(0, 40);
     if (!ids.length || !state.session) return;
-    if (!document.hidden) {
+    if (!document.hidden || awake > 0) {
       const r = await act('vid-look', { ids });
       if (r.ok) for (const j of r.data.jobs || []) putJob(j);
     }
@@ -529,6 +537,7 @@ function makeCtx(route, stops, alive) {
     adult: isAdult,
     jobs,
     getJson, act, connect, requireWallet, requireAdult, refreshMe, setCredits, buyCredits, toast,
+    keepAwake() { const release = keepAwake(); stops.push(release); return release; },
     on(type, fn) { events.addEventListener(type, fn); stops.push(() => events.removeEventListener(type, fn)); },
     later(fn, ms) { const t = setTimeout(() => { if (alive()) fn(); }, ms); stops.push(() => clearTimeout(t)); return t; },
     every(fn, ms) { const t = setInterval(() => { if (alive()) fn(); }, ms); stops.push(() => clearInterval(t)); return t; },

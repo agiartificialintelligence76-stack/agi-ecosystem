@@ -569,7 +569,7 @@ export async function render(ctx, route, root) {
       const srcSeconds = j ? j.seconds : S.upload?.seconds || 10;
       const at = j ? UPSCALE.res.indexOf(j.res) : -1;
       if (UPSCALE.res.indexOf(S.upRes) <= at) S.upRes = '4k';
-      const seg = h('div', { class: 'vs-seg', attrs: { role: 'radiogroup', 'aria-label': 'Size' } }, UPSCALE.res.map((r) => {
+      const seg = h('div', { class: 'vs-seg', attrs: { role: 'radiogroup', 'aria-label': 'Resolution' } }, UPSCALE.res.map((r) => {
         const b = h('button', { type: 'button', attrs: { role: 'radio', 'aria-checked': String(S.upRes === r), disabled: UPSCALE.res.indexOf(r) <= at ? true : null } },
           h('span', { text: RES[r].label }), h('small', { text: `${usdText(UPSCALE.rate[r])}/s` }));
         b.addEventListener('click', () => { S.upRes = r; save(); drawSettings(); drawGo(); });
@@ -583,7 +583,7 @@ export async function render(ctx, route, root) {
     const span = modelSpan(S.model, { down });
     if (S.tool === 'edit') {
       const secs = editSeconds();
-      const seg = h('div', { class: 'vs-seg', attrs: { role: 'radiogroup', 'aria-label': 'Size' } }, span.res.map((r) => {
+      const seg = h('div', { class: 'vs-seg', attrs: { role: 'radiogroup', 'aria-label': 'Resolution' } }, span.res.map((r) => {
         // with its clip: what the whole edit costs at that size; before: about what a second of clip costs (in and out)
         const one = pickRoute(S.model, { ...shotQuery(), res: r, seconds: secs || 5, vidSeconds: secs || 5 }, { down });
         const b = h('button', { type: 'button', attrs: { role: 'radio', 'aria-checked': String(S.res === r) } },
@@ -591,13 +591,13 @@ export async function render(ctx, route, root) {
         b.addEventListener('click', () => { S.res = r; S.resTouched = true; save(); drawSettings(); drawGo(); });
         return b;
       }));
-      put(settingsBox, h('div', { class: 'vs-field' }, h('div', { class: 'vs-field-head' }, h('span', { class: 'vs-label', text: 'Size' }),
+      put(settingsBox, h('div', { class: 'vs-field' }, h('div', { class: 'vs-field-head' }, h('span', { class: 'vs-label', text: 'Resolution' }),
         S.res === '4k' ? h('span', { class: 'vs-hint', text: ctx.hevc === false ? 'H.265: plays after download here' : 'H.265 (HEVC)' }) : null), seg,
       h('p', { class: 'vs-hint', text: secs ? `${clock(secs)} long, in your clip's shape. You pay for ${secs} s going in and ${secs} s coming out.` : 'Its length and shape come from your clip.' })));
       return;
     }
     // its sizes, each with its price a second (or a flat price)
-    const seg = h('div', { class: 'vs-seg', attrs: { role: 'radiogroup', 'aria-label': 'Size' } }, span.res.map((r) => {
+    const seg = h('div', { class: 'vs-seg', attrs: { role: 'radiogroup', 'aria-label': 'Resolution' } }, span.res.map((r) => {
       const ids = MODELS[S.model].routes.filter((id) => ROUTES[id].res.includes(r));
       const flat = ids.every((id) => ROUTES[id].per === 'clip');
       const s = Math.min(Math.max(S.seconds, secondsAt(S.model, r, { down })?.min || 1), secondsAt(S.model, r, { down })?.max || 30);
@@ -617,7 +617,7 @@ export async function render(ctx, route, root) {
       out.textContent = `${S.seconds} s`;
       save(); drawGo();
     });
-    const shapes = h('div', { class: 'vs-shapes', attrs: { role: 'radiogroup', 'aria-label': 'Shape' } }, Object.entries(RATIOS).map(([k, r]) => {
+    const shapes = h('div', { class: 'vs-shapes', attrs: { role: 'radiogroup', 'aria-label': 'Aspect ratio' } }, Object.entries(RATIOS).map(([k, r]) => {
       const big = 30, w = r.w >= r.h ? big : Math.round((big * r.w) / r.h), hgt = r.h >= r.w ? big : Math.round((big * r.h) / r.w);
       const glyph = h('i');
       glyph.style.width = `${w}px`;
@@ -627,12 +627,12 @@ export async function render(ctx, route, root) {
       return b;
     }));
     const fields = [
-      h('div', { class: 'vs-field' }, h('div', { class: 'vs-field-head' }, h('span', { class: 'vs-label', text: 'Size' }),
+      h('div', { class: 'vs-field' }, h('div', { class: 'vs-field-head' }, h('span', { class: 'vs-label', text: 'Resolution' }),
         S.res === '4k' ? h('span', { class: 'vs-hint', text: ctx.hevc === false ? 'H.265: plays after download here' : 'H.265 (HEVC)' }) : null), seg),
       h('div', { class: 'vs-field' }, h('div', { class: 'vs-field-head' }, h('label', { class: 'vs-label', attrs: { for: 'vs-len' }, text: 'Length' }),
         h('span', { class: 'vs-hint vs-num', text: sec.steps ? sec.steps.map((x) => `${x}s`).join(', ') : `${sec.min} to ${sec.max} s` })),
       h('div', { class: 'vs-length' }, range, out)),
-      h('div', { class: 'vs-field' }, h('div', { class: 'vs-field-head' }, h('span', { class: 'vs-label', text: 'Shape' }), h('span', { class: 'vs-hint', text: RATIOS[S.ratio]?.label || '' })), shapes),
+      h('div', { class: 'vs-field' }, h('div', { class: 'vs-field-head' }, h('span', { class: 'vs-label', text: 'Aspect ratio' }), h('span', { class: 'vs-hint', text: RATIOS[S.ratio]?.label || '' })), shapes),
     ];
     if (span.draft) {
       const box = h('input', { type: 'checkbox', checked: S.draft });

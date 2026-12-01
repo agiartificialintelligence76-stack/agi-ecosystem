@@ -5,17 +5,19 @@
 import { h, add, put, icon, btn, dialog, toast } from '../ui.js';
 import { errorText, creditsText, usd, clock } from '../words.js';
 import { uploadFile, kindOf } from '../uploads.js';
-import { downloadUrl, downloadParts, fileName } from '../media.js';
+import { downloadUrl, downloadParts, fileName, posterUrl } from '../media.js';
 import { send } from '../views/takes.js';
 import { MODELS, ROUTES, TOOLS } from '../catalog.js';
 import { BOARD, OUT, KIND_NAME, makeNode, cleanDoc, cleanTitle, portsOf, portOf, wireNo, pickPort, takeOf, inOrder, newNodeId, uploadsIn } from './doc.js';
-import { shotFor, fitNode, inputsOf } from './shot.js';
+import { shotFor, fitNode, inputsOf, renameMentions, mentionsOf } from './shot.js';
 import { nodeView, titleOf, TYPE_NAME } from './nodes.js';
 
 const CONSENT = 'vs_consent_v1';
+const MODE_KEY = 'cv_mode';
 const MAKING = new Set(['queued', 'making', 'saving']);
 const Z_MIN = 0.15, Z_MAX = 2;
 const ACCEPT = { picture: 'image/jpeg,image/png,image/webp', clip: 'video/mp4,video/quicktime,video/webm', sound: 'audio/*,.mp3,.wav,.m4a,.ogg' };
+ACCEPT.character = `${ACCEPT.picture},${ACCEPT.clip},${ACCEPT.sound}`;
 const TYPE_OF_KIND = { image: 'picture', video: 'clip', audio: 'sound' };
 const session = {
   get(k) { try { return JSON.parse(sessionStorage.getItem(k)); } catch { return null; } },
@@ -71,9 +73,11 @@ function mount(ctx, shell, data) {
     sel: new Set(), wire: null, connect: null, pending: new Set(),
     dirty: false, saving: false, again: false, conflict: false, closed: false,
     undo: [], redo: [], typing: null,
+    upEvents: new Set(),                              // (Simple mode) told when a character's file is in
   };
   const views = new Map();
   const cleanups = [];
+  let simple = null;                                  // Simple mode's view, once it's shown (simple.js)
   // a card that grows (a prompt typed, a picture loaded) moves its inputs: the wires follow
   let wireFrame = 0;
   const ro = 'ResizeObserver' in window ? new ResizeObserver(() => { cancelAnimationFrame(wireFrame); wireFrame = requestAnimationFrame(() => drawWires()); }) : null;
@@ -107,11 +111,22 @@ function mount(ctx, shell, data) {
   addBtn.setAttribute('aria-haspopup', 'menu');
   const planBtn = btn('Plan it', { kind: 'quiet', size: 'sm', icon: 'sparkle' });
   const allBtn = btn('Generate all', { kind: 'quiet', size: 'sm', icon: 'bolt' });
-  const undoBtn = h('button', { type: 'button', class: 'cv-icon-btn', attrs: { 'aria-label': 'Undo', title: 'Undo (Ctrl Z)' } }, icon('undo', { size: 18 }));
-  const redoBtn = h('button', { type: 'button', class: 'cv-icon-btn', attrs: { 'aria-label': 'Redo', title: 'Redo (Ctrl Shift Z)' } }, icon('redo', { size: 18 }));
+  const undoBtn = h('button', { type: 'button', class: 'cv-icon-btn cv-top-undo', attrs: { 'aria-label': 'Undo', title: 'Undo (Ctrl Z)' } }, icon('undo', { size: 18 }));
+  const redoBtn = h('button', { type: 'button', class: 'cv-icon-btn cv-top-undo', attrs: { 'aria-label': 'Redo', title: 'Redo (Ctrl Shift Z)' } }, icon('redo', { size: 18 }));
+  // (on a phone, by the zoom: the top bar keeps room for the board's name)
+  const undoBtn2 = h('button', { type: 'button', class: 'cv-icon-btn cv-hud-undo', attrs: { 'aria-label': 'Undo' } }, icon('undo', { size: 18 }));
+  const redoBtn2 = h('button', { type: 'button', class: 'cv-icon-btn cv-hud-undo', attrs: { 'aria-label': 'Redo' } }, icon('redo', { size: 18 }));
+  // (2026-12-01; the owner: "a toggle or noob mode and pro mode") Simple: one form and the film; Pro: the board
+  const modeSeg = h('div', { class: 'cv-mode', attrs: { role: 'radiogroup', 'aria-label': 'Mode' } },
+    ...[['simple', 'Simple', 'One form: AGI-1 makes the whole film'], ['pro', 'Pro', 'The board: every shot, wire and setting']].map(([m, label, hint]) => {
+      const b = h('button', { type: 'button', class: 'cv-mode-btn', text: label, dataset: { mode: m }, attrs: { role: 'radio', 'aria-checked': 'false', title: hint } });
+      b.addEventListener('click', () => setMode(m));
+      return b;
+    }));
+  const proActs = h('div', { class: 'cv-top-acts' }, undoBtn, redoBtn, planBtn, allBtn, addBtn);
   const top = h('header', { class: 'cv-top' },
     h('div', { class: 'cv-top-l' }, back, titleIn, saved),
-    h('div', { class: 'cv-top-r' }, undoBtn, redoBtn, planBtn, allBtn, addBtn));
+    h('div', { class: 'cv-top-r' }, modeSeg, proActs));
   const stage = h('div', { class: 'cv-stage', attrs: { tabindex: '0', 'aria-label': 'Board: drag the background to move around, Ctrl and the wheel or a pinch to zoom' } });
   const world = h('div', { class: 'cv-world' });
   const SVG = 'http://www.w3.org/2000/svg';
@@ -125,13 +140,14 @@ function mount(ctx, shell, data) {
   const zoomIn = h('button', { type: 'button', class: 'cv-icon-btn', attrs: { 'aria-label': 'Zoom in' } }, icon('zoomin', { size: 18 }));
   const zoomText = h('button', { type: 'button', class: 'cv-zoom vs-num', attrs: { 'aria-label': 'Zoom to 100%' } });
   const fitBtn = h('button', { type: 'button', class: 'cv-icon-btn', attrs: { 'aria-label': 'Fit the board', title: 'Fit the board (Shift 1)' } }, icon('fit', { size: 18 }));
-  const hud = h('div', { class: 'cv-hud' }, zoomOut, zoomText, zoomIn, fitBtn);
+  const hud = h('div', { class: 'cv-hud' }, undoBtn2, redoBtn2, zoomOut, zoomText, zoomIn, fitBtn);
   const banner = h('div', { class: 'cv-banner', hidden: true, attrs: { role: 'status' } });
   const empty = h('div', { class: 'cv-empty', hidden: true });
   const wireX = h('button', { type: 'button', class: 'cv-wire-x', hidden: true, attrs: { 'aria-label': 'Take this wire off' } }, icon('close', { size: 14 }));
   add(stage, world, hud, banner, empty, wireX, human);
   const tlBox = h('div', { class: 'cv-tl-box' });
-  put(shell, top, stage, tlBox);
+  const simpleBox = h('div', { class: 'cvs', hidden: true });
+  put(shell, top, stage, tlBox, simpleBox);
 
   // ---------- the view: pan and zoom ----------
   const view = { x: S.doc.view.x, y: S.doc.view.y, z: S.doc.view.z };
@@ -181,7 +197,10 @@ function mount(ctx, shell, data) {
   function fit() {
     const ns = S.doc.nodes;
     const r = stage.getBoundingClientRect();
-    if (!ns.length || !r.width) { view.x = r.width / 2 - 160; view.y = 80; view.z = 1; applyView(); keepView(); return; }
+    // (the board hidden: Simple mode) fitted once it shows
+    if (!r.width || !r.height) { S.fitLater = true; return; }
+    S.fitLater = false;
+    if (!ns.length) { view.x = r.width / 2 - 160; view.y = 80; view.z = 1; applyView(); keepView(); return; }
     const box = ns.reduce((b, n) => {
       const v = views.get(n.id);
       const w = v?.el.offsetWidth || 260, hh = v?.el.offsetHeight || 200;
@@ -286,8 +305,8 @@ function mount(ctx, shell, data) {
     drawWires();
     empty.hidden = S.doc.nodes.length > 0;
     timeline.update();
-    undoBtn.disabled = !S.undo.length;
-    redoBtn.disabled = !S.redo.length;
+    paintUndo();
+    simple?.update();
   }
   const place = (n) => { const v = views.get(n.id); if (v) v.el.style.transform = `translate(${n.x}px, ${n.y}px)`; };
   const paintSel = () => {
@@ -310,6 +329,7 @@ function mount(ctx, shell, data) {
     for (const n of S.doc.nodes) if (n.type === 'video') views.get(n.id)?.update(n);
     drawWires();
     timeline.update();
+    simple?.update();
   }
 
   // moving a card (and every card picked with it; a group, with the cards inside it)
@@ -602,9 +622,9 @@ function mount(ctx, shell, data) {
     menu(anchor, [
       { label: 'Shot', hint: 'A video to make', icon: 'sparkle', run: () => addNode('video', spot(at)) },
       { label: 'Picture', hint: 'Upload one or more', icon: 'image', run: () => addFiles('picture', spot(at)) },
-      { label: 'Clip', hint: '2 to 30 seconds', icon: 'film', run: () => addFiles('clip', spot(at)) },
+      { label: 'Video', hint: 'A reference video, 2 to 30 s', icon: 'film', run: () => addFiles('clip', spot(at)) },
       { label: 'Sound', hint: '2 to 30 seconds', icon: 'wave', run: () => addFiles('sound', spot(at)) },
-      { label: 'Character', hint: 'Their pictures, kept alike', icon: 'user', run: () => { const n = addNode('character', spot(at)); rename(n.id); } },
+      { label: 'Character', hint: 'Pictures, videos, a voice: kept alike', icon: 'user', run: () => { const n = addNode('character', spot(at)); rename(n.id); } },
       { label: 'Note', hint: 'Words for the shots it’s wired into', icon: 'note', run: () => { const n = addNode('note', spot(at)); setTimeout(() => views.get(n.id)?.el.querySelector('textarea')?.focus(), 30); } },
       { label: 'Group', hint: 'A frame around a scene', icon: 'frame', run: () => { const p = spot(at); addNode('group', { x: p.x - 40, y: p.y - 60 }); } },
     ], { at: at ? { cx: at.cx, cy: at.cy } : null, label: 'Add to the board' });
@@ -676,7 +696,7 @@ function mount(ctx, shell, data) {
     if (room) {
       if (p.takes.includes('picture')) items.push({ label: 'Upload a picture', icon: 'image', run: () => addFiles('picture', leftOf, { into: { node: nid, port } }) });
       if (p.takes.includes('character')) items.push({ label: 'New character', icon: 'user', run: () => { const c = addNode('character', leftOf, {}, { quiet: true }); wire(c.id, nid, port); rename(c.id); } });
-      if (p.takes.includes('clip')) items.push({ label: 'Upload a clip', icon: 'film', run: () => addFiles('clip', leftOf, { into: { node: nid, port } }) });
+      if (p.takes.includes('clip')) items.push({ label: 'Upload a video', icon: 'film', run: () => addFiles('clip', leftOf, { into: { node: nid, port } }) });
       if (p.takes.includes('sound')) items.push({ label: 'Upload a sound', icon: 'wave', run: () => addFiles('sound', leftOf, { into: { node: nid, port } }) });
       if (p.takes.includes('words')) items.push({ label: 'New note', icon: 'note', run: () => { const c = addNode('note', { x: n.x - 300, y: n.y + s.h - 60 }, {}, { quiet: true }); wire(c.id, nid, port); setTimeout(() => views.get(c.id)?.el.querySelector('textarea')?.focus(), 30); } });
       const can = S.doc.nodes.filter((m) => m.id !== nid && OUT[m.type] && p.takes.includes(OUT[m.type]) && !wireNo(S.doc, m, n, port));
@@ -722,12 +742,44 @@ function mount(ctx, shell, data) {
     const input = h('input', { class: 'vs-input', attrs: { type: 'text', maxlength: String(field === 'name' ? BOARD.NAME : BOARD.LABEL), 'aria-label': 'Its name' } });
     input.value = field === 'name' ? n.name : n.title || titleOf(n);
     const ok = btn('Save', { kind: 'primary', size: 'sm' });
-    const done = () => { change(nid, { [field]: input.value.replace(/\s+/g, ' ').trim().slice(0, field === 'name' ? BOARD.NAME : BOARD.LABEL) }); d.close(); };
+    // a character: its @Name in the shots and notes that say it, changed with it (on unless unticked)
+    const uses = n.type === 'character' && n.name ? mentionsOf(S.doc, n.name) : 0;
+    const also = h('input', { type: 'checkbox', checked: true });
+    const done = () => {
+      const v = input.value.replace(/\s+/g, ' ').trim().slice(0, field === 'name' ? BOARD.NAME : BOARD.LABEL);
+      if (field === 'name') { if (!renameCharacter(nid, v, { mentions: !uses || also.checked })) return; } else change(nid, { title: v });
+      d.close();
+    };
     ok.addEventListener('click', done);
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') done(); });
-    add(d.body, input, n.type === 'character' ? h('p', { class: 'vs-hint', text: 'Use it in a shot’s words as @Name.' }) : null);
+    add(d.body, input,
+      n.type === 'character' && uses ? h('label', { class: 'vs-toggle cv-rename-also' }, also, h('span', { text: `Also change @${n.name} in ${uses} ${uses === 1 ? 'shot or note' : 'shots and notes'}` })) : null,
+      n.type === 'character' ? h('p', { class: 'vs-hint', text: 'Use it in a shot’s words as @Name: it means every picture, video and voice of them.' }) : null);
     d.setFoot(btn('Cancel', { kind: 'quiet', size: 'sm', on: { click: () => d.close() } }), ok);
     setTimeout(() => { input.focus(); input.select(); }, 20);
+  }
+  // (2026-12-01; the owner: "when they change the name it will change the @ for all the shots") a character's new name, and its
+  // @Name in every shot and note with it (one undo step). → false when the name can't be taken (empty, or another character's)
+  function renameCharacter(nid, value, { mentions = true } = {}) {
+    const n = byId(nid);
+    if (!n || n.type !== 'character') return false;
+    const name = String(value || '').replace(/\s+/g, ' ').replace(/^@+/, '').trim().slice(0, BOARD.NAME);
+    if (name === n.name) return true;
+    if (!name && n.name) { say('Give them a name: shots call them by it (@Name).', 'bad'); return false; }
+    if (name && S.doc.nodes.some((m) => m.type === 'character' && m.id !== nid && m.name.toLowerCase() === name.toLowerCase())) { say(`Another character is called ${name}. Pick another name.`, 'bad'); return false; }
+    const before = snapshot();
+    const old = n.name;
+    n.name = name;
+    const changed = mentions && old ? renameMentions(S.doc, old, name) : [];
+    pushUndo(before);
+    dirty();
+    if (changed.length) {
+      for (const c of changed) { const v = views.get(c); const m = byId(c); if (v && m) { v.el.querySelector('textarea')?.blur(); v.update(m); } }
+      toast(`@${old} is @${name} now, in ${changed.length} ${changed.length === 1 ? 'shot or note' : 'shots and notes'}`, 'good', { action: { label: 'Undo', run: undo } });
+    }
+    updateNode(nid);
+    refreshShots();
+    return true;
   }
 
   // ---------- changes, undo, saving ----------
@@ -752,6 +804,8 @@ function mount(ctx, shell, data) {
   function redo() { if (!S.redo.length) return; S.undo.push(snapshot()); restore(S.redo.pop()); }
   undoBtn.addEventListener('click', undo);
   redoBtn.addEventListener('click', redo);
+  undoBtn2.addEventListener('click', undo);
+  redoBtn2.addEventListener('click', redo);
   // a node changed (typing: one undo step for the whole typing; fit: its model's sizes and lengths kept)
   function change(nid, patch, { typing = false, fit = false } = {}) {
     const n = byId(nid);
@@ -771,6 +825,17 @@ function mount(ctx, shell, data) {
     pushUndo(snapshot());
     n.tool = tool;
     fitNode(n, { down: ctx.down(), hevc: ctx.hevc });
+    // (2026-12-01) its wires: each into an input of the new tool that takes it (the same one when it can), the rest taken off
+    const mine = S.doc.edges.filter((e) => e.to === nid);
+    S.doc.edges = S.doc.edges.filter((e) => e.to !== nid);
+    const off = [];
+    for (const e of mine) {
+      const from = byId(e.from);
+      const same = from && !wireNo(S.doc, from, n, e.port) ? e.port : null;
+      const port = same || (from ? pickPort(S.doc, from, n) : null);
+      if (port) S.doc.edges.push({ ...e, port }); else if (from) off.push(titleOf(from));
+    }
+    if (off.length) toast(`${TOOLS[tool].name} doesn’t take ${off.length === 1 ? `“${off[0]}”` : `${off.length} of its wires`}: taken off.`, 'info', { action: { label: 'Undo', run: undo } });
     dirty();
     updateNode(nid);
   }
@@ -823,8 +888,13 @@ function mount(ctx, shell, data) {
     dirty();
   }
   let saveTimer = null, retryTimer = null;
+  function paintUndo() {
+    undoBtn.disabled = undoBtn2.disabled = !S.undo.length;
+    redoBtn.disabled = redoBtn2.disabled = !S.redo.length;
+  }
   function dirty({ quiet = false } = {}) {
     S.dirty = true;
+    paintUndo();
     if (!quiet && !S.saving && !S.conflict) saved.textContent = 'Saving soon';
     clearTimeout(saveTimer);
     saveTimer = setTimeout(save, quiet ? 2500 : 1200);
@@ -963,16 +1033,23 @@ function mount(ctx, shell, data) {
     queue.push(() => runUpload(nid, f));
     pump();
   }
-  async function addCharacterPics(nid, files = null) {
+  // (2026-12-01) a character's pictures, videos and sounds (BOARD.PICS, CHAR_VIDEOS, CHAR_SOUNDS at most)
+  async function addCharacterFiles(nid, files = null) {
     const n = byId(nid);
     if (!n) return;
-    const list = (files || await pickFiles(ACCEPT.picture, true)).filter((f) => kindOf(f) === 'image');
+    const all = files || await pickFiles(ACCEPT.character, true);
+    const list = all.filter((f) => ['image', 'video', 'audio'].includes(kindOf(f)));
+    if (list.length < all.length) say(errorText({ error: 'type' }), 'bad');
     if (!list.length || !(await ready())) return;
-    const room = BOARD.PICS - n.ups.length - (S.pics.get(nid)?.length || 0);
     const pics = S.pics.get(nid) || [];
     S.pics.set(nid, pics);
-    for (const f of list.slice(0, Math.max(0, room))) {
-      const p = { key: Math.random(), state: 'up', preview: URL.createObjectURL(f) };
+    const cap = { image: BOARD.PICS, video: BOARD.CHAR_VIDEOS, audio: BOARD.CHAR_SOUNDS };
+    const have = (k) => byId(nid).ups.filter((u) => (S.files[u]?.kind || 'image') === k).length + pics.filter((p) => p.kind === k).length;
+    let over = 0;
+    for (const f of list) {
+      const k = kindOf(f);
+      if (have(k) >= cap[k] || byId(nid).ups.length + pics.length >= BOARD.CHAR_FILES) { over++; continue; }
+      const p = { key: Math.random(), state: 'up', kind: k, preview: k === 'audio' ? null : URL.createObjectURL(f) };
       pics.push(p);
       queue.push(async () => {
         const r = await uploadFile(f, { act: ctx.act, human, onStep: () => {} });
@@ -980,15 +1057,16 @@ function mount(ctx, shell, data) {
         const at = pics.indexOf(p);
         if (at >= 0) pics.splice(at, 1);
         if (r.ok && m) {
-          S.files[r.id] = { state: 'ok', kind: 'image', seconds: null, see: null };
-          S.blobs.set(r.id, p.preview);
-          if (!m.ups.includes(r.id) && m.ups.length < BOARD.PICS) m.ups = [...m.ups, r.id];
+          S.files[r.id] = { state: 'ok', kind: r.kind || k, seconds: r.seconds ?? null, see: null };
+          if (p.preview) S.blobs.set(r.id, p.preview);
+          if (!m.ups.includes(r.id) && m.ups.length < BOARD.CHAR_FILES) m.ups = [...m.ups, r.id];
           dirty();
-        } else if (!r.ok) toast(errorText(r.data, { kind: 'image' }), 'bad', { ms: 8000 });
+        } else if (!r.ok) { if (p.preview) URL.revokeObjectURL(p.preview); toast(errorText(r.data, { kind: k }), 'bad', { ms: 8000 }); }
         if (m) updateNode(nid);
+        S.upEvents.forEach((fn) => fn());
       });
     }
-    if (list.length > room) say(`A character takes ${BOARD.PICS} pictures at most.`, 'bad');
+    if (over) say(`A character takes ${BOARD.PICS} pictures, ${BOARD.CHAR_VIDEOS} videos and ${BOARD.CHAR_SOUNDS} sounds at most.`, 'bad');
     updateNode(nid);
     pump();
   }
@@ -1002,7 +1080,7 @@ function mount(ctx, shell, data) {
     e.preventDefault();
     const card = e.target.closest?.('.cv-node');
     const n = card ? byId(card.dataset.id) : null;
-    if (n?.type === 'character') { addCharacterPics(n.id, files); return; }
+    if (n?.type === 'character') { addCharacterFiles(n.id, files); return; }
     const p = toWorld(e.clientX, e.clientY);
     addFiles('picture', { x: p.x, y: p.y }, { files, ...(n?.type === 'video' && files.length === 1 ? { into: { node: n.id, port: null } } : {}) });
   });
@@ -1010,6 +1088,7 @@ function mount(ctx, shell, data) {
     const files = [...(e.clipboardData?.files || [])];
     if (!files.length || isTyping()) return;
     e.preventDefault();
+    if (S.mode === 'simple') { simple?.paste(files); return; }
     addFiles('picture', spot(null), { files });
   });
 
@@ -1043,37 +1122,129 @@ function mount(ctx, shell, data) {
     const job = await send(ctx, { tool: j.tool, model: 'seedance-pro', res, from: j.id }, p.credits, null, { human });
     if (job) addTake(nid, job.id);
   }
-  // "Generate all": the shots not made yet (or the shots picked, two or more), each when what it waits for is made (while this
-  // page is open)
+  // "Generate all" (2026-12-01; the owner: "organize it so they know what canvas it will be generating and they can put check
+  // marks if they only want generate specific shots but turn on all on default"): every shot on the board, by its frame, each
+  // with a box: the ones not made yet ticked (or the shots picked, two or more), a made one ticked for a new take. A shot made
+  // from another starts once that one is made, while this page is open.
+  function shotRows({ only = null } = {}) {
+    const vids = S.doc.nodes.filter((n) => n.type === 'video');
+    const groups = S.doc.nodes.filter((n) => n.type === 'group');
+    const tl = new Map(S.doc.timeline.map((t, i) => [t.node, i]));
+    const frameOf = (n) => groups.filter((g) => inside(n, g)).sort((a, b) => a.w * a.h - b.w * b.h)[0] || null;
+    const rows = vids.map((n) => {
+      const j = ctx.jobs.get(takeOf(n));
+      const state = !j ? 'new' : j.status === 'done' ? 'done' : MAKING.has(j.status) ? 'making' : 'failed';
+      const r = shotFor(S.doc, n, { ...env(), plan: true });
+      const waitsMade = r.waits.filter((w) => !MAKING.has(ctx.jobs.get(takeOf(byId(w)))?.status));
+      const why = r.problem && !(r.problem.soft && r.waits.length) ? r.problem.text : !r.price?.credits ? 'Set up this shot first.' : null;
+      return { n, state, r, why, waits: waitsMade, credits: r.price?.credits || 0, frame: frameOf(n), order: tl.has(n.id) ? tl.get(n.id) : 1000 + Math.round(n.y / 400) * 100000 + n.x };
+    });
+    rows.sort((a, b) => a.order - b.order);
+    for (const x of rows) x.on = only ? only.has(x.n.id) && !x.why && x.state !== 'making' : !x.why && (x.state === 'new' || x.state === 'failed');
+    return rows;
+  }
   async function generateAll() {
     const picked = [...S.sel].filter((x) => byId(x)?.type === 'video');
-    const live = (n) => { const j = ctx.jobs.get(takeOf(n)); return j && (j.status === 'done' || MAKING.has(j.status)); };
-    // (two or more shots picked: those, made again or not; else every shot not made yet)
-    const ids = picked.length > 1 ? picked : S.doc.nodes.filter((n) => n.type === 'video' && !live(n)).map((n) => n.id);
-    if (!ids.length) { say(S.doc.nodes.some((n) => n.type === 'video') ? 'Every shot is made or being made. Pick shots to make them again.' : 'Add a shot first.', 'info'); return; }
-    const order = inOrder(S.doc, ids);
-    const rows = [];
-    let total = 0;
-    const go = [], skip = [];
-    for (const nid of order) {
-      const n = byId(nid);
-      const r = shotFor(S.doc, n, { ...env(), plan: true });
-      const waiting = r.waits.filter((w) => order.includes(w) || MAKING.has(ctx.jobs.get(takeOf(byId(w)))?.status));
-      const bad = r.problem && !(r.problem.soft && waiting.length);
-      if (bad || !r.price?.credits) { skip.push({ n, why: r.problem?.text || 'Not set up yet' }); continue; }
-      total += r.price.credits;
-      go.push(nid);
-      rows.push(h('li', {}, h('span', { text: titleOf(n) }), h('span', { class: 'vs-num', text: `${creditsText(r.price.credits)}${r.waits.length ? ' · after another shot' : ''}` })));
+    const rows = shotRows({ only: picked.length > 1 ? new Set(picked) : null });
+    if (!rows.length) { say('Add a shot first.', 'info'); return; }
+    const d = dialog({ title: 'Generate shots', sub: `On “${S.title}”. Tick the shots to make: each is charged when it starts.`, size: 'md', cls: 'cv-gen-dlg' });
+    const byNode = new Map(rows.map((x) => [x.n.id, x]));
+    // a shot made from another can't start when that one isn't made, being made or ticked (or can't be made), all the way back
+    const blockedBy = (x, seen = new Set([x.n.id])) => {
+      for (const w of x.waits) {
+        const y = byNode.get(w);
+        if (!y || y.state === 'done' || y.state === 'making' || seen.has(w)) continue;
+        if (!y.on || y.why) return y;
+        seen.add(w);
+        if (blockedBy(y, seen)) return y;
+      }
+      return null;
+    };
+    const all = h('input', { type: 'checkbox' });
+    const allLabel = h('span', { class: 'cv-gen-all-text' });
+    const totalEl = h('p', { class: 'cv-gen-total vs-num', attrs: { role: 'status' } });
+    const lack = h('p', { class: 'vs-note', dataset: { kind: 'bad' }, hidden: true });
+    const go = btn('Generate', { kind: 'primary', size: 'sm', icon: 'sparkle' });
+    const list = h('div', { class: 'cv-gen-list' });
+    const boxes = new Map();
+    const frames = [];
+    for (const x of rows) {
+      const key = x.frame?.id || '';
+      let f = frames.find((y) => y.key === key);
+      if (!f) { f = { key, title: x.frame ? titleOf(x.frame) : 'Not in a frame', rows: [] }; frames.push(f); }
+      f.rows.push(x);
     }
-    const d = dialog({ title: go.length ? `Generate ${go.length} shot${go.length === 1 ? '' : 's'}?` : 'Nothing to generate yet', sub: go.length ? `${creditsText(total)} (${usd(total)}) in all, at cost.` : '', size: 'sm' });
-    if (rows.length) add(d.body, h('ul', { class: 'cv-list-rows' }, rows));
-    if (skip.length) add(d.body, h('p', { class: 'vs-hint', text: `Not ready: ${skip.map((x) => `${titleOf(x.n)} (${x.why})`).join('; ')}` }));
-    if (go.some((x) => shotFor(S.doc, byId(x), { ...env(), plan: true }).waits.length)) add(d.body, h('p', { class: 'vs-hint', text: 'A shot made from another starts once that one is made, while this page stays open. Up to 4 are made at a time.' }));
-    if (!go.length) { d.setFoot(btn('OK', { kind: 'primary', size: 'sm', on: { click: () => d.close() } })); return; }
-    if (ctx.me && ctx.credits < total) add(d.body, h('p', { class: 'vs-note', dataset: { kind: 'bad' }, text: `You have ${creditsText(ctx.credits)}. Add credits first, or pick fewer shots.` }));
-    const ok = btn(`Generate for ${creditsText(total)}`, { kind: 'primary', size: 'sm', icon: 'sparkle' });
-    ok.addEventListener('click', () => { d.close(); for (const x of go) S.pending.add(x); runPending(); refreshShots(); });
-    d.setFoot(btn('Cancel', { kind: 'quiet', size: 'sm', on: { click: () => d.close() } }), ok);
+    if (frames.length > 1 || frames[0]?.key) frames.sort((a, b) => (a.key ? 0 : 1) - (b.key ? 0 : 1));
+    const draw = () => {
+      let n = 0, total = 0;
+      for (const x of rows) {
+        const row = boxes.get(x.n.id);
+        const blocked = x.on && !x.why ? blockedBy(x) : null;
+        row.box.checked = x.on;
+        row.box.disabled = Boolean(x.why) || x.state === 'making';
+        row.el.dataset.on = x.on && !blocked ? '1' : '0';
+        const notes = [];
+        if (x.why) notes.push(x.why);
+        else if (x.state === 'making') notes.push('Being made now');
+        else if (blocked) notes.push(blocked.why || blockedBy(blocked) ? `Waits for “${titleOf(blocked.n)}”, which can’t be made yet` : `Needs “${titleOf(blocked.n)}” first: tick it too`);
+        else {
+          if (x.state === 'done') notes.push(x.on ? 'Made: a new take' : 'Made');
+          if (x.state === 'failed') notes.push('Its last try failed: credits returned');
+          const after = x.waits.map((w) => byNode.get(w)).filter((y) => y && y.state !== 'done');
+          if (after.length) notes.push(`After “${titleOf(after[0].n)}”`);
+        }
+        row.note.textContent = notes.join(' · ');
+        row.note.dataset.kind = x.why || blocked ? 'bad' : '';
+        if (x.on && !x.why && !blocked && x.state !== 'making') { n++; total += x.credits; }
+      }
+      const can = rows.filter((x) => !x.why && x.state !== 'making');
+      all.checked = can.length > 0 && can.every((x) => x.on);
+      all.indeterminate = !all.checked && can.some((x) => x.on);
+      allLabel.textContent = `All shots (${can.length})`;
+      totalEl.textContent = n ? `${n} shot${n === 1 ? '' : 's'} · ${creditsText(total)} (${usd(total)}), at cost` : 'No shots ticked';
+      const short = ctx.me && ctx.credits < total;
+      lack.hidden = !short;
+      if (short) put(lack, h('span', { text: `You have ${creditsText(ctx.credits)}. ` }), h('button', { type: 'button', class: 'vs-link-btn', text: 'Add credits', on: { click: () => ctx.buyCredits({ need: total }).then(draw) } }));
+      put(go, icon('sparkle', { size: 16 }), h('span', { text: n ? `Generate ${n} · ${creditsText(total)}` : 'Generate' }));
+      go.disabled = !n;
+      go._go = rows.filter((x) => x.on && !x.why && x.state !== 'making' && !blockedBy(x)).map((x) => x.n.id);
+    };
+    for (const f of frames) {
+      const ul = h('ul', { class: 'cv-gen-rows' });
+      for (const x of f.rows) {
+        const box = h('input', { type: 'checkbox', attrs: { 'aria-label': titleOf(x.n) } });
+        box.addEventListener('change', () => { x.on = box.checked; draw(); });
+        const note = h('small', { class: 'cv-gen-note' });
+        const j = ctx.jobs.get(takeOf(x.n));
+        const thumb = h('span', { class: 'cv-gen-thumb', dataset: { state: x.state } });
+        if (j?.status === 'done' && j.poster) add(thumb, h('img', { src: posterUrl(j.id), alt: '', loading: 'lazy' }));
+        else add(thumb, icon(TOOLS[x.n.tool].icon, { size: 16 }));
+        const el = h('li', { class: 'cv-gen-row' }, h('label', {}, box, thumb,
+          h('span', { class: 'cv-gen-what' }, h('strong', { text: titleOf(x.n) }), h('span', { class: 'vs-hint', text: `${TOOLS[x.n.tool].short} · ${MODELS[x.n.model]?.name || ''}${x.n.tool === 'upscale' ? '' : ` · ${x.n.seconds} s`}` }), note),
+          h('span', { class: 'cv-gen-cost vs-num', text: x.credits ? creditsText(x.credits) : '–' })));
+        boxes.set(x.n.id, { el, box, note });
+        add(ul, el);
+      }
+      add(list, h('section', { class: 'cv-gen-frame' }, h('h3', { class: 'cv-gen-frame-title' }, icon(f.key ? 'frame' : 'grid', { size: 14 }), h('span', { text: f.title })), ul));
+    }
+    all.addEventListener('change', () => { for (const x of rows) if (!x.why && x.state !== 'making') x.on = all.checked; draw(); });
+    add(d.body, h('label', { class: 'cv-gen-all' }, all, allLabel), list, totalEl, lack,
+      h('p', { class: 'vs-hint', text: 'A shot made from another starts once that one is made, while this page stays open. Up to 4 are made at a time.' }));
+    draw();
+    go.addEventListener('click', () => {
+      const ids = go._go || [];
+      if (!ids.length) return;
+      d.close();
+      queueShots(ids);
+    });
+    d.setFoot(btn('Cancel', { kind: 'quiet', size: 'sm', on: { click: () => d.close() } }), go);
+  }
+  // shots to make, each when what it waits for is made
+  function queueShots(ids, { quiet = false } = {}) {
+    for (const x of ids) S.pending.add(x);
+    if (!quiet) toast(`Generating ${ids.length} shot${ids.length === 1 ? '' : 's'}: each shows how it’s going on its card.`, 'good');
+    runPending();
+    refreshShots();
   }
   let runningAll = false;
   async function runPending() {
@@ -1088,7 +1259,7 @@ function mount(ctx, shell, data) {
         shots.clear();
         const r = shotOf(nid);
         if (r.shot && r.price?.credits && !r.problem) {
-          const job = await send(ctx, r.shot, r.price.credits, null, { human });
+          const job = await send(ctx, r.shot, r.price.credits, null, { human, quiet: true });
           if (job) addTake(nid, job.id);
           else { S.pending.delete(nid); refreshShots(); }
         } else if (r.problem && !r.problem.soft) { S.pending.delete(nid); say(`${titleOf(n)}: ${r.problem.text}`, 'bad'); }
@@ -1135,7 +1306,7 @@ function mount(ctx, shell, data) {
     doc: () => S.doc, job: (x) => ctx.jobs.get(x), shot: shotOf, down: () => ctx.down(), hevc: () => ctx.hevc, closed: () => ctx.info?.on === false,
     file: (u) => S.files[u] || null, local: (nid) => S.local.get(nid) || null, localPics: (nid) => S.pics.get(nid) || null,
     preview: (nid, u) => (nid && S.local.get(nid)?.preview) || (u && (S.blobs.get(u) || S.files[u]?.see)) || null,
-    change, setTool, setModel, rename, nodeMenu, portMenu, takeMenu, startWire, startResize, addCharacterPics, generate, download,
+    change, setTool, setModel, rename, renameCharacter, nodeMenu, portMenu, takeMenu, startWire, startResize, addCharacterFiles, generate, download,
     typing: (nid) => { if (S.typing !== nid) S.typing = null; },
     connectFrom: (nid) => { if (S.connect?.to) { pickedFor(nid); return; } startConnect(nid); },
     justWired: () => Date.now() - wiredAt < 400,
@@ -1144,6 +1315,11 @@ function mount(ctx, shell, data) {
     timeline: () => S.doc.timeline, setTimeline: (list) => { pushUndo(snapshot()); S.doc.timeline = list; dirty(); timeline.update(); for (const n of S.doc.nodes) if (n.type === 'video') views.get(n.id)?.update(n); },
     setTitle: (t) => { S.title = cleanTitle(t); titleIn.value = S.title; dirty(); },
     title: () => S.title,
+    // (Simple mode)
+    queueShots, ready: () => ready(), setMode: (m) => setMode(m),
+    uploadOne: (file) => new Promise((resolve) => { queue.push(async () => resolve(await uploadFile(file, { act: ctx.act, human, onStep: () => {} }))); pump(); }),
+    noteFile: (id, { kind, seconds }, preview) => { S.files[id] = { state: 'ok', kind, seconds: seconds ?? null, see: null }; if (preview) S.blobs.set(id, preview); },
+    setFilm: (patch) => { S.doc.film = { at: 0, auto: false, join: null, key: '', ...(S.doc.film || {}), ...patch }; dirty(); save(); },
   };
   const timelineMod = { update() {}, open() {}, hover() {}, isOver: () => false };
   let timeline = timelineMod;
@@ -1151,9 +1327,33 @@ function mount(ctx, shell, data) {
   planBtn.addEventListener('click', async () => { const { openPlan } = await import('./plan.js'); openPlan(api); });
   allBtn.addEventListener('click', generateAll);
 
+  // ---------- Simple or Pro ----------
+  async function setMode(m, { remember = true } = {}) {
+    S.mode = m === 'simple' ? 'simple' : 'pro';
+    if (remember) { try { localStorage.setItem(MODE_KEY, S.mode); } catch { /* private mode */ } }
+    shell.dataset.mode = S.mode;
+    for (const b of modeSeg.children) b.setAttribute('aria-checked', String(b.dataset.mode === S.mode));
+    const isSimple = S.mode === 'simple';
+    stage.hidden = isSimple;
+    tlBox.hidden = isSimple;
+    proActs.hidden = isSimple;
+    simpleBox.hidden = !isSimple;
+    const u = new URL(location.href);
+    u.searchParams.set('mode', S.mode);
+    history.replaceState(history.state, '', `${u.pathname}${u.search}`);
+    if (isSimple) {
+      closeMenu();
+      if (!simple) { const m2 = await import('./simple.js'); if (!ctx.alive() || simple) return; simple = m2.mountSimple(api, simpleBox); }
+      simple.update();
+    } else {
+      document.title = 'Canvas · AGI Studio';
+      requestAnimationFrame(() => { if (S.fitLater || !backToView()) fit(); else drawWires(); });
+    }
+  }
+
   // ---------- keys ----------
   listen(document, 'keydown', (e) => {
-    if (document.querySelector('dialog[open]')) return;
+    if (document.querySelector('dialog[open]') || S.mode === 'simple') return;
     const mod = e.metaKey || e.ctrlKey;
     if (mod && e.key.toLowerCase() === 'z' && !isTyping()) { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
     if (mod && e.key.toLowerCase() === 'y' && !isTyping()) { e.preventDefault(); redo(); return; }
@@ -1209,17 +1409,24 @@ function mount(ctx, shell, data) {
     }
   }, 1000);
 
-  // first paint, then fit what's on it (a new board: its middle)
+  // first paint, then fit what's on it (a new board: its middle). Its mode: the address's, else Simple for a film made in Simple
+  // mode, Pro for a board with cards on it, else the one last used (Simple at first)
   applyView();
   render();
-  requestAnimationFrame(() => { if (!backToView()) fit(); else drawWires(); });
-  if (new URLSearchParams(location.search).get('plan') === '1') {
-    history.replaceState(history.state, '', location.pathname);
+  const asked = new URLSearchParams(location.search).get('mode');
+  let used = null;
+  try { used = localStorage.getItem(MODE_KEY); } catch { /* private mode */ }
+  const planning = new URLSearchParams(location.search).get('plan') === '1';
+  const first = planning ? 'pro' : asked === 'simple' || asked === 'pro' ? asked : S.doc.film ? 'simple' : S.doc.nodes.length ? 'pro' : used === 'pro' ? 'pro' : 'simple';
+  setMode(first, { remember: asked === 'simple' || asked === 'pro' });
+  if (planning) {
+    history.replaceState(history.state, '', `${location.pathname}?mode=pro`);
     import('./plan.js').then((m) => m.openPlan(api));
   }
 
   return () => {
     S.closed = true;
+    simple?.destroy();
     flush();
     closeMenu();
     clearTimeout(saveTimer);

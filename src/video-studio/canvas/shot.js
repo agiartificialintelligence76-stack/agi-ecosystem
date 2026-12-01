@@ -14,10 +14,28 @@ import { takeOf } from './doc.js';
 const BIG = 95_000_000;                 // the biggest video the upscaler and Edit are sent (server/vid-jobs.js VJ.UPSCALE_MAX)
 const editLength = (s) => Number(s) >= EDIT.minSeconds - 0.25 && Number(s) <= EDIT.maxSeconds + 0.5;
 const editSeconds = (s) => Math.min(EDIT.maxSeconds, Math.max(EDIT.minSeconds, Math.ceil(Number(s) - 0.25)));
-const nameOf = (n) => (n.type === 'video' ? n.title || 'that shot' : n.type === 'character' ? n.name || 'the character' : n.name || n.title || (n.type === 'picture' ? 'the picture' : n.type === 'clip' ? 'the clip' : 'the sound'));
+const nameOf = (n) => (n.type === 'video' ? n.title || 'that shot' : n.type === 'character' ? n.name || 'the character' : n.name || n.title || (n.type === 'picture' ? 'the picture' : n.type === 'clip' ? 'the video' : 'the sound'));
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // "@Mia" in words, as a whole name (not "@Miami")
 export const atName = (name) => new RegExp(`@${escape(name)}(?![\\p{L}\\p{N}_])`, 'giu');
+// (2026-12-01; the owner: "when they change the name it will change the @ for all the shots") a character renamed: @Old becomes
+// @New in every shot's words and every note on the board. → the ids of the nodes changed
+export function renameMentions(doc, from, to) {
+  const a = String(from || '').trim(), b = String(to || '').trim();
+  if (!a || !b || a === b) return [];
+  const changed = [];
+  for (const n of doc.nodes) {
+    const key = n.type === 'video' ? 'prompt' : n.type === 'note' ? 'text' : null;
+    if (!key || typeof n[key] !== 'string' || !atName(a).test(n[key])) continue;
+    n[key] = n[key].replace(atName(a), `@${b}`);
+    changed.push(n.id);
+  }
+  return changed;
+}
+// How many shots and notes say @Name
+export const mentionsOf = (doc, name) => (String(name || '').trim()
+  ? doc.nodes.filter((n) => (n.type === 'video' ? atName(name.trim()).test(n.prompt || '') : n.type === 'note' ? atName(name.trim()).test(n.text || '') : false)).length
+  : 0);
 
 // What's wired into a shot, by input, in the order the wires were made
 export function inputsOf(doc, node) {
@@ -83,16 +101,24 @@ export function shotFor(doc, node, env = {}) {
 
   // ---------- the tool's inputs → its pictures, clips, sounds, and where it starts from ----------
   const images = [], videos = [], audios = [];
-  const chars = [];                       // { node, ids }: a character's pictures, as sent
+  const chars = [];                       // { node, imgs: [id], vids: [file], auds: [file] }: a character's files, as sent
   let from = null, uploadSrc = null, src = null;      // src: the video it starts from, or the clip ({ seconds, res?, ratio? })
-  const addChar = (n, port, { first = false } = {}) => {
-    if (!n.ups.length) { fail(prob(`Add a picture to ${nameOf(n)} first.`, { soft: true, port })); return; }
-    const ids = [];
-    for (const id of first ? n.ups.slice(0, 1) : n.ups) {
+  // (2026-12-01) a character's pictures, videos and sounds (kinds: the ones this input takes; first: its first picture only)
+  const addChar = (n, port, { first = false, kinds = ['image', 'video', 'audio'] } = {}) => {
+    if (!n.ups.length) { fail(prob(`Add a picture or a video of ${nameOf(n)} first.`, { soft: true, port })); return; }
+    const kindOf = (id) => upload(id)?.kind || null;
+    const ids = first ? [n.ups.find((id) => kindOf(id) === 'image') || n.ups.find((id) => !kindOf(id))].filter(Boolean) : n.ups;
+    if (first && !ids.length) { fail(prob(`Add a picture of ${nameOf(n)}: this input takes a picture.`, { port })); return; }
+    const c = { node: n, imgs: [], vids: [], auds: [] };
+    for (const id of ids) {
+      const k = kindOf(id);
+      if (k && !kinds.includes(k)) continue;
       const f = fileOf({ ...n, up: id, name: n.name || 'the character' }, port);
-      if (f) ids.push(f.id);
+      if (!f) continue;
+      const kind = upload(id)?.kind;
+      if (kind === 'video') c.vids.push(f); else if (kind === 'audio') c.auds.push(f); else c.imgs.push(f.id);
     }
-    if (ids.length) { chars.push({ node: n, ids }); images.push(...ids); }
+    if (c.imgs.length + c.vids.length + c.auds.length) { chars.push(c); images.push(...c.imgs); videos.push(...c.vids); audios.push(...c.auds); }
   };
   const take = (port, fn) => { for (const x of ins[port] || []) fn(x.node, port); };
   const need = (port, label) => { if (!(ins[port] || []).length) fail(prob(`Wire ${label} into this shot.`, { soft: true, port })); };
@@ -104,17 +130,17 @@ export function shotFor(doc, node, env = {}) {
       need('last', 'a last frame');
       take('last', (n, p) => { const f = fileOf(n, p); if (f) { if (images.includes(f.id)) fail(prob('Use two different pictures for the first and last frame.', { port: p })); else images.push(f.id); } });
     }
-  } else if (tool === 'refs' || tool === 'edit') {
-    if (tool === 'refs') need('refs', 'a picture, a clip, a sound or a character');
+  } else if (tool === 'refs' || tool === 'edit' || tool === 'extend') {
+    if (tool === 'refs') need('refs', 'a picture, a video, a sound or a character');
     take('refs', (n, p) => {
-      if (n.type === 'character') addChar(n, p);
+      if (n.type === 'character') addChar(n, p, { kinds: tool === 'edit' ? ['image', 'audio'] : ['image', 'video', 'audio'] });
       else { const f = fileOf(n, p); if (f) (n.type === 'picture' ? images : n.type === 'clip' ? videos : audios).push(n.type === 'picture' ? f.id : f); }
     });
   } else if (tool === 'motion' || tool === 'audio') {
     const main = tool === 'motion' ? 'copy' : 'sound';
-    need(main, tool === 'motion' ? 'a clip to copy' : 'a sound');
+    need(main, tool === 'motion' ? 'a video to copy' : 'a sound');
     take(main, (n, p) => { const f = fileOf(n, p); if (f) (tool === 'motion' ? videos : audios).push(f); });
-    take('who', (n, p) => { if (n.type === 'character') addChar(n, p, { first: true }); else { const f = fileOf(n, p); if (f) images.push(f.id); } });
+    take('who', (n, p) => { if (n.type === 'character') addChar(n, p, { first: true, kinds: ['image'] }); else { const f = fileOf(n, p); if (f) images.push(f.id); } });
   }
   if (tool === 'edit' || tool === 'extend' || tool === 'upscale') {
     need('source', tool === 'extend' ? 'the shot to continue' : tool === 'edit' ? 'the video to edit' : 'the video to upscale');
@@ -134,24 +160,32 @@ export function shotFor(doc, node, env = {}) {
   const uniq = (list, key = (x) => x) => list.filter((x, i) => list.findIndex((y) => key(y) === key(x)) === i);
   const imgs = uniq(images), vids = uniq(videos, (x) => x.id), auds = uniq(audios, (x) => x.id);
   const shift = tool === 'extend' ? 1 : 0;                       // Extend's own frame is @image1
+  const vShift = tool === 'edit' ? 1 : 0;                         // Edit's own clip is @video1
   const tagOf = (id) => `@image${imgs.indexOf(id) + 1 + shift}`;
-  out.refs = { img: imgs.length + shift, vid: vids.length + (tool === 'edit' ? 1 : 0), aud: auds.length };
+  const vTag = (id) => `@video${vids.findIndex((x) => x.id === id) + 1 + vShift}`;
+  const aTag = (id) => `@audio${auds.findIndex((x) => x.id === id) + 1}`;
+  const ofChar = new Set(chars.flatMap((c) => [...c.imgs, ...c.vids.map((x) => x.id), ...c.auds.map((x) => x.id)]));
+  out.refs = { img: imgs.length + shift, vid: vids.length + vShift, aud: auds.length };
   out.tags = [
     ...(shift ? [{ tag: '@image1', label: 'Its last frame' }] : []),
-    ...imgs.map((id) => ({ tag: tagOf(id), label: chars.find((c) => c.ids.includes(id))?.node.name || doc.nodes.find((n) => n.up === id)?.name || 'Picture' })),
+    ...imgs.filter((id) => !ofChar.has(id)).map((id) => ({ tag: tagOf(id), label: doc.nodes.find((n) => n.up === id)?.name || 'Picture' })),
     ...(tool === 'edit' ? [{ tag: '@video1', label: 'The video it edits' }] : []),
-    ...vids.map((v, i) => ({ tag: `@video${i + 1 + (tool === 'edit' ? 1 : 0)}`, label: doc.nodes.find((n) => n.up === v.id)?.name || 'Clip' })),
-    ...auds.map((a, i) => ({ tag: `@audio${i + 1}`, label: doc.nodes.find((n) => n.up === a.id)?.name || 'Sound' })),
+    ...vids.filter((v) => !ofChar.has(v.id)).map((v) => ({ tag: vTag(v.id), label: doc.nodes.find((n) => n.up === v.id)?.name || 'Video' })),
+    ...auds.filter((a) => !ofChar.has(a.id)).map((a) => ({ tag: aTag(a.id), label: doc.nodes.find((n) => n.up === a.id)?.name || 'Sound' })),
   ];
 
   // ---------- its words ----------
   let text = [...words, node.prompt.trim()].filter(Boolean).join('\n\n');
   const lead = [];
+  const list = (tags) => (tags.length > 2 ? `${tags.slice(0, -1).join(', ')} and ${tags.at(-1)}` : tags.join(' and '));
   for (const c of uniq(chars, (x) => x.node.id)) {
-    const tags = uniq(c.ids).map(tagOf);
     const name = c.node.name.trim();
     if (name) text = text.replace(atName(name), name);
-    lead.push(`${tags.join(tags.length > 2 ? ', ' : ' and ')} ${tags.length > 1 ? 'show' : 'shows'} ${name || 'the main character'}.`);
+    const who = name || 'the main character';
+    const it = uniq(c.imgs).map(tagOf), mv = uniq(c.vids.map((x) => x.id)).map(vTag), voice = uniq(c.auds.map((x) => x.id)).map(aTag);
+    if (it.length) lead.push(`${list(it)} ${it.length > 1 ? 'show' : 'shows'} ${who}.`);
+    if (mv.length) lead.push(`${list(mv)} ${mv.length > 1 ? 'show' : 'shows'} ${who} moving.`);
+    if (voice.length) lead.push(`${who[0].toUpperCase()}${who.slice(1)}${/s$/i.test(who) ? "'" : "'s"} voice is ${list(voice)}.`);
   }
   // @Name of a character that isn't wired in (one wired in without pictures says so above)
   const wired = new Set(Object.values(ins).flat().filter((x) => x.node.type === 'character').map((x) => x.node.id));

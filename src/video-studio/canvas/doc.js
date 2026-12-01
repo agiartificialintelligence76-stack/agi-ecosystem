@@ -3,19 +3,23 @@
 // Pure, no page needed: the page draws a board from it, our server (server/vid-boards.js) checks every board it saves with it,
 // and tests/canvas.test.js checks it.
 //
-// A board is one JSON document: { v: 1, view: { x, y, z, w, h }, nodes: [...], edges: [...], timeline: [...] }
+// A board is one JSON document: { v: 1, view: { x, y, z, w, h }, nodes: [...], edges: [...], timeline: [...], film? }
 //   nodes: each { id, type, x, y, title? } and, by its type:
 //     note       text, w                      some words (an idea, a description): wired into a shot, they open its prompt
 //     picture    up, name                      an uploaded picture (its upload's id)
-//     clip       up, name, seconds             an uploaded clip (2 to 30 s)
+//     clip       up, name, seconds             an uploaded video (2 to 30 s; "Video" on the page since 2026-12-01)
 //     sound      up, name, seconds             an uploaded sound (2 to 30 s)
-//     character  name, ups                     a character's pictures (up to 8): wired into a shot, they're its references and
-//                                              @Name in its words means them (like Dreamina's subject nodes)
+//     character  name, ups                     a character's files: pictures (up to 8), videos and sounds (up to 3 each, since
+//                                              2026-12-01): wired into a shot, they're its references and @Name in its words
+//                                              means them (like Dreamina's subject nodes)
 //     video      tool, model, res, seconds, ratio, draft, upRes, prompt, takes, take
 //                                              a shot: one of Create's tools and models, its takes (its videos' ids), the one shown
 //     group      w, h, tone                    a frame around nodes, with a title
 //   edges: { id, from, to, port }: a node's output wired into one of a shot's inputs (port: what it's for, by the shot's tool)
 //   timeline: { id, node }: shots in the order they're played and joined (each its shown take)
+//   film: { at, auto, join, key } (2026-12-01, Simple mode): when its film was asked for, whether its shots are still being
+//     made (while the board is open, a day at most), and the film joined from them (a join's id), once it is, with its clips'
+//     key (filmKey: a take made again makes it out of date)
 // Only ids of uploads and videos are kept, never a file: the files stay on our server (an upload on a board is kept 14 days after
 // the board's last change; a video, as long as videos are kept).
 import { TOOLS, MODELS, RES, RATIOS, UPSCALE, PROMPT } from '../catalog.js';
@@ -33,6 +37,10 @@ export const BOARD = {
   PICS: 8,                 // a character's pictures
   TAKES: 20,               // a shot's takes (videos) kept on it
   COORD: 200_000,
+  CHAR_FILES: 14,          // a character's files (BOARD.PICS pictures, CHAR_VIDEOS videos, CHAR_SOUNDS sounds)
+  CHAR_VIDEOS: 3,
+  CHAR_SOUNDS: 3,
+  PLAN_SHOTS: 20,          // "Plan it": shots a film may have
   KEEP_DAYS: 14,           // an upload on a board: kept this long after the board's last change
   JOIN_CLIPS: 24,          // a timeline joined into one MP4: at most this many clips,
   JOIN_SECONDS: 180,       // this long,
@@ -45,7 +53,7 @@ const UP_ID = /^[A-Za-z0-9_-]{22}$/;
 export const NODE_TYPES = ['note', 'picture', 'clip', 'sound', 'character', 'video', 'group'];
 // What each node gives through its output (null: it has none)
 export const OUT = { note: 'words', picture: 'picture', clip: 'clip', sound: 'sound', character: 'character', video: 'video', group: null };
-export const KIND_NAME = { words: 'Notes', picture: 'Picture', clip: 'Clip', sound: 'Sound', character: 'Character', video: 'Video' };
+export const KIND_NAME = { words: 'Notes', picture: 'Picture', clip: 'Video', sound: 'Sound', character: 'Character', video: 'Shot' };
 
 // A shot's inputs, by its tool (the same as Create's slots): id, label, what it takes, many (any number) or one, need (the shot
 // can't be made without it)
@@ -55,10 +63,11 @@ export const PORTS = {
   image: [{ id: 'first', label: 'First frame', takes: ['picture'], need: true }, WORDS],
   frames: [{ id: 'first', label: 'First frame', takes: ['picture'], need: true }, { id: 'last', label: 'Last frame', takes: ['picture'], need: true }, WORDS],
   refs: [{ id: 'refs', label: 'References', takes: ['picture', 'character', 'clip', 'sound'], many: true, need: true }, WORDS],
-  motion: [{ id: 'copy', label: 'Clip to copy', takes: ['clip'], need: true }, { id: 'who', label: 'Who does it', takes: ['picture', 'character'] }, WORDS],
+  motion: [{ id: 'copy', label: 'Video to copy', takes: ['clip'], need: true }, { id: 'who', label: 'Who does it', takes: ['picture', 'character'] }, WORDS],
   audio: [{ id: 'sound', label: 'Sound', takes: ['sound'], need: true }, { id: 'who', label: 'Who sings or speaks', takes: ['picture', 'character'] }, WORDS],
   edit: [{ id: 'source', label: 'Video to edit', takes: ['video', 'clip'], need: true }, { id: 'refs', label: 'Pictures and sounds', takes: ['picture', 'character', 'sound'], many: true }, WORDS],
-  extend: [{ id: 'source', label: 'Continue from', takes: ['video'], need: true }, WORDS],
+  // (2026-12-01) and its characters and references, so a film made of shots that continue each other keeps them alike
+  extend: [{ id: 'source', label: 'Continue from', takes: ['video'], need: true }, { id: 'refs', label: 'Characters and references', takes: ['picture', 'character', 'clip', 'sound'], many: true }, WORDS],
   upscale: [{ id: 'source', label: 'Video to upscale', takes: ['video', 'clip'], need: true }],
 };
 export const PORT_IDS = ['first', 'last', 'refs', 'copy', 'who', 'sound', 'source', 'words'];
@@ -108,7 +117,7 @@ function cleanNode(n) {
     case 'clip':
     case 'sound': return { ...base, up: upId(n.up), name: line(n.name, 80), seconds: secondsOf(n.seconds) };
     case 'character': {
-      const ups = [...new Set((Array.isArray(n.ups) ? n.ups : []).map(upId).filter(Boolean))].slice(0, BOARD.PICS);
+      const ups = [...new Set((Array.isArray(n.ups) ? n.ups : []).map(upId).filter(Boolean))].slice(0, BOARD.CHAR_FILES);
       return { ...base, name: line(n.name, BOARD.NAME), ups };
     }
     case 'video': {
@@ -162,8 +171,22 @@ export function cleanDoc(raw) {
   // (w, h: the size of the screen it was seen on, so another screen shows the same place, fitted to it)
   const side = (n) => (Number.isFinite(Number(n)) && Number(n) >= 100 && Number(n) <= 10_000 ? Math.round(Number(n)) : null);
   const screen = side(v.w) && side(v.h) ? { w: side(v.w), h: side(v.h) } : {};
-  return { v: 1, view: { x: coord(v.x), y: coord(v.y), z: Math.round(z * 1000) / 1000, ...screen }, nodes, edges, timeline };
+  const out = { v: 1, view: { x: coord(v.x), y: coord(v.y), z: Math.round(z * 1000) / 1000, ...screen }, nodes, edges, timeline };
+  // (Simple mode) its film
+  const f = raw.film && typeof raw.film === 'object' && !Array.isArray(raw.film) ? raw.film : null;
+  if (f) {
+    const at = Number.isFinite(Number(f.at)) && Number(f.at) > 0 ? Math.round(Number(f.at)) : 0;
+    out.film = { at, auto: f.auto === true, join: typeof f.join === 'string' && UP_ID.test(f.join) ? f.join : null, key: typeof f.key === 'string' && /^[a-z0-9]{1,16}$/.test(f.key) ? f.key : '' };
+  }
+  return out;
 }
+
+// (Simple mode) a film's clips, in order, as a short key: its joined MP4 is for these clips only
+export const filmKey = (ids) => {
+  let a = 5381, b = 52711;
+  for (const ch of ids.join(',')) { const c = ch.charCodeAt(0); a = Math.imul(a, 33) ^ c; b = Math.imul(b, 31) ^ c; }
+  return `${(a >>> 0).toString(36)}${(b >>> 0).toString(36)}`.slice(0, 16);
+};
 
 // The ids a board points at: its uploads (pictures, clips, sounds, characters' pictures) and its videos (shots' takes)
 export const uploadsIn = (doc) => [...new Set((doc?.nodes || []).flatMap((n) => (n.type === 'character' ? n.ups || [] : n.up ? [n.up] : [])))];

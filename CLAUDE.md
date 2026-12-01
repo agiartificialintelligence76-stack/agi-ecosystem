@@ -1,5 +1,43 @@
 # $AGI — Artificial Girlfriend Intelligence (AGI-1, live at agi1.app)
 
+> **AGI Studio: Canvas, round 2: Simple and Pro, Plan it's options, characters' videos, a refused size fixed (2026-12-01,
+> night):** the owner, with five screenshots: "????" at a board's "The model couldn't use these settings. Your credits are
+> back."; whether the video service's own Stripe could take their visitors' payments (no: it sells that service's credits
+> to whoever pays; the owner stays the one buying them, or asks the service for a reseller or postpaid deal, or adds their
+> own Stripe); the Plan dialog ("the resolution should all be there … name it Resolution why shape", presets "they can roll
+> the dice", shots and seconds typed, "the limit only", "you didnt put 4 seconds", "short prompt, normal prompt, very
+> detailed prompt", "seamless"); a renamed character "will change the @ for all the shots" and "theres no reference
+> video???"; Generate all "so they know what canvas it will be generating" with "check marks … turn on all on default"; and
+> "a toggle or noob mode and pro mode … one click for everything and they just literally gonna wait for the result video …
+> the prompt is still continuos"; "after your done publish to production. if you can make my ideas better you can do it".
+> **The "????":** Seedance 2.5's cheapest route (#39) turned shots down at once (HTTP 400 "size 不符合已配置分辨率及画幅；不自动更改尺寸":
+> the picture's size isn't the video's; it was a 21:9 shot with tall pictures). Now a shot's pictures are made the frame's
+> exact size for every route but the official API's (`fitFrame` in `server/vid-uploads.js`: a first frame filled and
+> cropped, a reference whole over a blurred copy of itself; `frameSize`, `picturesFit`, `FITS_PICTURES` in
+> `server/vid-jobs.js`), and a shot a route turns down at once (400, 403, 404/410; never a safety refusal, the key or the
+> balance) goes to the next route that makes it when that costs at most a quarter more (`REROUTE`: the person pays what the
+> page showed, the difference is the owner's; `vid_reroute` records the route). Its words say what to change.
+> **Canvas:** a **Simple | Pro** switch at the top of a board. **Simple** (`canvas/simple.js`, loaded only when shown): one
+> form (who or what is in it: pictures, videos, a voice, optional; what happens, with 12 kinds and a dice; 10 s to 1 min;
+> aspect ratio; 720p, 1080p or 4K; Cuts or One take) and one button, "Make my film · N credits"; AGI-1 plans it (seeing up to
+> 3 of the pictures), its shots are laid out and made exactly as Pro makes them, the timeline is joined into one MP4 by
+> itself, and the film plays there with Download (the board's `film`: picked up again within a day if it was left being
+> made; a shot that fails says so with Try again). The list: "Make a film" (Simple), "New board" (Pro). **Plan it** (Pro):
+> 1 to 20 shots and their seconds typed or stepped within the model's own lengths (4 to 30 on Seedance 2.5), 3 minutes in
+> all (what one MP4 exports), every resolution and aspect ratio as chips with their price, the kinds and the dice
+> (`canvas/ideas.js`: our server reads a kind's look there, never the page's words), Short, Normal, Detailed or Very detailed
+> words (12 shots at most), Cuts or One take (each shot an Extend of the one before, still wired to the character), the
+> character's name, and what all of it costs before anything is charged. **Characters** take pictures (8), videos (3) and a
+> voice (3), and every shot they're wired into gets them all ("@image1 and @image2 show Mia. @video1 shows Mia moving. Mia's
+> voice is @audio1."); renamed on the card or with Rename (a box there), @Old becomes @New in every shot and note, with
+> Undo. Extend takes characters and references too. "Clip" is "Video" on the page; "Shape" is "Aspect ratio" and "Size"
+> "Resolution" (Create too). **Generate all** lists every shot by its frame, on the board's name, each with a box (the
+> unmade ticked; a made one ticked for a new take), what each waits for (all the way back: one that can't start says why),
+> the total, and "Generate N · credits". A shot's tool changed keeps the wires it takes (moved to the right input) and takes
+> the rest off, with Undo. On phones Undo and Redo sit by the zoom. **SQL:** `supabase/videos.sql` gains `vid_reroute`
+> (`videos_ready` counts 29; re-runnable): until the owner runs it, a rerouted video is still made and billed as shown, its
+> row only keeps the first route. **No new setting or service.**
+
 > **AGI Studio: Canvas, a board of connected shots (2026-12-01):** the owner: "do you know how dreamina canvas works? can
 > you add something like that to the studio"; their choices: **uploads only** (no AI pictures), boards **"Saved to their
 > wallet"**, **"Publish to production"**. agi1.app/studio/canvas: a wallet's boards (50), each an infinite board you pan
