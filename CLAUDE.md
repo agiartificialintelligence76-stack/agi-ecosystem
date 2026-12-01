@@ -13,7 +13,10 @@
 > owner's folder (left as they were; the parody, 247 MB, was cut on their computer first: the working files are in
 > `output/video-studio-20261129/examples-work/`). Checked: the studio's tests and the four other suites that read
 > `public/` (247 tests), Vite, the built home page under the real CSP at 1440 and 390 px (all four play, no violations,
-> nothing sideways). **No new setting, SQL, function or service.**
+> nothing sideways). **No new setting, SQL, function or service.** **Published as `27d83f7` to `main` on 2026-12-01**
+> (straight to production, the owner's OK). Vercel production `2bKS9Q1p7LuQKtU5LyjwTqSxydev`, Ready. Live in the owner's
+> Chrome: agi1.app/studio's four examples play the new clips with their captions, the old portrait clip answers 404, no
+> console errors.
 
 > **AGI Studio, round 2: References, Edit, links, Seedance official apart, Content Credentials (2026-11-30, afternoon):**
 > the owner, with a screenshot of the video service's own Video Studio ("#41 · Seedance 2.5 · 480p–1080p · Video ref":
