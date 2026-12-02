@@ -334,12 +334,18 @@ function mount(ctx, shell, data) {
   }
   function recoverMissingFrames({ retry = false } = {}) {
     for (const n of S.doc.nodes) {
-      if (n.type !== 'video' || n.tool !== 'extend') continue;
-      for (const { node: src } of inputsOf(S.doc, n).source || []) {
+      if (n.type !== 'video') continue;
+      const ins = inputsOf(S.doc, n);
+      const sources = [
+        ...(n.tool === 'extend' ? (ins.source || []).map((x) => ({ node: x.node, needFrame: true })) : []),
+        ...(ins.anchor || []).map((x) => ({ node: x.node, needFrame: false })),
+      ];
+      for (const { node: src, needFrame } of sources) {
         if (src.type !== 'video') continue;
         const j = ctx.jobs.get(takeOf(src));
+        const missing = needFrame ? !j?.frame : (!j?.frame && !j?.poster);
         const st = j && frameState(j.id);
-        if (j?.status === 'done' && !j.frame && canExtend(j) && (!st || (retry && st === 'bad'))) {
+        if (j?.status === 'done' && missing && canExtend(j) && (!st || (retry && st === 'bad'))) {
           ensureFrame(ctx, j.id, { retry }).then(() => {
             if (!ctx.alive()) return;
             refreshShots();
@@ -663,7 +669,12 @@ function mount(ctx, shell, data) {
     clip: [['motion', 'copy', 'Motion copy', 'Copy its moves'], ['edit', 'source', 'Edit a video', 'Change something in it'], ['upscale', 'source', 'Upscale', 'Up to 4K'], ['refs', 'refs', 'References', 'As a reference']],
     sound: [['audio', 'sound', 'Sound sync', 'Move with it'], ['refs', 'refs', 'References', 'As a reference']],
     note: [['text', 'words', 'Text to video', 'Its words open the prompt']],
-    video: [['extend', 'source', 'Extend', 'Continue from its last frame'], ['edit', 'source', 'Edit a video', 'Change something in it'], ['upscale', 'source', 'Upscale', 'Up to 4K']],
+    video: [
+      ['extend', 'source', 'Extend', 'Continue seamlessly from its last frame'],
+      ['text', 'anchor', 'Drama cut (match look)', 'New angle matching its character & world'],
+      ['edit', 'source', 'Edit a video', 'Change something in it'],
+      ['upscale', 'source', 'Upscale', 'Up to 4K'],
+    ],
   };
   function shotFromMenu(fromId, at) {
     const from = byId(fromId);
@@ -1340,9 +1351,17 @@ function mount(ctx, shell, data) {
   const stale = (nid) => {
     const n = byId(nid);
     const j = n && ctx.jobs.get(takeOf(n));
-    if (!j?.from) return false;
-    const src = (inputsOf(S.doc, n).source || [])[0]?.node;
-    return Boolean(src?.type === 'video' && takeOf(src) && takeOf(src) !== j.from);
+    if (!j) return false;
+    const ins = inputsOf(S.doc, n);
+    if (j.from) {
+      const src = (ins.source || [])[0]?.node;
+      if (src?.type === 'video' && takeOf(src) && takeOf(src) !== j.from) return true;
+    }
+    if (j.anchor) {
+      const anc = (ins.anchor || [])[0]?.node;
+      if (anc?.type === 'video' && takeOf(anc) && takeOf(anc) !== j.anchor) return true;
+    }
+    return false;
   };
 
   // ---------- the API the cards, the timeline and "Plan it" use ----------
@@ -1365,6 +1384,20 @@ function mount(ctx, shell, data) {
     uploadOne: (file) => new Promise((resolve) => { queue.push(async () => resolve(await uploadFile(file, { act: ctx.act, human, onStep: () => {} }))); pump(); }),
     noteFile: (id, { kind, seconds }, preview) => { S.files[id] = { state: 'ok', kind, seconds: seconds ?? null, see: null }; if (preview) S.blobs.set(id, preview); },
     setFilm: (patch) => { S.doc.film = { at: 0, auto: false, join: null, key: '', ...(S.doc.film || {}), ...patch }; dirty(); save(); },
+    resetBoard: () => {
+      pushUndo(snapshot());
+      S.pending.clear();
+      S.blocked.clear();
+      S.doc = cleanDoc({});
+      S.title = 'Untitled board';
+      titleIn.value = S.title;
+      S.sel.clear();
+      S.wire = null;
+      syncAwake();
+      render();
+      dirty();
+      save();
+    },
   };
   const timelineMod = { update() {}, open() {}, hover() {}, isOver: () => false };
   let timeline = timelineMod;

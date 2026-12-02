@@ -115,6 +115,13 @@ test('the tools: what each puts in front of the prompt, and tags pointing at not
   assert.match(C.toolLead('image'), /^Use @image1 as the first frame/);
   assert.match(C.toolLead('frames', { model: 'minimax' }), /@image1.*@image2/);
   assert.equal(C.toolLead('text'), '');
+  // Drama Studio video-only multi-anchor continuity leads
+  assert.match(C.continuityLead({ tool: 'extend', clipTag: '@video1', anchorImgTag: '@image3' }), /@video1.*@image1.*@image3/);
+  assert.match(C.continuityLead({ tool: 'extend', anchorImgTag: '@image2' }), /@image1.*@image2/);
+  assert.match(C.continuityLead({ tool: 'text', anchorImgTag: '@image1', anchorClipTag: '@video1' }), /@video1.*@image1/);
+  assert.equal(C.continuityLead({ tool: 'text' }), '');
+  assert.equal(readShot({ tool: 'text', model: 'seedance', res: '720p', seconds: 5, ratio: '16:9', prompt: 'Hello world', anchor: ID }).shot.anchor, ID);
+  assert.equal(readShot({ tool: 'text', model: 'seedance', res: '720p', seconds: 5, ratio: '16:9', prompt: 'Hello world', anchor: '../bad' }).why, 'bad');
   assert.deepEqual(C.missingTags('@image1 meets @image3 and @video1', { img: 2, vid: 0, aud: 0 }), ['@image3', '@video1']);
   assert.deepEqual(C.missingTags('no tags', { img: 0 }), []);
 });

@@ -58,19 +58,20 @@ export const KIND_NAME = { words: 'Notes', picture: 'Picture', clip: 'Video', so
 // A shot's inputs, by its tool (the same as Create's slots): id, label, what it takes, many (any number) or one, need (the shot
 // can't be made without it)
 const WORDS = { id: 'words', label: 'Notes', takes: ['words'], many: true };
+const ANCHOR = { id: 'anchor', label: 'Match look of', takes: ['video'] };
 export const PORTS = {
-  text: [WORDS],
+  text: [ANCHOR, WORDS],
   image: [{ id: 'first', label: 'First frame', takes: ['picture'], need: true }, WORDS],
   frames: [{ id: 'first', label: 'First frame', takes: ['picture'], need: true }, { id: 'last', label: 'Last frame', takes: ['picture'], need: true }, WORDS],
-  refs: [{ id: 'refs', label: 'References', takes: ['picture', 'character', 'clip', 'sound'], many: true, need: true }, WORDS],
+  refs: [{ id: 'refs', label: 'References', takes: ['picture', 'character', 'clip', 'sound'], many: true, need: true }, ANCHOR, WORDS],
   motion: [{ id: 'copy', label: 'Video to copy', takes: ['clip'], need: true }, { id: 'who', label: 'Who does it', takes: ['picture', 'character'] }, WORDS],
   audio: [{ id: 'sound', label: 'Sound', takes: ['sound'], need: true }, { id: 'who', label: 'Who sings or speaks', takes: ['picture', 'character'] }, WORDS],
   edit: [{ id: 'source', label: 'Video to edit', takes: ['video', 'clip'], need: true }, { id: 'refs', label: 'Pictures and sounds', takes: ['picture', 'character', 'sound'], many: true }, WORDS],
-  // (2026-12-01) and its characters and references, so a film made of shots that continue each other keeps them alike
-  extend: [{ id: 'source', label: 'Continue from', takes: ['video'], need: true }, { id: 'refs', label: 'Characters and references', takes: ['picture', 'character', 'clip', 'sound'], many: true }, WORDS],
+  // (2026-12-01) and its characters and references; (2026-12-02) plus optional Shot 1 look anchor for long chains
+  extend: [{ id: 'source', label: 'Continue from', takes: ['video'], need: true }, { id: 'refs', label: 'Characters and references', takes: ['picture', 'character', 'clip', 'sound'], many: true }, ANCHOR, WORDS],
   upscale: [{ id: 'source', label: 'Video to upscale', takes: ['video', 'clip'], need: true }],
 };
-export const PORT_IDS = ['first', 'last', 'refs', 'copy', 'who', 'sound', 'source', 'words'];
+export const PORT_IDS = ['first', 'last', 'refs', 'copy', 'who', 'sound', 'source', 'anchor', 'words'];
 export const portsOf = (tool) => PORTS[tool] || PORTS.text;
 export const portOf = (tool, id) => portsOf(tool).find((p) => p.id === id) || null;
 
@@ -123,11 +124,19 @@ function cleanNode(n) {
     case 'video': {
       const tool = Object.hasOwn(TOOLS, n.tool) ? n.tool : 'text';
       const takes = [...new Set((Array.isArray(n.takes) ? n.takes : []).filter((t) => typeof t === 'string' && UP_ID.test(t)))].slice(-BOARD.TAKES);
+      const m = n.meta && typeof n.meta === 'object' && !Array.isArray(n.meta) ? n.meta : null;
+      const meta = m ? {
+        ...(line(m.shotType, 80) ? { shotType: line(m.shotType, 80) } : {}),
+        ...(line(m.dialogue, 200) ? { dialogue: line(m.dialogue, 200) } : {}),
+        ...(line(m.audio, 220) ? { audio: line(m.audio, 220) } : {}),
+        ...(line(m.endsOn, 220) ? { endsOn: line(m.endsOn, 220) } : {}),
+      } : null;
       return {
         ...base, tool, model: Object.hasOwn(MODELS, n.model) ? n.model : VIDEO_DEFAULTS.model, res: Object.hasOwn(RES, n.res) ? n.res : VIDEO_DEFAULTS.res,
         seconds: within(n.seconds, 1, 60, VIDEO_DEFAULTS.seconds), ratio: Object.hasOwn(RATIOS, n.ratio) ? n.ratio : VIDEO_DEFAULTS.ratio,
         draft: n.draft === true, upRes: UPSCALE.res.includes(n.upRes) ? n.upRes : VIDEO_DEFAULTS.upRes, prompt: text(n.prompt, PROMPT.MAX),
         takes, take: takes.length ? within(n.take, 0, takes.length - 1, takes.length - 1) : 0,
+        ...(meta && Object.keys(meta).length ? { meta } : {}),
       };
     }
     default:
@@ -176,7 +185,16 @@ export function cleanDoc(raw) {
   const f = raw.film && typeof raw.film === 'object' && !Array.isArray(raw.film) ? raw.film : null;
   if (f) {
     const at = Number.isFinite(Number(f.at)) && Number(f.at) > 0 ? Math.round(Number(f.at)) : 0;
-    out.film = { at, auto: f.auto === true, join: typeof f.join === 'string' && UP_ID.test(f.join) ? f.join : null, key: typeof f.key === 'string' && /^[a-z0-9]{1,16}$/.test(f.key) ? f.key : '' };
+    const b = f.bible && typeof f.bible === 'object' && !Array.isArray(f.bible) ? f.bible : null;
+    const bible = b && (line(b.style, 400) || line(b.world, 400) || line(b.sound, 300))
+      ? { style: line(b.style, 400), world: line(b.world, 400), sound: line(b.sound, 300) }
+      : null;
+    out.film = {
+      at, auto: f.auto === true, join: typeof f.join === 'string' && UP_ID.test(f.join) ? f.join : null,
+      key: typeof f.key === 'string' && /^[a-z0-9]{1,16}$/.test(f.key) ? f.key : '',
+      ...(f.draft === true ? { draft: true } : {}),
+      ...(bible ? { bible } : {}),
+    };
   }
   return out;
 }

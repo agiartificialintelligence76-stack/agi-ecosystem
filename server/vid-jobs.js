@@ -18,7 +18,7 @@ import { refLinks, fitFrame } from './vid-uploads.js';
 import { studioWallet, newOrderId } from './studio.js';
 import { AI_XMP, XMP_UUID } from '../src/studio/ai-tag.js';
 import {
-  MODELS, ROUTES, TOOLS, RES, RATIOS, UPSCALE, MAX_REFS, PROMPT, VID_ID, EDIT, pickRoute, toCredits, toolLead, missingTags, upscaleUsd,
+  MODELS, ROUTES, TOOLS, RES, RATIOS, UPSCALE, MAX_REFS, PROMPT, VID_ID, EDIT, pickRoute, toCredits, toolLead, continuityLead, missingTags, upscaleUsd,
 } from '../src/video-studio/catalog.js';
 
 export const vidOn = (cfg) => Boolean(fhOn(cfg) && cfg.supabaseUrl && cfg.supabaseKey && cfg.passSecret.length >= 32 && cfg.geminiKey);
@@ -125,13 +125,15 @@ export function readShot(input) {
   if (!Object.hasOwn(RATIOS, ratio)) return { ok: false, why: 'ratio' };
   const images = ids(x.images, MAX_REFS.img), videos = ids(x.videos, MAX_REFS.vid), audios = ids(x.audios, MAX_REFS.aud);
   if (!images || !videos || !audios) return { ok: false, why: 'refs' };
+  const anchor = x.anchor === undefined || x.anchor === null ? null : x.anchor;
+  if (anchor !== null && !isId(anchor)) return { ok: false, why: 'bad', field: 'anchor' };
   if (tool === 'extend' && from === null) return { ok: false, why: 'needs', field: 'from' };
   if (tool !== 'extend' && from !== null) return { ok: false, why: 'bad', field: 'from' };
   const needs = TOOLS[tool].needs || {};
-  const have = { img: images.length + (tool === 'extend' ? 1 : 0), vid: videos.length, aud: audios.length };
+  const have = { img: images.length + (tool === 'extend' ? 1 : 0) + (anchor ? 1 : 0), vid: videos.length, aud: audios.length };
   for (const k of ['img', 'vid', 'aud']) if ((needs[k] || 0) > have[k]) return { ok: false, why: 'needs', field: k };
   if ((needs.any || 0) > have.img + have.vid + have.aud) return { ok: false, why: 'needs', field: 'refs' };
-  return { ok: true, shot: { tool, model, res, seconds, ratio, prompt, draft, from, images, videos, audios } };
+  return { ok: true, shot: { tool, model, res, seconds, ratio, prompt, draft, from, images, videos, audios, ...(anchor ? { anchor } : {}) } };
 }
 
 // The words the service gets: what the tool means, then the person's own
@@ -185,8 +187,8 @@ export async function makeShot(cfg, { wallet, input, cost = null, now = Date.now
   const s = r.shot;
   const code = studioWallet(cfg.passSecret, wallet);
   const specs = await fhSpecs(cfg, { now, wait: false });
-  // the video it starts from (Extend, Upscale, a draft finished in HD): this wallet's own, made
-  let src = null;
+  // the video it starts from (Extend, Upscale, a draft finished in HD) and optional visual anchor (Drama Studio Shot 1): this wallet's own, made
+  let src = null, anchorJob = null;
   if (s.from) {
     src = await rpc(cfg, 'vid_get', { p_id: s.from }, 'videos');
     if (!src || src.wallet_code !== code || src.status !== 'done') return { ok: false, why: 'from' };
@@ -208,6 +210,10 @@ export async function makeShot(cfg, { wallet, input, cost = null, now = Date.now
       s.seconds = Math.min(EDIT.maxSeconds, Math.max(EDIT.minSeconds, Math.ceil(Number(src.seconds) - 0.25)));
       s.ratio = RATIOS[src.ratio] ? src.ratio : null;
     }
+  }
+  if (s.anchor && s.anchor !== s.from) {
+    anchorJob = await rpc(cfg, 'vid_get', { p_id: s.anchor }, 'videos');
+    if (!anchorJob || anchorJob.wallet_code !== code || anchorJob.status !== 'done') return { ok: false, why: 'from' };
   }
   // its uploads: this wallet's own, passed (their kinds and lengths, for its price and its limits)
   const upIds = s.tool === 'upscale' ? (s.upload ? [s.upload] : []) : [...s.images, ...s.videos, ...s.audios, ...(s.tool === 'edit' && s.upload ? [s.upload] : [])];
@@ -232,9 +238,10 @@ export async function makeShot(cfg, { wallet, input, cost = null, now = Date.now
   }
   // its price: the cheapest route that can make it (the routes the service says are down left out)
   const words = s.final || s.tool === 'upscale' ? '' : fullPrompt(s);
-  const counts = { img: s.images.length + (s.tool === 'extend' ? 1 : 0), vid: s.videos.length + (s.tool === 'edit' ? 1 : 0), aud: s.audios.length };
+  const needAnchorImg = Boolean(anchorJob);
+  const counts = { img: s.images.length + (s.tool === 'extend' ? 1 : 0) + (needAnchorImg ? 1 : 0), vid: s.videos.length + (s.tool === 'edit' ? 1 : 0), aud: s.audios.length };
   if (words) {
-    const missing = missingTags(words, counts);
+    const missing = missingTags(words, { img: s.images.length + (s.tool === 'extend' ? 1 : 0), vid: counts.vid, aud: counts.aud });
     if (missing.length) return { ok: false, why: 'tags', tags: missing };
   }
   let pick, q = null;
@@ -250,15 +257,28 @@ export async function makeShot(cfg, { wallet, input, cost = null, now = Date.now
   const credits = toCredits(pick.usd);
   // the page showed another price (a route went down, the list changed): say so first, so nobody pays what they didn't see
   if (cost !== null && Number(cost) !== credits) return { ok: false, why: 'price', cost: credits };
+  // (2026-12-02) Video-only continuity anchoring: carry the previous shot's clip (Extend) or Shot 1's clip (Cuts anchor)
+  // on zero-extra-cost routes (per !== 'token' with video-ref slots) so camera momentum, lighting, props & audio lock seamlessly.
+  const clipJob = s.tool === 'extend' ? src : anchorJob;
+  const canCarryClip = (route) => Boolean(
+    clipJob && ROUTES[route]?.per !== 'token' && ROUTES[route]?.vid > s.videos.length
+    && Number(clipJob.parts) >= 1 && Number(clipJob.parts) <= 2
+    && Number(clipJob.bytes) > 0 && Number(clipJob.bytes) <= 45_000_000
+    && vidSeconds + Math.ceil(Number(clipJob.seconds) || 0) <= MAX_REFS.vidSeconds,
+  );
   // the service's own price, the words' look and the references' links, at once
   const extendFrame = s.tool === 'extend' ? framePath(src.id, 'last') : null;
   // (2026-12-01) pictures made the frame's size for the routes that need it (any route it may go to: the next one may too)
   const fit = picturesFit(s);
-  const [est, verdict, links, frameLink, sourceLink] = await Promise.all([
+  const fitFrameOpt = FITS_PICTURES(pick.route) ? { ...frameSize(s.res, s.ratio), mode: 'cover' } : null;
+  const fitAnchorOpt = FITS_PICTURES(pick.route) ? { ...frameSize(s.res, s.ratio), mode: 'contain' } : null;
+  const [est, verdict, links, frameLink, anchorLink, clipLink, sourceLink] = await Promise.all([
     estimate(cfg, pick.route, s.res, s.seconds, now),
     words ? checkPrompt(cfg, s.prompt).catch((err) => ({ ok: null, err })) : { ok: true },
     upIds.length && !(s.tool === 'upscale') ? refLinks(cfg, rows, { now, fit: fit && FITS_PICTURES(pick.route) ? fit : null }) : { ok: true, refs: [] },
-    extendFrame ? assetFrom(cfg, extendFrame, 'image', 'image/jpeg', { fit: FITS_PICTURES(pick.route) ? { ...frameSize(s.res, s.ratio), mode: 'cover' } : null }) : null,
+    extendFrame ? assetFrom(cfg, extendFrame, 'image', 'image/jpeg', { fit: fitFrameOpt }) : null,
+    needAnchorImg ? anchorAssetFrom(cfg, anchorJob, { fit: fitAnchorOpt }) : null,
+    canCarryClip(pick.route) ? videoAsset(cfg, clipJob, { timeoutMs: 9000 }) : null,
     s.tool === 'upscale' ? (s.upload ? refLinks(cfg, rows, { now }) : videoAsset(cfg, src))
       : s.tool === 'edit' && !s.upload ? videoAsset(cfg, src) : null,
   ]);
@@ -274,6 +294,11 @@ export async function makeShot(cfg, { wallet, input, cost = null, now = Date.now
   let videos = links.refs.filter((x) => x.kind === 'video' && x.id !== s.upload).map((x) => ({ url: x.url, duration: Math.max(1, Math.round(x.seconds || 0)) }));
   const audios = links.refs.filter((x) => x.kind === 'audio').map((x) => ({ url: x.url, duration: Math.max(1, Math.round(x.seconds || 0)) }));
   if (frameLink) images = [frameLink, ...images];
+  let anchorImgTag = null;
+  if (anchorLink) {
+    images = [...images, anchorLink];
+    anchorImgTag = `@image${images.length}`;
+  }
   if (s.tool === 'edit') {
     const link = s.upload ? links.refs.find((x) => x.id === s.upload)?.url : sourceLink;
     if (!link) return { ok: false, why: 'busy' };
@@ -285,15 +310,29 @@ export async function makeShot(cfg, { wallet, input, cost = null, now = Date.now
     if (!link) return { ok: false, why: sourceLink?.why === 'expired' ? 'expired' : 'busy' };
     upVideos = [{ url: link, duration: s.seconds }];
   }
-  const bodyFor = (route) => taskBody({
-    route, prompt: words, seconds: s.seconds, ratio: s.ratio, res: s.res, images, videos: upVideos || videos, audios,
-    draft: s.draft, from: s.final ? src.task : null, edit: s.tool === 'edit',
-  }, specs.names?.[route]);
+  const bodyFor = (route) => {
+    const useClip = Boolean(clipLink && canCarryClip(route) && !upVideos);
+    const routeVideos = useClip ? [...videos, { url: clipLink, duration: Math.max(1, Math.round(Number(clipJob.seconds) || 5)) }] : (upVideos || videos);
+    const clipTag = useClip ? `@video${routeVideos.length}` : null;
+    let routePrompt = words;
+    if (s.tool === 'extend' && (clipTag || anchorImgTag)) {
+      routePrompt = `${continuityLead({ tool: 'extend', clipTag, anchorImgTag })}${s.prompt}`.trim();
+    } else if (s.tool !== 'extend' && s.tool !== 'edit' && s.tool !== 'upscale' && (anchorImgTag || clipTag)) {
+      routePrompt = `${continuityLead({ tool: s.tool, anchorImgTag, anchorClipTag: clipTag })}${words}`.trim();
+    }
+    const maxLen = ROUTES[route]?.prompt || PROMPT.MAX;
+    if (routePrompt.length > maxLen) routePrompt = routePrompt.slice(0, maxLen).trim();
+    return taskBody({
+      route, prompt: routePrompt, seconds: s.seconds, ratio: s.ratio, res: s.res, images, videos: routeVideos, audios,
+      draft: s.draft, from: s.final ? src.task : null, edit: s.tool === 'edit',
+    }, specs.names?.[route]);
+  };
   const body = bodyFor(pick.route);
   // its credits, and its row
   const id = newOrderId();
   const settings = {
     images: s.images, videos: s.videos, audios: s.audios, upload: s.upload || null, vidSeconds, final: s.final === true,
+    ...(s.anchor ? { anchor: s.anchor } : {}),
     ...(s.tool === 'extend' || s.final || s.tool === 'upscale' || s.tool === 'edit' ? { fromSeconds: src?.seconds ?? (s.tool === 'edit' ? s.seconds : null), fromRes: src?.res ?? null } : {}),
   };
   let st;
@@ -370,15 +409,37 @@ async function assetFrom(cfg, path, kind, type, { fit = null } = {}) {
     return null;
   }
 }
-// One of our videos (all its parts) sent to the service's file store, for the upscaler → its link, or null
-async function videoAsset(cfg, j) {
+// Shot 1 visual anchor frame: prefers full-res first.jpg, falls back to last.jpg or poster.webp (converted to JPEG)
+async function anchorAssetFrom(cfg, j, { fit = null } = {}) {
   const F = await import('./studio-files.js');
   try {
-    const parts = await Promise.all(Array.from({ length: j.parts }, (_, n) => F.getFile(cfg, partPath(j.id, n), { max: VJ.PART + TAG.length + 10, timeoutMs: 15_000 })));
-    if (parts.some((p) => !p)) return null;
-    return (await fhAsset(cfg, { kind: 'video', bytes: Buffer.concat(parts), type: 'video/mp4', name: 'source.mp4' }, { timeoutMs: 20_000 })).url;
+    let bytes = await F.getFile(cfg, framePath(j.id, 'first'), { max: 12_000_000, timeoutMs: 6000 }).catch(() => null);
+    if (!bytes) bytes = await F.getFile(cfg, framePath(j.id, 'last'), { max: 12_000_000, timeoutMs: 6000 }).catch(() => null);
+    if (!bytes) {
+      const webp = await F.getFile(cfg, posterPath(j.id), { max: 8_000_000, timeoutMs: 6000 }).catch(() => null);
+      if (webp) {
+        const sharp = await F.loadSharp();
+        bytes = await sharp(webp).jpeg({ quality: 90 }).toBuffer();
+      }
+    }
+    if (!bytes) return null;
+    if (fit) bytes = await fitFrame(bytes, fit);
+    return (await fhAsset(cfg, { kind: 'image', bytes, type: 'image/jpeg', name: 'anchor.jpg' }, { timeoutMs: 12_000 })).url;
   } catch (err) {
-    console.warn(`[videos] a video for the upscaler or an edit: ${err.message}`);
+    console.warn(`[videos] an anchor frame for the video service: ${err.message}`);
+    return null;
+  }
+}
+// One of our videos (all its parts) sent to the service's file store, for the upscaler / edit / continuity → its link, or null
+async function videoAsset(cfg, j, { timeoutMs = 20_000 } = {}) {
+  const F = await import('./studio-files.js');
+  try {
+    const partMs = Math.min(15_000, timeoutMs);
+    const parts = await Promise.all(Array.from({ length: j.parts }, (_, n) => F.getFile(cfg, partPath(j.id, n), { max: VJ.PART + TAG.length + 10, timeoutMs: partMs })));
+    if (parts.some((p) => !p)) return null;
+    return (await fhAsset(cfg, { kind: 'video', bytes: Buffer.concat(parts), type: 'video/mp4', name: 'source.mp4' }, { timeoutMs })).url;
+  } catch (err) {
+    console.warn(`[videos] a video for the video service: ${err.message}`);
     return null;
   }
 }
@@ -529,6 +590,8 @@ export async function save(cfg, j, { deadline, files = null, frames = null } = {
       const webp = await sharp(p.bytes, { limitInputPixels: 60_000_000 }).resize(960, 960, { fit: 'inside', withoutEnlargement: true }).webp({ quality: 80 }).toBuffer();
       await F.putFile(cfg, posterPath(j.id), webp, 'image/webp', { timeoutMs: 6000 });
       poster = true;
+      const firstJpeg = await sharp(p.bytes, { limitInputPixels: 60_000_000 }).resize(1920, 1920, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 90 }).toBuffer();
+      await F.putFile(cfg, framePath(j.id, 'first'), firstJpeg, 'image/jpeg', { timeoutMs: 6000 }).catch(() => {});
       pics.push(await sharp(p.bytes, { limitInputPixels: 60_000_000 }).resize(512, 512, { fit: 'inside' }).jpeg({ quality: 82 }).toBuffer());
     } catch (err) { console.warn(`[videos] ${j.id}: its poster: ${err.message}`); }
   }
@@ -546,6 +609,8 @@ export async function save(cfg, j, { deadline, files = null, frames = null } = {
       const webp = await sharp(f.first).resize(960, 960, { fit: 'inside', withoutEnlargement: true }).webp({ quality: 80 }).toBuffer();
       await F.putFile(cfg, posterPath(j.id), webp, 'image/webp', { timeoutMs: 6000 });
       poster = true;
+      const firstJpeg = await sharp(f.first).resize(1920, 1920, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 90 }).toBuffer();
+      await F.putFile(cfg, framePath(j.id, 'first'), firstJpeg, 'image/jpeg', { timeoutMs: 6000 }).catch(() => {});
       pics.push(await sharp(f.first).resize(512, 512, { fit: 'inside' }).jpeg({ quality: 82 }).toBuffer());
     }
     if (f?.last) {
@@ -652,5 +717,6 @@ export function jobView(j) {
     poster: done && j.poster === true, frame: done && j.frame === true, hevc: j.res === '4k', c2pa: done && j.c2pa === true,
     refs: { images: Array.isArray(s.images) ? s.images : [], videos: Array.isArray(s.videos) ? s.videos : [], audios: Array.isArray(s.audios) ? s.audios : [] },
     upload: typeof s.upload === 'string' ? s.upload : null, vidSeconds: Number(s.vidSeconds) || 0, final: s.final === true,
+    ...(typeof s.anchor === 'string' && VID_ID.test(s.anchor) ? { anchor: s.anchor } : {}),
   };
 }

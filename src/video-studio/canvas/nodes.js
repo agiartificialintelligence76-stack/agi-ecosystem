@@ -14,6 +14,7 @@ const EMPTY_PORT = (tool, p) => ({
   first: 'Add a picture', last: 'Add a picture',
   refs: tool === 'edit' ? 'Pictures, sounds, characters (optional)' : tool === 'extend' ? 'Characters, pictures, videos (optional)' : 'Pictures, videos, sounds, characters',
   copy: 'Add a video', who: 'A picture or a character (optional)', sound: 'Add a sound', words: 'Add a note (optional)',
+  anchor: 'Match look of Shot 1 (optional)',
   source: tool === 'extend' ? 'Wire a shot in' : 'Wire a shot or a video in',
 })[p.id] || 'Add one';
 const TYPE_ICON = { note: 'note', picture: 'image', clip: 'film', sound: 'wave', character: 'user', video: 'sparkle', group: 'frame' };

@@ -102,7 +102,7 @@ export function shotFor(doc, node, env = {}) {
   // ---------- the tool's inputs → its pictures, clips, sounds, and where it starts from ----------
   const images = [], videos = [], audios = [];
   const chars = [];                       // { node, imgs: [id], vids: [file], auds: [file] }: a character's files, as sent
-  let from = null, uploadSrc = null, src = null;      // src: the video it starts from, or the clip ({ seconds, res?, ratio? })
+  let from = null, anchor = null, plannedAnchor = false, uploadSrc = null, src = null;      // src: the video it starts from, or the clip ({ seconds, res?, ratio? })
   // (2026-12-01) a character's pictures, videos and sounds (kinds: the ones this input takes; first: its first picture only)
   const addChar = (n, port, { first = false, kinds = ['image', 'video', 'audio'] } = {}) => {
     if (!n.ups.length) { fail(prob(`Add a picture or a video of ${nameOf(n)} first.`, { soft: true, port })); return; }
@@ -170,10 +170,32 @@ export function shotFor(doc, node, env = {}) {
       src = { seconds: Number(j.seconds), res: j.res, ratio: j.ratio };
     });
   }
+  // (2026-12-02) Optional visual anchor (Shot 1): locks character, world, props & lighting across Cuts and long One-take chains
+  if (tool === 'text' || tool === 'refs' || tool === 'extend') {
+    take('anchor', (n, p) => {
+      if (n.type !== 'video') return;
+      const v = videoOf(n, p);
+      if (!v) return;
+      if (v.planned) { plannedAnchor = true; return; }
+      const j = v.job;
+      if (tool === 'extend' && j.id === from) return;
+      if (!j.frame && !j.poster) {
+        const fs = env.frameState?.(j.id);
+        const canRecover = Number(j.parts) >= 1 && Number(j.bytes) > 0 && Number(j.bytes) <= 250_000_000 && fs !== 'bad';
+        if (canRecover && env.recoverFrame) {
+          if (env.plan) { anchor = j.id; return; }
+          fail(prob('Reading the look anchor frame…', { soft: true, port: p }));
+          return;
+        }
+      }
+      anchor = j.id;
+    });
+  }
   // the same file twice goes once (the service takes each once), its tag the first place it has
   const uniq = (list, key = (x) => x) => list.filter((x, i) => list.findIndex((y) => key(y) === key(x)) === i);
   const imgs = uniq(images), vids = uniq(videos, (x) => x.id), auds = uniq(audios, (x) => x.id);
   const shift = tool === 'extend' ? 1 : 0;                       // Extend's own frame is @image1
+  const anchorImg = anchor || plannedAnchor ? 1 : 0;             // Anchor frame goes at the end (never shifts user tags)
   const vShift = tool === 'edit' ? 1 : 0;                         // Edit's own clip is @video1
   const tagOf = (id) => `@image${imgs.indexOf(id) + 1 + shift}`;
   const vTag = (id) => `@video${vids.findIndex((x) => x.id === id) + 1 + vShift}`;
@@ -221,7 +243,7 @@ export function shotFor(doc, node, env = {}) {
     // (its own words only: the tool's lead points at what its inputs bring, and an empty input says so itself)
     const missing = missingTags(full, out.refs);
     if (missing.length) fail(prob(errorText({ error: 'tags', tags: missing })));
-    if (imgs.length + shift > span.img) fail(prob(settingsNo('img', { model: node.model, res: node.res })));
+    if (imgs.length + shift + anchorImg > span.img) fail(prob(settingsNo('img', { model: node.model, res: node.res })));
     if (vids.length > span.vid) fail(prob(settingsNo('vid', { model: node.model, res: node.res })));
     if (auds.length > span.aud) fail(prob(settingsNo('aud', { model: node.model, res: node.res })));
     const secs = (list) => list.reduce((t, x) => t + Math.ceil(x.seconds || 0), 0);
@@ -245,7 +267,7 @@ export function shotFor(doc, node, env = {}) {
     }
   } else {
     q = {
-      res: node.res, seconds: node.seconds, ratio: node.ratio, img: imgs.length + shift, vid: vids.length, aud: auds.length,
+      res: node.res, seconds: node.seconds, ratio: node.ratio, img: imgs.length + shift + anchorImg, vid: vids.length, aud: auds.length,
       vidSeconds: vids.reduce((t, x) => t + Math.ceil(x.seconds || 0), 0), promptLength: (toolLead(tool, { model: node.model }) + full).length, draft: node.draft,
     };
   }
@@ -263,7 +285,10 @@ export function shotFor(doc, node, env = {}) {
   if (tool === 'upscale') out.shot = { tool, res: node.upRes, ...(uploadSrc ? { upload: uploadSrc } : { from }) };
   else if (tool === 'edit') out.shot = { tool, model: node.model, prompt: full, res: node.res, images: ids(imgs), audios: ids(auds), ...(uploadSrc ? { upload: uploadSrc } : { from }) };
   else {
-    out.shot = { tool, model: node.model, prompt: full, res: node.res, seconds: node.seconds, ratio: node.ratio, draft: node.draft, images: ids(imgs), videos: ids(vids), audios: ids(auds), ...(tool === 'extend' ? { from } : {}) };
+    out.shot = {
+      tool, model: node.model, prompt: full, res: node.res, seconds: node.seconds, ratio: node.ratio, draft: node.draft,
+      images: ids(imgs), videos: ids(vids), audios: ids(auds), ...(tool === 'extend' ? { from } : {}), ...(anchor ? { anchor } : {}),
+    };
   }
   if (waits.length) out.shot = null;           // it waits for another shot: priced, sent once that one is made
   return out;

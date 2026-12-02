@@ -161,9 +161,9 @@ test('wires: what each input takes, one where it takes one, never a shot waiting
   assert.equal(D.pickPort(doc, n('cl'), n('s4')), 'copy');
   assert.equal(D.pickPort(doc, n('ch'), n('s4')), 'who');
   assert.equal(D.pickPort(doc, n('so'), n('s4')), null);             // Motion copy takes no sound
-  // References takes many, of every kind but a shot
+  // References takes many, of every kind; a shot wired into it goes to 'anchor' (Match look of)
   for (const id of ['pa', 'pb', 'ch', 'cl', 'so']) assert.equal(D.pickPort(doc, n(id), n('s5')), 'refs', id);
-  assert.equal(D.pickPort(doc, n('s1'), n('s5')), null);
+  assert.equal(D.pickPort(doc, n('s1'), n('s5')), 'anchor');
   // a shot continued from another: never round in a circle
   assert.equal(D.pickPort(doc, n('s1'), n('s2')), 'source');
   wire('s1', 's2', 'source');
@@ -173,14 +173,15 @@ test('wires: what each input takes, one where it takes one, never a shot waiting
   assert.ok(!D.reaches(doc, 's3', 's1'));
   doc.nodes.find((x) => x.id === 's1').tool = 'extend';
   assert.equal(D.wireNo(doc, n('s3'), n('s1'), 'source'), 'loop');
+  assert.equal(D.wireNo(doc, n('s3'), n('s1'), 'anchor'), 'loop');
   // what comes after a node, and the order shots can be made in
   assert.deepEqual([...D.after(doc, 's1')].sort(), ['s2', 's3']);
   assert.deepEqual(D.inOrder(doc, ['s3', 's2', 's1']), ['s1', 's2', 's3']);
   assert.deepEqual(D.inOrder(doc, ['s3', 's5']), ['s3', 's5']);
-  // each tool's inputs: the same slots as Create's
+  // each tool's inputs: the same slots as Create's (plus optional Match look of anchor on text/refs/extend)
   assert.deepEqual(D.portsOf('frames').map((p) => p.id), ['first', 'last', 'words']);
   assert.deepEqual(D.portsOf('upscale').map((p) => p.id), ['source']);
-  assert.deepEqual(D.portsOf('nope').map((p) => p.id), ['words']);
+  assert.deepEqual(D.portsOf('nope').map((p) => p.id), ['anchor', 'words']);
   for (const ports of Object.values(D.PORTS)) for (const p of ports) assert.ok(D.PORT_IDS.includes(p.id), p.id);
 });
 
@@ -280,6 +281,27 @@ test('a shot made from another: Extend from its finished take (or waits for it),
   assert.ok(recPlan.price.credits > 0);
   assert.equal(shotFor(doc, doc.nodes[1], env({ job: () => ({ ...done, frame: false, parts: 1 }), recoverFrame: true, frameState: () => 'bad' })).problem.soft, false);
   assert.equal(shotFor(doc, doc.nodes[1], env({ job: () => ({ ...done, frame: false, parts: 0 }), recoverFrame: true })).problem.soft, false);
+  // Drama Studio visual anchoring: Cuts anchor Shots 2..N to Shot 1; One take Shot 3+ anchors to Shot 1 as well as extending Shot 2
+  const cutDoc = board([shot('s1', { takes: [ID], title: 'Opening' }), shot('s2', { tool: 'text', prompt: 'Close-up reaction' })], [['s1', 's2', 'anchor']]);
+  let cr = shotFor(cutDoc, cutDoc.nodes[1], env({ job: (id) => (id === ID ? done : null) }));
+  assert.equal(cr.problem, null);
+  assert.equal(cr.shot.anchor, ID);
+  assert.equal(readShot(cr.shot).ok, true);
+  const cutWait = board([shot('s1', { title: 'Opening' }), shot('s2', { tool: 'text', prompt: 'Close-up reaction' })], [['s1', 's2', 'anchor']]);
+  const cw = shotFor(cutWait, cutWait.nodes[1], env({ plan: true }));
+  assert.deepEqual(cw.waits, ['s1']);
+  assert.ok(cw.price.credits > 0);
+  const done2 = { ...done, id: ID2 };
+  const chainDoc = board([
+    shot('s1', { takes: [ID], title: 'Shot 1' }),
+    shot('s2', { takes: [ID2], tool: 'extend', title: 'Shot 2' }),
+    shot('s3', { tool: 'extend', prompt: 'Continues directly into the reveal' }),
+  ], [['s1', 's2', 'source'], ['s2', 's3', 'source'], ['s1', 's3', 'anchor']]);
+  const ch3 = shotFor(chainDoc, chainDoc.nodes[2], env({ job: (id) => (id === ID ? done : id === ID2 ? done2 : null) }));
+  assert.equal(ch3.problem, null);
+  assert.equal(ch3.shot.from, ID2);
+  assert.equal(ch3.shot.anchor, ID);
+  assert.equal(readShot(ch3.shot).ok, true);
   // Upscale: its price for the video's whole seconds, only to a bigger size
   const up = board([shot('s1', { takes: [ID] }), shot('s2', { tool: 'upscale', upRes: '4k' })], [['s1', 's2', 'source']]);
   r = shotFor(up, up.nodes[1], env({ job: () => done }));
@@ -394,7 +416,7 @@ test('Plan it: the idea read and looked at first, 30 a day, the AI’s film clea
   assert.equal(readPlan({ idea: 'x'.repeat(VB.IDEA_MAX + 1), shots: 4, seconds: 5 }).why, 'plan_long');
   const ok = { idea: 'A delivery robot finds a lost kitten in the rain', shots: 4, seconds: 5, ratio: '9:16' };
   for (const bad of [{ shots: 0 }, { shots: 21 }, { shots: 3.5 }, { seconds: 0 }, { seconds: 31 }, { ratio: '2:1' }]) assert.equal(readPlan({ ...ok, ...bad }).why, 'bad', JSON.stringify(bad));
-  assert.deepEqual(readPlan(ok), { ok: true, ask: { ...ok, character: true, detail: 'normal', kind: null, flow: 'cuts', name: '', refs: false, pics: [], inline: false } });
+  assert.deepEqual(readPlan(ok), { ok: true, ask: { ...ok, character: true, detail: 'normal', kind: null, flow: 'cuts', dialogue: true, name: '', refs: false, pics: [], inline: false } });
   assert.equal(readPlan({ ...ok, character: false }).ask.character, false);
   const ask = readPlan(ok).ask;
   // the AI's answer: its shots cut to how many were asked, too-short ones out, the character's name as @Name in each
@@ -505,9 +527,29 @@ test('Plan it (2026-12-01): 1 to 20 shots, 3 minutes in all, how detailed, cuts 
   assert.match(brief, /every shot starts exactly on the last frame of the shot before/);
   assert.match(brief, /zero time-skips/);
   assert.match(brief, /foley|SFX/i);
+  assert.match(brief, /Production Bible/);
+  assert.match(brief, /vignette|fisheye/i);
+  assert.match(brief, /Spoken dialogue IS enabled/);
+  assert.match(planBrief(readPlan({ ...ok, dialogue: false }).ask), /No spoken dialogue/);
   assert.ok(brief.includes(kindOf('anime-fight').look));
   assert.match(kindOf('anime-fight').look, /2D.*anime.*never 3D CGI/i);
   assert.ok(brief.includes(DETAIL.very.ask));
+  assert.ok(kindOf('drama') && kindOf('drama').ideas.length >= 6);
+  for (const k of KINDS) assert.doesNotMatch(k.look, /\banamorphic\b/i, k.id);
+  // structured Production Bible & storyboard fields cleaned cleanly
+  const rich = cleanPlan({
+    title: 'Night Train', logline: 'Two rivals meet on the last express.',
+    bible: { style: 'Clean widescreen cinema', world: 'Rainy station platform, warm brass lamps', sound: 'Steady rain and cello' },
+    character: { name: 'Mia', look: '' },
+    shots: [{ title: 'Arrival', shotType: 'Medium tracking', dialogue: 'Mia: "You are late."', audio: 'Rain and brakes', endsOn: 'Mia turns toward the door', prompt: 'Mia steps off the train into the rain.' }],
+  }, readPlan({ ...ok, shots: 1, name: 'Mia', refs: true, dialogue: true }).ask);
+  assert.equal(rich.bible.world, 'Rainy station platform, warm brass lamps');
+  assert.equal(rich.shots[0].shotType, 'Medium tracking');
+  assert.equal(rich.shots[0].dialogue, 'Mia: "You are late."');
+  assert.equal(rich.shots[0].endsOn, 'Mia turns toward the door');
+  // dialogue stripped when dialogue: false
+  const silent = cleanPlan({ title: 'T', shots: [{ dialogue: 'Should drop', prompt: 'A lighthouse sweeps across dark waves.' }] }, readPlan({ ...ok, shots: 1, dialogue: false }).ask);
+  assert.equal(silent.shots[0].dialogue, undefined);
   assert.match(brief, /is called Mia b\. How they look comes from their own reference pictures/);
   assert.match(brief, /Pictures of them come with the idea/);
   assert.match(planBrief(readPlan(ok).ask), /The shots cut together/);
@@ -566,6 +608,11 @@ test('Simple and Pro on the page: the mode switch, Simple mode loaded only when 
   assert.match(simple, /keepAwake/);
   assert.match(simple, /api\.jobsReady/);
   assert.match(simple, /state === 'blocked'/);
+  assert.match(simple, /cvs-draft/);
+  assert.match(simple, /cvs-bible/);
+  assert.match(simple, /autoRun/);
+  assert.match(simple, /resetBoard/);
+  assert.match(read('src/video-studio/canvas/plan.js'), /port: 'anchor'/);
   assert.match(board, /syncAwake/);
   assert.match(board, /recoverMissingFrames/);
   assert.match(board, /runAgain/);

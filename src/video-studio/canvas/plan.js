@@ -14,7 +14,7 @@ import { KINDS, kindOf, rollIdea, DETAIL, DETAIL_ORDER, FLOW } from './ideas.js'
 export const IDEA = { MIN: 12, MAX: 1200 };
 
 // ---------- the options, kept within what the model can make ----------
-export const planDefaults = () => ({ idea: '', kind: null, shots: 4, seconds: 5, res: '1080p', ratio: '16:9', model: 'seedance', detail: 'normal', flow: 'cuts', character: true, name: '' });
+export const planDefaults = () => ({ idea: '', kind: null, shots: 4, seconds: 5, res: '1080p', ratio: '16:9', model: 'seedance', detail: 'normal', flow: 'cuts', dialogue: true, character: true, name: '' });
 // The most shots: 20, fewer for very detailed words, and 3 minutes in all
 export const mostShots = (S) => Math.max(1, Math.min(BOARD.PLAN_SHOTS, DETAIL[S.detail].shots, Math.floor(BOARD.JOIN_SECONDS / Math.max(1, S.seconds))));
 export function fitPlan(S, { down = new Set() } = {}) {
@@ -29,7 +29,8 @@ export function fitPlan(S, { down = new Set() } = {}) {
 export function planPrice(S, { imgs = 0, vids = 0, vidSeconds = 0, auds = 0, down = new Set() } = {}) {
   const q = (extra) => ({ res: S.res, seconds: S.seconds, ratio: S.ratio, img: imgs + extra, vid: vids, aud: auds, vidSeconds, promptLength: Math.min(1200, DETAIL[S.detail].most), draft: false });
   const first = pickRoute(S.model, q(0), { down });
-  const next = S.flow === 'one' ? pickRoute(S.model, q(1), { down }) : first;
+  const extra = S.shots > 1 ? 1 : 0;
+  const next = extra ? (pickRoute(S.model, q(extra), { down }).route ? pickRoute(S.model, q(extra), { down }) : first) : first;
   if (!first.route || !next.route) return null;
   const credits = first.credits + next.credits * (S.shots - 1);
   return { credits, each: first.credits };
@@ -72,6 +73,7 @@ export function openPlan(api) {
       chipRow('Aspect ratio', span.ratios.map((r) => ({ v: r, label: r, note: RATIOS[r].label, glyph: r })), S.ratio, (v) => { S.ratio = v; draw(); }),
       chipRow('Words for each shot', DETAIL_ORDER.map((k) => ({ v: k, label: DETAIL[k].name, note: DETAIL[k].hint })), S.detail, (v) => { S.detail = v; draw(); }),
       chipRow('Flow', Object.entries(FLOW).map(([k, f]) => ({ v: k, label: f.name, note: f.hint })), S.flow, (v) => { S.flow = v; draw(); }),
+      dialogueRow(S),
       characterRow(S));
     const p = planPrice(S, { imgs: S.character ? 2 : 0, down });
     put(price, p
@@ -103,7 +105,7 @@ export function openPlan(api) {
 // written; inline: they have none and no card, so each shot's words say how they look)
 export const askPlan = (ctx, S, { pics = [], refs = false, inline = false } = {}) => ctx.act('vid-plan', {
   idea: S.idea, shots: S.shots, seconds: S.seconds, ratio: S.ratio, character: S.character, kind: S.kind, detail: S.detail, flow: S.flow,
-  name: S.name, refs: refs || pics.length > 0, pics, inline,
+  dialogue: S.dialogue !== false, name: S.name, refs: refs || pics.length > 0, pics, inline,
 });
 
 // ---------- the parts of the form ----------
@@ -171,6 +173,11 @@ export function kindPicker(S, onIdea, { label = 'Ideas' } = {}) {
   draw();
   return h('div', { class: 'cv-kind-field' }, h('div', { class: 'cv-kind-head' }, h('span', { class: 'vs-label', text: label }), dice), row);
 }
+function dialogueRow(S) {
+  const box = h('input', { type: 'checkbox', checked: S.dialogue !== false });
+  box.addEventListener('change', () => { S.dialogue = box.checked; });
+  return h('label', { class: 'vs-toggle' }, box, h('span', {}, 'Spoken dialogue & sound design', h('small', { text: 'Short natural lines when the drama calls for it, plus SFX and score. Turn off for visuals and sound effects only.' })));
+}
 function characterRow(S) {
   const box = h('input', { type: 'checkbox', checked: S.character });
   const name = h('input', { class: 'vs-input cv-plan-name', attrs: { type: 'text', maxlength: String(BOARD.NAME), placeholder: 'Their name (optional)', 'aria-label': 'The main character’s name' } });
@@ -197,15 +204,27 @@ export function lay(api, plan, S, { ups = [] } = {}) {
   const step = 380;
   const made = [];
   const char = plan.character ? { id: newNodeId('n'), type: 'character', x: x0 + 40, y: y0 + 90, name: plan.character.name, ups: ups.slice(0, BOARD.CHAR_FILES), title: plan.character.name } : null;
-  const note = { id: newNodeId('n'), type: 'note', x: x0 + 40, y: y0 + (char ? 420 : 90), w: 280, title: 'The film', text: [plan.logline, char && plan.character.look ? `${plan.character.name}: ${plan.character.look}` : ''].filter(Boolean).join('\n\n') };
+  const bibleLines = plan.bible ? [
+    plan.bible.style ? `Style: ${plan.bible.style}` : '',
+    plan.bible.world ? `World & props: ${plan.bible.world}` : '',
+    plan.bible.sound ? `Sound: ${plan.bible.sound}` : '',
+  ].filter(Boolean) : [];
+  const note = { id: newNodeId('n'), type: 'note', x: x0 + 40, y: y0 + (char ? 420 : 90), w: 280, title: 'The film', text: [plan.logline, ...bibleLines, char && plan.character.look ? `${plan.character.name}: ${plan.character.look}` : ''].filter(Boolean).join('\n\n') };
   if (char) made.push(char);
   made.push(note);
   const sx = x0 + 400;
   const one = S.flow === 'one';
   const shots = plan.shots.map((s, i) => {
+    const meta = {
+      ...(s.shotType ? { shotType: s.shotType } : {}),
+      ...(s.dialogue ? { dialogue: s.dialogue } : {}),
+      ...(s.audio ? { audio: s.audio } : {}),
+      ...(s.endsOn ? { endsOn: s.endsOn } : {}),
+    };
     const n = {
       id: newNodeId('n'), type: 'video', x: sx + i * step, y: y0 + 90, title: s.title.slice(0, BOARD.LABEL), tool: one && i > 0 ? 'extend' : char ? 'refs' : 'text',
       model: S.model, res: S.res, seconds: s.seconds || S.seconds, ratio: S.ratio, draft: false, upRes: '4k', prompt: s.prompt, takes: [], take: 0,
+      ...(Object.keys(meta).length ? { meta } : {}),
     };
     fitNode(n, { down: api.ctx.down(), hevc: api.ctx.hevc });
     return n;
@@ -215,8 +234,17 @@ export function lay(api, plan, S, { ups = [] } = {}) {
   const group = { id: newNodeId('g'), type: 'group', x: x0, y: y0, w: width, h: 800, title: plan.title.slice(0, BOARD.LABEL), tone: 'tungsten' };
   doc.nodes.unshift(group);
   doc.nodes.push(...made);
+  // (2026-12-02) Video-only visual anchoring:
+  // - One take: each shot extends the previous shot's last frame + clip, and Shot 3+ also anchor to Shot 1 to prevent drift.
+  // - Drama cuts: Shot 1 renders first as the visual anchor; Shots 2..N run in parallel locked to Shot 1's clip + frame.
+  const maxImg = modelSpan(S.model, { down: api.ctx.down() }).img || 0;
+  const charImgs = ups.length;
+  const canAnchorCut = !one && maxImg >= charImgs + 1;
+  const canAnchorLong = one && maxImg >= charImgs + 2;
   shots.forEach((s, i) => {
     if (one && i > 0) doc.edges.push({ id: newNodeId('e'), from: shots[i - 1].id, to: s.id, port: 'source' });
+    if (one && i >= 2 && canAnchorLong) doc.edges.push({ id: newNodeId('e'), from: shots[0].id, to: s.id, port: 'anchor' });
+    if (!one && i > 0 && canAnchorCut) doc.edges.push({ id: newNodeId('e'), from: shots[0].id, to: s.id, port: 'anchor' });
     if (char) doc.edges.push({ id: newNodeId('e'), from: char.id, to: s.id, port: 'refs' });
   });
   for (const s of shots) if (doc.timeline.length < BOARD.TIMELINE) doc.timeline.push({ id: newNodeId('t'), node: s.id });

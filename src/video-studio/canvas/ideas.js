@@ -6,6 +6,18 @@
 
 export const KINDS = [
   {
+    id: 'drama', name: 'Short drama',
+    look: 'prestige streaming mini-drama: clean edge-to-edge widescreen cinema, natural skin tones, expressive acting, warm practical tungsten and cool shadow contrast, crisp shallow depth of field, intimate handheld and dolly camera, grounded foley and emotional score',
+    ideas: [
+      'At a rain-streaked train station, an heirloom watch stops the exact second a long-lost partner steps off the train.',
+      'A whistleblower slips an encrypted drive into a crowded hotel elevator just as security locks down every floor.',
+      'During a sudden blackout, two rival chefs race by candlelight to plate the final dish that saves their kitchen.',
+      'An ER surgeon recognizes the mysterious patient wheeled in during a midnight storm and realizes the cover-up is real.',
+      'Inside a locked auction vault, an art restorer notices her late father’s hidden signature beneath a priceless painting.',
+      'On the final ferry before a hurricane hits, a runaway heir hands a stranger a sealed brass key and jumps ashore.',
+    ],
+  },
+  {
     id: 'anime-fight', name: 'Anime fight',
     look: 'high-budget 2D Japanese anime sakuga (never 3D CGI): crisp hand-drawn ink linework, dramatic cel shading, painted backgrounds, impact frames, debris smears, whip pans, low-angle tracking, glowing energy trails, and punchy battle SFX',
     ideas: [
@@ -19,19 +31,19 @@ export const KINDS = [
   },
   {
     id: 'trailer', name: 'Movie trailer',
-    look: 'epic theatrical blockbuster trailer: 35mm anamorphic widescreen, teal-and-amber grading, volumetric atmosphere, slow pushing lenses, sweeping crane reveals, and deep sub-bass cinematic sound design',
+    look: 'epic theatrical blockbuster cinema: clean edge-to-edge widescreen framing (never black vignette or lens barrel), rich teal-and-amber grading, volumetric atmosphere, kinetic tracking and crane camera moves, and deep cinematic sound design',
     ideas: [
       'A deep-sea diver discovers an ancient sunken cathedral whose stained glass begins to glow beneath the abyss.',
       'A lone astronaut steps through a monolith doorway on the dark side of the moon into a sunlit ocean world.',
       'An entire coastal town wakes at dawn to find the ocean vanished, revealing shipwrecks miles across the seabed.',
-      'A desert explorer uncovers a buried brass astrolabe that bends gravity and lifts the dunes into the sky.',
+      'A desert explorer uncovers a buried brass astrolabe that bends gravity and lifts a ruined temple out of the dunes.',
       'On a snowbound express train crossing a cliffside bridge, the conductor realizes time outside has frozen still.',
       'An archivist opens a sealed vault beneath a mountain and wakes a slumbering city of clockwork titans.',
     ],
   },
   {
     id: 'music-video', name: 'Music video',
-    look: 'high-fashion editorial music video: saturated neon and sodium-vapor color contrast, kinetic gimbal choreography, crisp silhouette lighting, rhythmic slow-motion accents, and rich atmospheric textures',
+    look: 'high-fashion editorial music video: clean edge-to-edge framing, saturated neon and sodium-vapor color contrast, kinetic gimbal choreography, crisp silhouette lighting, rhythmic slow-motion accents, and rich atmospheric textures',
     ideas: [
       'A vocalist performs on a rain-drenched skyscraper helipad while searchlights and neon billboards pulse behind.',
       'A dancer glides through a chrome subway car as city tunnel lights streak past in hypnotic strobe rhythms.',
@@ -43,7 +55,7 @@ export const KINDS = [
   },
   {
     id: 'ad', name: 'Product ad',
-    look: 'luxury broadcast commercial: sculpted studio key and rim lighting, razor-sharp 100mm macro textures, ultra-smooth motion-control slider and 120fps slow-motion hero reveals, crisp foley SFX, zero logos or text',
+    look: 'luxury broadcast commercial: clean edge-to-edge framing, sculpted studio key and rim lighting, razor-sharp 100mm macro textures, ultra-smooth motion-control slider and 120fps slow-motion hero reveals, crisp foley SFX, zero logos or text',
     ideas: [
       'A faceted amber perfume bottle rises through dark rippling water as golden caustics refract across the glass.',
       'A matte-black mechanical chronograph assembles itself midair from floating brass gears under dramatic rim light.',
@@ -55,7 +67,7 @@ export const KINDS = [
   },
   {
     id: 'horror', name: 'Horror',
-    look: 'atmospheric PG-13 supernatural thriller (never gore): inky shadows, cold tungsten flicker, rolling mist, slow creeping dolly shots, claustrophobic framing, and tense creaking ambient sound design',
+    look: 'atmospheric PG-13 supernatural thriller (never gore): clean full-frame cinematography, inky shadows, cold tungsten flicker, rolling mist, slow creeping dolly shots, claustrophobic framing, and tense creaking ambient sound design',
     ideas: [
       'Down an empty 1970s hotel corridor, overhead fluorescent lights snap off one by one racing toward the camera.',
       'A night-shift lighthouse keeper spots a lantern signaling back from a shipwreck that sank a century ago.',
@@ -79,7 +91,7 @@ export const KINDS = [
   },
   {
     id: 'scifi', name: 'Sci-fi',
-    look: 'prestige cinema science fiction: photorealistic hard-surface design, volumetric fog beams, wet neon reflections, crisp anamorphic lens flares, sweeping orbital camera moves, and rich sci-fi soundscapes',
+    look: 'prestige cinema science fiction: clean edge-to-edge framing, photorealistic hard-surface design, volumetric fog beams, wet neon reflections, sweeping orbital camera moves, and rich sci-fi soundscapes',
     ideas: [
       'A nimble courier starship weaves through tumbling ice asteroids in a gas giant’s rings to outrun a solar flare.',
       'In a rain-soaked megacity, a weathered service android shelters a stray cat under its glowing holographic coat.',
@@ -91,7 +103,7 @@ export const KINDS = [
   },
   {
     id: 'fantasy', name: 'Fantasy',
-    look: 'lush high-fantasy cinema: painterly golden-hour sunbeams, drifting enchanted spores, intricate medieval textiles and stonework, sweeping crane and steadicam shots, and resonant orchestral-ambient SFX',
+    look: 'lush high-fantasy cinema: clean full-frame cinematography, painterly golden-hour sunbeams, drifting enchanted spores, intricate medieval textiles and stonework, sweeping crane and steadicam shots, and resonant orchestral-ambient SFX',
     ideas: [
       'A storm mage rides a bronze broomstick through towering thunderclouds, weaving ribbons of golden lightning.',
       'A knight steps into a sunken crystal cavern and calms a towering sapphire dragon by offering a glowing lantern.',
@@ -103,7 +115,7 @@ export const KINDS = [
   },
   {
     id: 'romance', name: 'Romance',
-    look: 'intimate 35mm romantic cinema: warm sunset backlight, creamy shallow depth of field, gentle floating handheld camera, natural skin tones, soft lens bloom, and subtle ambient city or rain sound',
+    look: 'intimate 35mm romantic cinema: clean full-frame cinematography, warm sunset backlight, creamy shallow depth of field, gentle floating handheld camera, natural skin tones, and subtle ambient city or rain sound',
     ideas: [
       'Two strangers caught in a sudden Parisian downpour share a crimson umbrella and spin laughing under warm streetlamps.',
       'On a breezy coastal ferry at golden hour, a painter sketches a smiling traveler while sea spray glitters around them.',
@@ -115,7 +127,7 @@ export const KINDS = [
   },
   {
     id: 'comedy', name: 'Comedy',
-    look: 'crisp theatrical comedy: bright punchy lighting, snappy visual timing, clean wide and whip-pan framing, expressive physical reactions, vibrant detailed sets, and comedic foley sound effects',
+    look: 'crisp theatrical comedy: clean full-frame cinematography, bright punchy lighting, snappy visual timing, clean wide and whip-pan framing, expressive physical reactions, vibrant detailed sets, and comedic foley sound effects',
     ideas: [
       'A proud pastry chef dives across a bustling kitchen trying to catch a runaway five-tier wedding cake on a rolling cart.',
       'A determined tabby cat stages an elaborate obstacle course to outsmart a relentless chrome robot vacuum.',
@@ -127,7 +139,7 @@ export const KINDS = [
   },
   {
     id: 'nature', name: 'Nature film',
-    look: 'prestige wildlife documentary: authentic natural light, 400mm telephoto compression, rock-steady tracking and 120fps slow-motion moments, crisp micro-textures, and immersive natural wilderness sound',
+    look: 'prestige wildlife documentary: clean full-frame cinematography, authentic natural light, 400mm telephoto compression, rock-steady tracking and 120fps slow-motion moments, crisp micro-textures, and immersive natural wilderness sound',
     ideas: [
       'A lone snow leopard pads silently along a jagged Himalayan ridge as golden sunrise burns away the valley mist.',
       'An emerald hummingbird hovers in crisp slow motion, shaking sparkling nectar droplets from crimson rainforest blooms.',
@@ -139,7 +151,7 @@ export const KINDS = [
   },
   {
     id: 'action', name: 'Action chase',
-    look: 'visceral big-budget action cinema: low-slung pursuit cameras, high-speed tracking and whip pans, crisp motion blur, flying sparks and debris, gritty natural lighting, and thunderous impact foley',
+    look: 'visceral big-budget action cinema: clean edge-to-edge widescreen framing, low-slung pursuit cameras, high-speed tracking and whip pans, crisp motion blur, flying sparks and debris, gritty natural lighting, and thunderous impact foley',
     ideas: [
       'A stunt courier on a matte-black streetbike drifts beneath a jackknifing tanker truck on a rain-slicked overpass.',
       'A parkour runner vaults across terracotta rooftops and leaps over a sunlit canyon alley as a drone swarm closes in.',
@@ -166,17 +178,17 @@ export function rollIdea(kindId = null, not = '') {
 // write, the longest it may be, and the most shots it plans at that much (its answer must come back in time)
 export const DETAIL = {
   short: { name: 'Short', hint: 'One punchy line', ask: '1 crisp, vivid sentence of about 25 to 35 words naming the visual style, framing, action, lighting, and camera move', most: 450, shots: 20, tokens: 80 },
-  normal: { name: 'Normal', hint: 'Two or three lines', ask: '2 to 3 vivid sentences of about 60 to 80 words covering visual style, framing and camera movement, concrete physical motion, lighting/atmosphere, and ambient sound/SFX', most: 900, shots: 20, tokens: 130 },
-  detailed: { name: 'Detailed', hint: 'A rich paragraph', ask: '4 to 5 cinematic sentences of about 100 to 130 words detailing visual medium and palette, exact camera choreography and lens feel, step-by-step physical motion and environmental reactions, lighting/particles, and rich foley/SFX', most: 1600, shots: 20, tokens: 200 },
-  very: { name: 'Very detailed', hint: 'Full director brief', ask: '6 to 8 director-grade sentences of about 160 to 200 words specifying exact visual style/medium, lens, depth of field, camera choreography, beat-by-beat motion timing, textures, lighting shifts, atmospheric particles, and synchronized foley/sound design', most: 2600, shots: 12, tokens: 280 },
+  normal: { name: 'Normal', hint: 'Two or three lines', ask: '2 to 3 vivid sentences of about 60 to 80 words covering visual style, framing and camera movement, beat-by-beat physical performance, lighting/atmosphere, and sound/SFX', most: 900, shots: 20, tokens: 130 },
+  detailed: { name: 'Detailed', hint: 'A rich paragraph', ask: '4 to 5 cinematic sentences of about 100 to 130 words detailing visual medium and palette, exact camera choreography, timestamped real-time acting and environmental reactions, lighting/particles, and dialogue/foley SFX', most: 1600, shots: 20, tokens: 200 },
+  very: { name: 'Very detailed', hint: 'Full director brief', ask: '6 to 8 director-grade sentences of about 160 to 200 words specifying exact visual style/medium, framing, depth of field, camera choreography, beat-by-beat motion timing, textures, lighting continuity, atmospheric particles, and synchronized dialogue/foley sound design', most: 2600, shots: 12, tokens: 280 },
 };
 export const DETAIL_ORDER = ['short', 'normal', 'detailed', 'very'];
 
-// How the shots follow each other: cut together (made side by side), or one continuous take (each starts on the last frame of
-// the one before: made one after another, so it takes longer)
+// How the shots follow each other: cut together (Shot 1 locks the look; shots 2..N run side by side anchored to Shot 1),
+// or one continuous take (each continues the previous clip & exact last frame plus Shot 1's look)
 export const FLOW = {
-  cuts: { name: 'Cuts', hint: 'Made side by side: faster' },
-  one: { name: 'One take', hint: 'Each starts where the last ends: slower' },
+  cuts: { name: 'Drama cuts', hint: 'Shot 1 locks the look; crisp film cuts, faster' },
+  one: { name: 'One take', hint: 'Continuous camera from shot to shot, no cuts' },
 };
 
 // Simple mode's lengths: a film's shots and their seconds (5 to 10 s a shot cuts well)

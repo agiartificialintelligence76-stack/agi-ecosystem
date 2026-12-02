@@ -305,6 +305,20 @@ export function toolLead(tool, { model } = {}) {
   if (tool === 'motion') return 'Follow the motion and camera movement of @video1. ';
   return '';
 }
+// (2026-12-02) Video-only multi-anchor continuity lead for Drama Studio shots (previous clip + exact last frame + Shot 1 anchor)
+export function continuityLead({ tool, clipTag = null, anchorImgTag = null, anchorClipTag = null } = {}) {
+  if (tool === 'extend') {
+    if (clipTag) {
+      return `Continue seamlessly from the exact ending of ${clipTag} with zero cut, opening directly on @image1 as the first frame. Strictly match the camera momentum, framing, character appearance, outfit, props, environment, lighting, color grade, and audio continuity of ${clipTag}${anchorImgTag ? ` and the world and character identity established in ${anchorImgTag}` : ''}. `;
+    }
+    return `Use @image1 as the exact opening frame of the video with zero cut, strictly preserving its framing, pose, props, environment, and lighting${anchorImgTag ? ` while keeping the visual style and character identity established in ${anchorImgTag}` : ''}. `;
+  }
+  const refs = [anchorClipTag, anchorImgTag].filter(Boolean);
+  if (refs.length) {
+    return `Cut cleanly to a new camera angle in the exact same film as ${refs.join(' and ')}: strictly preserve the same character face, hair, outfit, key props, location architecture, lighting direction, color palette, and visual medium. `;
+  }
+  return '';
+}
 // The tags a prompt points at (@image2, @video1, @audio1): those it names but doesn't have are a mistake the service refuses
 export function missingTags(prompt, counts) {
   const out = [];
