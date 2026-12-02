@@ -217,10 +217,12 @@ export function shotFor(doc, node, env = {}) {
   for (const c of uniq(chars, (x) => x.node.id)) {
     const name = c.node.name.trim();
     if (name) text = text.replace(atName(name), name);
-    const who = name || 'the main character';
+    const role = c.node.role;
+    const who = name || (role === 'scene' ? 'the scene' : role === 'prop' ? 'the prop' : 'the main character');
+    const subject = role === 'scene' ? `the scene ${who}` : role === 'prop' ? `the prop ${who}` : who;
     const it = uniq(c.imgs).map(tagOf), mv = uniq(c.vids.map((x) => x.id)).map(vTag), voice = uniq(c.auds.map((x) => x.id)).map(aTag);
-    if (it.length) lead.push(`${list(it)} ${it.length > 1 ? 'show' : 'shows'} ${who}.`);
-    if (mv.length) lead.push(`${list(mv)} ${mv.length > 1 ? 'show' : 'shows'} ${who} moving.`);
+    if (it.length) lead.push(`${list(it)} ${it.length > 1 ? 'show' : 'shows'} ${subject}.`);
+    if (mv.length) lead.push(`${list(mv)} ${mv.length > 1 ? 'show' : 'shows'} ${subject} moving.`);
     if (voice.length) lead.push(`${who[0].toUpperCase()}${who.slice(1)}${/s$/i.test(who) ? "'" : "'s"} voice is ${list(voice)}.`);
   }
   // @Name of a character that isn't wired in (one wired in without pictures says so above)

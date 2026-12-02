@@ -1,118 +1,136 @@
-// AGI Studio's Canvas (2026-12-01; the owner: "do you know how dreamina canvas works? can you add something like that to the
-// studio"; their choices: uploads only (no AI pictures), boards "Saved to their wallet"). /canvas: your boards; /canvas/<id>:
-// one board (src/video-studio/canvas/board.js). Loaded only when it's opened (main.js).
+// AGI Studio — Film Studio (2026-12-02, reworked from Canvas into a Dreamina Drama Studio-style production suite, upload-only
+// without AI image generation). /film (and /canvas): hero composer + My Films gallery; /film/<id> (and /canvas/<id>): the
+// 4-stage guided Film Studio workbench (Script → Cast & Assets → Storyboard → Film & Export) plus optional Node Canvas view.
 import '../../styles/video-canvas.css';
 import { h, add, put, icon, btn, busy, dialog, toast } from '../ui.js';
 import { errorText, num, ago } from '../words.js';
 import { posterUrl } from '../media.js';
+import { uploadFile } from '../uploads.js';
 import { BOARD, blankDoc, newBoardId, cleanTitle } from '../canvas/doc.js';
+import { askPlan, buildStudioDoc } from '../canvas/plan.js';
+import { mountComposer } from '../canvas/composer.js';
+
+const CONSENT = 'vs_consent_v1';
 
 export async function render(ctx, route, root) {
   if (route.id) {
-    document.title = 'Canvas · AGI Studio';
+    document.title = 'Film Studio · AGI Studio';
     const { openBoard } = await import('../canvas/board.js');
     return openBoard(ctx, root, route.id);
   }
-  document.title = 'Canvas · AGI Studio';
-  const body = h('div', { class: 'cv-list-body' });
-  // (2026-12-01) Make a film: Simple mode (one form, AGI-1 makes it all); New board: Pro (the board, empty)
-  const filmBtn = btn('Make a film', { kind: 'primary', icon: 'sparkle' });
-  const newBtn = btn('New board', { icon: 'plus' });
-  const acts = h('div', { class: 'vs-actions cv-list-acts', hidden: true }, newBtn, filmBtn);
-  add(root, h('section', { class: 'vs-wrap cv-list' },
-    h('div', { class: 'cv-list-head' },
-      h('div', {},
-        h('h1', { class: 'vs-title', text: 'Canvas', attrs: { tabindex: '-1' } }),
-        h('p', { class: 'vs-lead', text: 'Make a whole film in one go, or lay it out yourself as connected shots. Simple: show who’s in it, say what happens, get one video. Pro: wire your pictures, videos, sounds and characters into shots, make them, play them in order and export one MP4.' })),
-      acts),
-    body));
-  newBtn.addEventListener('click', () => newBoard(ctx, newBtn, { mode: 'pro' }));
-  filmBtn.addEventListener('click', () => newBoard(ctx, filmBtn, { mode: 'simple' }));
+  document.title = 'Film Studio · AGI Studio';
+
+  const human = h('div', { class: 'cv-human', dataset: { vsHuman: '' } });
+  const composerHost = h('div', { class: 'cvs-form cvf-landing-comp' });
+  const libraryBody = h('div', { class: 'cv-list-body' });
+  const blankBtn = btn('Blank node canvas', { kind: 'secondary', size: 'sm', icon: 'canvas' });
+
+  const askConsent = () => {
+    try { if (JSON.parse(sessionStorage.getItem(CONSENT)) === true) return Promise.resolve(true); } catch { /* ignore */ }
+    return new Promise((resolve) => {
+      let yes = false;
+      const d = dialog({ title: 'Before you upload', size: 'sm' });
+      add(d.body, h('p', { class: 'vs-muted', text: 'Only use pictures, clips and sounds you have the right to use: your own, or of a real adult who said yes. Never a famous person, never anyone under 18, nothing sexual or gory. An AI safety check looks at each file first.' }));
+      const ok = btn('I understand', { kind: 'primary' });
+      ok.addEventListener('click', () => { yes = true; try { sessionStorage.setItem(CONSENT, 'true'); } catch { /* ignore */ } d.close(); });
+      d.setFoot(btn('Cancel', { kind: 'quiet', on: { click: () => d.close() } }), ok);
+      d.done.then(() => resolve(yes));
+    });
+  };
+  const readyForUpload = async () => (await ctx.requireAdult()) && (await ctx.requireWallet()) && (await askConsent());
+
+  const comp = mountComposer(ctx, composerHost, {
+    ready: readyForUpload,
+    uploadOne: (file) => uploadFile(file, { act: ctx.act, human, onStep: () => {} }),
+    onCanvas: () => newBlankProject(ctx, blankBtn, { mode: 'pro' }),
+    onSubmit: async ({ S, okFiles, say }) => {
+      const r = await askPlan(ctx, S, {
+        pics: okFiles.filter((x) => x.kind === 'image').slice(0, 3).map((x) => x.id),
+        refs: okFiles.length > 0,
+        inline: !okFiles.length,
+      });
+      if (!r.ok) { say(errorText(r.data)); return; }
+      const built = buildStudioDoc(r.data.plan, S, { ups: okFiles.map((x) => x.id), down: ctx.down(), hevc: ctx.hevc });
+      if (!built) { say('Could not lay out this film. Try fewer shots.'); return; }
+      const id = newBoardId();
+      const saved = await ctx.act('vid-board-save', { board: id, title: cleanTitle(built.title), doc: built.doc, version: null });
+      if (!saved.ok) { say(errorText(saved.data)); return; }
+      ctx.nav(ctx.href(`/film/${id}?mode=simple`));
+    },
+  });
+
+  blankBtn.addEventListener('click', () => newBlankProject(ctx, blankBtn, { mode: 'pro' }));
+
+  const pasteHandler = (e) => {
+    const a = document.activeElement;
+    if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA')) return;
+    const files = [...(e.clipboardData?.files || [])];
+    if (files.length) { e.preventDefault(); comp.paste(files); }
+  };
+  ctx.listen(document, 'paste', pasteHandler);
+  ctx.stop(() => comp.destroy());
+
+  const libraryHead = h('div', { class: 'cvf-lib-head' },
+    h('div', {},
+      h('h2', { class: 'vs-h3', text: 'My films' }),
+      h('p', { class: 'vs-hint', text: 'Saved to your wallet · open any project to edit cast, storyboard, shots or export MP4.' })),
+    h('div', { class: 'vs-actions' }, blankBtn));
+
+  add(root, h('section', { class: 'vs-wrap cv-list cvf-landing' },
+    composerHost,
+    human,
+    h('section', { class: 'cvf-lib', attrs: { 'aria-label': 'My films' } }, libraryHead, libraryBody)));
 
   let shown = '';
   const draw = async () => {
     const state = !ctx.session ? 'out' : `in:${ctx.session.wallet}`;
     if (state === shown) return;
     shown = state;
-    acts.hidden = true;
     if (state === 'out') {
-      put(body, intro(ctx));
+      put(libraryBody, h('div', { class: 'cvf-lib-out' },
+        h('p', { class: 'vs-muted', text: 'Connect your wallet to see your saved films and carry projects across devices.' }),
+        btn('Connect wallet', { kind: 'secondary', size: 'sm', icon: 'wallet', on: { click: () => ctx.connect() } })));
       return;
     }
-    put(body, h('p', { class: 'vs-muted', text: 'Opening your boards…' }));
+    put(libraryBody, h('p', { class: 'vs-muted', text: 'Loading your films…' }));
     const r = await ctx.act('vid-boards');
     if (!ctx.alive() || shown !== state) return;
     if (!r.ok) {
-      acts.hidden = r.data?.error === 'not_ready';
-      put(body, h('p', { class: 'vs-note', dataset: { kind: r.data?.error === 'not_ready' ? '' : 'bad' }, text: r.data?.error === 'not_ready' ? 'Canvas opens very soon. Check back shortly.' : errorText(r.data) }));
+      put(libraryBody, h('p', { class: 'vs-note', dataset: { kind: r.data?.error === 'not_ready' ? '' : 'bad' }, text: r.data?.error === 'not_ready' ? 'Film Studio opens very soon. Check back shortly.' : errorText(r.data) }));
       return;
     }
     const boards = r.data.boards || [];
     if (!boards.length) {
-      put(body, h('div', { class: 'cv-list-empty' },
-        art(),
-        h('div', {},
-          h('h2', { class: 'vs-h3', text: 'Your first film' }),
-          h('p', { class: 'vs-muted', text: 'Make a film in one go: add who’s in it, say what happens, and AGI-1 makes every shot and puts them together. Or start an empty board and lay it out yourself.' }),
-          h('div', { class: 'vs-actions' },
-            btn('Make a film', { kind: 'primary', icon: 'sparkle', on: { click: (e) => newBoard(ctx, e.currentTarget, { mode: 'simple' }) } }),
-            btn('New board', { icon: 'plus', on: { click: (e) => newBoard(ctx, e.currentTarget, { mode: 'pro' }) } })))));
+      put(libraryBody, h('p', { class: 'vs-muted cvf-lib-empty', text: 'No films yet — write an idea, paste a script, or pick a / Skill above to create your first storyboard for free.' }));
       return;
     }
-    acts.hidden = false;
-    put(body,
-      h('ul', { class: 'cv-boards' }, boards.map((b) => boardCard(ctx, b, () => { shown = ''; draw(); }))),
-      h('p', { class: 'vs-fine', text: `${num(boards.length)} of ${num(r.data.max || BOARD.MAX)} boards. Files on a board are kept 14 days after you last changed it; its videos, as long as videos are kept.` }));
+    put(libraryBody,
+      h('ul', { class: 'cv-boards' }, boards.map((b) => filmCard(ctx, b, () => { shown = ''; draw(); }))),
+      h('p', { class: 'vs-fine', text: `${num(boards.length)} of ${num(r.data.max || BOARD.MAX)} films. Uploaded cast/reference files stay on a film for 14 days after your last edit.` }));
   };
   ctx.on('wallet', draw);
   ctx.on('me', draw);
   draw();
 }
 
-function intro(ctx) {
-  return h('div', { class: 'cv-list-empty' }, art(), h('div', {},
-    h('h2', { class: 'vs-h3', text: 'Your boards are kept with your wallet' }),
-    h('p', { class: 'vs-muted', text: 'Connect your wallet to open your boards, or to start one. Each board lives on any device you connect from.' }),
-    h('div', { class: 'vs-actions' }, btn('Connect wallet', { kind: 'primary', icon: 'wallet', on: { click: () => ctx.connect() } }))));
-}
-
-// a small drawing of a board: two cards and a wire (no picture to load)
-function art() {
-  const SVG = 'http://www.w3.org/2000/svg';
-  const s = document.createElementNS(SVG, 'svg');
-  s.setAttribute('viewBox', '0 0 240 150');
-  s.setAttribute('class', 'cv-art');
-  s.setAttribute('aria-hidden', 'true');
-  const el = (tag, attrs) => { const e = document.createElementNS(SVG, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); s.append(e); return e; };
-  el('rect', { x: 14, y: 22, width: 78, height: 58, rx: 7, class: 'cv-art-card' });
-  el('rect', { x: 22, y: 30, width: 62, height: 34, rx: 4, class: 'cv-art-pic' });
-  el('rect', { x: 140, y: 58, width: 88, height: 74, rx: 7, class: 'cv-art-card' });
-  el('rect', { x: 148, y: 66, width: 72, height: 41, rx: 4, class: 'cv-art-shot' });
-  el('circle', { cx: 156, cy: 74, r: 3, class: 'cv-art-rec' });
-  el('path', { d: 'M92 51 C 120 51, 112 95, 140 95', class: 'cv-art-wire' });
-  el('circle', { cx: 92, cy: 51, r: 4, class: 'cv-art-port' });
-  el('circle', { cx: 140, cy: 95, r: 4, class: 'cv-art-port' });
-  return s;
-}
-
-function boardCard(ctx, b, reload) {
+function filmCard(ctx, b, reload) {
   const pic = h('div', { class: 'cv-board-pic' });
   if (b.cover) {
     const img = h('img', { src: posterUrl(b.cover), alt: '', loading: 'lazy', decoding: 'async' });
-    img.addEventListener('error', () => { img.remove(); add(pic, icon('canvas', { size: 34 })); });
+    img.addEventListener('error', () => { img.remove(); add(pic, icon('film2', { size: 34 })); });
     add(pic, img);
-  } else add(pic, icon('canvas', { size: 34 }));
+  } else add(pic, icon('film2', { size: 34 }));
   const more = h('button', { type: 'button', class: 'cv-board-more', attrs: { 'aria-label': `More for ${b.title}` } }, icon('dots'));
-  more.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); boardMenu(ctx, b, reload); });
+  more.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); filmMenu(ctx, b, reload); });
   return h('li', { class: 'cv-board' },
-    h('a', { href: ctx.href(`/canvas/${b.id}`), class: 'cv-board-link', dataset: { vsLink: '' } }, pic,
-      h('div', { class: 'cv-board-meta' }, h('strong', { text: b.title }), h('span', { class: 'vs-hint', text: `${num(b.nodes)} node${b.nodes === 1 ? '' : 's'} · changed ${ago(b.updated)}` }))),
+    h('a', { href: ctx.href(`/film/${b.id}`), class: 'cv-board-link', dataset: { vsLink: '' } }, pic,
+      h('div', { class: 'cv-board-meta' }, h('strong', { text: b.title }), h('span', { class: 'vs-hint', text: `Updated ${ago(b.updated)}` }))),
     more);
 }
 
-function boardMenu(ctx, b, reload) {
+function filmMenu(ctx, b, reload) {
   const d = dialog({ title: b.title, size: 'sm' });
-  const name = h('input', { class: 'vs-input', attrs: { type: 'text', maxlength: String(BOARD.TITLE), 'aria-label': 'Its name' } });
+  const name = h('input', { class: 'vs-input', attrs: { type: 'text', maxlength: String(BOARD.TITLE), 'aria-label': 'Film title' } });
   name.value = b.title;
   const save = btn('Rename', { kind: 'primary', size: 'sm' });
   save.addEventListener('click', () => busy(save, 'Saving…', async () => {
@@ -125,28 +143,28 @@ function boardMenu(ctx, b, reload) {
     reload();
   }));
   let armed = false;
-  const del = btn('Delete board', { kind: 'danger', size: 'sm', icon: 'trash' });
+  const del = btn('Delete film', { kind: 'danger', size: 'sm', icon: 'trash' });
   del.addEventListener('click', () => {
     if (!armed) { armed = true; put(del, icon('trash', { size: 16 }), h('span', { text: 'Tap again to delete it for good' })); return; }
     busy(del, 'Deleting…', async () => {
       const r = await ctx.act('vid-board-delete', { board: b.id });
       if (!r.ok && r.data?.error !== 'gone') { toast(errorText(r.data), 'bad'); return; }
-      toast('Board deleted');
+      toast('Film deleted');
       d.close();
       reload();
     });
   });
   add(d.body, h('div', { class: 'cv-rename' }, name, save),
-    h('p', { class: 'vs-fine', text: 'Deleting a board keeps its videos in Your videos. Its uploads go after their days are up.' }), del);
+    h('p', { class: 'vs-fine', text: 'Deleting a film keeps its rendered videos in Your videos.' }), del);
 }
 
-async function newBoard(ctx, button, { plan = false, mode = 'pro' } = {}) {
+async function newBlankProject(ctx, button, { mode = 'pro' } = {}) {
   if (!(await ctx.requireAdult())) return;
   if (!(await ctx.requireWallet())) return;
   const id = newBoardId();
   await busy(button, 'Opening…', async () => {
-    const r = await ctx.act('vid-board-save', { board: id, title: 'Untitled board', doc: blankDoc(), version: null });
+    const r = await ctx.act('vid-board-save', { board: id, title: 'Untitled film', doc: blankDoc(), version: null });
     if (!r.ok) { toast(errorText(r.data), 'bad'); return; }
-    ctx.nav(ctx.href(`/canvas/${id}${plan ? '?plan=1' : `?mode=${mode}`}`));
+    ctx.nav(ctx.href(`/film/${id}?mode=${mode}`));
   });
 }

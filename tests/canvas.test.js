@@ -613,20 +613,24 @@ test('Simple and Pro on the page: the mode switch, Simple mode loaded only when 
   assert.doesNotMatch(board, /^import .*simple\.js/m);
   assert.match(board, /S\.mode === 'simple'\) return;/);              // its keys never act on a hidden board
   const list = read('src/video-studio/views/canvas.js');
-  assert.match(list, /'Make a film'/);
-  assert.match(list, /mode: 'simple'/);
+  assert.match(list, /mountComposer/);
+  assert.match(list, /mode=simple/);
+  const comp = read('src/video-studio/canvas/composer.js');
+  assert.match(comp, /cvs-composer/);
+  assert.match(comp, /cvs-skills/);
+  assert.match(comp, /autoRun/);
+  assert.match(comp, /charged as each shot starts/);
   const simple = read('src/video-studio/canvas/simple.js');
   assert.match(simple, /joinShots\(ctx/);
   assert.match(simple, /keepAwake/);
   assert.match(simple, /api\.jobsReady/);
   assert.match(simple, /state === 'blocked'/);
-  assert.match(simple, /cvs-draft/);
-  assert.match(simple, /cvs-bible/);
-  assert.match(simple, /cvs-composer/);
-  assert.match(simple, /cvs-skills/);
+  assert.match(simple, /cvf-stepper/);
+  assert.match(simple, /cvf-asset-card/);
+  assert.match(simple, /cvf-shot-card/);
+  assert.match(simple, /cvf-cinema/);
   assert.match(simple, /openTheater/);
   assert.match(simple, /goFullscreen/);
-  assert.match(simple, /autoRun/);
   assert.match(simple, /resetBoard/);
   assert.match(read('src/video-studio/canvas/plan.js'), /port: 'anchor'/);
   assert.match(board, /syncAwake/);
@@ -634,8 +638,6 @@ test('Simple and Pro on the page: the mode switch, Simple mode loaded only when 
   assert.match(board, /runAgain/);
   assert.match(read('src/video-studio/views/takes.js'), /quiet = false/);
   assert.match(read('src/video-studio/main.js'), /keepAwake\(\)/);
-  // its words never promise a price that isn't the board's: "at cost", "charged as each shot starts"
-  assert.match(simple, /charged as each shot starts/);
 });
 
 // ---------- the timeline, joined into one MP4 ----------
@@ -890,23 +892,28 @@ test('a joined film is saved under its board’s name (plain letters only), its 
 });
 
 // ---------- on the page, and around it ----------
-test('Canvas on the page: its addresses, its place in the bar and the tabs, loaded only when opened; its words', () => {
+test('Film Studio (reworked Canvas) on the page: its addresses, nav & tabs, 4-stage workflow, and assets', async () => {
+  const { buildStudioDoc, syncAssetUploads, setShotAsset, applyFlow } = await import('../src/video-studio/canvas/plan.js');
   const v = (p) => parseRoute(p, '', '/studio');
+  assert.deepEqual(v('/studio/film'), { view: 'canvas', q: new URLSearchParams('') });
+  assert.equal(v(`/studio/film/${ID}`).id, ID);
+  assert.equal(v('/studio/film/nope').view, 'missing');
+  assert.equal(parseRoute('/film', '', '').view, 'canvas');
+  // Legacy /canvas routes stay working as aliases
   assert.deepEqual(v('/studio/canvas'), { view: 'canvas', q: new URLSearchParams('') });
   assert.equal(v(`/studio/canvas/${ID}`).id, ID);
   assert.equal(v('/studio/canvas/nope').view, 'missing');
   assert.equal(parseRoute('/canvas', '', '').view, 'canvas');
   const html = read('studio.html');
-  // (2026-12-02) Canvas is hidden from the nav/tabs for now while MCP takes its slot; direct /studio/canvas routes stay working
-  assert.equal((html.match(/href="\/studio\/canvas" data-vs-path="\/canvas" data-vs-route="canvas"/g) || []).length, 0);
-  assert.equal((html.match(/href="\/studio\/mcp" data-vs-path="\/mcp" data-vs-route="mcp"/g) || []).length, 2);   // the bar and the tabs
+  assert.equal((html.match(/href="\/studio\/film" data-vs-path="\/film" data-vs-route="canvas"/g) || []).length, 2);   // desktop bar + mobile tabs
+  assert.equal((html.match(/href="\/studio\/mcp" data-vs-path="\/mcp" data-vs-route="mcp"/g) || []).length, 2);       // desktop bar + mobile tabs
   assert.match(read('src/styles/video-studio.css'), /\.vs-tabs \{[^}]*grid-template-columns: repeat\(5, 1fr\)/);
   const main = read('src/video-studio/main.js');
   assert.match(main, /const canvas = \{ render: \(\.\.\.a\) => import\('\.\/views\/canvas\.js'\)/);
   assert.match(main, /const mcp = \{ render: \(\.\.\.a\) => import\('\.\/views\/mcp\.js'\)/);
   assert.match(main, /if \(current\.view !== 'canvas'\) toast\(/);                  // a board's cards say it: no toast for every shot
   assert.match(read('src/video-studio/views/canvas.js'), /^import '\.\.\/\.\.\/styles\/video-canvas\.css';$/m);
-  // its styles: every rule a Canvas one (.cv-…), the page's own looks
+  // its styles: every rule a Canvas / Film Studio one (.cv…), the page's own looks
   const css = read('src/styles/video-canvas.css').replace(/\/\*[\s\S]*?\*\//g, '');
   const selectors = [...css.matchAll(/(^|[{}])\s*([^{}@]+?)\s*\{/g)].map((m) => m[2].trim()).filter((s) => !/^(?:from|to|\d+%)$/.test(s));
   assert.ok(selectors.length > 80, `${selectors.length}`);
@@ -915,10 +922,63 @@ test('Canvas on the page: its addresses, its place in the bar and the tabs, load
   const generic = W.errorText({ error: 'zzz' });
   for (const why of ['big', 'version', 'boards_many', 'plan_short', 'plan_long', 'plan_many', 'join_empty', 'join_many', 'join_long', 'join_big',
     'join_not_made', 'join_making', 'join_read', 'no_ffmpeg', 'timeout', 'join_slow']) assert.notEqual(W.errorText({ error: why }), generic, why);
-  // Home points to MCP while Canvas is hidden; Help still documents Canvas for direct visitors
-  assert.match(read('src/video-studio/views/home.js'), /href: ctx\.href\('\/mcp'\)/);
+  // Home links to both Film Studio (/film) and MCP (/mcp); Help still documents the studio
+  const homeJs = read('src/video-studio/views/home.js');
+  assert.match(homeJs, /href: ctx\.href\('\/film'\)/);
+  assert.match(homeJs, /href: ctx\.href\('\/mcp'\)/);
   const help = read('src/video-studio/views/help.js');
   for (const q of ['What is Canvas?', 'How do I wire cards together?', 'What does Plan it do?', 'How does Export MP4 work?', 'Are my boards saved?']) assert.ok(help.includes(q), q);
+
+  // Film Studio 4-stage pipeline data & auto-wiring (Cast / Scenes / Props without AI image gen)
+  assert.equal(readPlan({ idea: 'Remake this alley scene in vibrant 2D anime twilight style', source: 'remake', shots: 4, seconds: 5, ratio: '9:16' }).ask.source, 'remake');
+  assert.match(planBrief(readPlan({ idea: 'Remake this alley scene in vibrant 2D anime twilight style', source: 'remake', shots: 4, seconds: 5, ratio: '9:16' }).ask), /remake or restyle/i);
+  const planned = cleanPlan({
+    title: 'Station Midnight', logline: 'A watch stops when two rivals meet.',
+    bible: { style: '35mm cinema', world: 'Rainy station platform', sound: 'Rain and ticking watch' },
+    character: { name: 'Maya', look: 'Woman in dark wool coat' },
+    cast: [{ name: 'Maya', look: 'Woman in dark wool coat' }],
+    scenes: [{ name: 'Rainy Station', look: 'Wet stone platform under warm lamps' }],
+    props: [{ name: 'Brass Watch', look: 'Antique gold pocket watch' }],
+    shots: [
+      { title: 'Arrival', shotType: 'Wide', prompt: 'Maya stands on Rainy Station holding Brass Watch.', assets: ['Maya', 'Rainy Station', 'Brass Watch'] },
+      { title: 'Close-Up', shotType: 'Close-up', prompt: 'Maya lifts the Brass Watch as rain falls.', assets: ['Maya', 'Brass Watch'] },
+    ],
+  }, readPlan({ idea: 'At a rainy train station a watch stops', shots: 2, seconds: 5, ratio: '16:9' }).ask);
+  assert.equal(planned.cast.length, 1);
+  assert.equal(planned.scenes[0].name, 'Rainy Station');
+  assert.equal(planned.props[0].name, 'Brass Watch');
+
+  // Empty assets stay cleanly unwired (never blocking shots); uploading a photo auto-wires & @tags matching shots
+  const built = buildStudioDoc(planned, { model: 'seedance', res: '1080p', seconds: 5, ratio: '16:9', flow: 'cuts', idea: 'At a rainy train station a watch stops', source: 'idea' });
+  const doc = D.cleanDoc(built.doc);
+  assert.equal(doc.film.stage, 'assets');
+  const propNode = doc.nodes.find((n) => n.type === 'character' && n.role === 'prop');
+  const sceneNode = doc.nodes.find((n) => n.type === 'character' && n.role === 'scene');
+  assert.equal(propNode.name, 'Brass Watch');
+  assert.equal(sceneNode.name, 'Rainy Station');
+  const s1 = doc.nodes.find((n) => n.type === 'video' && n.title === 'Arrival');
+  assert.equal(shotFor(doc, s1, env({ characters: doc.nodes.filter((n) => n.type === 'character') })).problem, null);
+  // Upload a photo to Brass Watch → auto-wires to shots & prefixes @Brass Watch → Shot prompt describes it as a prop!
+  propNode.ups = [ID];
+  syncAssetUploads(doc, propNode.id);
+  const s1After = shotFor(doc, s1, env({ characters: doc.nodes.filter((n) => n.type === 'character') }));
+  assert.equal(s1After.problem, null);
+  assert.match(s1After.shot.prompt, /@image1 shows the prop Brass Watch\./);
+  // Removing last photo auto-unwires cleanly so shot never breaks
+  propNode.ups = [];
+  syncAssetUploads(doc, propNode.id);
+  assert.equal(shotFor(doc, s1, env({ characters: doc.nodes.filter((n) => n.type === 'character') })).problem, null);
+  // Manual toggle & flow switch ('cuts' ↔ 'one')
+  sceneNode.ups = [ID2];
+  setShotAsset(doc, s1.id, sceneNode.id, true);
+  assert.match(shotFor(doc, s1, env({ characters: doc.nodes.filter((n) => n.type === 'character') })).shot.prompt, /@image1 shows the scene Rainy Station\./);
+  applyFlow(doc, 'one');
+  const s2 = doc.nodes.find((n) => n.type === 'video' && n.title === 'Close-Up');
+  assert.equal(s2.tool, 'extend');
+  assert.ok(doc.edges.some((e) => e.from === s1.id && e.to === s2.id && e.port === 'source'));
+  applyFlow(doc, 'cuts');
+  assert.equal(s2.tool, 'text');
+  assert.ok(doc.edges.some((e) => e.from === s1.id && e.to === s2.id && e.port === 'anchor'));
 });
 
 test('Canvas’s server: its actions, its body size, the join’s function (ffmpeg, 5 minutes) and the database it needs', () => {

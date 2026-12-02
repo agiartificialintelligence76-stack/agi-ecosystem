@@ -146,7 +146,10 @@ export async function render(ctx, route, root) {
       h('p', { class: 'vs-lead', text: 'From a sentence, a picture, two pictures, a clip whose moves you like, a song, or all of them at once. Then edit it, extend it or take it to 4K.' })),
     h('div', { class: 'vs-tools' }, TOOL_ORDER.map((id) => h('a', { class: 'vs-tool-tile', href: `${ctx.href('/create')}?tool=${id}`, dataset: { vsLink: '' } },
       icon(TOOLS[id].icon, { size: 24 }), h('span', { class: 'vs-h3', text: TOOLS[id].name }), h('p', { text: TOOLS[id].line }))),
-      // (2026-12-02) Use with your AI: MCP (Canvas hidden from nav/home for now)
+      // (2026-12-02) Film Studio (reworked Drama Studio workflow) + Use with your AI (MCP)
+      h('a', { class: 'vs-tool-tile vs-tool-wide', href: ctx.href('/film'), dataset: { vsLink: '' } },
+        icon('film2', { size: 24 }), h('span', { class: 'vs-h3' }, 'Film Studio', h('span', { class: 'vs-badge', text: 'New' })),
+        h('p', { text: 'Make a complete multi-shot film step by step: Script & Production Bible, Cast/Scenes/Props (upload your own photos, clips or voice), Storyboard, and 1-click MP4 export.' })),
       h('a', { class: 'vs-tool-tile vs-tool-wide', href: ctx.href('/mcp'), dataset: { vsLink: '' } },
         icon('plug', { size: 24 }), h('span', { class: 'vs-h3' }, 'Use with your AI (MCP)', h('span', { class: 'vs-badge', text: 'New' })),
         h('p', { text: 'Connect AGI Studio to ChatGPT, Claude, Cursor, Claude Code and more. Let your AI check prices, make Seedance 2.5 4K videos and grab download links using your Studio credits.' })))));

@@ -1,382 +1,73 @@
-// AGI Studio's Canvas, Drama Studio / Simple mode (2026-12-01, upgraded 2026-12-02 to Dreamina Drama Studio UX):
-// Step 1: Single beginner-friendly composer ("Create better stories your way") with AI Scriptwriter & Upload/Paste Script tabs,
-//         compact upload box, Tab-to-fill starter ideas, compact Style / Genre / Aspect ratio / Settings pills, and quick / Skill pills.
-// Step 2: Free editable Storyboard review — Production Bible (Visual style, World & props, Sound) + shot-by-shot prompts,
-//         framing, dialogue, audio cues, and continuity locks — then 1 click to render & auto-join into one MP4.
-// Step 3: Live sequential/anchored rendering, large Cinema Theater lightbox + 1-click Fullscreen, and auto-joined MP4 player.
-// Underneath it's the exact same Pro board: every edit, wire, anchor, and character lives on the canvas.
+// AGI Film Studio (2026-12-02): Dreamina Drama Studio-style 4-stage guided production workbench (without AI image generation —
+// users upload their own photos, reference clips, or voice audio for any character, scene, or prop).
+//   Empty project → Dreamina-style hero composer (AI Scriptwriter · Upload Script · Remake · Node Canvas)
+//   Stage 1: Script & Bible (title, logline, global quality/model/flow settings, editable Production Bible, re-plan)
+//   Stage 2: Cast, Scenes & Props (upload photos/clips/voice per asset → auto-wires @Name across matching shots)
+//   Stage 3: Storyboard (2-column director shot cards, asset toggle pills, dialogue/SFX, per-shot & batch Generate, Cinema Theater)
+//   Stage 4: Film & Export (large Cinema Preview / auto-playing sequence, filmstrip timeline, 1-click Free MP4 export & Fullscreen)
+// Underneath it's the exact same saved project doc as Node Canvas: switch between Film Studio and Node Canvas anytime.
 import { h, add, put, icon, btn, busy, toast } from '../ui.js';
 import { errorText, creditsText, usd, clock, failText, resLabel, num } from '../words.js';
-import { kindOf } from '../uploads.js';
 import { posterUrl, videoUrl } from '../media.js';
-import { RATIOS, RES, PROMPT, modelSpan } from '../catalog.js';
-import { BOARD, takeOf, filmKey } from './doc.js';
-import { inputsOf } from './shot.js';
-import { planDefaults, fitPlan, planPrice, askPlan, lay, chipRow, IDEA } from './plan.js';
+import { RATIOS, RES, MODELS, MODEL_GROUPS, modelsIn, PROMPT, UPSCALE, modelSpan, secondsAt, toCredits, upscaleUsd } from '../catalog.js';
+import { send } from '../views/takes.js';
+import { BOARD, takeOf, filmKey, newNodeId } from './doc.js';
+import { inputsOf, fitNode } from './shot.js';
+import { planDefaults, askPlan, lay, chipRow, setShotAsset, syncAssetUploads, applyFlow, IDEA } from './plan.js';
 import { joinShots, joinUrl, saveJoin } from './timeline.js';
 import { openTheater, goFullscreen } from './player.js';
-import { KINDS, kindOf as filmKindOf, STYLES, styleOf, SKILLS, skillOf, rollIdea, FLOW, LENGTHS } from './ideas.js';
+import { mountComposer } from './composer.js';
+import { FLOW } from './ideas.js';
 
 const QUALITY = [{ v: '720p', note: 'Cheapest' }, { v: '1080p', note: 'Full HD' }, { v: '4k', note: 'Sharpest' }];
 const MAKING = new Set(['queued', 'making', 'saving']);
 export const RESUME_MS = 24 * 3600_000;          // a film left being made: carried on when opened again within a day
-const CAP = { image: BOARD.PICS, video: BOARD.CHAR_VIDEOS, audio: BOARD.CHAR_SOUNDS };
-const SCRIPT_FILE = /\.(txt|md|fountain|srt)$/i;
+const STAGES = [
+  { id: 'script', num: '1', label: 'Script & Bible' },
+  { id: 'assets', num: '2', label: 'Cast & Assets' },
+  { id: 'storyboard', num: '3', label: 'Storyboard' },
+  { id: 'export', num: '4', label: 'Film & Export' },
+];
+const ASSET_ROLES = [
+  { id: 'character', label: 'Characters', singular: 'Character', ic: 'user', empty: 'Add a character to upload their reference photos, motion clip, or voice.' },
+  { id: 'scene', label: 'Scenes & Locations', singular: 'Scene', ic: 'image', empty: 'Add a recurring location or backdrop photo to keep every shot in the exact same place.' },
+  { id: 'prop', label: 'Key Props', singular: 'Prop', ic: 'sparkle', empty: 'Add an important object or artifact photo so its look stays locked across shots.' },
+];
 
 export function mountSimple(api, host) {
   const { ctx } = api;
-  const F = { ...planDefaults(), model: 'seedance', detail: 'detailed', length: 20, files: [], rolled: '', autoRun: false };
-  const lengthOf = () => LENGTHS.find((x) => x.id === F.length) || LENGTHS[1];
-  const maxChars = () => (F.source === 'script' ? IDEA.SCRIPT_MAX : IDEA.MAX);
-  const form = h('div', { class: 'cvs-form' });
-  const draftEl = h('div', { class: 'cvs-draft' });
-  const filmEl = h('div', { class: 'cvs-film' });
-  add(host, form, draftEl, filmEl);
-  let built = false, draftKeyShown = '', filmKeyShown = '', joining = null, looked = new Map(), resumed = false;
-  let lastPlan = null;                           // remembers the last setup for 1-click "Re-plan storyboard"
-  let openTray = null;                           // null | 'style' | 'genre' | 'ratio' | 'settings'
-  let ghostIdea = rollIdea('drama').idea;
+  const formBox = h('div', { class: 'cvs-form' });
+  const studioBox = h('div', { class: 'cvf-studio' });
+  const stepperEl = h('nav', { class: 'cvf-stepper', attrs: { 'aria-label': 'Film Studio stages' } });
+  const stageBody = h('div', { class: 'cvf-body' });
+  add(studioBox, stepperEl, stageBody);
+  add(host, formBox, studioBox);
 
-  // ---------- Step 1: Dreamina-style single-card Drama Studio composer ----------
-  const tabsEl = h('div', { class: 'cvs-tabs', attrs: { role: 'tablist', 'aria-label': 'How to start' } });
-  const filesEl = h('div', { class: 'cvs-files' });
-  const nameIn = h('input', { class: 'vs-input cvs-name', attrs: { type: 'text', maxlength: String(BOARD.NAME), placeholder: 'Character name (optional)', 'aria-label': 'Character name' } });
-  nameIn.addEventListener('input', () => { F.name = nameIn.value.replace(/[^\p{L}\p{N} '-]/gu, '').slice(0, BOARD.NAME); });
-  const castBar = h('div', { class: 'cvs-cast-bar', hidden: true }, filesEl, nameIn);
+  let comp = null;
+  let renderedKey = '';
+  let joining = null;
+  const looked = new Map();
+  let resumed = false;
+  let seqIndex = 0;
 
-  const idea = h('textarea', { class: 'cvs-story-in', attrs: { rows: '5', maxlength: String(IDEA.SCRIPT_MAX), 'aria-label': 'Your story or script' } });
-  const ghostBtn = h('button', { type: 'button', class: 'cvs-ghost' });
-  const ghostText = h('span', { class: 'cvs-ghost-text' });
-  const ghostKey = h('kbd', { class: 'cvs-kbd', text: 'Tab ⇥' });
-  add(ghostBtn, ghostText, ghostKey);
-  const acceptGhost = () => {
-    idea.value = ghostIdea;
-    F.idea = ghostIdea;
-    F.rolled = ghostIdea;
-    drawStoryState();
-    drawGo();
-    idea.focus();
-  };
-  ghostBtn.addEventListener('click', acceptGhost);
-  idea.addEventListener('input', () => {
-    if ([...idea.value].length > maxChars()) idea.value = [...idea.value].slice(0, maxChars()).join('');
-    F.idea = idea.value;
-    drawStoryState();
-    drawGo();
-  });
-  idea.addEventListener('keydown', (e) => {
-    if (e.key === 'Tab' && !e.shiftKey && !idea.value.trim() && F.source === 'idea') {
-      e.preventDefault();
-      acceptGhost();
-    }
-    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); go.click(); }
-  });
-
-  const toolbarEl = h('div', { class: 'cvs-toolbar' });
-  const trayEl = h('div', { class: 'cvs-tray', hidden: true });
-  const skillsEl = h('div', { class: 'cvs-skills', attrs: { 'aria-label': 'Director skills' } });
-  const countEl = h('span', { class: 'cvs-count vs-num' });
-  const price = h('p', { class: 'cvs-price', attrs: { role: 'status' } });
-  const msg = h('p', { class: 'vs-note', attrs: { role: 'status' }, hidden: true });
-  const go = btn('Write storyboard', { kind: 'primary', size: 'md', icon: 'sparkle', cls: 'cvs-submit' });
-
-  const picker = h('input', { type: 'file', hidden: true, attrs: { multiple: '', accept: '.txt,.md,.fountain,text/plain,image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm,audio/*,.mp3,.wav,.m4a,.ogg' } });
-  picker.addEventListener('change', () => { handleDroppedFiles([...(picker.files || [])]); picker.value = ''; });
-  const dropTitle = h('strong', { text: 'Upload cast, clips or voice' });
-  const dropSub = h('span', { text: 'Optional · images, videos, audio or .txt script' });
-  const dropZone = h('button', { type: 'button', class: 'cvs-drop-sq' },
-    h('span', { class: 'cvs-drop-plus' }, icon('plus', { size: 20 })), dropTitle, dropSub);
-  dropZone.addEventListener('click', () => picker.click());
-  for (const [type, fn] of [['dragover', (e) => { e.preventDefault(); dropZone.dataset.over = '1'; }], ['dragleave', () => { delete dropZone.dataset.over; }],
-    ['drop', (e) => { e.preventDefault(); delete dropZone.dataset.over; handleDroppedFiles([...(e.dataTransfer?.files || [])]); }]]) dropZone.addEventListener(type, fn);
-
-  function drawStoryState() {
-    const empty = !idea.value.trim();
-    const isScript = F.source === 'script';
-    idea.setAttribute('maxlength', String(maxChars()));
-    idea.setAttribute('placeholder', isScript ? 'Paste your script or scene breakdown here — or drop a .txt / .md file on the left…' : '');
-    ghostBtn.hidden = !empty || isScript;
-    ghostText.textContent = ghostIdea;
-    countEl.textContent = `${num([...idea.value].length)} / ${num(maxChars())}`;
-  }
-
-  function rollNow() {
-    const r = rollIdea(F.kind, F.idea || ghostIdea);
-    if (!F.kind) F.kind = r.kind;
-    ghostIdea = r.idea;
-    F.source = 'idea';
-    idea.value = r.idea;
-    F.idea = r.idea;
-    F.rolled = r.idea;
-    drawTabs();
-    drawStoryState();
-    drawToolbar();
-    drawGo();
-    idea.focus();
-  }
-
-  function drawTabs() {
-    const mk = (id, label, ic, badge, onClick) => {
-      const active = (id === 'idea' && F.source === 'idea') || (id === 'script' && F.source === 'script');
-      const b = h('button', { type: 'button', class: 'cvs-tab', attrs: { role: 'tab', 'aria-selected': String(active) } },
-        icon(ic, { size: 15 }), h('span', { text: label }), badge ? h('em', { class: 'cvs-tab-tag', text: badge }) : null);
-      b.addEventListener('click', onClick);
-      return b;
-    };
-    put(tabsEl,
-      mk('idea', 'AI Scriptwriter', 'sparkle', 'Free', () => { F.source = 'idea'; drawTabs(); drawStoryState(); drawGo(); idea.focus(); }),
-      mk('script', 'Upload / Paste Script', 'note', null, () => { F.source = 'script'; drawTabs(); drawStoryState(); drawGo(); idea.focus(); }),
-      mk('pro', 'Creative Canvas', 'external', 'Pro', () => api.setMode('pro')));
-    dropTitle.textContent = F.source === 'script' ? 'Upload script or cast' : 'Upload cast, clips or voice';
-    dropSub.textContent = F.source === 'script' ? 'Drop a .txt script, or add reference photos' : 'Optional · or skip and Shot 1 locks the look';
-  }
-
-  function drawToolbar() {
-    const down = ctx.down();
-    const L = lengthOf();
-    F.shots = L.shots;
-    F.seconds = L.seconds;
-    fitPlan(F, { down });
-    const st = styleOf(F.style);
-    const kd = filmKindOf(F.kind);
-    const pill = (id, ic, text, active) => {
-      const b = h('button', { type: 'button', class: 'cvs-pill', dataset: { open: openTray === id ? '1' : '0', set: active ? '1' : '0' }, attrs: { 'aria-expanded': String(openTray === id) } },
-        icon(ic, { size: 15 }), h('span', { text }));
-      b.addEventListener('click', () => { openTray = openTray === id ? null : id; drawToolbar(); drawTray(); });
-      return b;
-    };
-    const dice = h('button', { type: 'button', class: 'cvs-pill cvs-pill-dice', attrs: { title: 'Roll a fresh story idea', 'aria-label': 'Roll an idea' } },
-      icon('dice', { size: 15 }), h('span', { text: 'Roll idea' }));
-    dice.addEventListener('click', rollNow);
-    const left = h('div', { class: 'cvs-tb-left' },
-      pill('style', 'image', st ? st.name : 'Style', Boolean(st)),
-      pill('genre', 'film', kd ? kd.name : 'Genre', Boolean(kd)),
-      pill('ratio', 'frame', F.ratio, F.ratio !== '16:9'),
-      pill('settings', 'strip', `${L.label} · ${L.shots} shots · ${RES[F.res].label} · ${FLOW[F.flow].name}`, true),
-      dice);
-    const right = h('div', { class: 'cvs-tb-right' }, countEl, go);
-    put(toolbarEl, left, right);
-  }
-
-  function drawTray() {
-    trayEl.hidden = !openTray;
-    if (!openTray) { put(trayEl); return; }
-    const down = ctx.down();
-    const span = modelSpan(F.model, { down });
-    if (openTray === 'style') {
-      put(trayEl, chipRow('Visual style (locked across every shot)',
-        [{ v: null, label: 'Auto', note: 'Matches genre' }, ...STYLES.map((s) => ({ v: s.id, label: s.name, note: s.hint }))],
-        F.style, (v) => { F.style = v; drawToolbar(); drawTray(); }));
-    } else if (openTray === 'genre') {
-      put(trayEl, chipRow('Genre & story mood',
-        [{ v: null, label: 'Auto', note: 'Any genre' }, ...KINDS.map((k) => ({ v: k.id, label: k.name }))],
-        F.kind, (v) => {
-          F.kind = v;
-          if (v) ghostIdea = rollIdea(v, F.idea).idea;
-          if (v && (!F.idea.trim() || F.rolled === F.idea)) { F.idea = ghostIdea; F.rolled = ghostIdea; idea.value = ghostIdea; }
-          drawStoryState();
-          drawToolbar();
-          drawTray();
-          drawGo();
-        }));
-    } else if (openTray === 'ratio') {
-      put(trayEl, chipRow('Aspect ratio',
-        span.ratios.map((r) => ({ v: r, label: r, note: RATIOS[r].label, glyph: r })),
-        F.ratio, (v) => { F.ratio = v; drawToolbar(); drawTray(); drawGo(); }));
-    } else if (openTray === 'settings') {
-      const dialBox = h('input', { type: 'checkbox', checked: F.dialogue !== false });
-      dialBox.addEventListener('change', () => { F.dialogue = dialBox.checked; });
-      const autoBox = h('input', { type: 'checkbox', checked: F.autoRun === true });
-      autoBox.addEventListener('change', () => { F.autoRun = autoBox.checked; drawGo(); });
-      put(trayEl,
-        h('div', { class: 'cvs-opts' },
-          chipRow('Length', LENGTHS.map((x) => ({ v: x.id, label: x.label, note: `${x.shots} shots` })), F.length, (v) => { F.length = v; drawToolbar(); drawTray(); drawGo(); }),
-          chipRow('Quality', QUALITY.filter((q) => span.res.includes(q.v)).map((q) => ({ v: q.v, label: RES[q.v].label, note: q.note })), F.res, (v) => { F.res = v; drawToolbar(); drawTray(); drawGo(); }),
-          chipRow('Continuity flow', Object.entries(FLOW).map(([k, f]) => ({ v: k, label: f.name, note: f.hint })), F.flow, (v) => { F.flow = v; drawToolbar(); drawTray(); drawGo(); })),
-        h('div', { class: 'cvs-toggles' },
-          h('label', { class: 'vs-toggle' }, dialBox, h('span', {}, 'Spoken dialogue & sound design', h('small', { text: 'Short natural lines when the drama calls for it, plus SFX and score.' }))),
-          h('label', { class: 'vs-toggle' }, autoBox, h('span', {}, 'Auto-run straight to final video', h('small', { text: 'Skip the free storyboard review and start rendering immediately.' })))));
-    }
-  }
-
-  function drawSkills() {
-    put(skillsEl, SKILLS.map((sk) => {
-      const on = F.skill === sk.id;
-      const b = h('button', { type: 'button', class: 'cvs-skill', attrs: { 'aria-pressed': String(on), title: sk.hint } },
-        h('span', { text: sk.label }));
-      b.addEventListener('click', () => {
-        if (F.skill === sk.id) { F.skill = null; drawSkills(); return; }
-        F.skill = sk.id;
-        if (sk.style) F.style = sk.style;
-        if (sk.kind) F.kind = sk.kind;
-        if (sk.flow) F.flow = sk.flow;
-        if (sk.ratio) F.ratio = sk.ratio;
-        if (typeof sk.dialogue === 'boolean') F.dialogue = sk.dialogue;
-        F.source = sk.source === 'script' ? 'script' : 'idea';
-        if (sk.starter) {
-          ghostIdea = sk.starter;
-          if (!F.idea.trim() || F.rolled === F.idea) { idea.value = sk.starter; F.idea = sk.starter; F.rolled = sk.starter; }
-        }
-        drawTabs();
-        drawStoryState();
-        drawToolbar();
-        drawTray();
-        drawSkills();
-        drawGo();
-        idea.focus();
-      });
-      return b;
-    }));
-  }
-
-  function buildForm() {
-    if (built) return;
-    built = true;
-    const composer = h('section', { class: 'cvs-composer', attrs: { 'aria-label': 'Story composer' } },
-      tabsEl,
-      h('div', { class: 'cvs-comp-body' },
-        dropZone,
-        h('div', { class: 'cvs-story-wrap' }, idea, ghostBtn)),
-      castBar,
-      toolbarEl,
-      trayEl);
-    put(form,
-      h('header', { class: 'cvs-hero' },
-        h('h1', { class: 'cvs-hero-title', attrs: { tabindex: '-1' } }, 'Create ', h('em', { text: 'better stories' }), ' your way'),
-        h('p', { class: 'vs-lead cvs-hero-sub', text: 'Write an idea or paste a script. AGI-1 writes a locked storyboard for free, keeps your character & world consistent across every shot, and joins it into one video.' })),
-      composer,
-      skillsEl,
-      price,
-      msg,
-      picker);
-    drawTabs();
-    drawFiles();
-    drawStoryState();
-    drawToolbar();
-    drawTray();
-    drawSkills();
-    drawGo();
-  }
-
-  const counts = () => {
-    const ok = F.files.filter((x) => x.state === 'ok');
-    return { imgs: ok.filter((x) => x.kind === 'image').length, vids: ok.filter((x) => x.kind === 'video').length, auds: ok.filter((x) => x.kind === 'audio').length,
-      vidSeconds: ok.filter((x) => x.kind === 'video').reduce((t, x) => t + Math.ceil(x.seconds || 0), 0) };
-  };
-  function priceNow() { return planPrice(F, { ...counts(), down: ctx.down() }); }
-  function drawGo() {
-    const p = priceNow();
-    const up = F.files.some((x) => x.state === 'up');
-    const label = up ? 'Uploading…'
-      : !p ? 'Write storyboard'
-        : F.autoRun ? `Make film · ${creditsText(p.credits)}` : 'Write storyboard';
-    put(go, icon('sparkle', { size: 16 }), h('span', { text: label }));
-    go.disabled = up || !p;
-    put(price, !p
-      ? h('span', { text: 'This length can’t be made at this quality: open Settings to pick another.' })
-      : F.autoRun
-        ? h('span', { text: `${usd(p.credits)} in all, at cost, charged as each shot starts. ${lengthOf().shots} shots of ${F.seconds}\u00a0s, ${RES[F.res].label}.` })
-        : h('span', { text: `Free storyboard preview first · Rendering costs ${usd(p.credits)} (${creditsText(p.credits)}) in all, at cost, charged as each shot starts.` }));
-  }
-  function drawFiles() {
-    put(filesEl, ...F.files.map((x) => {
-      const face = x.kind === 'audio' ? h('span', { class: 'cvs-file-sound' }, icon('wave', { size: 20 }))
-        : x.kind === 'video' ? h('video', { src: x.preview, muted: true, playsInline: true, preload: 'metadata', attrs: { 'aria-hidden': 'true' } })
-          : h('img', { src: x.preview, alt: '' });
-      if (face.tagName === 'VIDEO') face.defaultMuted = true;
-      const rm = h('button', { type: 'button', class: 'cvs-file-x', attrs: { 'aria-label': 'Remove' } }, icon('close', { size: 12 }));
-      rm.addEventListener('click', () => { F.files = F.files.filter((y) => y !== x); if (x.preview) URL.revokeObjectURL(x.preview); drawFiles(); drawGo(); });
-      return h('div', { class: 'cvs-file', dataset: { state: x.state, kind: x.kind }, attrs: { title: x.state === 'bad' ? x.note : x.file.name } },
-        face,
-        x.kind !== 'image' ? h('span', { class: 'cvs-file-kind' }, icon(x.kind === 'video' ? 'film' : 'wave', { size: 11 }), x.seconds ? h('span', { class: 'vs-num', text: clock(x.seconds) }) : null) : null,
-        x.state === 'up' ? h('span', { class: 'cvs-file-up' }, h('span', { class: 'vs-spin' })) : null,
-        x.state === 'bad' ? h('span', { class: 'cvs-file-bad' }, icon('alert', { size: 14 }), h('span', { text: x.note })) : null,
-        rm);
-    }));
-    castBar.hidden = !F.files.length;
-    nameIn.hidden = !F.files.some((x) => x.state !== 'bad');
-  }
-  async function handleDroppedFiles(list) {
-    if (!list.length) return;
-    const scripts = list.filter((f) => SCRIPT_FILE.test(f.name) || f.type === 'text/plain' || f.type === 'text/markdown');
-    const media = list.filter((f) => !scripts.includes(f));
-    if (scripts.length) {
-      try {
-        const text = (await scripts[0].text()).trim();
-        if (text) {
-          F.source = 'script';
-          const clipped = [...text].slice(0, IDEA.SCRIPT_MAX).join('');
-          idea.value = clipped;
-          F.idea = clipped;
-          F.rolled = '';
-          drawTabs();
-          drawStoryState();
-          drawGo();
-          toast(`Loaded script from ${scripts[0].name}`, 'good');
-        }
-      } catch { toast('Couldn’t read that script file.', 'bad'); }
-    }
-    if (media.length) await addFiles(media);
-  }
-  async function addFiles(list) {
-    if (!list.length) return;
-    const want = list.filter((f) => ['image', 'video', 'audio'].includes(kindOf(f)));
-    if (want.length < list.length) toast(errorText({ error: 'type' }), 'bad');
-    if (!want.length || !(await api.ready())) return;
-    let over = 0;
-    for (const f of want) {
-      const k = kindOf(f);
-      if (F.files.filter((x) => x.kind === k && x.state !== 'bad').length >= CAP[k]) { over++; continue; }
-      const x = { key: Math.random(), file: f, kind: k, state: 'up', preview: k === 'audio' ? null : URL.createObjectURL(f), id: null, seconds: null, note: '' };
-      F.files.push(x);
-      api.uploadOne(f).then((r) => {
-        if (!F.files.includes(x)) return;
-        if (r.ok) { x.state = 'ok'; x.id = r.id; x.seconds = r.seconds ?? null; api.noteFile(r.id, { kind: r.kind || k, seconds: r.seconds ?? null }, x.preview); }
-        else { x.state = 'bad'; x.note = errorText(r.data, { kind: k }); toast(x.note, 'bad', { ms: 8000 }); }
-        drawFiles();
-        drawGo();
-      });
-    }
-    if (over) toast(`Up to ${CAP.image} pictures, ${CAP.video} videos and ${CAP.audio} sounds.`, 'bad');
-    drawFiles();
-    drawGo();
-  }
-  async function planAndLay(S, ok, { startNow = false, say = (t) => toast(t, 'bad', { ms: 7000 }) } = {}) {
-    const r = await askPlan(ctx, S, { pics: ok.filter((x) => x.kind === 'image').slice(0, 3).map((x) => x.id), refs: ok.length > 0, inline: !ok.length });
-    if (!r.ok) { say(errorText(r.data)); return false; }
-    // (no pictures: the character lives in the words of each shot, never a card without pictures)
-    const plan = ok.length ? r.data.plan : { ...r.data.plan, character: null };
-    const laid = lay(api, plan, S, { ups: ok.map((x) => x.id) });
-    if (!laid) return false;
-    lastPlan = { S: { ...S }, ok: [...ok] };
-    api.setFilm({ at: Date.now(), auto: startNow, draft: !startNow, bible: plan.bible || null, join: null, key: '' });
-    if (startNow) api.queueShots(laid.shots, { quiet: true });
-    draftKeyShown = '';
-    filmKeyShown = '';
+  // Auto-wire any asset card right after an upload finishes in Stage 2
+  const stopUp = api.onUp?.((nid) => {
+    if (!nid) return;
+    const doc = api.doc();
+    syncAssetUploads(doc, nid);
+    api.dirty();
+    api.refreshShots?.();
+    renderedKey = '';
     update();
-    return true;
-  }
-  go.addEventListener('click', () => busy(go, F.autoRun ? 'Directing…' : 'Writing storyboard…', async () => {
-    msg.hidden = true;
-    const say = (t) => { msg.hidden = false; msg.dataset.kind = 'bad'; msg.textContent = t; };
-    const text = idea.value.trim();
-    if ([...text].length < IDEA.MIN) { say(errorText({ error: 'plan_short' })); idea.focus(); return; }
-    const p = priceNow();
-    if (!p) return;
-    if (!(await ctx.requireAdult()) || !(await ctx.requireWallet())) return;
-    if (F.autoRun) {
-      if (!ctx.me) await ctx.refreshMe();
-      if (ctx.credits < p.credits) { await ctx.buyCredits({ need: p.credits }); if (ctx.credits < p.credits) return; }
-    }
-    const ok = F.files.filter((x) => x.state === 'ok');
-    const S = { ...F, idea: text, character: true };
-    await planAndLay(S, ok, { startNow: F.autoRun, say });
-  }));
+  });
 
-  // ---------- helpers for shots & continuity badges ----------
+  // ---------- Helpers ----------
   function rowsNow() {
     const doc = api.doc();
-    return doc.timeline.map((t) => api.byId(t.node)).filter(Boolean).map((n) => {
+    const vids = doc.timeline.length
+      ? doc.timeline.map((t) => api.byId(t.node)).filter((n) => n?.type === 'video')
+      : doc.nodes.filter((n) => n.type === 'video');
+    return vids.map((n) => {
       const tid = takeOf(n);
       const j = tid ? api.job(tid) : null;
       const blocked = api.blocked?.(n.id) || null;
@@ -388,6 +79,27 @@ export function mountSimple(api, host) {
       return { n, j, state, blocked };
     });
   }
+
+  function assetsNow() {
+    return api.doc().nodes.filter((n) => n.type === 'character');
+  }
+
+  function currentStage(rows) {
+    const doc = api.doc();
+    const saved = doc.film?.stage;
+    if (saved && STAGES.some((s) => s.id === saved)) return saved;
+    if (doc.film?.join) return 'export';
+    if (rows.some((x) => x.state !== 'new') || doc.film?.auto) return 'storyboard';
+    return doc.film?.draft ? 'assets' : 'storyboard';
+  }
+
+  function setStage(id) {
+    api.setFilm({ stage: id });
+    renderedKey = '';
+    update();
+    host.scrollTo?.({ top: 0, behavior: 'smooth' });
+  }
+
   function continuityOf(doc, rows, i) {
     const n = rows[i].n;
     const ins = inputsOf(doc, n);
@@ -411,290 +123,899 @@ export function mountSimple(api, host) {
     return null;
   }
 
-  // ---------- Step 2: editable Drama Studio Storyboard (free preview before rendering) ----------
-  function drawDraft(rows) {
+  function shotCost(n) {
+    return (api.planShot?.(n.id) || api.shot(n.id))?.price?.credits || 0;
+  }
+
+  function autoGrow(ta, min = 84) {
+    const grow = () => { ta.style.height = 'auto'; ta.style.height = `${Math.min(340, Math.max(min, ta.scrollHeight + 2))}px`; };
+    ta.addEventListener('input', grow);
+    requestAnimationFrame(grow);
+  }
+
+  function ensureComposer() {
+    if (comp) return;
+    comp = mountComposer(ctx, formBox, {
+      ready: () => api.ready(),
+      uploadOne: async (file) => {
+        const r = await api.uploadOne(file);
+        if (r.ok) api.noteFile(r.id, { kind: r.kind, seconds: r.seconds ?? null }, file.type.startsWith('audio/') ? null : URL.createObjectURL(file));
+        return r;
+      },
+      onCanvas: () => api.setMode('pro'),
+      onSubmit: async ({ S, okFiles, say }) => {
+        const r = await askPlan(ctx, S, {
+          pics: okFiles.filter((x) => x.kind === 'image').slice(0, 3).map((x) => x.id),
+          refs: okFiles.length > 0,
+          inline: !okFiles.length,
+        });
+        if (!r.ok) { say(errorText(r.data)); return; }
+        const laid = lay(api, r.data.plan, S, { ups: okFiles.map((x) => x.id), studio: true });
+        if (!laid) return;
+        api.setFilm({
+          at: Date.now(),
+          auto: S.autoRun === true,
+          draft: S.autoRun !== true,
+          stage: S.autoRun === true ? 'storyboard' : 'assets',
+          logline: r.data.plan.logline || '',
+          sourceIdea: S.idea,
+          sourceMode: S.source === 'script' ? 'script' : S.source === 'remake' ? 'remake' : 'idea',
+          style: S.style || '',
+          kind: S.kind || '',
+          skill: S.skill || '',
+          flow: S.flow === 'one' ? 'one' : 'cuts',
+          dialogue: S.dialogue !== false,
+          bible: r.data.plan.bible || null,
+          join: null,
+          key: '',
+        });
+        if (S.autoRun) api.queueShots(laid.shots, { quiet: true });
+        renderedKey = '';
+        update();
+      },
+    });
+  }
+
+  // ---------- Top 4-Stage Pipeline Stepper ----------
+  function drawStepper(stage, rows, assets, joinedFilm) {
+    const doneCount = rows.filter((x) => x.state === 'done').length;
+    const uploadedAssets = assets.filter((a) => a.ups.length > 0).length;
+    const totalSecs = rows.reduce((t, x) => t + (Number(x.j?.seconds || x.n.seconds) || 5), 0);
+    const meta = {
+      script: api.doc().film?.flow === 'one' ? 'One take' : 'Drama cuts',
+      assets: uploadedAssets ? `${uploadedAssets} uploaded` : `${assets.length} extracted`,
+      storyboard: doneCount ? `${doneCount}/${rows.length} rendered` : `${rows.length} shots`,
+      export: joinedFilm ? 'MP4 ready' : clock(totalSecs),
+    };
+    put(stepperEl, STAGES.map((st) => {
+      const active = stage === st.id;
+      const done = (st.id === 'script' && rows.length > 0)
+        || (st.id === 'assets' && uploadedAssets > 0)
+        || (st.id === 'storyboard' && doneCount === rows.length && rows.length > 0)
+        || (st.id === 'export' && Boolean(joinedFilm));
+      const b = h('button', {
+        type: 'button',
+        class: 'cvf-step',
+        dataset: { active: active ? '1' : '0', done: done ? '1' : '0' },
+        attrs: { 'aria-current': active ? 'step' : null },
+      },
+        h('span', { class: 'cvf-step-num vs-num', text: st.num }),
+        h('span', { class: 'cvf-step-text' },
+          h('strong', { text: st.label }),
+          h('small', { text: meta[st.id] })));
+      b.addEventListener('click', () => setStage(st.id));
+      return b;
+    }));
+  }
+
+  // ---------- Stage 1: Script & Production Bible ----------
+  function drawScriptStage(rows) {
     const doc = api.doc();
-    const bible = doc.film?.bible || null;
+    const f = doc.film || {};
+    const first = rows[0]?.n;
+    const curModel = first?.model || 'seedance';
+    const curRes = first?.res || '1080p';
+    const curRatio = first?.ratio || '16:9';
+    const curFlow = f.flow || (rows.slice(1).some((x) => x.n.tool === 'extend') ? 'one' : 'cuts');
+    const bible = f.bible || { style: '', world: '', sound: '' };
     const note = doc.nodes.find((n) => n.type === 'note' && n.title === 'The film');
-    const logline = note?.text ? note.text.split(/\n\n/)[0] : '';
-    const sumKey = JSON.stringify([api.title(), logline, bible, rows.map((x) => [x.n.id, x.n.title, x.n.seconds, x.n.tool, x.n.res, x.n.ratio, x.n.meta]), doc.edges.length]);
-    if (sumKey === draftKeyShown) {
-      if (!draftEl.contains(document.activeElement)) {
-        for (const x of rows) {
-          const ta = draftEl.querySelector(`textarea[data-shot="${x.n.id}"]`);
-          if (ta && ta.value !== (x.n.prompt || '')) ta.value = x.n.prompt || '';
-        }
+    const loglineVal = f.logline || (note?.text ? note.text.split(/\n\n/)[0] : '');
+    const down = ctx.down();
+    const span = modelSpan(curModel, { down });
+
+    // Apply global settings across all unmade shots cleanly
+    const patchUnmade = (patch) => {
+      api.pushUndo(api.snapshot());
+      let touched = 0;
+      for (const x of rows) {
+        if (x.state === 'done' || x.state === 'making') continue;
+        Object.assign(x.n, patch);
+        fitNode(x.n, { down: ctx.down(), hevc: ctx.hevc });
+        touched++;
       }
-      return;
-    }
-    draftKeyShown = sumKey;
-    const isOneTake = rows.slice(1).some((x) => x.n.tool === 'extend');
-    const totalSecs = rows.reduce((t, x) => t + (Number(x.n.seconds) || 5), 0);
-    const cost = rows.reduce((t, x) => t + ((api.planShot?.(x.n.id) || api.shot(x.n.id))?.price?.credits || 0), 0);
-    const head = h('header', { class: 'cvs-film-head' },
-      h('span', { class: 'cvs-sb-kicker', text: `Storyboard · Free preview · ${rows.length} shots · ${totalSecs} s` }),
-      h('h1', { class: 'cvs-title', text: api.title(), attrs: { tabindex: '-1' } }),
-      logline ? h('p', { class: 'vs-lead', text: logline }) : null,
-      h('p', { class: 'cvs-sb-lock' },
-        icon('wire', { size: 15 }),
-        h('span', { text: isOneTake
-          ? 'Continuous one take: Shot 1 sets the world, and each next shot carries the previous clip, exact last frame, and Shot 1’s visual anchor (zero extra cost).'
-          : 'Anchored drama cuts: Shot 1 renders first to lock your character, props & world, then Shots 2–' + rows.length + ' render side by side matched to Shot 1 (zero extra cost).' })));
+      api.dirty();
+      api.refreshShots?.();
+      renderedKey = '';
+      update();
+      if (touched) toast(`Updated ${touched} unmade shot${touched === 1 ? '' : 's'}`, 'good');
+    };
 
-    const bibleEl = bible && (bible.style || bible.world || bible.sound)
-      ? h('section', { class: 'cvs-bible' },
-        h('h2', { class: 'cvs-h2', text: 'Production Bible (locked across every shot)' }),
-        h('div', { class: 'cvs-bible-grid' },
-          bible.style ? h('div', { class: 'cvs-bible-item' }, h('strong', { text: 'Visual style' }), h('p', { text: bible.style })) : null,
-          bible.world ? h('div', { class: 'cvs-bible-item' }, h('strong', { text: 'World & props' }), h('p', { text: bible.world })) : null,
-          bible.sound ? h('div', { class: 'cvs-bible-item' }, h('strong', { text: 'Sound & music' }), h('p', { text: bible.sound })) : null))
-      : null;
+    const titleIn = h('input', { class: 'vs-input cvf-title-in', attrs: { type: 'text', maxlength: String(BOARD.TITLE), 'aria-label': 'Film title' } });
+    titleIn.value = api.title();
+    titleIn.addEventListener('change', () => api.setTitle(titleIn.value));
 
-    const list = h('ol', { class: 'cvs-sb-list' }, rows.map((x, i) => {
-      const n = x.n;
-      const link = continuityOf(doc, rows, i);
-      const ta = h('textarea', { class: 'vs-input cvs-sb-prompt', dataset: { shot: n.id }, attrs: { rows: '4', maxlength: String(PROMPT.MAX), 'aria-label': `Shot ${i + 1} prompt` } });
-      ta.value = n.prompt || '';
-      const grow = () => { ta.style.height = 'auto'; ta.style.height = `${Math.min(340, Math.max(88, ta.scrollHeight + 2))}px`; };
-      ta.addEventListener('input', () => { grow(); api.change(n.id, { prompt: ta.value }, { typing: true }); });
-      requestAnimationFrame(grow);
-      return h('li', { class: 'cvs-sb-card' },
-        h('div', { class: 'cvs-sb-head' },
-          h('div', { class: 'cvs-sb-title' },
-            h('span', { class: 'vs-num cvs-shot-n', text: `${i + 1}` }),
-            h('strong', { text: api.titleOf(n) })),
-          h('div', { class: 'cvs-sb-pills' },
-            n.meta?.shotType ? h('span', { class: 'cvs-sb-pill', text: n.meta.shotType }) : null,
-            h('span', { class: 'cvs-sb-pill vs-num', text: `${n.seconds} s` }),
-            link ? h('span', { class: 'cvs-sb-pill cvs-sb-pill-link', dataset: { kind: link.kind }, text: link.text }) : null)),
-        n.meta?.dialogue ? h('p', { class: 'cvs-sb-cue' }, h('strong', { text: 'Dialogue: ' }), h('span', { text: n.meta.dialogue })) : null,
-        n.meta?.audio ? h('p', { class: 'cvs-sb-cue' }, h('strong', { text: 'Sound: ' }), h('span', { text: n.meta.audio })) : null,
-        ta,
-        n.meta?.endsOn ? h('p', { class: 'cvs-sb-end' }, h('strong', { text: 'Ends on: ' }), h('span', { text: n.meta.endsOn })) : null);
+    const logIn = h('textarea', { class: 'vs-input', attrs: { rows: '2', maxlength: '300', placeholder: 'One gripping sentence summarizing your story…', 'aria-label': 'Logline' } });
+    logIn.value = loglineVal;
+    logIn.addEventListener('input', () => api.setFilm({ logline: logIn.value }));
+    autoGrow(logIn, 56);
+
+    const modelSel = h('select', { class: 'vs-input', attrs: { 'aria-label': 'Video model' } }, MODEL_GROUPS.map((g) => {
+      const ids = modelsIn(g.id);
+      return ids.length ? h('optgroup', { attrs: { label: g.name } }, ids.map((id) => h('option', { value: id, text: MODELS[id].name }))) : null;
+    }));
+    modelSel.value = curModel;
+    modelSel.addEventListener('change', () => patchUnmade({ model: modelSel.value }));
+
+    const settingsCard = h('section', { class: 'cvf-card' },
+      h('div', { class: 'cvf-card-head' },
+        h('div', {}, h('h2', { class: 'cvf-h2', text: 'Production settings' }), h('p', { class: 'vs-hint', text: 'Changes apply to all shots not rendered yet.' }))),
+      h('div', { class: 'cvf-grid-2' },
+        h('label', { class: 'vs-field' }, h('span', { class: 'vs-label', text: 'Video model' }), modelSel),
+        chipRow('Continuity flow', Object.entries(FLOW).map(([k, v]) => ({ v: k, label: v.name, note: v.hint })), curFlow, (v) => {
+          api.pushUndo(api.snapshot());
+          applyFlow(doc, v, { down: ctx.down() });
+          api.setFilm({ flow: v });
+          api.render();
+          renderedKey = '';
+          update();
+        }),
+        chipRow('Quality', QUALITY.filter((q) => span.res.includes(q.v)).map((q) => ({ v: q.v, label: RES[q.v].label, note: q.note })), curRes, (v) => patchUnmade({ res: v })),
+        chipRow('Aspect ratio', span.ratios.map((r) => ({ v: r, label: r, note: RATIOS[r].label, glyph: r })), curRatio, (v) => patchUnmade({ ratio: v }))));
+
+    const bibleField = (key, label, ph) => {
+      const ta = h('textarea', { class: 'vs-input', attrs: { rows: '3', maxlength: '400', placeholder: ph, 'aria-label': label } });
+      ta.value = bible[key] || '';
+      ta.addEventListener('input', () => {
+        const cur = api.doc().film?.bible || { style: '', world: '', sound: '' };
+        api.setFilm({ bible: { ...cur, [key]: ta.value } });
+      });
+      autoGrow(ta, 74);
+      return h('label', { class: 'vs-field cvf-bible-field' }, h('span', { class: 'vs-label', text: label }), ta);
+    };
+
+    const bibleCard = h('section', { class: 'cvf-card' },
+      h('div', { class: 'cvf-card-head' },
+        h('div', {},
+          h('h2', { class: 'cvf-h2', text: 'Production Bible' }),
+          h('p', { class: 'vs-hint', text: 'Locked visual medium, world landmarks, props & audio tone across every shot.' }))),
+      h('div', { class: 'cvf-grid-3' },
+        bibleField('style', 'Visual style & camera', 'Cinematic medium, lens, lighting and color grade…'),
+        bibleField('world', 'World, locations & props', 'Fixed setting architecture, weather and recurring prop designs…'),
+        bibleField('sound', 'Sound, dialogue & score', 'Ambient foley, dialogue tone and music mood…')));
+
+    const storyTa = h('textarea', { class: 'vs-input', attrs: { rows: '4', maxlength: String(IDEA.SCRIPT_MAX), placeholder: 'Your story idea or pasted script…', 'aria-label': 'Story or script' } });
+    storyTa.value = f.sourceIdea || loglineVal;
+    storyTa.addEventListener('input', () => api.setFilm({ sourceIdea: storyTa.value }));
+    autoGrow(storyTa, 90);
+
+    const replanBtn = btn('Re-write Script & Storyboard (Free)', { kind: 'secondary', icon: 'refresh' });
+    replanBtn.addEventListener('click', () => busy(replanBtn, 'Rewriting script & storyboard…', async () => {
+      const text = storyTa.value.trim();
+      if ([...text].length < IDEA.MIN) { toast(errorText({ error: 'plan_short' }), 'bad'); storyTa.focus(); return; }
+      if (!(await ctx.requireAdult()) || !(await ctx.requireWallet())) return;
+      const keepUps = assetsNow().flatMap((a) => a.ups || []).slice(0, BOARD.CHAR_FILES);
+      const S = {
+        ...planDefaults(),
+        idea: text,
+        source: f.sourceMode || 'idea',
+        style: f.style || null,
+        kind: f.kind || null,
+        skill: f.skill || null,
+        flow: curFlow,
+        dialogue: f.dialogue !== false,
+        model: curModel,
+        res: curRes,
+        ratio: curRatio,
+        shots: Math.max(1, Math.min(12, rows.length || 4)),
+        seconds: first?.seconds || 5,
+        detail: 'detailed',
+        character: true,
+      };
+      const r = await askPlan(ctx, S, { pics: keepUps.slice(0, 3), refs: keepUps.length > 0, inline: !keepUps.length });
+      if (!r.ok) { toast(errorText(r.data), 'bad'); return; }
+      api.resetBoard();
+      const laid = lay(api, r.data.plan, S, { ups: keepUps, studio: true });
+      if (!laid) return;
+      api.setFilm({
+        at: Date.now(), auto: false, draft: true, stage: 'assets',
+        logline: r.data.plan.logline || '', sourceIdea: text, sourceMode: S.source,
+        style: S.style || '', kind: S.kind || '', skill: S.skill || '', flow: S.flow, dialogue: S.dialogue,
+        bible: r.data.plan.bible || null, join: null, key: '',
+      });
+      renderedKey = '';
+      update();
+      toast('Fresh script, cast sheet & storyboard ready!', 'good');
     }));
 
-    const renderBtn = btn(cost ? `Render & join film · ${creditsText(cost)}` : 'Render & join film', { kind: 'primary', size: 'lg', icon: 'sparkle', cls: 'cvs-go' });
-    renderBtn.addEventListener('click', () => busy(renderBtn, 'Starting your film…', async () => {
+    const scriptCard = h('section', { class: 'cvf-card' },
+      h('div', { class: 'cvf-card-head' },
+        h('div', {}, h('h2', { class: 'cvf-h2', text: 'Story & Script' }), h('p', { class: 'vs-hint', text: 'Tweak your idea or script and re-generate the free storyboard anytime before rendering.' })),
+        replanBtn),
+      h('div', { class: 'cvf-grid-2' },
+        h('label', { class: 'vs-field' }, h('span', { class: 'vs-label', text: 'Film title' }), titleIn),
+        h('label', { class: 'vs-field' }, h('span', { class: 'vs-label', text: 'Logline' }), logIn)),
+      h('label', { class: 'vs-field' }, h('span', { class: 'vs-label', text: 'Original story / script' }), storyTa));
+
+    const foot = h('div', { class: 'cvf-stage-foot' },
+      btn('Start over', { kind: 'quiet', on: { click: () => { renderedKey = ''; api.resetBoard(); } } }),
+      h('div', { class: 'vs-actions' },
+        btn('Jump to Storyboard', { kind: 'secondary', on: { click: () => setStage('storyboard') } }),
+        btn('Next: Cast, Scenes & Props', { kind: 'primary', size: 'lg', icon: 'right', on: { click: () => setStage('assets') } })));
+
+    put(stageBody, scriptCard, bibleCard, settingsCard, foot);
+    document.title = `Script · ${api.title()} · Film Studio`;
+  }
+
+  // ---------- Stage 2: Cast, Scenes & Props (Upload-Only Consistency Hub) ----------
+  function drawAssetsStage(rows, assets) {
+    const doc = api.doc();
+    const banner = h('div', { class: 'cvf-banner' },
+      icon('image', { size: 20 }),
+      h('div', {},
+        h('strong', { text: 'Upload reference photos, video clips, or voice audio (optional)' }),
+        h('p', { class: 'vs-muted', text: 'Drop your own image, clip, or voice onto any Character, Scene, or Prop card to lock their look into matching shots automatically. Leave any card empty and Shot 1 will establish it cleanly from the script.' })));
+
+    const addAsset = (role) => {
+      const existing = assetsNow();
+      const base = role === 'scene' ? 'Location' : role === 'prop' ? 'Prop' : 'Character';
+      let n = 1;
+      let candidate = `${base} ${n}`;
+      while (existing.some((x) => (x.name || '').toLowerCase() === candidate.toLowerCase())) { n++; candidate = `${base} ${n}`; }
+      const node = api.addNode('character', { x: 40, y: 90 + existing.length * 165 }, {
+        name: candidate, title: candidate, ups: [],
+        ...(role === 'scene' || role === 'prop' ? { role } : {}),
+        desc: '',
+      }, { quiet: true });
+      renderedKey = '';
+      update();
+      setTimeout(() => stageBody.querySelector(`input[data-asset-name="${node.id}"]`)?.focus(), 30);
+    };
+
+    const removeUpload = (assetId, upId) => {
+      const a = api.byId(assetId);
+      if (!a) return;
+      api.pushUndo(api.snapshot());
+      a.ups = (a.ups || []).filter((u) => u !== upId);
+      syncAssetUploads(api.doc(), assetId);
+      api.dirty();
+      api.refreshShots?.();
+      renderedKey = '';
+      update();
+    };
+
+    const sections = ASSET_ROLES.map((grp) => {
+      const items = assets.filter((a) => (a.role || 'character') === grp.id);
+      const cards = items.length
+        ? h('div', { class: 'cvf-asset-grid' }, items.map((a) => {
+          const wiredCount = doc.edges.filter((e) => e.from === a.id && e.port === 'refs').length;
+          const inFlight = api.localPics?.(a.id) || [];
+          const nameIn = h('input', {
+            class: 'vs-input cvf-asset-name',
+            dataset: { assetName: a.id },
+            attrs: { type: 'text', maxlength: String(BOARD.NAME), placeholder: `${grp.singular} name`, 'aria-label': `${grp.singular} name` },
+          });
+          nameIn.value = a.name || '';
+          nameIn.addEventListener('change', () => {
+            const ok = api.renameCharacter(a.id, nameIn.value);
+            if (!ok) nameIn.value = a.name || '';
+            else { renderedKey = ''; update(); }
+          });
+
+          const descIn = h('textarea', {
+            class: 'vs-input cvf-asset-desc',
+            attrs: { rows: '2', maxlength: '300', placeholder: `Visual notes for ${a.name || grp.singular.toLowerCase()}…`, 'aria-label': 'Visual notes' },
+          });
+          descIn.value = a.desc || '';
+          descIn.addEventListener('input', () => api.change(a.id, { desc: descIn.value }, { typing: true }));
+
+          const thumbs = h('div', { class: 'cvf-asset-thumbs' },
+            ...(a.ups || []).map((u) => {
+              const meta = api.file(u);
+              const kind = meta?.kind || 'image';
+              const src = api.preview(null, u);
+              const face = kind === 'audio' ? h('span', { class: 'cvs-file-sound' }, icon('wave', { size: 18 }))
+                : kind === 'video' ? h('video', { src: src || undefined, muted: true, playsInline: true, preload: 'metadata' })
+                  : src ? h('img', { src, alt: '' }) : h('span', { class: 'cvs-file-sound' }, icon('image', { size: 18 }));
+              if (face.tagName === 'VIDEO') face.defaultMuted = true;
+              const rm = h('button', { type: 'button', class: 'cvs-file-x', attrs: { 'aria-label': 'Remove file' } }, icon('close', { size: 12 }));
+              rm.addEventListener('click', (e) => { e.stopPropagation(); removeUpload(a.id, u); });
+              return h('div', { class: 'cvf-asset-thumb', dataset: { kind } }, face, rm);
+            }),
+            ...inFlight.map((p) => h('div', { class: 'cvf-asset-thumb', dataset: { state: 'up' } },
+              p.preview ? h('img', { src: p.preview, alt: '' }) : null,
+              h('span', { class: 'cvs-file-up' }, h('span', { class: 'vs-spin' })))));
+
+          const upBtn = h('button', { type: 'button', class: 'cvf-asset-drop' },
+            icon('upload', { size: 16 }),
+            h('span', { text: a.ups.length ? 'Add photo, video or voice' : 'Upload or drop photo, video or voice' }));
+          upBtn.addEventListener('click', () => api.addCharacterFiles(a.id));
+
+          const card = h('article', { class: 'cvf-asset-card', dataset: { has: a.ups.length ? '1' : '0' } },
+            h('div', { class: 'cvf-asset-top' },
+              h('span', { class: 'cvf-asset-at', text: '@' }),
+              nameIn,
+              h('button', {
+                type: 'button', class: 'cv-icon-btn',
+                attrs: { 'aria-label': `Delete ${a.name || grp.singular}`, title: 'Remove card' },
+                on: { click: () => { api.removeNodes([a.id]); renderedKey = ''; update(); } },
+              }, icon('trash', { size: 15 }))),
+            descIn,
+            a.ups.length || inFlight.length ? thumbs : null,
+            upBtn,
+            h('div', { class: 'cvf-asset-foot' },
+              h('span', {
+                class: 'cvf-asset-pill',
+                dataset: { locked: a.ups.length ? '1' : '0' },
+                text: a.ups.length
+                  ? `Locked in ${wiredCount} shot${wiredCount === 1 ? '' : 's'} as @${a.name || 'Asset'}`
+                  : 'Text-only · upload optional',
+              })));
+
+          // Direct drag-and-drop onto any Character / Scene / Prop card
+          card.addEventListener('dragover', (e) => { if ([...(e.dataTransfer?.types || [])].includes('Files')) { e.preventDefault(); card.dataset.over = '1'; } });
+          card.addEventListener('dragleave', () => { delete card.dataset.over; });
+          card.addEventListener('drop', (e) => {
+            delete card.dataset.over;
+            const files = [...(e.dataTransfer?.files || [])];
+            if (files.length) { e.preventDefault(); api.addCharacterFiles(a.id, files); }
+          });
+          return card;
+        }))
+        : h('p', { class: 'vs-muted cvf-asset-empty', text: grp.empty });
+
+      return h('section', { class: 'cvf-card' },
+        h('div', { class: 'cvf-card-head' },
+          h('div', { class: 'cvf-role-title' }, icon(grp.ic, { size: 18 }), h('h2', { class: 'cvf-h2', text: grp.label })),
+          btn(`Add ${grp.singular}`, { kind: 'secondary', size: 'sm', icon: 'plus', on: { click: () => addAsset(grp.id) } })),
+        cards);
+    });
+
+    const foot = h('div', { class: 'cvf-stage-foot' },
+      btn('Back to Script', { kind: 'quiet', icon: 'left', on: { click: () => setStage('script') } }),
+      btn(`Next: Storyboard (${rows.length} shot${rows.length === 1 ? '' : 's'})`, { kind: 'primary', size: 'lg', icon: 'right', on: { click: () => setStage('storyboard') } }));
+
+    put(stageBody, banner, ...sections, foot);
+    document.title = `Cast & Assets · ${api.title()} · Film Studio`;
+  }
+
+  // ---------- Stage 3: Storyboard & Video Generation ----------
+  function addNewShot({ extendFrom = null } = {}) {
+    const doc = api.doc();
+    const rows = rowsNow();
+    const prev = extendFrom ? api.byId(extendFrom) : rows.at(-1)?.n;
+    const isOneTake = doc.film?.flow === 'one' || Boolean(extendFrom);
+    const n = api.addNode('video', { x: (prev?.x || 400) + 380, y: prev?.y || 90 }, {
+      title: `Shot ${rows.length + 1}`,
+      tool: prev && isOneTake ? 'extend' : 'text',
+      model: prev?.model || 'seedance',
+      res: prev?.res || '1080p',
+      seconds: prev?.seconds || 5,
+      ratio: prev?.ratio || '16:9',
+      prompt: extendFrom ? 'Continue seamlessly from the previous shot with natural motion and camera momentum.' : 'Describe what happens in this shot, the framing, camera move, lighting, and sound.',
+    }, { quiet: true });
+    if (prev && isOneTake) api.wire(prev.id, n.id, 'source');
+    else if (rows[0]?.n && rows[0].n.id !== n.id) api.wire(rows[0].n.id, n.id, 'anchor');
+    api.setTimeline([...api.timeline(), { id: newNodeId('t'), node: n.id }]);
+    renderedKey = '';
+    update();
+    toast(`Added ${n.title}`, 'good');
+  }
+
+  function moveShot(idx, dir) {
+    const tl = [...api.timeline()];
+    const to = idx + dir;
+    if (to < 0 || to >= tl.length) return;
+    [tl[idx], tl[to]] = [tl[to], tl[idx]];
+    api.setTimeline(tl);
+    const flow = api.doc().film?.flow;
+    if (flow) { applyFlow(api.doc(), flow, { down: ctx.down() }); api.dirty(); }
+    renderedKey = '';
+    update();
+  }
+
+  async function upscaleShot4k(n, j, trigger) {
+    if (!j || j.status !== 'done') return;
+    if (j.res === '4k') { toast('This shot is already 4K.', 'info'); return; }
+    const secs = Math.max(1, Math.ceil(Number(j.seconds) || 5));
+    const credits = toCredits(upscaleUsd('4k', secs));
+    const human = api.stage.querySelector('[data-vs-human]');
+    const job = await send(ctx, { tool: 'upscale', res: '4k', from: j.id }, credits, trigger, { human });
+    if (!job) return;
+    api.pushUndo(api.snapshot());
+    n.takes = [...(n.takes || []), job.id].slice(-BOARD.TAKES);
+    n.take = n.takes.length - 1;
+    api.dirty();
+    api.saveNow?.();
+    renderedKey = '';
+    update();
+    toast(`Upscaling ${api.titleOf(n)} to 4K…`, 'good');
+  }
+
+  function drawStoryboardStage(rows, assets) {
+    const doc = api.doc();
+    const f = doc.film || {};
+    const curFlow = f.flow || (rows.slice(1).some((x) => x.n.tool === 'extend') ? 'one' : 'cuts');
+    const all = rows.length;
+    const done = rows.filter((x) => x.state === 'done').length;
+    const makingAny = rows.some((x) => x.state === 'making' || x.state === 'waiting');
+    const todo = rows.filter((x) => !['done', 'making', 'loading'].includes(x.state));
+    const todoCost = todo.reduce((t, x) => t + shotCost(x.n), 0);
+    const totalSecs = rows.reduce((t, x) => t + (Number(x.j?.seconds || x.n.seconds) || 5), 0);
+    const uploadedAssets = assets.filter((a) => a.ups.length > 0);
+    const down = ctx.down();
+
+    const genAllBtn = btn(
+      todo.length ? `Generate ${todo.length === all ? 'all' : todo.length} shot${todo.length === 1 ? '' : 's'}${todoCost ? ` · ${creditsText(todoCost)}` : ''}` : 'All shots rendered',
+      { kind: 'primary', size: 'md', icon: 'sparkle' },
+    );
+    genAllBtn.disabled = !todo.length;
+    genAllBtn.addEventListener('click', () => busy(genAllBtn, 'Starting…', async () => {
       if (!(await ctx.requireAdult()) || !(await ctx.requireWallet())) return;
       if (!ctx.me) await ctx.refreshMe();
-      const need = rowsNow().reduce((t, x) => t + ((api.planShot?.(x.n.id) || api.shot(x.n.id))?.price?.credits || 0), 0);
-      if (need > 0 && ctx.credits < need) { await ctx.buyCredits({ need }); if (ctx.credits < need) return; }
-      const ids = rowsNow().map((x) => x.n.id);
-      api.setFilm({ at: Date.now(), auto: true, draft: false });
-      api.queueShots(ids, { quiet: true });
-      draftKeyShown = '';
-      filmKeyShown = '';
+      if (todoCost > 0 && ctx.credits < todoCost) { await ctx.buyCredits({ need: todoCost }); if (ctx.credits < todoCost) return; }
+      api.setFilm({ at: Date.now(), auto: true, draft: false, stage: 'storyboard' });
+      api.queueShots(todo.map((x) => x.n.id), { quiet: true });
+      renderedKey = '';
       update();
     }));
 
-    const replanBtn = lastPlan ? btn('Re-plan storyboard', { kind: 'secondary', icon: 'refresh' }) : null;
-    if (replanBtn) {
-      replanBtn.addEventListener('click', () => busy(replanBtn, 'Rewriting storyboard…', async () => {
-        const snap = lastPlan;
-        api.resetBoard();
-        await planAndLay(snap.S, snap.ok, { startNow: false });
+    const flowToggle = h('div', { class: 'cvf-flow-pill', attrs: { role: 'radiogroup', 'aria-label': 'Continuity mode' } },
+      ...Object.entries(FLOW).map(([k, v]) => {
+        const b = h('button', { type: 'button', text: v.name, attrs: { role: 'radio', 'aria-checked': String(curFlow === k), title: v.hint } });
+        b.addEventListener('click', () => {
+          if (curFlow === k) return;
+          api.pushUndo(api.snapshot());
+          applyFlow(doc, k, { down: ctx.down() });
+          api.setFilm({ flow: k });
+          api.render();
+          renderedKey = '';
+          update();
+        });
+        return b;
       }));
-    }
-    const proBtn = btn('Edit in Pro', { kind: 'quiet', icon: 'canvas', on: { click: () => api.setMode('pro') } });
-    const resetBtn = btn('Start over', { kind: 'quiet', on: { click: () => { lastPlan = null; draftKeyShown = ''; api.resetBoard(); } } });
-    const foot = h('div', { class: 'cvs-foot' },
-      renderBtn,
-      h('p', { class: 'cvs-price', text: cost ? `${usd(cost)} in all, at cost, charged as each shot starts. Edit any prompt above before rendering.` : 'Charged as each shot starts. Edit any prompt above before rendering.' }),
-      h('div', { class: 'vs-actions cvs-sb-acts' }, replanBtn, proBtn, resetBtn));
 
-    put(draftEl, head, bibleEl, list, foot);
-    document.title = `Storyboard: ${api.title()} · AGI Studio`;
+    const prodBar = h('div', { class: 'cvf-sb-bar' },
+      h('div', { class: 'cvf-sb-bar-l' },
+        h('strong', { text: `${all} shot${all === 1 ? '' : 's'} · ${totalSecs}s` }),
+        flowToggle,
+        btn('Add shot', { kind: 'secondary', size: 'sm', icon: 'plus', on: { click: () => addNewShot() } })),
+      h('div', { class: 'cvf-sb-bar-r' },
+        done > 0 ? btn('Film & Export', { kind: 'secondary', size: 'md', icon: 'film2', on: { click: () => setStage('export') } }) : null,
+        genAllBtn));
+
+    // Live render progress strip
+    let progressStrip = null;
+    if (makingAny || (done > 0 && done < all)) {
+      const makingSum = rows.reduce((t, x) => t + (x.state === 'done' ? 1 : x.state === 'making' ? Math.min(0.95, (x.j?.progress || 5) / 100) : 0), 0);
+      const pct = Math.round(Math.min(100, (all ? makingSum / all : 0) * 100));
+      const bar = h('i');
+      bar.style.width = `${Math.max(3, pct)}%`;
+      progressStrip = h('div', { class: 'cvf-prog' },
+        h('div', { class: 'cvf-prog-head' },
+          h('strong', { text: makingAny ? `Rendering your film: ${done} of ${all} shots made` : `${done} of ${all} shots ready` }),
+          h('span', { class: 'vs-hint', text: 'Most shots take 3 to 15 min · keep open until all shots start' })),
+        h('div', { class: 'cvs-bar', attrs: { role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(pct) } }, bar));
+    }
+
+    const openShotTheater = (idx) => {
+      const readyRows = rows.map((r, i) => ({ r, i })).filter((y) => y.r.state === 'done');
+      const start = Math.max(0, readyRows.findIndex((y) => y.i === idx));
+      openTheater(readyRows.map((y) => ({
+        title: `${y.i + 1}. ${api.titleOf(y.r.n)}`,
+        src: videoUrl(y.r.j.id),
+        poster: y.r.j.poster ? posterUrl(y.r.j.id) : null,
+        ratio: y.r.j.ratio || y.r.n.ratio,
+        meta: `${resLabel(y.r.j.res)} · ${clock(y.r.j.seconds)}`,
+        job: y.r.j,
+      })), start, { onDownload: (it) => it.job && api.download?.(it.job) });
+    };
+
+    const list = h('ol', { class: 'cvf-sb-list' }, rows.map((x, i) => {
+      const n = x.n;
+      const link = continuityOf(doc, rows, i);
+      const ratio = RATIOS[x.j?.ratio || n.ratio] || RATIOS['16:9'];
+      const cost = shotCost(n);
+      const wiredIds = new Set(doc.edges.filter((e) => e.to === n.id && e.port === 'refs').map((e) => e.from));
+      const wiredAssets = uploadedAssets.filter((a) => wiredIds.has(a.id));
+
+      // ---- Left visual frame ----
+      const frame = h('div', { class: 'cvf-shot-frame', dataset: { state: x.state } });
+      frame.style.aspectRatio = `${ratio.w} / ${ratio.h}`;
+      if (x.state === 'done') {
+        if (x.j.poster) add(frame, h('img', { src: posterUrl(x.j.id), alt: '', loading: 'lazy', decoding: 'async' }));
+        const playBtn = h('button', { type: 'button', class: 'cvs-shot-play', attrs: { 'aria-label': `Play Shot ${i + 1} fullscreen` } }, icon('play', { size: 22 }));
+        playBtn.addEventListener('click', () => openShotTheater(i));
+        frame.addEventListener('click', (e) => { if (e.target !== playBtn) openShotTheater(i); });
+        add(frame, playBtn, h('span', { class: 'cvf-frame-tag vs-num', text: `${resLabel(x.j.res)} · ${clock(x.j.seconds)}` }));
+      } else if (x.state === 'making') {
+        const bar = h('i');
+        bar.style.width = `${Math.max(6, x.j.status === 'saving' ? 96 : x.j.progress || 8)}%`;
+        add(frame,
+          h('span', { class: 'cvs-shot-rec', text: 'REC' }),
+          h('span', { class: 'cvf-frame-status', text: x.j?.status === 'queued' ? 'In line…' : x.j?.status === 'saving' ? 'Saving…' : `Rendering${x.j?.progress ? ` ${x.j.progress}%` : '…'}` }),
+          h('span', { class: 'cvs-shot-bar' }, bar));
+      } else if (x.state === 'failed' || x.state === 'blocked') {
+        add(frame, icon('alert', { size: 24 }),
+          h('span', { class: 'cvf-frame-err', text: x.state === 'failed' && x.j ? `${failText(x.j.error)} ${creditsText(x.j.cost)} returned.` : (x.blocked || 'Could not start') }));
+      } else {
+        // Preview box before rendering: shows attached cast/scene/prop thumbs + framing badge
+        const refThumbs = wiredAssets.flatMap((a) => (a.ups || []).slice(0, 1).map((u) => api.preview(null, u))).filter(Boolean).slice(0, 3);
+        add(frame,
+          refThumbs.length ? h('div', { class: 'cvf-frame-refs' }, refThumbs.map((src) => h('img', { src, alt: '' }))) : icon('film2', { size: 26 }),
+          h('span', { class: 'cvf-frame-status', text: x.state === 'waiting' ? (link?.kind === 'cut' ? 'Waiting for Shot 1…' : 'Starts next…') : (n.meta?.shotType || `Shot ${i + 1} · ${n.ratio}`) }));
+      }
+
+      // Take switcher & clip actions when rendered
+      const mediaActs = [];
+      if (n.takes?.length > 1) {
+        const cur = Math.min(n.take || 0, n.takes.length - 1);
+        const prevT = h('button', { type: 'button', class: 'cv-icon-btn', attrs: { 'aria-label': 'Previous take', disabled: cur <= 0 ? true : null }, on: { click: () => { api.change(n.id, { take: cur - 1 }); renderedKey = ''; update(); } } }, icon('left', { size: 14 }));
+        const nextT = h('button', { type: 'button', class: 'cv-icon-btn', attrs: { 'aria-label': 'Next take', disabled: cur >= n.takes.length - 1 ? true : null }, on: { click: () => { api.change(n.id, { take: cur + 1 }); renderedKey = ''; update(); } } }, icon('right', { size: 14 }));
+        mediaActs.push(h('div', { class: 'cvf-takes' }, prevT, h('span', { class: 'vs-num', text: `Take ${cur + 1}/${n.takes.length}` }), nextT));
+      }
+      if (x.state === 'done') {
+        const upBtn = x.j.res !== '4k' ? btn('4K', { kind: 'quiet', size: 'sm', icon: 'upscale', on: { click: (e) => upscaleShot4k(n, x.j, e.currentTarget) } }) : null;
+        mediaActs.push(h('div', { class: 'cvf-clip-acts' },
+          btn('Fullscreen', { kind: 'secondary', size: 'sm', icon: 'fit', on: { click: () => openShotTheater(i) } }),
+          btn('Save', { kind: 'quiet', size: 'sm', icon: 'download', on: { click: () => api.download?.(x.j) } }),
+          btn('Extend', { kind: 'quiet', size: 'sm', icon: 'extend', on: { click: () => addNewShot({ extendFrom: n.id }) } }),
+          upBtn));
+      }
+
+      // ---- Right director sheet ----
+      const titleIn = h('input', { class: 'vs-input cvf-shot-title-in', attrs: { type: 'text', maxlength: String(BOARD.LABEL), 'aria-label': `Shot ${i + 1} title` } });
+      titleIn.value = api.titleOf(n);
+      titleIn.addEventListener('change', () => api.change(n.id, { title: titleIn.value.trim().slice(0, BOARD.LABEL) || `Shot ${i + 1}` }));
+
+      const span = modelSpan(n.model, { down });
+      const secOpts = secondsAt(n.model, n.res, { down }) || { min: 4, max: 15, steps: null };
+      const secsList = secOpts.steps || Array.from({ length: Math.min(30, secOpts.max) - secOpts.min + 1 }, (_, k) => secOpts.min + k);
+      const secSel = h('select', { class: 'vs-input cvf-mini-sel', attrs: { 'aria-label': 'Duration' } }, secsList.map((s) => h('option', { value: String(s), text: `${s}s` })));
+      secSel.value = String(n.seconds);
+      secSel.addEventListener('change', () => { api.change(n.id, { seconds: Number(secSel.value) }, { fit: true }); renderedKey = ''; update(); });
+
+      const resSel = h('select', { class: 'vs-input cvf-mini-sel', attrs: { 'aria-label': 'Quality' } }, span.res.map((r) => h('option', { value: r, text: RES[r].label })));
+      resSel.value = n.res;
+      resSel.addEventListener('change', () => { api.change(n.id, { res: resSel.value }, { fit: true }); renderedKey = ''; update(); });
+
+      // Cast/Scene/Prop attach pills
+      const refRow = uploadedAssets.length
+        ? h('div', { class: 'cvf-ref-row' },
+          h('span', { class: 'cvf-ref-lbl', text: 'Cast & assets:' }),
+          ...uploadedAssets.map((a) => {
+            const on = wiredIds.has(a.id);
+            const chip = h('button', { type: 'button', class: 'cvf-ref-chip', attrs: { 'aria-pressed': String(on) } },
+              icon(on ? 'check' : 'plus', { size: 12 }), h('span', { text: `@${a.name}` }));
+            chip.addEventListener('click', () => {
+              api.pushUndo(api.snapshot());
+              setShotAsset(doc, n.id, a.id, !on);
+              api.dirty();
+              api.refreshShots?.();
+              renderedKey = '';
+              update();
+            });
+            return chip;
+          }))
+        : h('div', { class: 'cvf-ref-row' },
+          h('button', { type: 'button', class: 'vs-link-btn', text: '+ Upload cast, scene or prop photo in Step 2', on: { click: () => setStage('assets') } }));
+
+      // Inline Dialogue & Sound cues
+      const dialIn = h('input', { class: 'vs-input cvf-cue-in', attrs: { type: 'text', maxlength: '200', placeholder: 'Optional dialogue line…', 'aria-label': 'Dialogue' } });
+      dialIn.value = n.meta?.dialogue || '';
+      dialIn.addEventListener('input', () => api.change(n.id, { meta: { ...(n.meta || {}), dialogue: dialIn.value } }, { typing: true }));
+
+      const audIn = h('input', { class: 'vs-input cvf-cue-in', attrs: { type: 'text', maxlength: '220', placeholder: 'Sound effects & music mood…', 'aria-label': 'Sound' } });
+      audIn.value = n.meta?.audio || '';
+      audIn.addEventListener('input', () => api.change(n.id, { meta: { ...(n.meta || {}), audio: audIn.value } }, { typing: true }));
+
+      const promptTa = h('textarea', { class: 'vs-input cvs-sb-prompt', dataset: { shot: n.id }, attrs: { rows: '3', maxlength: String(PROMPT.MAX), 'aria-label': `Shot ${i + 1} prompt` } });
+      promptTa.value = n.prompt || '';
+      promptTa.addEventListener('input', () => api.change(n.id, { prompt: promptTa.value }, { typing: true }));
+      autoGrow(promptTa, 84);
+
+      const genBtn = btn(
+        x.state === 'making' ? 'Rendering…'
+          : x.state === 'waiting' ? 'Queued…'
+            : x.state === 'done' ? `Retake${cost ? ` · ${creditsText(cost)}` : ''}`
+              : x.state === 'failed' || x.state === 'blocked' ? `Retry${cost ? ` · ${creditsText(cost)}` : ''}`
+                : `Generate${cost ? ` · ${creditsText(cost)}` : ''}`,
+        { kind: x.state === 'done' ? 'secondary' : 'primary', size: 'sm', icon: x.state === 'done' || x.state === 'failed' ? 'refresh' : 'sparkle' },
+      );
+      genBtn.disabled = x.state === 'making' || x.state === 'waiting' || x.state === 'loading';
+      genBtn.addEventListener('click', () => {
+        if (x.state === 'failed' || x.state === 'blocked') {
+          const tail = rows.slice(i).filter((y) => !['done', 'making', 'loading'].includes(y.state)).map((y) => y.n.id);
+          api.queueShots(tail.length ? tail : [n.id]);
+          return;
+        }
+        api.generate(n.id, genBtn);
+      });
+
+      return h('li', { class: 'cvf-shot-card', dataset: { state: x.state } },
+        h('div', { class: 'cvf-shot-media' }, frame, ...mediaActs),
+        h('div', { class: 'cvf-shot-body' },
+          h('div', { class: 'cvf-shot-head' },
+            h('span', { class: 'vs-num cvs-shot-n', text: `${i + 1}` }),
+            titleIn,
+            n.meta?.shotType ? h('span', { class: 'cvs-sb-pill', text: n.meta.shotType }) : null,
+            link ? h('span', { class: 'cvs-sb-pill cvs-sb-pill-link', dataset: { kind: link.kind }, text: link.text }) : null,
+            h('div', { class: 'cvf-shot-tools' },
+              secSel, resSel,
+              h('button', { type: 'button', class: 'cv-icon-btn', attrs: { 'aria-label': 'Move up', title: 'Move up', disabled: i === 0 ? true : null }, on: { click: () => moveShot(i, -1) } }, icon('left', { size: 14 })),
+              h('button', { type: 'button', class: 'cv-icon-btn', attrs: { 'aria-label': 'Move down', title: 'Move down', disabled: i === rows.length - 1 ? true : null }, on: { click: () => moveShot(i, 1) } }, icon('right', { size: 14 })),
+              h('button', { type: 'button', class: 'cv-icon-btn', attrs: { 'aria-label': 'Delete shot', title: 'Delete shot', disabled: rows.length <= 1 ? true : null }, on: { click: () => { api.removeNodes([n.id]); renderedKey = ''; update(); } } }, icon('trash', { size: 14 })))),
+          refRow,
+          promptTa,
+          h('div', { class: 'cvf-cue-grid' },
+            h('label', { class: 'cvf-cue-box' }, h('span', { text: 'Dialogue' }), dialIn),
+            h('label', { class: 'cvf-cue-box' }, h('span', { text: 'Sound' }), audIn)),
+          n.meta?.endsOn ? h('p', { class: 'cvs-sb-end' }, h('strong', { text: 'Ends on: ' }), h('span', { text: n.meta.endsOn })) : null,
+          h('div', { class: 'cvf-shot-foot' },
+            h('span', { class: 'vs-hint vs-num', text: cost ? `${usd(cost)} · ${MODELS[n.model]?.short || ''}` : '' }),
+            genBtn)));
+    }));
+
+    const foot = h('div', { class: 'cvf-stage-foot' },
+      btn('Back to Cast & Assets', { kind: 'quiet', icon: 'left', on: { click: () => setStage('assets') } }),
+      h('div', { class: 'vs-actions' },
+        btn('Add shot', { kind: 'secondary', icon: 'plus', on: { click: () => addNewShot() } }),
+        btn('Next: Film & Export', { kind: done === all && all > 0 ? 'primary' : 'secondary', size: 'lg', icon: 'right', on: { click: () => setStage('export') } })));
+
+    put(stageBody, prodBar, progressStrip, list, foot);
+    document.title = makingAny ? `(${done}/${all}) Rendering… · ${api.title()} · Film Studio` : `Storyboard · ${api.title()} · Film Studio`;
   }
 
-  // ---------- Step 3: live production, auto-join, and big film player ----------
-  function drawFilm(rows) {
+  // ---------- Stage 4: Film Preview, Timeline & 1-Click Free MP4 Export ----------
+  async function joinFilm(rows) {
+    if (joining) return;
+    const ids = rows.map((x) => x.j.id);
+    const key = filmKey(ids);
+    joining = { p: 4, words: 'Joining your shots into one MP4…' };
+    renderedKey = '';
+    update();
+    const r = await joinShots(ctx, ids, (p, words) => {
+      if (joining) { joining.p = p; joining.words = words === 'Reading your shots…' ? 'Joining your shots into one MP4…' : words; renderedKey = ''; update(); }
+    });
+    if (!r.ok) { joining = { p: 0, error: errorText(r.data) }; api.setFilm({ auto: false }); renderedKey = ''; update(); return; }
+    looked.set(r.id, { id: r.id, status: 'done', ...r.join });
+    joining = null;
+    api.setFilm({ join: r.id, key, auto: false, stage: 'export' });
+    renderedKey = '';
+    update();
+    toast('Your film MP4 is ready!', 'good');
+    if (document.hidden) document.title = '✓ Film ready · AGI Studio';
+  }
+
+  function drawExportStage(rows, joinedFilm, joinedId) {
+    const all = rows.length;
+    const doneRows = rows.filter((x) => x.state === 'done');
+    const allDone = doneRows.length === all && all > 0;
+    const ratio = RATIOS[rows[0]?.j?.ratio || rows[0]?.n.ratio] || RATIOS['16:9'];
+    const totalSecs = doneRows.reduce((t, x) => t + Number(x.j?.seconds || 0), 0);
+
+    // ---- Large Cinema Preview Monitor ----
+    const cinemaBox = h('section', { class: 'cvf-cinema' });
+    if (joinedId && looked.get(joinedId) === 'looking') {
+      put(cinemaBox, h('p', { class: 'vs-lead', text: 'Opening your joined film…' }));
+    } else if (joinedFilm) {
+      const v = h('video', {
+        class: 'cvs-player', src: joinUrl(joinedFilm.id),
+        poster: doneRows[0]?.j?.poster ? posterUrl(doneRows[0].j.id) : undefined,
+        controls: true, playsInline: true, preload: 'metadata', attrs: { 'aria-label': api.title() },
+      });
+      v.style.aspectRatio = `${ratio.w} / ${ratio.h}`;
+      const dl = btn('Download MP4', { kind: 'primary', size: 'lg', icon: 'download' });
+      dl.addEventListener('click', () => busy(dl, 'Downloading…', async () => { try { await saveJoin(joinedFilm.id, joinedFilm, api.title()); } catch { toast('The download stopped. Try again.', 'bad'); } }));
+      put(cinemaBox,
+        h('div', { class: 'cvf-cinema-head' },
+          h('div', {},
+            h('span', { class: 'cvf-kicker', text: `Final MP4 · ${all} shots · ${clock(totalSecs)}` }),
+            h('h1', { class: 'cvs-title', text: api.title(), attrs: { tabindex: '-1' } })),
+          h('div', { class: 'vs-actions' },
+            dl,
+            btn('Fullscreen', { kind: 'secondary', size: 'lg', icon: 'fit', on: { click: () => goFullscreen(v) } }))),
+        h('div', { class: 'cvs-player-box' }, v),
+        h('div', { class: 'vs-actions cvs-acts' },
+          btn('Make another film', { kind: 'secondary', icon: 'sparkle', on: { click: () => ctx.nav(ctx.href('/film')) } }),
+          btn('Back to Storyboard', { kind: 'quiet', icon: 'left', on: { click: () => setStage('storyboard') } }),
+          btn('Open in Node Canvas', { kind: 'quiet', icon: 'canvas', on: { click: () => api.setMode('pro') } })));
+    } else if (doneRows.length) {
+      // Seamless auto-playing sequence monitor across finished shots
+      seqIndex = Math.max(0, Math.min(doneRows.length - 1, seqIndex));
+      const cur = doneRows[seqIndex];
+      const v = h('video', {
+        class: 'cvs-player', src: videoUrl(cur.j.id),
+        poster: cur.j.poster ? posterUrl(cur.j.id) : undefined,
+        controls: true, playsInline: true, preload: 'metadata',
+      });
+      v.style.aspectRatio = `${ratio.w} / ${ratio.h}`;
+      const nowPlaying = h('span', { class: 'vs-hint', text: `Previewing Shot ${rows.indexOf(cur) + 1} of ${all}: ${api.titleOf(cur.n)}` });
+      const loadClip = (idx, play = true) => {
+        seqIndex = idx;
+        const item = doneRows[seqIndex];
+        if (!item) return;
+        v.poster = item.j.poster ? posterUrl(item.j.id) : '';
+        v.src = videoUrl(item.j.id);
+        nowPlaying.textContent = `Previewing Shot ${rows.indexOf(item) + 1} of ${all}: ${api.titleOf(item.n)}`;
+        for (const el of stageBody.querySelectorAll('.cvf-tl-item')) el.dataset.playing = el.dataset.node === item.n.id ? '1' : '0';
+        if (play) v.play().catch(() => {});
+      };
+      v.addEventListener('ended', () => { if (seqIndex + 1 < doneRows.length) loadClip(seqIndex + 1, true); });
+
+      const joinAct = joining
+        ? null
+        : allDone
+          ? btn('Join & Export One MP4 (Free)', { kind: 'primary', size: 'lg', icon: 'film2', on: { click: () => joinFilm(rowsNow()) } })
+          : btn(`Render remaining ${all - doneRows.length} shot${all - doneRows.length === 1 ? '' : 's'}`, { kind: 'primary', size: 'lg', icon: 'sparkle', on: { click: () => setStage('storyboard') } });
+
+      let joinProg = null;
+      if (joining) {
+        const bar = h('i');
+        bar.style.width = `${Math.max(4, joining.p || 4)}%`;
+        joinProg = h('div', { class: 'cvf-prog' },
+          h('div', { class: 'cvf-prog-head' },
+            h('strong', { text: joining.error ? 'Could not join MP4' : (joining.words || 'Joining MP4…') }),
+            joining.error ? btn('Retry join', { kind: 'primary', size: 'sm', icon: 'refresh', on: { click: () => { joining = null; joinFilm(rowsNow()); } } }) : null),
+          joining.error ? h('p', { class: 'vs-note', dataset: { kind: 'bad' }, text: joining.error }) : h('div', { class: 'cvs-bar' }, bar));
+      }
+
+      put(cinemaBox,
+        h('div', { class: 'cvf-cinema-head' },
+          h('div', {},
+            h('span', { class: 'cvf-kicker', text: `Sequence preview · ${doneRows.length}/${all} shots ready · ${clock(totalSecs)}` }),
+            h('h1', { class: 'cvs-title', text: api.title(), attrs: { tabindex: '-1' } }),
+            nowPlaying),
+          h('div', { class: 'vs-actions' },
+            joinAct,
+            btn('Fullscreen', { kind: 'secondary', size: 'lg', icon: 'fit', on: { click: () => goFullscreen(v) } }))),
+        joinProg,
+        h('div', { class: 'cvs-player-box' }, v));
+
+      cinemaBox._loadClip = loadClip;
+    } else {
+      put(cinemaBox,
+        h('div', { class: 'cvf-empty-export' },
+          icon('film2', { size: 36 }),
+          h('h2', { class: 'vs-h3', text: 'Render your shots in Storyboard first' }),
+          h('p', { class: 'vs-muted', text: 'Once your shots finish rendering, preview them back-to-back here and join them into one MP4 for free.' }),
+          btn('Go to Storyboard', { kind: 'primary', size: 'lg', icon: 'sparkle', on: { click: () => setStage('storyboard') } })));
+    }
+
+    // ---- Visual Filmstrip Timeline ----
+    const strip = h('ol', { class: 'cvf-tl-strip' }, rows.map((x, i) => {
+      const doneIdx = doneRows.indexOf(x);
+      const pic = h('div', { class: 'cvf-tl-pic', dataset: { state: x.state } });
+      if (x.state === 'done' && x.j.poster) add(pic, h('img', { src: posterUrl(x.j.id), alt: '', loading: 'lazy' }));
+      else add(pic, icon(x.state === 'done' ? 'play' : x.state === 'making' ? 'clock' : 'film2', { size: 18 }));
+      const li = h('li', {
+        class: 'cvf-tl-item',
+        dataset: { node: x.n.id, state: x.state, playing: doneIdx === seqIndex && doneIdx >= 0 && !joinedFilm ? '1' : '0' },
+      },
+        pic,
+        h('div', { class: 'cvf-tl-meta' },
+          h('strong', {}, h('span', { class: 'vs-num cvs-shot-n', text: `${i + 1}` }), h('span', { text: api.titleOf(x.n) })),
+          h('small', { text: x.state === 'done' ? `${resLabel(x.j.res)} · ${clock(x.j.seconds)}` : x.state === 'making' ? 'Rendering…' : 'Not rendered' })),
+        h('div', { class: 'cvf-tl-acts' },
+          h('button', { type: 'button', class: 'cv-icon-btn', attrs: { 'aria-label': 'Move left', disabled: i === 0 ? true : null }, on: { click: (e) => { e.stopPropagation(); moveShot(i, -1); } } }, icon('left', { size: 13 })),
+          h('button', { type: 'button', class: 'cv-icon-btn', attrs: { 'aria-label': 'Move right', disabled: i === rows.length - 1 ? true : null }, on: { click: (e) => { e.stopPropagation(); moveShot(i, 1); } } }, icon('right', { size: 13 }))));
+      if (doneIdx >= 0 && cinemaBox._loadClip) li.addEventListener('click', () => cinemaBox._loadClip(doneIdx, true));
+      return li;
+    }));
+
+    const tlCard = h('section', { class: 'cvf-card' },
+      h('div', { class: 'cvf-card-head' },
+        h('div', {},
+          h('h2', { class: 'cvf-h2', text: 'Film timeline' }),
+          h('p', { class: 'vs-hint', text: 'Click any finished shot to preview it, or use arrows to reorder before exporting one MP4.' }))),
+      strip);
+
+    put(stageBody, cinemaBox, tlCard);
+    document.title = joinedFilm ? `${api.title()} · Film Studio` : `Export · ${api.title()} · Film Studio`;
+  }
+
+  // ---------- Main update loop ----------
+  let release = null;
+  function update() {
     const doc = api.doc();
+    const rows = rowsNow();
+    const assets = assetsNow();
+    const showForm = !rows.length;
+    formBox.hidden = !showForm;
+    studioBox.hidden = showForm;
+
+    // Keep browser awake while rendering shots
+    const busyNow = rows.some((x) => x.state === 'waiting' || x.state === 'making');
+    if (busyNow && !release) release = ctx.keepAwake?.() || null;
+    if (!busyNow && release) { release(); release = null; }
+
+    if (showForm) {
+      ensureComposer();
+      document.title = 'Film Studio · AGI Studio';
+      return;
+    }
+
+    // Carry on unfinished auto-rendered films opened again within 24h
     const f = doc.film || null;
-    const all = rows.length, done = rows.filter((x) => x.state === 'done').length;
-    const failed = rows.filter((x) => x.state === 'failed' || x.state === 'blocked');
-    const fresh = rows.filter((x) => x.state === 'new');
     const loading = rows.some((x) => x.state === 'loading');
-    const ids = rows.map((x) => x.j?.id || '');
-    const key = done === all ? filmKey(ids) : '';
-    // carried on: a film left being made, opened again within a day (only after existing takes have loaded, so a started shot
-    // is never sent twice)
+    const fresh = rows.filter((x) => x.state === 'new');
     if (!resumed && !loading && api.jobsReady?.() !== false && f?.auto && Date.now() - f.at < RESUME_MS && fresh.length) {
       resumed = true;
       api.queueShots(fresh.map((x) => x.n.id), { quiet: true });
       return;
     }
-    const ready = done === all && all > 0;
-    const joined = ready && f?.join && f.key === key ? f.join : null;
-    // a film joined before: still there?
-    if (joined && !looked.has(joined)) {
-      looked.set(joined, 'looking');
-      ctx.act('vid-join-look', { join: joined }).then((r) => {
+
+    const doneAll = rows.length > 0 && rows.every((x) => x.state === 'done');
+    const key = doneAll ? filmKey(rows.map((x) => x.j?.id || '')) : '';
+    const joinedId = doneAll && f?.join && f.key === key ? f.join : null;
+    if (joinedId && !looked.has(joinedId)) {
+      looked.set(joinedId, 'looking');
+      ctx.act('vid-join-look', { join: joinedId }).then((r) => {
         const jn = r.ok ? r.data.join : null;
-        looked.set(joined, jn?.status === 'done' ? jn : 'gone');
+        looked.set(joinedId, jn?.status === 'done' ? jn : 'gone');
         if (!jn || jn.status !== 'done') api.setFilm({ join: null, key: '' });
+        renderedKey = '';
         update();
       });
     }
-    const film = joined && looked.get(joined) && typeof looked.get(joined) === 'object' ? looked.get(joined) : null;
-    // (its film being looked up: nothing to show yet but its name)
-    if (joined && looked.get(joined) === 'looking') {
-      if (filmKeyShown !== 'looking') { filmKeyShown = 'looking'; put(filmEl, h('header', { class: 'cvs-film-head' }, h('h1', { class: 'cvs-title', text: api.title() }), h('p', { class: 'vs-lead', text: 'Opening your film…' }))); }
+    const joinedFilm = joinedId && looked.get(joinedId) && typeof looked.get(joinedId) === 'object' ? looked.get(joinedId) : null;
+
+    // Auto-join into one MP4 once every shot finishes when triggered via batch Generate
+    if (doneAll && !joinedId && !joining && f?.auto) {
+      api.setFilm({ stage: 'export' });
+      joinFilm(rows);
       return;
     }
-    // every shot made: the film put together by itself (once), when it was asked for in Simple mode
-    if (ready && !joined && !joining && f?.auto) { joinFilm(rows); return; }
-    const sumKey = JSON.stringify([rows.map((x) => [x.n.id, x.state, x.blocked, x.j?.progress, x.j?.poster]), joined, film?.id, joining?.p, joining?.words, joining?.error, api.title()]);
-    if (sumKey === filmKeyShown) return;
-    filmKeyShown = sumKey;
-    const ratio = RATIOS[rows[0]?.j?.ratio || rows[0]?.n.ratio] || RATIOS['16:9'];
-    const head = h('header', { class: 'cvs-film-head' }, h('h1', { class: 'cvs-title', text: api.title(), attrs: { tabindex: '-1' } }));
-    const parts = [head];
-    if (film) {
-      // ---- done: the film ----
-      const v = h('video', { class: 'cvs-player', src: joinUrl(film.id), poster: rows[0]?.j?.poster ? posterUrl(rows[0].j.id) : undefined, controls: true, playsInline: true, preload: 'metadata', attrs: { 'aria-label': api.title() } });
-      v.style.aspectRatio = `${ratio.w} / ${ratio.h}`;
-      const dl = btn('Download', { kind: 'primary', icon: 'download' });
-      dl.addEventListener('click', () => busy(dl, 'Downloading…', async () => { try { await saveJoin(film.id, film, api.title()); } catch { toast('The download stopped. Try again.', 'bad'); } }));
-      const fs = btn('Fullscreen', { kind: 'secondary', icon: 'fit', on: { click: () => goFullscreen(v) } });
-      add(head, h('p', { class: 'vs-lead', text: `Your film is ready: ${all} shots, ${clock(rows.reduce((t, x) => t + Number(x.j?.seconds || 0), 0))}. It’s kept here 2 days; download it to keep it.` }));
-      parts.push(h('div', { class: 'cvs-player-box' }, v),
-        h('div', { class: 'vs-actions cvs-acts' }, dl, fs, btn('Make another film', { icon: 'sparkle', on: { click: (e) => newFilm(ctx, e.currentTarget) } }),
-          btn('Change it in Pro', { kind: 'quiet', icon: 'canvas', on: { click: () => api.setMode('pro') } })));
-      document.title = `${api.title()} · AGI Studio`;
-    } else {
-      // ---- being made ----
-      const making = rows.reduce((t, x) => t + (x.state === 'done' ? 1 : x.state === 'making' ? Math.min(0.95, (x.j?.progress || 5) / 100) : 0), 0);
-      const pct = Math.round(Math.min(100, (all ? making / all : 0) * 90 + (joining?.p ? (joining.p / 100) * 10 : 0)));
-      const bar = h('i');
-      bar.style.width = `${Math.max(2, pct)}%`;
-      const line = joining ? (joining.error ? 'Your shots are made, but they couldn’t be put together.' : 'Putting your film together…')
-        : failed.length ? `${failed.length === 1 ? 'A shot' : `${failed.length} shots`} stopped. Try again below.`
-          : ready ? 'Every shot is made.' : `Making your film: ${done} of ${all} shots made.`;
-      add(head, h('p', { class: 'vs-lead cvs-status', attrs: { role: 'status', 'aria-live': 'polite' }, text: line }),
-        h('div', { class: 'cvs-bar', attrs: { role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(pct), 'aria-label': 'Your film' } }, bar),
-        h('p', { class: 'vs-hint', text: joining && !joining.error ? (joining.words || 'This takes a few seconds to a few minutes.')
-          : 'Most shots take 3 to 15 minutes. Keep this page open until every shot has started; after that you can come back to it any time from Canvas.' }));
-      const firstTodo = rows.find((x) => x.state !== 'done');
-      const rest = rows.filter((x) => !['done', 'making', 'loading'].includes(x.state));
-      const stalled = Boolean(!loading && firstTodo && (firstTodo.state === 'new' || firstTodo.state === 'blocked') && !rows.some((x) => x.state === 'making'));
-      if (joining?.error) parts.push(h('div', { class: 'vs-actions cvs-acts' }, btn('Try again', { kind: 'primary', icon: 'refresh', on: { click: () => { joining = null; joinFilm(rowsNow()); } } }), h('p', { class: 'vs-note', dataset: { kind: 'bad' }, text: joining.error })));
-      else if (ready && !joining) parts.push(h('div', { class: 'vs-actions cvs-acts' }, btn('Make the film from these shots', { kind: 'primary', icon: 'film', on: { click: () => joinFilm(rowsNow()) } })));
-      else if (stalled && rest.length) {
-        const cost = rest.reduce((t, x) => t + ((api.planShot?.(x.n.id) || api.shot(x.n.id))?.price?.credits || 0), 0);
-        parts.push(h('div', { class: 'vs-actions cvs-acts' }, btn(`Make the rest${cost ? ` · ${creditsText(cost)}` : ''}`, { kind: 'primary', icon: 'sparkle', on: { click: () => api.queueShots(rest.map((x) => x.n.id)) } })));
-      }
-      document.title = ready ? `${api.title()} · AGI Studio` : `(${done}/${all}) Making… · AGI Studio`;
+
+    const stage = currentStage(rows);
+    drawStepper(stage, rows, assets, joinedFilm);
+
+    const nextKey = JSON.stringify([
+      stage, api.title(), f?.flow, joinedId, joinedFilm?.id, looked.get(joinedId) === 'looking',
+      joining?.p, joining?.words, joining?.error,
+      assets.map((a) => [a.id, a.name, a.role, a.ups, (api.localPics?.(a.id) || []).length]),
+      rows.map((x) => [x.n.id, x.n.model, x.n.res, x.n.seconds, x.n.ratio, x.n.tool, x.n.take, x.n.takes?.length, x.state, x.blocked, x.j?.progress, x.j?.poster]),
+      doc.edges.length,
+    ]);
+    if (nextKey === renderedKey) return;
+    // Don't rip out an input/textarea while the user is actively typing in Script/Assets/Storyboard
+    const activeEl = document.activeElement;
+    if (renderedKey && activeEl && stageBody.contains(activeEl) && (activeEl.tagName === 'TEXTAREA' || activeEl.tagName === 'INPUT') && nextKey.startsWith(JSON.stringify([stage]).slice(0, -1))) {
+      return;
     }
-    // ---- its shots ----
-    const strip = h('ol', { class: 'cvs-shots' }, rows.map((x, i) => shotCard(doc, x, i, ratio, rows)));
-    parts.push(h('section', { class: 'cvs-shots-box' }, h('h2', { class: 'cvs-h2', text: film ? 'Its shots (click any shot to watch big / fullscreen)' : 'The shots' }), strip));
-    put(filmEl, ...parts);
-  }
-  function shotCard(doc, x, i, ratio, rows) {
-    const pic = h('div', { class: 'cvs-shot-pic', dataset: { state: x.state } });
-    pic.style.aspectRatio = `${ratio.w} / ${ratio.h}`;
-    if (x.state === 'done') {
-      const img = x.j.poster ? h('img', { src: posterUrl(x.j.id), alt: '', loading: 'lazy', decoding: 'async' }) : null;
-      const play = h('button', { type: 'button', class: 'cvs-shot-play', attrs: { 'aria-label': `Watch shot ${i + 1} in theater`, title: 'Watch larger / Fullscreen' } }, icon('play', { size: 20 }));
-      const openShot = () => {
-        if (x.j.hevc && api.hevc?.() === false) { toast('4K comes as H.265: download it to play on this browser.', 'bad'); return; }
-        const readyRows = rows.map((r, idx) => ({ r, idx })).filter((y) => y.r.state === 'done');
-        const start = Math.max(0, readyRows.findIndex((y) => y.idx === i));
-        openTheater(readyRows.map((y) => ({
-          title: `${y.idx + 1}. ${api.titleOf(y.r.n)}`,
-          src: videoUrl(y.r.j.id),
-          poster: y.r.j.poster ? posterUrl(y.r.j.id) : null,
-          ratio: y.r.j.ratio || y.r.n.ratio,
-          meta: `${resLabel(y.r.j.res)} · ${clock(y.r.j.seconds)}`,
-          job: y.r.j,
-        })), start, { onDownload: (it) => it.job && api.download?.(it.job) });
-      };
-      play.addEventListener('click', openShot);
-      pic.addEventListener('click', (e) => { if (e.target !== play) openShot(); });
-      add(pic, img, play);
-    } else if (x.state === 'making') {
-      const bar = h('i');
-      bar.style.width = `${Math.max(6, x.j.status === 'saving' ? 96 : x.j.progress || 8)}%`;
-      add(pic, h('span', { class: 'cvs-shot-rec', text: 'REC' }), h('span', { class: 'cvs-shot-bar' }, bar));
-    } else add(pic, icon(x.state === 'failed' || x.state === 'blocked' ? 'alert' : 'clock', { size: 20 }));
-    const link = continuityOf(doc, rows, i);
-    const what = {
-      done: 'Made',
-      loading: 'Checking…',
-      making: x.j?.status === 'queued' ? 'In line' : x.j?.status === 'saving' ? 'Saving' : `Rendering${x.j?.progress ? ` ${x.j.progress}%` : ''}`,
-      waiting: link?.kind === 'cut' ? 'Waiting for Shot 1' : 'Starts soon',
-      new: 'Not started',
-      blocked: x.blocked || 'Couldn’t start',
-      failed: x.j ? `${failText(x.j.error)} ${creditsText(x.j.cost)} returned.` : 'Not made',
-    }[x.state];
-    const li = h('li', { class: 'cvs-shot', dataset: { state: x.state } }, pic,
-      h('div', { class: 'cvs-shot-meta' }, h('strong', {}, h('span', { class: 'vs-num cvs-shot-n', text: `${i + 1}` }), h('span', { text: api.titleOf(x.n) })),
-        link ? h('span', { class: 'cvs-shot-tag', dataset: { kind: link.kind }, text: link.text }) : null,
-        h('small', { text: what })));
-    if (x.state === 'failed' || x.state === 'blocked') {
-      const cost = (api.planShot?.(x.n.id) || api.shot(x.n.id))?.price?.credits || 0;
-      const again = btn('Try again', { kind: 'secondary', size: 'sm', icon: 'refresh', cls: 'cvs-again' });
-      if (cost) add(again, h('small', { text: creditsText(cost) }));
-      // re-queue this shot plus any unmade shots after it so chained/anchored films continue cleanly
-      again.addEventListener('click', () => {
-        const tail = rows.slice(i).filter((y) => !['done', 'making', 'loading'].includes(y.state)).map((y) => y.n.id);
-        api.queueShots(tail.length ? tail : [x.n.id]);
-      });
-      add(li, again);
-    }
-    return li;
-  }
-  async function joinFilm(rows) {
-    if (joining) return;
-    const ids = rows.map((x) => x.j.id);
-    const key = filmKey(ids);
-    joining = { p: 2, words: 'Putting your film together…' };
-    filmKeyShown = '';
-    update();
-    const r = await joinShots(ctx, ids, (p, words) => { if (joining) { joining.p = p; joining.words = words === 'Reading your shots…' ? 'Putting your film together…' : words; filmKeyShown = ''; update(); } });
-    if (!r.ok) { joining = { p: 0, error: errorText(r.data) }; api.setFilm({ auto: false }); filmKeyShown = ''; update(); return; }
-    looked.set(r.id, { id: r.id, status: 'done', ...r.join });
-    joining = null;
-    api.setFilm({ join: r.id, key, auto: false });
-    filmKeyShown = '';
-    update();
-    toast('Your film is ready', 'good');
-    if (document.hidden) document.title = '✓ Your film is ready · AGI Studio';
+    renderedKey = nextKey;
+
+    if (stage === 'script') drawScriptStage(rows);
+    else if (stage === 'assets') drawAssetsStage(rows, assets);
+    else if (stage === 'storyboard') drawStoryboardStage(rows, assets);
+    else drawExportStage(rows, joinedFilm, joinedId);
   }
 
-  // ---------- which stage shows ----------
-  let release = null;
-  function update() {
-    const doc = api.doc();
-    const rows = rowsNow();
-    const showForm = !rows.length;
-    const showDraft = !showForm && doc.film?.draft === true && !doc.film?.auto && rows.every((x) => x.state === 'new');
-    form.hidden = !showForm;
-    draftEl.hidden = !showDraft;
-    filmEl.hidden = showForm || showDraft;
-    // (shots still to start or being made: the page keeps asking how they're going in the background too)
-    const busyNow = rows.some((x) => x.state === 'waiting' || x.state === 'making');
-    if (busyNow && !release) release = ctx.keepAwake?.() || null;
-    if (!busyNow && release) { release(); release = null; }
-    if (showForm) { buildForm(); document.title = 'Drama Studio · AGI Studio'; return; }
-    if (showDraft) { drawDraft(rows); return; }
-    drawFilm(rows);
-  }
   return {
     update,
-    paste(files) { if (!form.hidden) handleDroppedFiles(files); },
-    destroy() { release?.(); for (const x of F.files) if (x.preview) URL.revokeObjectURL(x.preview); },
+    paste(files) { if (!formBox.hidden && comp) comp.paste(files); },
+    destroy() { release?.(); stopUp?.(); comp?.destroy(); },
   };
 }
 
-// A new board for a new film, opened in Simple / Drama Studio mode
+// A new blank film opened in Film Studio mode
 export async function newFilm(ctx, button) {
-  if (!(await ctx.requireAdult()) || !(await ctx.requireWallet())) return;
+  if (!(await ctx.requireAdult())) return;
+  if (!(await ctx.requireWallet())) return;
   const { newBoardId, blankDoc } = await import('./doc.js');
   const id = newBoardId();
   await busy(button, 'Opening…', async () => {
-    const r = await ctx.act('vid-board-save', { board: id, title: 'Untitled board', doc: blankDoc(), version: null });
+    const r = await ctx.act('vid-board-save', { board: id, title: 'Untitled film', doc: blankDoc(), version: null });
     if (!r.ok) { toast(errorText(r.data), 'bad'); return; }
-    ctx.nav(ctx.href(`/canvas/${id}?mode=simple`));
+    ctx.nav(ctx.href(`/film/${id}?mode=simple`));
   });
 }

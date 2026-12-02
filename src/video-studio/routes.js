@@ -19,9 +19,9 @@ export function parseRoute(pathname, search = '', base = '') {
   if (p === '/help') return { view: 'help', q };
   // (2026-12-02) MCP: connect AGI Studio to ChatGPT, Claude, Cursor, Claude Code and other AI apps
   if (p === '/mcp') return { view: 'mcp', q };
-  // (2026-12-01) Canvas: a wallet's boards, and one board (kept reachable directly while hidden from nav)
-  if (p === '/canvas') return { view: 'canvas', q };
-  const b = new RegExp(`^/canvas/(${ID})$`).exec(p);
+  // (2026-12-02) Film Studio (reworked from Canvas; /canvas & /canvas/<id> kept as aliases for existing links)
+  if (p === '/film' || p === '/canvas') return { view: 'canvas', q };
+  const b = new RegExp(`^/(?:film|canvas)/(${ID})$`).exec(p);
   if (b) return { view: 'canvas', id: b[1], q };
   const m = new RegExp(`^/v/(${ID})$`).exec(p);
   if (m) return { view: 'library', id: m[1], q };

@@ -119,17 +119,22 @@ function cleanNode(n) {
     case 'sound': return { ...base, up: upId(n.up), name: line(n.name, 80), seconds: secondsOf(n.seconds) };
     case 'character': {
       const ups = [...new Set((Array.isArray(n.ups) ? n.ups : []).map(upId).filter(Boolean))].slice(0, BOARD.CHAR_FILES);
-      return { ...base, name: line(n.name, BOARD.NAME), ups };
+      const role = n.role === 'scene' || n.role === 'prop' ? n.role : null;
+      const desc = line(n.desc, 300);
+      return { ...base, name: line(n.name, BOARD.NAME), ups, ...(role ? { role } : {}), ...(desc ? { desc } : {}) };
     }
     case 'video': {
       const tool = Object.hasOwn(TOOLS, n.tool) ? n.tool : 'text';
       const takes = [...new Set((Array.isArray(n.takes) ? n.takes : []).filter((t) => typeof t === 'string' && UP_ID.test(t)))].slice(-BOARD.TAKES);
       const m = n.meta && typeof n.meta === 'object' && !Array.isArray(n.meta) ? n.meta : null;
+      const assets = Array.isArray(m?.assets) ? [...new Set(m.assets.map((a) => line(a, BOARD.NAME)).filter(Boolean))].slice(0, 8) : [];
       const meta = m ? {
         ...(line(m.shotType, 80) ? { shotType: line(m.shotType, 80) } : {}),
+        ...(line(m.startsFrom, 220) ? { startsFrom: line(m.startsFrom, 220) } : {}),
         ...(line(m.dialogue, 200) ? { dialogue: line(m.dialogue, 200) } : {}),
         ...(line(m.audio, 220) ? { audio: line(m.audio, 220) } : {}),
         ...(line(m.endsOn, 220) ? { endsOn: line(m.endsOn, 220) } : {}),
+        ...(assets.length ? { assets } : {}),
       } : null;
       return {
         ...base, tool, model: Object.hasOwn(MODELS, n.model) ? n.model : VIDEO_DEFAULTS.model, res: Object.hasOwn(RES, n.res) ? n.res : VIDEO_DEFAULTS.res,
@@ -181,7 +186,7 @@ export function cleanDoc(raw) {
   const side = (n) => (Number.isFinite(Number(n)) && Number(n) >= 100 && Number(n) <= 10_000 ? Math.round(Number(n)) : null);
   const screen = side(v.w) && side(v.h) ? { w: side(v.w), h: side(v.h) } : {};
   const out = { v: 1, view: { x: coord(v.x), y: coord(v.y), z: Math.round(z * 1000) / 1000, ...screen }, nodes, edges, timeline };
-  // (Simple mode) its film
+  // (Film Studio / Simple mode) its film project state
   const f = raw.film && typeof raw.film === 'object' && !Array.isArray(raw.film) ? raw.film : null;
   if (f) {
     const at = Number.isFinite(Number(f.at)) && Number(f.at) > 0 ? Math.round(Number(f.at)) : 0;
@@ -189,11 +194,28 @@ export function cleanDoc(raw) {
     const bible = b && (line(b.style, 400) || line(b.world, 400) || line(b.sound, 300))
       ? { style: line(b.style, 400), world: line(b.world, 400), sound: line(b.sound, 300) }
       : null;
+    const stage = ['script', 'assets', 'storyboard', 'export'].includes(f.stage) ? f.stage : null;
+    const sourceMode = ['idea', 'script', 'remake'].includes(f.sourceMode) ? f.sourceMode : null;
+    const logline = line(f.logline, 300);
+    const sourceIdea = text(f.sourceIdea, 4000).trim();
+    const style = line(f.style, 30);
+    const kind = line(f.kind, 30);
+    const skill = line(f.skill, 40);
+    const flow = f.flow === 'one' || f.flow === 'cuts' ? f.flow : null;
     out.film = {
       at, auto: f.auto === true, join: typeof f.join === 'string' && UP_ID.test(f.join) ? f.join : null,
       key: typeof f.key === 'string' && /^[a-z0-9]{1,16}$/.test(f.key) ? f.key : '',
       ...(f.draft === true ? { draft: true } : {}),
       ...(bible ? { bible } : {}),
+      ...(stage ? { stage } : {}),
+      ...(logline ? { logline } : {}),
+      ...(sourceIdea ? { sourceIdea } : {}),
+      ...(sourceMode ? { sourceMode } : {}),
+      ...(style ? { style } : {}),
+      ...(kind ? { kind } : {}),
+      ...(skill ? { skill } : {}),
+      ...(flow ? { flow } : {}),
+      ...(typeof f.dialogue === 'boolean' ? { dialogue: f.dialogue } : {}),
     };
   }
   return out;

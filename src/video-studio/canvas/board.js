@@ -38,20 +38,20 @@ export async function openBoard(ctx, root, id) {
     current?.();
     current = null;
     if (!ctx.session) {
-      put(shell, h('div', { class: 'vs-wrap cv-gate' }, h('h1', { class: 'vs-title', text: 'Canvas', attrs: { tabindex: '-1' } }),
-        h('p', { class: 'vs-muted', text: 'Your boards are kept with your wallet. Connect it to open this one.' }),
+      put(shell, h('div', { class: 'vs-wrap cv-gate' }, h('h1', { class: 'vs-title', text: 'Film Studio', attrs: { tabindex: '-1' } }),
+        h('p', { class: 'vs-muted', text: 'Your films are kept with your wallet. Connect it to open this one.' }),
         btn('Connect wallet', { kind: 'primary', icon: 'wallet', on: { click: () => ctx.connect() } })));
       return;
     }
-    put(shell, h('p', { class: 'vs-wrap vs-muted cv-gate', text: 'Opening your board…' }));
+    put(shell, h('p', { class: 'vs-wrap vs-muted cv-gate', text: 'Opening your film…' }));
     const r = await ctx.act('vid-board', { board: id });
     if (!ctx.alive()) return;
     if (!r.ok) {
       const gone = r.data?.error === 'gone' || r.data?.error === 'bad';
       put(shell, h('div', { class: 'vs-wrap cv-gate' },
-        h('h1', { class: 'vs-title', text: gone ? 'This board isn’t here' : 'Canvas', attrs: { tabindex: '-1' } }),
-        h('p', { class: 'vs-muted', text: gone ? 'It was deleted, or it belongs to another wallet.' : r.data?.error === 'not_ready' ? 'Canvas opens very soon. Check back shortly.' : errorText(r.data) }),
-        btn('Your boards', { icon: 'canvas', on: { click: () => ctx.nav(ctx.href('/canvas')) } })));
+        h('h1', { class: 'vs-title', text: gone ? 'This film isn’t here' : 'Film Studio', attrs: { tabindex: '-1' } }),
+        h('p', { class: 'vs-muted', text: gone ? 'It was deleted, or it belongs to another wallet.' : r.data?.error === 'not_ready' ? 'Film Studio opens very soon. Check back shortly.' : errorText(r.data) }),
+        btn('My films', { icon: 'film2', on: { click: () => ctx.nav(ctx.href('/film')) } })));
       return;
     }
     current = mount(ctx, shell, r.data);
@@ -109,12 +109,12 @@ function mount(ctx, shell, data) {
 
   // ---------- the page ----------
   const human = h('div', { class: 'cv-human', dataset: { vsHuman: '' } });
-  const titleIn = h('input', { class: 'cv-title', attrs: { type: 'text', maxlength: String(BOARD.TITLE), 'aria-label': 'Board name', spellcheck: 'false' } });
+  const titleIn = h('input', { class: 'cv-title', attrs: { type: 'text', maxlength: String(BOARD.TITLE), 'aria-label': 'Film title', spellcheck: 'false' } });
   titleIn.value = S.title;
   titleIn.addEventListener('change', () => { S.title = cleanTitle(titleIn.value); titleIn.value = S.title; dirty(); });
   titleIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') titleIn.blur(); });
   const saved = h('span', { class: 'cv-saved', attrs: { role: 'status', 'aria-live': 'polite' }, text: 'Saved' });
-  const back = h('a', { href: ctx.href('/canvas'), class: 'cv-back', dataset: { vsLink: '' }, attrs: { 'aria-label': 'Your boards', title: 'Your boards' } }, icon('left', { size: 18 }));
+  const back = h('a', { href: ctx.href('/film'), class: 'cv-back', dataset: { vsLink: '' }, attrs: { 'aria-label': 'My films', title: 'My films' } }, icon('left', { size: 18 }));
   const addBtn = btn('Add', { kind: 'secondary', size: 'sm', icon: 'plus' });
   addBtn.setAttribute('aria-haspopup', 'menu');
   const planBtn = btn('Plan it', { kind: 'quiet', size: 'sm', icon: 'sparkle' });
@@ -124,9 +124,9 @@ function mount(ctx, shell, data) {
   // (on a phone, by the zoom: the top bar keeps room for the board's name)
   const undoBtn2 = h('button', { type: 'button', class: 'cv-icon-btn cv-hud-undo', attrs: { 'aria-label': 'Undo' } }, icon('undo', { size: 18 }));
   const redoBtn2 = h('button', { type: 'button', class: 'cv-icon-btn cv-hud-undo', attrs: { 'aria-label': 'Redo' } }, icon('redo', { size: 18 }));
-  // (2026-12-01; the owner: "a toggle or noob mode and pro mode") Simple: one form and the film; Pro: the board
-  const modeSeg = h('div', { class: 'cv-mode', attrs: { role: 'radiogroup', 'aria-label': 'Mode' } },
-    ...[['simple', 'Simple', 'One form: AGI-1 makes the whole film'], ['pro', 'Pro', 'The board: every shot, wire and setting']].map(([m, label, hint]) => {
+  // (2026-12-02) Film Studio (4-stage Dreamina Drama Studio workflow) | Node Canvas (freeform node wiring)
+  const modeSeg = h('div', { class: 'cv-mode', attrs: { role: 'radiogroup', 'aria-label': 'View mode' } },
+    ...[['simple', 'Film Studio', 'Guided 4-stage workflow: Script, Cast & Assets, Storyboard, Film & Export'], ['pro', 'Node Canvas', 'Freeform node graph: wire every asset, shot and setting manually']].map(([m, label, hint]) => {
       const b = h('button', { type: 'button', class: 'cv-mode-btn', text: label, dataset: { mode: m }, attrs: { role: 'radio', 'aria-checked': 'false', title: hint } });
       b.addEventListener('click', () => setMode(m));
       return b;
@@ -1100,11 +1100,13 @@ function mount(ctx, shell, data) {
           dirty();
         } else if (!r.ok) { if (p.preview) URL.revokeObjectURL(p.preview); toast(errorText(r.data, { kind: k }), 'bad', { ms: 8000 }); }
         if (m) updateNode(nid);
-        S.upEvents.forEach((fn) => fn());
+        S.upEvents.forEach((fn) => fn(nid));
+        simple?.update();
       });
     }
     if (over) say(`A character takes ${BOARD.PICS} pictures, ${BOARD.CHAR_VIDEOS} videos and ${BOARD.CHAR_SOUNDS} sounds at most.`, 'bad');
     updateNode(nid);
+    simple?.update();
     pump();
   }
   // files dropped on the board, or a picture pasted
@@ -1374,12 +1376,14 @@ function mount(ctx, shell, data) {
     connectFrom: (nid) => { if (S.connect?.to) { pickedFor(nid); return; } startConnect(nid); },
     justWired: () => Date.now() - wiredAt < 400,
     pending: (nid) => S.pending.has(nid), blocked: (nid) => S.blocked.get(nid) || null, jobsReady: () => S.jobsReady, onTimeline, timelineAdd, stale, say,
-    byId, titleOf, ctx, addNode, wire, dirty, pushUndo, snapshot, render, fit, view, stage,
-    timeline: () => S.doc.timeline, setTimeline: (list) => { pushUndo(snapshot()); S.doc.timeline = list; dirty(); timeline.update(); for (const n of S.doc.nodes) if (n.type === 'video') views.get(n.id)?.update(n); },
+    byId, titleOf, ctx, addNode, removeNodes, duplicate, wire, unwire, dirty, pushUndo, snapshot, render, refreshShots, fit, view, stage,
+    timeline: () => S.doc.timeline, setTimeline: (list) => { pushUndo(snapshot()); S.doc.timeline = list; dirty(); timeline.update(); for (const n of S.doc.nodes) if (n.type === 'video') views.get(n.id)?.update(n); simple?.update(); },
     setTitle: (t) => { S.title = cleanTitle(t); titleIn.value = S.title; dirty(); },
     title: () => S.title,
-    // (Simple mode)
+    // (Film Studio / Simple mode)
     queueShots, ready: () => ready(), setMode: (m) => setMode(m),
+    onUp: (fn) => { S.upEvents.add(fn); return () => S.upEvents.delete(fn); },
+    saveNow: () => save(),
     planShot: (nid) => { const n = byId(nid); return n ? shotFor(S.doc, n, { ...env(), plan: true }) : { problem: null, price: null }; },
     uploadOne: (file) => new Promise((resolve) => { queue.push(async () => resolve(await uploadFile(file, { act: ctx.act, human, onStep: () => {} }))); pump(); }),
     noteFile: (id, { kind, seconds }, preview) => { S.files[id] = { state: 'ok', kind, seconds: seconds ?? null, see: null }; if (preview) S.blobs.set(id, preview); },
@@ -1389,7 +1393,7 @@ function mount(ctx, shell, data) {
       S.pending.clear();
       S.blocked.clear();
       S.doc = cleanDoc({});
-      S.title = 'Untitled board';
+      S.title = 'Untitled film';
       titleIn.value = S.title;
       S.sel.clear();
       S.wire = null;
@@ -1424,7 +1428,7 @@ function mount(ctx, shell, data) {
       if (!simple) { const m2 = await import('./simple.js'); if (!ctx.alive() || simple) return; simple = m2.mountSimple(api, simpleBox); }
       simple.update();
     } else {
-      document.title = 'Canvas · AGI Studio';
+      document.title = `${S.title} · Node Canvas · AGI Studio`;
       requestAnimationFrame(() => { if (S.fitLater || !backToView()) fit(); else drawWires(); });
     }
   }

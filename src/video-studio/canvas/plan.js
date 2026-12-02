@@ -106,7 +106,7 @@ export function openPlan(api) {
 // written; inline: they have none and no card, so each shot's words say how they look)
 export const askPlan = (ctx, S, { pics = [], refs = false, inline = false } = {}) => ctx.act('vid-plan', {
   idea: S.idea, shots: S.shots, seconds: S.seconds, ratio: S.ratio, character: S.character, kind: S.kind, style: S.style || null,
-  skill: S.skill || null, source: S.source === 'script' ? 'script' : 'idea', detail: S.detail, flow: S.flow,
+  skill: S.skill || null, source: S.source === 'script' ? 'script' : S.source === 'remake' ? 'remake' : 'idea', detail: S.detail, flow: S.flow,
   dialogue: S.dialogue !== false, name: S.name, refs: refs || pics.length > 0, pics, inline,
 });
 
@@ -192,40 +192,160 @@ function characterRow(S) {
     name);
 }
 
+// ---------- Film Studio asset & continuity helpers ----------
+const escRe = (s) => String(s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+export const wordMatch = (text, name) => Boolean(name && new RegExp(`(^|[^\\p{L}\\p{N}_])@?${escRe(name)}(?![\\p{L}\\p{N}_])`, 'iu').test(String(text || '')));
+export const tagName = (text, name, addAt = true) => {
+  if (!name || typeof text !== 'string') return text || '';
+  if (addAt) return text.replace(new RegExp(`(^|[^@\\p{L}\\p{N}_])(${escRe(name)})(?![\\p{L}\\p{N}_])`, 'giu'), '$1@$2');
+  return text.replace(new RegExp(`@(${escRe(name)})(?![\\p{L}\\p{N}_])`, 'giu'), '$1');
+};
+
+// Re-syncs a shot's tool ('text' vs 'refs') after refs edges change (keeps 'extend' / 'edit' / 'upscale' / 'motion' / 'audio' / 'image' / 'frames')
+export function syncShotTool(doc, shot) {
+  if (!shot || shot.type !== 'video') return;
+  if (shot.tool !== 'text' && shot.tool !== 'refs') return;
+  const hasRef = doc.edges.some((e) => e.to === shot.id && e.port === 'refs');
+  shot.tool = hasRef ? 'refs' : 'text';
+}
+
+// Wires/unwires a single asset (character / scene / prop) into a shot and updates @Name in the shot's prompt
+export function setShotAsset(doc, shotId, assetId, on) {
+  const shot = doc.nodes.find((n) => n.id === shotId && n.type === 'video');
+  const asset = doc.nodes.find((n) => n.id === assetId && n.type === 'character');
+  if (!shot || !asset) return false;
+  const exists = doc.edges.some((e) => e.from === assetId && e.to === shotId && e.port === 'refs');
+  if (on && !exists) {
+    if (shot.tool === 'text') shot.tool = 'refs';
+    if (shot.tool === 'refs' || shot.tool === 'extend' || shot.tool === 'edit') {
+      doc.edges.push({ id: newNodeId('e'), from: assetId, to: shotId, port: 'refs' });
+      if (asset.name) shot.prompt = tagName(shot.prompt, asset.name, true);
+    }
+  } else if (!on && exists) {
+    doc.edges = doc.edges.filter((e) => !(e.from === assetId && e.to === shotId && e.port === 'refs'));
+    if (asset.name) shot.prompt = tagName(shot.prompt, asset.name, false);
+    syncShotTool(doc, shot);
+  }
+  return true;
+}
+
+// Called when an asset gets its first upload (auto-wires to matching shots) or loses its last upload (auto-unwires cleanly)
+export function syncAssetUploads(doc, assetId) {
+  const asset = doc.nodes.find((n) => n.id === assetId && n.type === 'character');
+  if (!asset) return;
+  const shots = doc.timeline.map((t) => doc.nodes.find((n) => n.id === t.node && n.type === 'video')).filter(Boolean);
+  if (!asset.ups?.length) {
+    for (const s of shots) setShotAsset(doc, s.id, assetId, false);
+    return;
+  }
+  const alreadyWired = shots.some((s) => doc.edges.some((e) => e.from === assetId && e.to === s.id && e.port === 'refs'));
+  if (alreadyWired) return;
+  const matched = shots.filter((s) => (s.meta?.assets || []).some((a) => a.toLowerCase() === (asset.name || '').toLowerCase()) || wordMatch(s.prompt, asset.name));
+  const targets = matched.length ? matched : (!asset.role || asset.role === 'character' ? shots : shots.slice(0, 1));
+  for (const s of targets) setShotAsset(doc, s.id, assetId, true);
+}
+
+// Switches a Film Studio project between 'cuts' (Shot 1 visual anchor + parallel cuts) and 'one' (continuous Extend chain)
+export function applyFlow(doc, flow, { down = new Set() } = {}) {
+  const shots = doc.timeline.map((t) => doc.nodes.find((n) => n.id === t.node && n.type === 'video')).filter(Boolean);
+  if (shots.length < 2) return;
+  const shotIds = new Set(shots.map((s) => s.id));
+  const one = flow === 'one';
+  // Remove shot-to-shot source/anchor edges among timeline shots, then rebuild cleanly
+  doc.edges = doc.edges.filter((e) => !(shotIds.has(e.from) && shotIds.has(e.to) && (e.port === 'source' || e.port === 'anchor')));
+  const first = shots[0];
+  const maxImg = modelSpan(first.model || 'seedance', { down }).img || 0;
+  shots.forEach((s, i) => {
+    const hasRefs = doc.edges.some((e) => e.to === s.id && e.port === 'refs');
+    if (i === 0) {
+      if (s.tool === 'extend') s.tool = hasRefs ? 'refs' : 'text';
+      return;
+    }
+    if (one) {
+      s.tool = 'extend';
+      doc.edges.push({ id: newNodeId('e'), from: shots[i - 1].id, to: s.id, port: 'source' });
+      if (i >= 2 && maxImg >= 3) doc.edges.push({ id: newNodeId('e'), from: first.id, to: s.id, port: 'anchor' });
+    } else {
+      if (s.tool === 'extend') s.tool = hasRefs ? 'refs' : 'text';
+      if (maxImg >= 2) doc.edges.push({ id: newNodeId('e'), from: first.id, to: s.id, port: 'anchor' });
+    }
+  });
+}
+
 // ---------- the plan, on the board ----------
-// Right of what's there, in a frame: its character on the left (with files: ups), its shots in a row (one take: each continues
-// the one before), on the timeline. → { group, character, shots: [ids] } or null (no room)
-export function lay(api, plan, S, { ups = [] } = {}) {
+// Right of what's there, in a frame: its assets (characters, scenes, props) on the left, its shots in a row (one take: each
+// continues the one before), on the timeline. studio: true creates rich Film Studio Cast/Scenes/Props cards and only wires
+// assets that already have uploaded files (never blocking renders with empty asset slots). → { group, character, shots: [ids] } or null
+export function lay(api, plan, S, { ups = [], studio = false } = {}) {
   const before = api.snapshot();
   const doc = api.doc();
   const room = BOARD.NODES - doc.nodes.length;
-  if (room < plan.shots.length + 3) { api.say(`This board has room for ${room} more cards: start a new board for this film.`, 'bad'); return null; }
+  const extraAssets = studio ? (plan.cast?.length || 0) + (plan.scenes?.length || 0) + (plan.props?.length || 0) : (plan.character ? 1 : 0);
+  if (room < plan.shots.length + Math.max(3, extraAssets + 2)) { api.say(`This project has room for ${room} more cards: start a new film.`, 'bad'); return null; }
   const right = doc.nodes.length ? Math.max(...doc.nodes.map((n) => n.x + (n.type === 'group' ? n.w : 340))) + 160 : 0;
   const top = doc.nodes.length ? Math.min(...doc.nodes.map((n) => n.y)) : 0;
   const x0 = right, y0 = top;
   const step = 380;
   const made = [];
-  const char = plan.character ? { id: newNodeId('n'), type: 'character', x: x0 + 40, y: y0 + 90, name: plan.character.name, ups: ups.slice(0, BOARD.CHAR_FILES), title: plan.character.name } : null;
+  const assetNodes = [];
+
+  if (studio) {
+    // Build Cast, Scenes & Props asset cards from the AI breakdown (first character receives any upfront uploaded files)
+    const seen = new Set();
+    const pushAsset = (name, look, role, files = []) => {
+      const clean = String(name || '').trim().slice(0, BOARD.NAME);
+      if (!clean || seen.has(clean.toLowerCase())) return null;
+      seen.add(clean.toLowerCase());
+      const node = {
+        id: newNodeId('n'), type: 'character', x: x0 + 40, y: y0 + 90 + assetNodes.length * 165,
+        name: clean, title: clean, ups: files.slice(0, BOARD.CHAR_FILES),
+        ...(role === 'scene' || role === 'prop' ? { role } : {}),
+        ...(look ? { desc: String(look).slice(0, 300) } : {}),
+      };
+      assetNodes.push(node);
+      made.push(node);
+      return node;
+    };
+    const castList = Array.isArray(plan.cast) && plan.cast.length ? plan.cast : (plan.character ? [plan.character] : []);
+    castList.forEach((c, idx) => pushAsset(c.name, c.look, 'character', idx === 0 ? ups : []));
+    if (!castList.length && ups.length) pushAsset(S.name || 'Lead', '', 'character', ups);
+    for (const sc of Array.isArray(plan.scenes) ? plan.scenes : []) pushAsset(sc.name, sc.look, 'scene');
+    for (const pr of Array.isArray(plan.props) ? plan.props : []) pushAsset(pr.name, pr.look, 'prop');
+  } else if (plan.character) {
+    const ch = { id: newNodeId('n'), type: 'character', x: x0 + 40, y: y0 + 90, name: plan.character.name, ups: ups.slice(0, BOARD.CHAR_FILES), title: plan.character.name };
+    assetNodes.push(ch);
+    made.push(ch);
+  }
+  const char = assetNodes[0] || null;
   const bibleLines = plan.bible ? [
     plan.bible.style ? `Style: ${plan.bible.style}` : '',
     plan.bible.world ? `World & props: ${plan.bible.world}` : '',
     plan.bible.sound ? `Sound: ${plan.bible.sound}` : '',
   ].filter(Boolean) : [];
-  const note = { id: newNodeId('n'), type: 'note', x: x0 + 40, y: y0 + (char ? 420 : 90), w: 280, title: 'The film', text: [plan.logline, ...bibleLines, char && plan.character.look ? `${plan.character.name}: ${plan.character.look}` : ''].filter(Boolean).join('\n\n') };
-  if (char) made.push(char);
+  const noteY = y0 + (assetNodes.length ? 90 + assetNodes.length * 165 + 40 : 90);
+  const note = { id: newNodeId('n'), type: 'note', x: x0 + 40, y: noteY, w: 280, title: 'The film', text: [plan.logline, ...bibleLines, char && plan.character?.look ? `${char.name}: ${plan.character.look}` : ''].filter(Boolean).join('\n\n') };
   made.push(note);
   const sx = x0 + 400;
   const one = S.flow === 'one';
+  const wiredAssets = studio ? assetNodes.filter((a) => a.ups.length > 0) : assetNodes;
   const shots = plan.shots.map((s, i) => {
     const meta = {
       ...(s.shotType ? { shotType: s.shotType } : {}),
+      ...(s.startsFrom ? { startsFrom: s.startsFrom } : {}),
       ...(s.dialogue ? { dialogue: s.dialogue } : {}),
       ...(s.audio ? { audio: s.audio } : {}),
       ...(s.endsOn ? { endsOn: s.endsOn } : {}),
+      ...(Array.isArray(s.assets) && s.assets.length ? { assets: s.assets } : {}),
     };
+    let prompt = s.prompt;
+    if (studio) {
+      // Strip @ from unwired assets so shots render cleanly without blocking when optional reference photos aren't uploaded
+      for (const a of assetNodes) if (!a.ups.length && a.name) prompt = tagName(prompt, a.name, false);
+    }
     const n = {
-      id: newNodeId('n'), type: 'video', x: sx + i * step, y: y0 + 90, title: s.title.slice(0, BOARD.LABEL), tool: one && i > 0 ? 'extend' : char ? 'refs' : 'text',
-      model: S.model, res: S.res, seconds: s.seconds || S.seconds, ratio: S.ratio, draft: false, upRes: '4k', prompt: s.prompt, takes: [], take: 0,
+      id: newNodeId('n'), type: 'video', x: sx + i * step, y: y0 + 90, title: s.title.slice(0, BOARD.LABEL),
+      tool: one && i > 0 ? 'extend' : wiredAssets.length ? 'refs' : 'text',
+      model: S.model, res: S.res, seconds: s.seconds || S.seconds, ratio: S.ratio, draft: false, upRes: '4k', prompt, takes: [], take: 0,
       ...(Object.keys(meta).length ? { meta } : {}),
     };
     fitNode(n, { down: api.ctx.down(), hevc: api.ctx.hevc });
@@ -233,7 +353,8 @@ export function lay(api, plan, S, { ups = [] } = {}) {
   });
   made.push(...shots);
   const width = sx + shots.length * step - x0 + 20;
-  const group = { id: newNodeId('g'), type: 'group', x: x0, y: y0, w: width, h: 800, title: plan.title.slice(0, BOARD.LABEL), tone: 'tungsten' };
+  const height = Math.max(800, noteY - y0 + 260);
+  const group = { id: newNodeId('g'), type: 'group', x: x0, y: y0, w: width, h: height, title: plan.title.slice(0, BOARD.LABEL), tone: 'tungsten' };
   doc.nodes.unshift(group);
   doc.nodes.push(...made);
   // (2026-12-02) Video-only visual anchoring:
@@ -247,14 +368,51 @@ export function lay(api, plan, S, { ups = [] } = {}) {
     if (one && i > 0) doc.edges.push({ id: newNodeId('e'), from: shots[i - 1].id, to: s.id, port: 'source' });
     if (one && i >= 2 && canAnchorLong) doc.edges.push({ id: newNodeId('e'), from: shots[0].id, to: s.id, port: 'anchor' });
     if (!one && i > 0 && canAnchorCut) doc.edges.push({ id: newNodeId('e'), from: shots[0].id, to: s.id, port: 'anchor' });
-    if (char) doc.edges.push({ id: newNodeId('e'), from: char.id, to: s.id, port: 'refs' });
+    for (const a of wiredAssets) doc.edges.push({ id: newNodeId('e'), from: a.id, to: s.id, port: 'refs' });
   });
   for (const s of shots) if (doc.timeline.length < BOARD.TIMELINE) doc.timeline.push({ id: newNodeId('t'), node: s.id });
-  if (/^Untitled board$/.test(api.title())) api.setTitle(plan.title);
+  if (/^Untitled (board|film)$/.test(api.title())) api.setTitle(plan.title);
   api.pushUndo(before);
   api.render();
   api.dirty();
-  requestAnimationFrame(() => api.fit());
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => api.fit());
   return { group: group.id, character: char?.id || null, shots: shots.map((s) => s.id) };
+}
+// Pure helper: builds a fresh Film Studio project doc from a plan (used by the Film Studio landing composer to jump straight in)
+export function buildStudioDoc(plan, S, { ups = [], down = new Set(), hevc = null } = {}) {
+  const doc = { v: 1, view: { x: 0, y: 0, z: 1 }, nodes: [], edges: [], timeline: [] };
+  let title = plan.title || 'Untitled film';
+  const shim = {
+    doc: () => doc,
+    snapshot: () => '',
+    pushUndo: () => {},
+    render: () => {},
+    dirty: () => {},
+    fit: () => {},
+    say: () => {},
+    title: () => title,
+    setTitle: (t) => { title = t; },
+    ctx: { down: () => down, hevc },
+  };
+  const laid = lay(shim, plan, S, { ups, studio: true });
+  if (!laid) return null;
+  doc.film = {
+    at: Date.now(),
+    auto: S.autoRun === true,
+    draft: S.autoRun !== true,
+    stage: S.autoRun === true ? 'storyboard' : 'assets',
+    logline: plan.logline || '',
+    sourceIdea: S.idea || '',
+    sourceMode: S.source === 'script' ? 'script' : S.source === 'remake' ? 'remake' : 'idea',
+    style: S.style || '',
+    kind: S.kind || '',
+    skill: S.skill || '',
+    flow: S.flow === 'one' ? 'one' : 'cuts',
+    dialogue: S.dialogue !== false,
+    bible: plan.bible || null,
+    join: null,
+    key: '',
+  };
+  return { doc, title: plan.title || 'Untitled film', shots: laid.shots };
 }
 export { kindOf };
