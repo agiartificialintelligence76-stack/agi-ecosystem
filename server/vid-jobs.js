@@ -389,11 +389,14 @@ export async function makeShot(cfg, { wallet, input, cost = null, now = Date.now
       return { ok: true, id, cost: credits, credits: st.credits, queued: true };
     }
     const why = failWhy(err);
+    // (2026-12-02) A prompt that already passed our Gemini PG-13 check but tripped the video model's strict filter
+    // (e.g. anime sword/action wording with a real portrait) is marked 'filtered' so false positives never trigger a 24 h lockout.
+    const stored = why === 'refused' ? 'filtered' : why;
     if (err.why === 'lost') console.warn(`[videos] ${id}: the video service's answer never came (${err.message}): given back; check its task log around ${new Date(now).toISOString()}`);
     else console.warn(`[videos] ${id}: the video service said no: ${err.message}`);
     if (err.why === 'key' || err.why === 'balance') console.error(`[videos] the video service can't make videos (${err.why}): ${err.why === 'balance' ? 'top up the account' : 'check FRAMEHUSH_API_KEY'}`);
-    const f = await fail(cfg, id, why, err.text || err.message, true);
-    return { ok: false, why: 'failed', reason: why, refunded: f.refunded === true, credits: f.credits };
+    const f = await fail(cfg, id, stored, err.text || err.message, true);
+    return { ok: false, why: 'failed', reason: stored, refunded: f.refunded === true, credits: f.credits };
   }
 }
 
@@ -476,9 +479,9 @@ export async function poll(cfg, j, { now = Date.now(), force = false } = {}) {
     return { state: 'making', later: true };
   }
   if (t.status === 'failed') {
-    // its own words decide: refused by its safety check, a setting it couldn't make, or just not made
+    // its own words decide: filtered by the model, a setting it couldn't make, or just not made
     const why = failWhy({ text: t.error?.text });
-    await fail(cfg, j.id, why === 'settings' ? 'settings' : why === 'refused' ? 'refused' : 'failed', `${t.error?.code || ''} ${t.error?.text || ''}`.trim(), true);
+    await fail(cfg, j.id, why === 'settings' ? 'settings' : why === 'refused' ? 'filtered' : 'failed', `${t.error?.code || ''} ${t.error?.text || ''}`.trim(), true);
     return { state: 'failed' };
   }
   if (t.status === 'done') {
@@ -501,7 +504,8 @@ async function resend(cfg, j, { now = Date.now() } = {}) {
     return { state: 'making' };
   } catch (err) {
     if (err.why === 'busy') { await rpc(cfg, 'vid_sent', { p_id: j.id, p_task: null }, 'videos'); return { state: 'queued' }; }
-    await fail(cfg, j.id, failWhy(err), err.text || err.message, true);
+    const why = failWhy(err);
+    await fail(cfg, j.id, why === 'refused' ? 'filtered' : why, err.text || err.message, true);
     return { state: 'failed' };
   }
 }

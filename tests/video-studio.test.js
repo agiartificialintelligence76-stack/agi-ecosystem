@@ -641,7 +641,8 @@ test("every code our server answers with is a sentence on the page (never the ge
   const generic = W.errorText({ error: 'zzz' });
   const skip = new Set(['bad', 'tool', 'model', 'prompt', 'refs', 'needs', 'kind', 'ratio', 'done', 'gone', 'not_yours']);
   for (const c of codes) if (!skip.has(c)) assert.notEqual(W.errorText({ error: c }, { model: 'seedance', res: '4k' }), generic, c);
-  for (const why of ['refused', 'settings', 'timeout', 'expired', 'busy', 'service', 'too_big', 'failed']) assert.ok(W.failText(why).length > 8, why);
+  for (const why of ['refused', 'filtered', 'settings', 'timeout', 'expired', 'busy', 'service', 'too_big', 'failed']) assert.ok(W.failText(why).length > 8, why);
+  assert.doesNotMatch(W.errorText({ error: 'cooldown' }), /tomorrow/i);
   assert.match(W.errorText({ error: 'short', cost: 45, have: 10 }), /45 credits.*10 credits/);
   assert.match(W.errorText({ error: 'tags', tags: ['@image3'] }), /@image3/);
 });

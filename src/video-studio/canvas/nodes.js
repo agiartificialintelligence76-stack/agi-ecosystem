@@ -7,6 +7,7 @@ import { creditsText, usd, failText, clock, resLabel, PROMPT_HINTS } from '../wo
 import { posterUrl, videoUrl } from '../media.js';
 import { OUT, portsOf, takeOf, BOARD } from './doc.js';
 import { inputsOf, choicesFor } from './shot.js';
+import { openTheater } from './player.js';
 
 const MAKING = new Set(['queued', 'making', 'saving']);
 // what an empty input asks for
@@ -273,14 +274,16 @@ function videoView(api, n) {
     } else if (j.status === 'done') {
       const pic = j.poster ? h('img', { src: posterUrl(j.id), alt: '', draggable: false, decoding: 'async' }) : null;
       pic?.addEventListener('error', () => pic.remove(), { once: true });
-      const play = h('button', { type: 'button', class: 'cv-vf-play', attrs: { 'aria-label': `Play ${titleOf(n)}` } }, icon('play', { size: 22 }));
-      play.addEventListener('click', (e) => {
+      const openBig = (e) => {
         e.stopPropagation();
         if (j.hevc && api.hevc() === false) { api.say('4K comes as H.265: this browser plays it only after you download it.', 'bad'); return; }
-        const v = h('video', { src: videoUrl(j.id), poster: j.poster ? posterUrl(j.id) : undefined, controls: true, autoplay: true, playsInline: true, attrs: { 'aria-label': titleOf(n) } });
-        v.addEventListener('pointerdown', (ev) => ev.stopPropagation());
-        put(vf, v);
-      });
+        openTheater([{
+          title: titleOf(n), src: videoUrl(j.id), poster: j.poster ? posterUrl(j.id) : null, ratio: j.ratio || n.ratio,
+          meta: `${j.draft ? 'Draft ' : ''}${resLabel(j.res)} · ${clock(j.seconds)}`, job: j,
+        }], 0, { onDownload: () => api.download(j) });
+      };
+      const play = h('button', { type: 'button', class: 'cv-vf-play', attrs: { 'aria-label': `Watch ${titleOf(n)} larger`, title: 'Watch larger / Fullscreen' } }, icon('play', { size: 22 }));
+      play.addEventListener('click', openBig);
       add(vf, pic, play, h('span', { class: 'cv-badge cv-badge-br', text: `${j.draft ? 'Draft ' : ''}${resLabel(j.res)} · ${clock(j.seconds)}` }));
       if (api.stale(n.id)) add(vf, h('span', { class: 'cv-badge cv-badge-tl', dataset: { kind: 'warn' }, text: 'Made from another take', attrs: { title: 'What’s wired into it has a newer take: generate it again to use that.' } }));
     } else {
@@ -298,13 +301,19 @@ function videoView(api, n) {
       row.push(h('span', { class: 'cv-take-nav' }, prev, h('span', { class: 'vs-num', text: `Take ${n.take + 1} of ${n.takes.length}` }), next));
     }
     if (j?.status === 'done') {
+      const watch = h('button', { type: 'button', class: 'cv-icon-btn', attrs: { 'aria-label': 'Watch larger / Fullscreen', title: 'Watch larger / Fullscreen' } }, icon('fit', { size: 16 }));
+      watch.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (j.hevc && api.hevc() === false) { api.say('4K comes as H.265: this browser plays it only after you download it.', 'bad'); return; }
+        openTheater([{ title: titleOf(n), src: videoUrl(j.id), poster: j.poster ? posterUrl(j.id) : null, ratio: j.ratio || n.ratio, meta: `${resLabel(j.res)} · ${clock(j.seconds)}`, job: j }], 0, { onDownload: () => api.download(j) });
+      });
       const tl = h('button', { type: 'button', class: 'cv-icon-btn', dataset: { on: api.onTimeline(n.id) ? '1' : '0' }, attrs: { 'aria-label': api.onTimeline(n.id) ? 'On the timeline' : 'Add to the timeline', title: api.onTimeline(n.id) ? 'On the timeline' : 'Add to the timeline' } }, icon('strip', { size: 16 }));
       tl.addEventListener('click', (e) => { e.stopPropagation(); api.timelineAdd(n.id); });
       const dl = h('button', { type: 'button', class: 'cv-icon-btn', attrs: { 'aria-label': 'Download', title: 'Download' } }, icon('download', { size: 16 }));
       dl.addEventListener('click', (e) => { e.stopPropagation(); api.download(j); });
       const more = h('button', { type: 'button', class: 'cv-icon-btn', attrs: { 'aria-label': 'Continue, edit or upscale it', title: 'Continue, edit or upscale it' } }, icon('wand', { size: 16 }));
       more.addEventListener('click', (e) => { e.stopPropagation(); api.takeMenu(n.id, more); });
-      row.push(h('span', { class: 'cv-take-acts' }, tl, dl, more));
+      row.push(h('span', { class: 'cv-take-acts' }, watch, tl, dl, more));
     }
     put(takesRow, ...row);
     takesRow.hidden = !row.length;

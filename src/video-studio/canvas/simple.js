@@ -1,94 +1,263 @@
-// AGI Studio's Canvas, Simple / Drama Studio mode (2026-12-01, upgraded 2026-12-02 to 2-step Dreamina Drama Studio flow):
-// Step 1: Cast & references (optional), Story & style presets, Format, Flow (Drama cuts / One take), Dialogue & Auto-run toggles.
+// AGI Studio's Canvas, Drama Studio / Simple mode (2026-12-01, upgraded 2026-12-02 to Dreamina Drama Studio UX):
+// Step 1: Single beginner-friendly composer ("Create better stories your way") with AI Scriptwriter & Upload/Paste Script tabs,
+//         compact upload box, Tab-to-fill starter ideas, compact Style / Genre / Aspect ratio / Settings pills, and quick / Skill pills.
 // Step 2: Free editable Storyboard review — Production Bible (Visual style, World & props, Sound) + shot-by-shot prompts,
 //         framing, dialogue, audio cues, and continuity locks — then 1 click to render & auto-join into one MP4.
-// Step 3: Live sequential/anchored rendering progress, per-shot playback & retry, and auto-joined MP4 player.
+// Step 3: Live sequential/anchored rendering, large Cinema Theater lightbox + 1-click Fullscreen, and auto-joined MP4 player.
 // Underneath it's the exact same Pro board: every edit, wire, anchor, and character lives on the canvas.
 import { h, add, put, icon, btn, busy, toast } from '../ui.js';
-import { errorText, creditsText, usd, clock, failText } from '../words.js';
+import { errorText, creditsText, usd, clock, failText, resLabel, num } from '../words.js';
 import { kindOf } from '../uploads.js';
 import { posterUrl, videoUrl } from '../media.js';
 import { RATIOS, RES, PROMPT, modelSpan } from '../catalog.js';
 import { BOARD, takeOf, filmKey } from './doc.js';
 import { inputsOf } from './shot.js';
-import { planDefaults, fitPlan, planPrice, askPlan, lay, kindPicker, chipRow, IDEA } from './plan.js';
+import { planDefaults, fitPlan, planPrice, askPlan, lay, chipRow, IDEA } from './plan.js';
 import { joinShots, joinUrl, saveJoin } from './timeline.js';
-import { FLOW, LENGTHS } from './ideas.js';
+import { openTheater, goFullscreen } from './player.js';
+import { KINDS, kindOf as filmKindOf, STYLES, styleOf, SKILLS, skillOf, rollIdea, FLOW, LENGTHS } from './ideas.js';
 
 const QUALITY = [{ v: '720p', note: 'Cheapest' }, { v: '1080p', note: 'Full HD' }, { v: '4k', note: 'Sharpest' }];
 const MAKING = new Set(['queued', 'making', 'saving']);
 export const RESUME_MS = 24 * 3600_000;          // a film left being made: carried on when opened again within a day
 const CAP = { image: BOARD.PICS, video: BOARD.CHAR_VIDEOS, audio: BOARD.CHAR_SOUNDS };
+const SCRIPT_FILE = /\.(txt|md|fountain|srt)$/i;
 
 export function mountSimple(api, host) {
   const { ctx } = api;
   const F = { ...planDefaults(), model: 'seedance', detail: 'detailed', length: 20, files: [], rolled: '', autoRun: false };
   const lengthOf = () => LENGTHS.find((x) => x.id === F.length) || LENGTHS[1];
+  const maxChars = () => (F.source === 'script' ? IDEA.SCRIPT_MAX : IDEA.MAX);
   const form = h('div', { class: 'cvs-form' });
   const draftEl = h('div', { class: 'cvs-draft' });
   const filmEl = h('div', { class: 'cvs-film' });
   add(host, form, draftEl, filmEl);
   let built = false, draftKeyShown = '', filmKeyShown = '', joining = null, looked = new Map(), resumed = false;
   let lastPlan = null;                           // remembers the last setup for 1-click "Re-plan storyboard"
+  let openTray = null;                           // null | 'style' | 'genre' | 'ratio' | 'settings'
+  let ghostIdea = rollIdea('drama').idea;
 
-  // ---------- Step 1: setup form ----------
+  // ---------- Step 1: Dreamina-style single-card Drama Studio composer ----------
+  const tabsEl = h('div', { class: 'cvs-tabs', attrs: { role: 'tablist', 'aria-label': 'How to start' } });
   const filesEl = h('div', { class: 'cvs-files' });
-  const nameIn = h('input', { class: 'vs-input cvs-name', attrs: { type: 'text', maxlength: String(BOARD.NAME), placeholder: 'Their name (optional)', 'aria-label': 'Their name' } });
+  const nameIn = h('input', { class: 'vs-input cvs-name', attrs: { type: 'text', maxlength: String(BOARD.NAME), placeholder: 'Character name (optional)', 'aria-label': 'Character name' } });
   nameIn.addEventListener('input', () => { F.name = nameIn.value.replace(/[^\p{L}\p{N} '-]/gu, '').slice(0, BOARD.NAME); });
-  const idea = h('textarea', { class: 'vs-input cvs-idea', attrs: { rows: '3', maxlength: String(IDEA.MAX), placeholder: 'What happens? At a rain-streaked train station, an heirloom watch stops the second a long-lost partner steps off…', 'aria-label': 'What happens in your film' } });
-  idea.addEventListener('input', () => { F.idea = idea.value; drawGo(); });
-  const opts = h('div', { class: 'cvs-opts' });
-  const toggles = h('div', { class: 'cvs-toggles' });
+  const castBar = h('div', { class: 'cvs-cast-bar', hidden: true }, filesEl, nameIn);
+
+  const idea = h('textarea', { class: 'cvs-story-in', attrs: { rows: '5', maxlength: String(IDEA.SCRIPT_MAX), 'aria-label': 'Your story or script' } });
+  const ghostBtn = h('button', { type: 'button', class: 'cvs-ghost' });
+  const ghostText = h('span', { class: 'cvs-ghost-text' });
+  const ghostKey = h('kbd', { class: 'cvs-kbd', text: 'Tab ⇥' });
+  add(ghostBtn, ghostText, ghostKey);
+  const acceptGhost = () => {
+    idea.value = ghostIdea;
+    F.idea = ghostIdea;
+    F.rolled = ghostIdea;
+    drawStoryState();
+    drawGo();
+    idea.focus();
+  };
+  ghostBtn.addEventListener('click', acceptGhost);
+  idea.addEventListener('input', () => {
+    if ([...idea.value].length > maxChars()) idea.value = [...idea.value].slice(0, maxChars()).join('');
+    F.idea = idea.value;
+    drawStoryState();
+    drawGo();
+  });
+  idea.addEventListener('keydown', (e) => {
+    if (e.key === 'Tab' && !e.shiftKey && !idea.value.trim() && F.source === 'idea') {
+      e.preventDefault();
+      acceptGhost();
+    }
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); go.click(); }
+  });
+
+  const toolbarEl = h('div', { class: 'cvs-toolbar' });
+  const trayEl = h('div', { class: 'cvs-tray', hidden: true });
+  const skillsEl = h('div', { class: 'cvs-skills', attrs: { 'aria-label': 'Director skills' } });
+  const countEl = h('span', { class: 'cvs-count vs-num' });
   const price = h('p', { class: 'cvs-price', attrs: { role: 'status' } });
   const msg = h('p', { class: 'vs-note', attrs: { role: 'status' }, hidden: true });
-  const go = btn('Write storyboard', { kind: 'primary', size: 'lg', icon: 'sparkle', cls: 'cvs-go' });
-  const picker = h('input', { type: 'file', hidden: true, attrs: { multiple: '', accept: 'image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm,audio/*,.mp3,.wav,.m4a,.ogg' } });
-  picker.addEventListener('change', () => { addFiles([...(picker.files || [])]); picker.value = ''; });
-  const dropZone = h('button', { type: 'button', class: 'cvs-drop' },
-    icon('upload', { size: 22 }), h('strong', { text: 'Add cast pictures, clips or voice' }),
-    h('span', { text: 'Optional. Every shot uses them so your character stays identical — or skip this and Shot 1 locks the look automatically.' }));
+  const go = btn('Write storyboard', { kind: 'primary', size: 'md', icon: 'sparkle', cls: 'cvs-submit' });
+
+  const picker = h('input', { type: 'file', hidden: true, attrs: { multiple: '', accept: '.txt,.md,.fountain,text/plain,image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm,audio/*,.mp3,.wav,.m4a,.ogg' } });
+  picker.addEventListener('change', () => { handleDroppedFiles([...(picker.files || [])]); picker.value = ''; });
+  const dropTitle = h('strong', { text: 'Upload cast, clips or voice' });
+  const dropSub = h('span', { text: 'Optional · images, videos, audio or .txt script' });
+  const dropZone = h('button', { type: 'button', class: 'cvs-drop-sq' },
+    h('span', { class: 'cvs-drop-plus' }, icon('plus', { size: 20 })), dropTitle, dropSub);
   dropZone.addEventListener('click', () => picker.click());
   for (const [type, fn] of [['dragover', (e) => { e.preventDefault(); dropZone.dataset.over = '1'; }], ['dragleave', () => { delete dropZone.dataset.over; }],
-    ['drop', (e) => { e.preventDefault(); delete dropZone.dataset.over; addFiles([...(e.dataTransfer?.files || [])]); }]]) dropZone.addEventListener(type, fn);
+    ['drop', (e) => { e.preventDefault(); delete dropZone.dataset.over; handleDroppedFiles([...(e.dataTransfer?.files || [])]); }]]) dropZone.addEventListener(type, fn);
 
-  function buildForm() {
-    if (built) return;
-    built = true;
-    const step = (n, title, sub, ...kids) => h('section', { class: 'cvs-step' },
-      h('div', { class: 'cvs-step-head' }, h('span', { class: 'cvs-step-n vs-num', text: String(n), attrs: { 'aria-hidden': 'true' } }), h('div', {}, h('h2', { class: 'cvs-step-title', text: title }), sub ? h('p', { class: 'vs-hint', text: sub }) : null)),
-      ...kids);
-    const dialBox = h('input', { type: 'checkbox', checked: F.dialogue !== false });
-    dialBox.addEventListener('change', () => { F.dialogue = dialBox.checked; });
-    const autoBox = h('input', { type: 'checkbox', checked: F.autoRun === true });
-    autoBox.addEventListener('change', () => { F.autoRun = autoBox.checked; drawGo(); });
-    put(toggles,
-      h('label', { class: 'vs-toggle' }, dialBox, h('span', {}, 'Spoken dialogue & sound design', h('small', { text: 'Short natural lines when the drama calls for it, plus SFX and score. Turn off for visuals and sound effects only.' }))),
-      h('label', { class: 'vs-toggle' }, autoBox, h('span', {}, 'Auto-run straight to final video', h('small', { text: 'Skip the free storyboard review and start rendering right away.' }))));
-    put(form,
-      h('header', { class: 'cvs-head' },
-        h('h1', { class: 'cvs-title', text: 'Drama Studio', attrs: { tabindex: '-1' } }),
-        h('p', { class: 'vs-lead', text: 'Build a continuous, visually locked short film. AGI-1 writes the Production Bible and storyboard for free, locks Shot 1 across every cut or continuous take, and joins the finished clips into one MP4.' })),
-      step(1, 'Cast & references', 'Optional. Upload pictures, reference clips or a voice — or skip and let Shot 1 lock the visual look.', dropZone, filesEl, nameIn, picker),
-      step(2, 'Story & style', 'Describe the scene, or pick a genre and roll the dice.', idea, kindPicker(F, (text) => { idea.value = text; F.idea = text; drawGo(); }, { label: 'Presets & dice' })),
-      step(3, 'Direction & format', null, opts, toggles),
-      h('div', { class: 'cvs-foot' }, go, price, msg));
-    drawFiles();
-    drawOpts();
-    drawGo();
+  function drawStoryState() {
+    const empty = !idea.value.trim();
+    const isScript = F.source === 'script';
+    idea.setAttribute('maxlength', String(maxChars()));
+    idea.setAttribute('placeholder', isScript ? 'Paste your script or scene breakdown here — or drop a .txt / .md file on the left…' : '');
+    ghostBtn.hidden = !empty || isScript;
+    ghostText.textContent = ghostIdea;
+    countEl.textContent = `${num([...idea.value].length)} / ${num(maxChars())}`;
   }
-  function drawOpts() {
+
+  function rollNow() {
+    const r = rollIdea(F.kind, F.idea || ghostIdea);
+    if (!F.kind) F.kind = r.kind;
+    ghostIdea = r.idea;
+    F.source = 'idea';
+    idea.value = r.idea;
+    F.idea = r.idea;
+    F.rolled = r.idea;
+    drawTabs();
+    drawStoryState();
+    drawToolbar();
+    drawGo();
+    idea.focus();
+  }
+
+  function drawTabs() {
+    const mk = (id, label, ic, badge, onClick) => {
+      const active = (id === 'idea' && F.source === 'idea') || (id === 'script' && F.source === 'script');
+      const b = h('button', { type: 'button', class: 'cvs-tab', attrs: { role: 'tab', 'aria-selected': String(active) } },
+        icon(ic, { size: 15 }), h('span', { text: label }), badge ? h('em', { class: 'cvs-tab-tag', text: badge }) : null);
+      b.addEventListener('click', onClick);
+      return b;
+    };
+    put(tabsEl,
+      mk('idea', 'AI Scriptwriter', 'sparkle', 'Free', () => { F.source = 'idea'; drawTabs(); drawStoryState(); drawGo(); idea.focus(); }),
+      mk('script', 'Upload / Paste Script', 'note', null, () => { F.source = 'script'; drawTabs(); drawStoryState(); drawGo(); idea.focus(); }),
+      mk('pro', 'Creative Canvas', 'external', 'Pro', () => api.setMode('pro')));
+    dropTitle.textContent = F.source === 'script' ? 'Upload script or cast' : 'Upload cast, clips or voice';
+    dropSub.textContent = F.source === 'script' ? 'Drop a .txt script, or add reference photos' : 'Optional · or skip and Shot 1 locks the look';
+  }
+
+  function drawToolbar() {
     const down = ctx.down();
     const L = lengthOf();
     F.shots = L.shots;
     F.seconds = L.seconds;
     fitPlan(F, { down });
-    const span = modelSpan(F.model, { down });
-    put(opts,
-      chipRow('Length', LENGTHS.map((x) => ({ v: x.id, label: x.label, note: `${x.shots} shots` })), F.length, (v) => { F.length = v; drawOpts(); drawGo(); }),
-      chipRow('Aspect ratio', span.ratios.map((r) => ({ v: r, label: r, note: RATIOS[r].label, glyph: r })), F.ratio, (v) => { F.ratio = v; drawOpts(); drawGo(); }),
-      chipRow('Quality', QUALITY.filter((q) => span.res.includes(q.v)).map((q) => ({ v: q.v, label: RES[q.v].label, note: q.note })), F.res, (v) => { F.res = v; drawOpts(); drawGo(); }),
-      chipRow('Continuity flow', Object.entries(FLOW).map(([k, f]) => ({ v: k, label: f.name, note: f.hint })), F.flow, (v) => { F.flow = v; drawOpts(); drawGo(); }));
+    const st = styleOf(F.style);
+    const kd = filmKindOf(F.kind);
+    const pill = (id, ic, text, active) => {
+      const b = h('button', { type: 'button', class: 'cvs-pill', dataset: { open: openTray === id ? '1' : '0', set: active ? '1' : '0' }, attrs: { 'aria-expanded': String(openTray === id) } },
+        icon(ic, { size: 15 }), h('span', { text }));
+      b.addEventListener('click', () => { openTray = openTray === id ? null : id; drawToolbar(); drawTray(); });
+      return b;
+    };
+    const dice = h('button', { type: 'button', class: 'cvs-pill cvs-pill-dice', attrs: { title: 'Roll a fresh story idea', 'aria-label': 'Roll an idea' } },
+      icon('dice', { size: 15 }), h('span', { text: 'Roll idea' }));
+    dice.addEventListener('click', rollNow);
+    const left = h('div', { class: 'cvs-tb-left' },
+      pill('style', 'image', st ? st.name : 'Style', Boolean(st)),
+      pill('genre', 'film', kd ? kd.name : 'Genre', Boolean(kd)),
+      pill('ratio', 'frame', F.ratio, F.ratio !== '16:9'),
+      pill('settings', 'strip', `${L.label} · ${L.shots} shots · ${RES[F.res].label} · ${FLOW[F.flow].name}`, true),
+      dice);
+    const right = h('div', { class: 'cvs-tb-right' }, countEl, go);
+    put(toolbarEl, left, right);
   }
+
+  function drawTray() {
+    trayEl.hidden = !openTray;
+    if (!openTray) { put(trayEl); return; }
+    const down = ctx.down();
+    const span = modelSpan(F.model, { down });
+    if (openTray === 'style') {
+      put(trayEl, chipRow('Visual style (locked across every shot)',
+        [{ v: null, label: 'Auto', note: 'Matches genre' }, ...STYLES.map((s) => ({ v: s.id, label: s.name, note: s.hint }))],
+        F.style, (v) => { F.style = v; drawToolbar(); drawTray(); }));
+    } else if (openTray === 'genre') {
+      put(trayEl, chipRow('Genre & story mood',
+        [{ v: null, label: 'Auto', note: 'Any genre' }, ...KINDS.map((k) => ({ v: k.id, label: k.name }))],
+        F.kind, (v) => {
+          F.kind = v;
+          if (v) ghostIdea = rollIdea(v, F.idea).idea;
+          if (v && (!F.idea.trim() || F.rolled === F.idea)) { F.idea = ghostIdea; F.rolled = ghostIdea; idea.value = ghostIdea; }
+          drawStoryState();
+          drawToolbar();
+          drawTray();
+          drawGo();
+        }));
+    } else if (openTray === 'ratio') {
+      put(trayEl, chipRow('Aspect ratio',
+        span.ratios.map((r) => ({ v: r, label: r, note: RATIOS[r].label, glyph: r })),
+        F.ratio, (v) => { F.ratio = v; drawToolbar(); drawTray(); drawGo(); }));
+    } else if (openTray === 'settings') {
+      const dialBox = h('input', { type: 'checkbox', checked: F.dialogue !== false });
+      dialBox.addEventListener('change', () => { F.dialogue = dialBox.checked; });
+      const autoBox = h('input', { type: 'checkbox', checked: F.autoRun === true });
+      autoBox.addEventListener('change', () => { F.autoRun = autoBox.checked; drawGo(); });
+      put(trayEl,
+        h('div', { class: 'cvs-opts' },
+          chipRow('Length', LENGTHS.map((x) => ({ v: x.id, label: x.label, note: `${x.shots} shots` })), F.length, (v) => { F.length = v; drawToolbar(); drawTray(); drawGo(); }),
+          chipRow('Quality', QUALITY.filter((q) => span.res.includes(q.v)).map((q) => ({ v: q.v, label: RES[q.v].label, note: q.note })), F.res, (v) => { F.res = v; drawToolbar(); drawTray(); drawGo(); }),
+          chipRow('Continuity flow', Object.entries(FLOW).map(([k, f]) => ({ v: k, label: f.name, note: f.hint })), F.flow, (v) => { F.flow = v; drawToolbar(); drawTray(); drawGo(); })),
+        h('div', { class: 'cvs-toggles' },
+          h('label', { class: 'vs-toggle' }, dialBox, h('span', {}, 'Spoken dialogue & sound design', h('small', { text: 'Short natural lines when the drama calls for it, plus SFX and score.' }))),
+          h('label', { class: 'vs-toggle' }, autoBox, h('span', {}, 'Auto-run straight to final video', h('small', { text: 'Skip the free storyboard review and start rendering immediately.' })))));
+    }
+  }
+
+  function drawSkills() {
+    put(skillsEl, SKILLS.map((sk) => {
+      const on = F.skill === sk.id;
+      const b = h('button', { type: 'button', class: 'cvs-skill', attrs: { 'aria-pressed': String(on), title: sk.hint } },
+        h('span', { text: sk.label }));
+      b.addEventListener('click', () => {
+        if (F.skill === sk.id) { F.skill = null; drawSkills(); return; }
+        F.skill = sk.id;
+        if (sk.style) F.style = sk.style;
+        if (sk.kind) F.kind = sk.kind;
+        if (sk.flow) F.flow = sk.flow;
+        if (sk.ratio) F.ratio = sk.ratio;
+        if (typeof sk.dialogue === 'boolean') F.dialogue = sk.dialogue;
+        F.source = sk.source === 'script' ? 'script' : 'idea';
+        if (sk.starter) {
+          ghostIdea = sk.starter;
+          if (!F.idea.trim() || F.rolled === F.idea) { idea.value = sk.starter; F.idea = sk.starter; F.rolled = sk.starter; }
+        }
+        drawTabs();
+        drawStoryState();
+        drawToolbar();
+        drawTray();
+        drawSkills();
+        drawGo();
+        idea.focus();
+      });
+      return b;
+    }));
+  }
+
+  function buildForm() {
+    if (built) return;
+    built = true;
+    const composer = h('section', { class: 'cvs-composer', attrs: { 'aria-label': 'Story composer' } },
+      tabsEl,
+      h('div', { class: 'cvs-comp-body' },
+        dropZone,
+        h('div', { class: 'cvs-story-wrap' }, idea, ghostBtn)),
+      castBar,
+      toolbarEl,
+      trayEl);
+    put(form,
+      h('header', { class: 'cvs-hero' },
+        h('h1', { class: 'cvs-hero-title', attrs: { tabindex: '-1' } }, 'Create ', h('em', { text: 'better stories' }), ' your way'),
+        h('p', { class: 'vs-lead cvs-hero-sub', text: 'Write an idea or paste a script. AGI-1 writes a locked storyboard for free, keeps your character & world consistent across every shot, and joins it into one video.' })),
+      composer,
+      skillsEl,
+      price,
+      msg,
+      picker);
+    drawTabs();
+    drawFiles();
+    drawStoryState();
+    drawToolbar();
+    drawTray();
+    drawSkills();
+    drawGo();
+  }
+
   const counts = () => {
     const ok = F.files.filter((x) => x.state === 'ok');
     return { imgs: ok.filter((x) => x.kind === 'image').length, vids: ok.filter((x) => x.kind === 'video').length, auds: ok.filter((x) => x.kind === 'audio').length,
@@ -98,16 +267,16 @@ export function mountSimple(api, host) {
   function drawGo() {
     const p = priceNow();
     const up = F.files.some((x) => x.state === 'up');
-    const label = up ? 'Uploading your files…'
+    const label = up ? 'Uploading…'
       : !p ? 'Write storyboard'
-        : F.autoRun ? `Make my film · ${creditsText(p.credits)}` : 'Write storyboard · Free';
-    put(go, icon('sparkle', { size: 18 }), h('span', { text: label }));
+        : F.autoRun ? `Make film · ${creditsText(p.credits)}` : 'Write storyboard';
+    put(go, icon('sparkle', { size: 16 }), h('span', { text: label }));
     go.disabled = up || !p;
     put(price, !p
-      ? h('span', { text: 'This length can’t be made at this quality: pick another.' })
+      ? h('span', { text: 'This length can’t be made at this quality: open Settings to pick another.' })
       : F.autoRun
-        ? h('span', { text: `${usd(p.credits)} in all, at cost, charged as each shot starts. ${lengthOf().shots} shots of ${F.seconds}\u00a0s, ${RES[F.res].label}. Nothing else to do: you get one video.` })
-        : h('span', { text: `Free storyboard preview first. Rendering costs ${usd(p.credits)} (${creditsText(p.credits)}) in all, at cost, charged as each shot starts.` }));
+        ? h('span', { text: `${usd(p.credits)} in all, at cost, charged as each shot starts. ${lengthOf().shots} shots of ${F.seconds}\u00a0s, ${RES[F.res].label}.` })
+        : h('span', { text: `Free storyboard preview first · Rendering costs ${usd(p.credits)} (${creditsText(p.credits)}) in all, at cost, charged as each shot starts.` }));
   }
   function drawFiles() {
     put(filesEl, ...F.files.map((x) => {
@@ -124,8 +293,30 @@ export function mountSimple(api, host) {
         x.state === 'bad' ? h('span', { class: 'cvs-file-bad' }, icon('alert', { size: 14 }), h('span', { text: x.note })) : null,
         rm);
     }));
-    filesEl.hidden = !F.files.length;
+    castBar.hidden = !F.files.length;
     nameIn.hidden = !F.files.some((x) => x.state !== 'bad');
+  }
+  async function handleDroppedFiles(list) {
+    if (!list.length) return;
+    const scripts = list.filter((f) => SCRIPT_FILE.test(f.name) || f.type === 'text/plain' || f.type === 'text/markdown');
+    const media = list.filter((f) => !scripts.includes(f));
+    if (scripts.length) {
+      try {
+        const text = (await scripts[0].text()).trim();
+        if (text) {
+          F.source = 'script';
+          const clipped = [...text].slice(0, IDEA.SCRIPT_MAX).join('');
+          idea.value = clipped;
+          F.idea = clipped;
+          F.rolled = '';
+          drawTabs();
+          drawStoryState();
+          drawGo();
+          toast(`Loaded script from ${scripts[0].name}`, 'good');
+        }
+      } catch { toast('Couldn’t read that script file.', 'bad'); }
+    }
+    if (media.length) await addFiles(media);
   }
   async function addFiles(list) {
     if (!list.length) return;
@@ -165,7 +356,7 @@ export function mountSimple(api, host) {
     update();
     return true;
   }
-  go.addEventListener('click', () => busy(go, F.autoRun ? 'AGI-1 is directing your film…' : 'AGI-1 is writing your storyboard…', async () => {
+  go.addEventListener('click', () => busy(go, F.autoRun ? 'Directing…' : 'Writing storyboard…', async () => {
     msg.hidden = true;
     const say = (t) => { msg.hidden = false; msg.dataset.kind = 'bad'; msg.textContent = t; };
     const text = idea.value.trim();
@@ -315,7 +506,7 @@ export function mountSimple(api, host) {
     document.title = `Storyboard: ${api.title()} · AGI Studio`;
   }
 
-  // ---------- Step 3: live production, auto-join, and final film player ----------
+  // ---------- Step 3: live production, auto-join, and big film player ----------
   function drawFilm(rows) {
     const doc = api.doc();
     const f = doc.film || null;
@@ -364,9 +555,10 @@ export function mountSimple(api, host) {
       v.style.aspectRatio = `${ratio.w} / ${ratio.h}`;
       const dl = btn('Download', { kind: 'primary', icon: 'download' });
       dl.addEventListener('click', () => busy(dl, 'Downloading…', async () => { try { await saveJoin(film.id, film, api.title()); } catch { toast('The download stopped. Try again.', 'bad'); } }));
+      const fs = btn('Fullscreen', { kind: 'secondary', icon: 'fit', on: { click: () => goFullscreen(v) } });
       add(head, h('p', { class: 'vs-lead', text: `Your film is ready: ${all} shots, ${clock(rows.reduce((t, x) => t + Number(x.j?.seconds || 0), 0))}. It’s kept here 2 days; download it to keep it.` }));
       parts.push(h('div', { class: 'cvs-player-box' }, v),
-        h('div', { class: 'vs-actions cvs-acts' }, dl, btn('Make another film', { icon: 'sparkle', on: { click: (e) => newFilm(ctx, e.currentTarget) } }),
+        h('div', { class: 'vs-actions cvs-acts' }, dl, fs, btn('Make another film', { icon: 'sparkle', on: { click: (e) => newFilm(ctx, e.currentTarget) } }),
           btn('Change it in Pro', { kind: 'quiet', icon: 'canvas', on: { click: () => api.setMode('pro') } })));
       document.title = `${api.title()} · AGI Studio`;
     } else {
@@ -395,7 +587,7 @@ export function mountSimple(api, host) {
     }
     // ---- its shots ----
     const strip = h('ol', { class: 'cvs-shots' }, rows.map((x, i) => shotCard(doc, x, i, ratio, rows)));
-    parts.push(h('section', { class: 'cvs-shots-box' }, h('h2', { class: 'cvs-h2', text: film ? 'Its shots' : 'The shots' }), strip));
+    parts.push(h('section', { class: 'cvs-shots-box' }, h('h2', { class: 'cvs-h2', text: film ? 'Its shots (click any shot to watch big / fullscreen)' : 'The shots' }), strip));
     put(filmEl, ...parts);
   }
   function shotCard(doc, x, i, ratio, rows) {
@@ -403,11 +595,22 @@ export function mountSimple(api, host) {
     pic.style.aspectRatio = `${ratio.w} / ${ratio.h}`;
     if (x.state === 'done') {
       const img = x.j.poster ? h('img', { src: posterUrl(x.j.id), alt: '', loading: 'lazy', decoding: 'async' }) : null;
-      const play = h('button', { type: 'button', class: 'cvs-shot-play', attrs: { 'aria-label': `Play shot ${i + 1}` } }, icon('play', { size: 18 }));
-      play.addEventListener('click', () => {
-        const v = h('video', { src: videoUrl(x.j.id), poster: x.j.poster ? posterUrl(x.j.id) : undefined, controls: true, autoplay: true, playsInline: true });
-        put(pic, v);
-      });
+      const play = h('button', { type: 'button', class: 'cvs-shot-play', attrs: { 'aria-label': `Watch shot ${i + 1} in theater`, title: 'Watch larger / Fullscreen' } }, icon('play', { size: 20 }));
+      const openShot = () => {
+        if (x.j.hevc && api.hevc?.() === false) { toast('4K comes as H.265: download it to play on this browser.', 'bad'); return; }
+        const readyRows = rows.map((r, idx) => ({ r, idx })).filter((y) => y.r.state === 'done');
+        const start = Math.max(0, readyRows.findIndex((y) => y.idx === i));
+        openTheater(readyRows.map((y) => ({
+          title: `${y.idx + 1}. ${api.titleOf(y.r.n)}`,
+          src: videoUrl(y.r.j.id),
+          poster: y.r.j.poster ? posterUrl(y.r.j.id) : null,
+          ratio: y.r.j.ratio || y.r.n.ratio,
+          meta: `${resLabel(y.r.j.res)} · ${clock(y.r.j.seconds)}`,
+          job: y.r.j,
+        })), start, { onDownload: (it) => it.job && api.download?.(it.job) });
+      };
+      play.addEventListener('click', openShot);
+      pic.addEventListener('click', (e) => { if (e.target !== play) openShot(); });
       add(pic, img, play);
     } else if (x.state === 'making') {
       const bar = h('i');
@@ -479,7 +682,7 @@ export function mountSimple(api, host) {
   }
   return {
     update,
-    paste(files) { if (!form.hidden) addFiles(files); },
+    paste(files) { if (!form.hidden) handleDroppedFiles(files); },
     destroy() { release?.(); for (const x of F.files) if (x.preview) URL.revokeObjectURL(x.preview); },
   };
 }

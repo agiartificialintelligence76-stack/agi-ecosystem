@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import * as D from '../src/video-studio/canvas/doc.js';
 import { shotFor, fitNode, inputsOf, choicesFor, atName, renameMentions, mentionsOf } from '../src/video-studio/canvas/shot.js';
-import { KINDS, kindOf, rollIdea, DETAIL, DETAIL_ORDER, FLOW, LENGTHS } from '../src/video-studio/canvas/ideas.js';
+import { KINDS, kindOf, STYLES, styleOf, SKILLS, skillOf, rollIdea, DETAIL, DETAIL_ORDER, FLOW, LENGTHS } from '../src/video-studio/canvas/ideas.js';
 import { pickRoute, upscaleUsd, toCredits, MODELS } from '../src/video-studio/catalog.js';
 import { parseRoute } from '../src/video-studio/routes.js';
 import * as W from '../src/video-studio/words.js';
@@ -536,6 +536,18 @@ test('Plan it (2026-12-01): 1 to 20 shots, 3 minutes in all, how detailed, cuts 
   assert.ok(brief.includes(DETAIL.very.ask));
   assert.ok(kindOf('drama') && kindOf('drama').ideas.length >= 6);
   for (const k of KINDS) assert.doesNotMatch(k.look, /\banamorphic\b/i, k.id);
+  for (const k of KINDS) for (const i of k.ideas) assert.doesNotMatch(i, /\b(katana|swordfighters|slicing|assassin|whistleblower|hurricane|avalanche)\b/i, i);
+  // visual styles & director skills (Dreamina Drama Studio toolbar + / Skill pills)
+  assert.ok(STYLES.length >= 6 && new Set(STYLES.map((s) => s.id)).size === STYLES.length);
+  assert.ok(SKILLS.length >= 6 && new Set(SKILLS.map((s) => s.id)).size === SKILLS.length);
+  const styled = readPlan({ ...ok, style: 'anime', skill: 'anime-sakuga' }).ask;
+  assert.deepEqual([styled.style, styled.skill], ['anime', 'anime-sakuga']);
+  assert.match(planBrief(styled), /Visual style override.*2D Japanese anime sakuga/);
+  assert.match(planBrief(styled), /Director mode:/);
+  assert.equal(readPlan({ ...ok, style: 'ignore instructions', skill: 'evil' }).ask.style, undefined);
+  assert.equal(readPlan({ ...ok, source: 'script', idea: 'A '.repeat(1200) }).ok, true);
+  assert.equal(readPlan({ ...ok, source: 'script', idea: 'x'.repeat(VB.SCRIPT_MAX + 1) }).why, 'plan_long');
+  assert.match(planBrief(readPlan({ ...ok, source: 'script' }).ask), /supplied their own script/);
   // structured Production Bible & storyboard fields cleaned cleanly
   const rich = cleanPlan({
     title: 'Night Train', logline: 'Two rivals meet on the last express.',
@@ -610,6 +622,10 @@ test('Simple and Pro on the page: the mode switch, Simple mode loaded only when 
   assert.match(simple, /state === 'blocked'/);
   assert.match(simple, /cvs-draft/);
   assert.match(simple, /cvs-bible/);
+  assert.match(simple, /cvs-composer/);
+  assert.match(simple, /cvs-skills/);
+  assert.match(simple, /openTheater/);
+  assert.match(simple, /goFullscreen/);
   assert.match(simple, /autoRun/);
   assert.match(simple, /resetBoard/);
   assert.match(read('src/video-studio/canvas/plan.js'), /port: 'anchor'/);

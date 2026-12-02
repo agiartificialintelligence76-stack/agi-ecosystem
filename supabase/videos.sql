@@ -174,7 +174,7 @@ begin
     return json_build_object('ok', false, 'why', 'too_many');
   end if;
   if (select count(*) from agi1_vid_jobs where wallet_code = p_wallet and status = 'failed' and error = 'refused'
-      and created_at > now() - interval '1 day') >= 3 then
+      and created_at > now() - interval '15 minutes') >= 8 then
     return json_build_object('ok', false, 'why', 'cooldown');
   end if;
   if (select count(*) from agi1_vid_jobs where created_at > now() - interval '1 day') >= p_day_cap then

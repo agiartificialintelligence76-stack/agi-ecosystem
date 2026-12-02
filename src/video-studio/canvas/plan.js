@@ -9,12 +9,12 @@ import { errorText, num, creditsText, usd, resLabel } from '../words.js';
 import { RATIOS, MODELS, MODEL_GROUPS, modelsIn, RES, modelSpan, secondsAt, snapSeconds, pickRoute, fromRate, usdText } from '../catalog.js';
 import { BOARD, newNodeId } from './doc.js';
 import { fitNode } from './shot.js';
-import { KINDS, kindOf, rollIdea, DETAIL, DETAIL_ORDER, FLOW } from './ideas.js';
+import { KINDS, kindOf, STYLES, rollIdea, DETAIL, DETAIL_ORDER, FLOW } from './ideas.js';
 
-export const IDEA = { MIN: 12, MAX: 1200 };
+export const IDEA = { MIN: 12, MAX: 1200, SCRIPT_MAX: 4000 };
 
 // ---------- the options, kept within what the model can make ----------
-export const planDefaults = () => ({ idea: '', kind: null, shots: 4, seconds: 5, res: '1080p', ratio: '16:9', model: 'seedance', detail: 'normal', flow: 'cuts', dialogue: true, character: true, name: '' });
+export const planDefaults = () => ({ idea: '', kind: null, style: null, skill: null, source: 'idea', shots: 4, seconds: 5, res: '1080p', ratio: '16:9', model: 'seedance', detail: 'normal', flow: 'cuts', dialogue: true, character: true, name: '' });
 // The most shots: 20, fewer for very detailed words, and 3 minutes in all
 export const mostShots = (S) => Math.max(1, Math.min(BOARD.PLAN_SHOTS, DETAIL[S.detail].shots, Math.floor(BOARD.JOIN_SECONDS / Math.max(1, S.seconds))));
 export function fitPlan(S, { down = new Set() } = {}) {
@@ -42,7 +42,7 @@ export function openPlan(api) {
   const down = ctx.down();
   const S = fitPlan(planDefaults(), { down });
   const d = dialog({ title: 'Plan a short film', sub: 'Describe it, and AGI-1 lays out its shots on this board. Nothing is made, or charged, until you press Generate.', size: 'lg', cls: 'cv-plan-dlg' });
-  const idea = h('textarea', { class: 'vs-input cv-plan-idea', attrs: { rows: '3', maxlength: String(IDEA.MAX), placeholder: 'Two rival swordfighters clash atop a speeding rain-slicked bullet train as lightning splits the storm sky.', 'aria-label': 'Your film' } });
+  const idea = h('textarea', { class: 'vs-input cv-plan-idea', attrs: { rows: '3', maxlength: String(IDEA.MAX), placeholder: 'At a rain-streaked train station, an heirloom watch stops the exact second a long-lost partner steps off the train.', 'aria-label': 'Your film' } });
   const count = h('span', { class: 'vs-hint vs-num', text: `0 / ${num(IDEA.MAX)}` });
   const counted = () => { count.textContent = `${num([...idea.value].length)} / ${num(IDEA.MAX)}`; };
   idea.addEventListener('input', () => { S.idea = idea.value; counted(); });
@@ -72,6 +72,7 @@ export function openPlan(api) {
       chipRow('Resolution', span.res.map((r) => ({ v: r, label: RES[r].label, note: `${usdText(fromRate(S.model, r, S.seconds))}/s` })), S.res, (v) => { S.res = v; draw(); }),
       chipRow('Aspect ratio', span.ratios.map((r) => ({ v: r, label: r, note: RATIOS[r].label, glyph: r })), S.ratio, (v) => { S.ratio = v; draw(); }),
       chipRow('Words for each shot', DETAIL_ORDER.map((k) => ({ v: k, label: DETAIL[k].name, note: DETAIL[k].hint })), S.detail, (v) => { S.detail = v; draw(); }),
+      chipRow('Visual style', [{ v: null, label: 'Auto', note: 'Matches genre' }, ...STYLES.map((st) => ({ v: st.id, label: st.name, note: st.hint }))], S.style, (v) => { S.style = v; draw(); }),
       chipRow('Flow', Object.entries(FLOW).map(([k, f]) => ({ v: k, label: f.name, note: f.hint })), S.flow, (v) => { S.flow = v; draw(); }),
       dialogueRow(S),
       characterRow(S));
@@ -104,7 +105,8 @@ export function openPlan(api) {
 // (pics: up to 3 pictures of the main character for AGI-1 to see; refs: they have pictures or videos, so their look isn't
 // written; inline: they have none and no card, so each shot's words say how they look)
 export const askPlan = (ctx, S, { pics = [], refs = false, inline = false } = {}) => ctx.act('vid-plan', {
-  idea: S.idea, shots: S.shots, seconds: S.seconds, ratio: S.ratio, character: S.character, kind: S.kind, detail: S.detail, flow: S.flow,
+  idea: S.idea, shots: S.shots, seconds: S.seconds, ratio: S.ratio, character: S.character, kind: S.kind, style: S.style || null,
+  skill: S.skill || null, source: S.source === 'script' ? 'script' : 'idea', detail: S.detail, flow: S.flow,
   dialogue: S.dialogue !== false, name: S.name, refs: refs || pics.length > 0, pics, inline,
 });
 

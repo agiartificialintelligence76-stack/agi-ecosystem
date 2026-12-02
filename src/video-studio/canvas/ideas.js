@@ -10,23 +10,23 @@ export const KINDS = [
     look: 'prestige streaming mini-drama: clean edge-to-edge widescreen cinema, natural skin tones, expressive acting, warm practical tungsten and cool shadow contrast, crisp shallow depth of field, intimate handheld and dolly camera, grounded foley and emotional score',
     ideas: [
       'At a rain-streaked train station, an heirloom watch stops the exact second a long-lost partner steps off the train.',
-      'A whistleblower slips an encrypted drive into a crowded hotel elevator just as security locks down every floor.',
+      'Inside a sunlit glass elevator, a courier trades a glowing silver briefcase with a stranger before the doors slide shut.',
       'During a sudden blackout, two rival chefs race by candlelight to plate the final dish that saves their kitchen.',
-      'An ER surgeon recognizes the mysterious patient wheeled in during a midnight storm and realizes the cover-up is real.',
-      'Inside a locked auction vault, an art restorer notices her late father’s hidden signature beneath a priceless painting.',
-      'On the final ferry before a hurricane hits, a runaway heir hands a stranger a sealed brass key and jumps ashore.',
+      'Inside a quiet midnight observatory, an astronomer decodes a signal proving a hidden planet just crossed the moon.',
+      'Inside a quiet museum vault, an art restorer uncovers her late father’s hidden signature beneath a priceless painting.',
+      'On the final evening ferry before thick fog rolls in, a traveler hands a stranger a sealed brass key and steps ashore.',
     ],
   },
   {
     id: 'anime-fight', name: 'Anime fight',
-    look: 'high-budget 2D Japanese anime sakuga (never 3D CGI): crisp hand-drawn ink linework, dramatic cel shading, painted backgrounds, impact frames, debris smears, whip pans, low-angle tracking, glowing energy trails, and punchy battle SFX',
+    look: 'high-budget 2D Japanese anime sakuga (never 3D CGI): crisp hand-drawn ink linework, dramatic cel shading, painted backgrounds, glowing aura trails, dynamic wind bursts, whip pans, low-angle tracking, and energetic martial-arts SFX',
     ideas: [
-      'Two rival swordfighters clash atop a speeding rain-slicked bullet train as lightning splits the storm sky.',
-      'A lone martial artist parries a colossal obsidian mech on a shattered suspension bridge at dusk.',
-      'In a neon-lit rainstorm alley, a brawler with crackling electric gauntlets trades blows with a shadow assassin.',
-      'A spear fighter leaps across falling temple pillars in midair to strike down an armored sky serpent.',
-      'A ronin draws a blazing katana inside a burning bamboo forest, slicing through a cyclone of embers.',
-      'A gravity-bending fighter shatters a floating canyon arena, hurling boulders in a high-speed aerial duel.',
+      'Two rival martial artists trade glowing energy waves atop a speeding rain-slicked bullet train under neon lightning.',
+      'A martial artist channels golden aura to deflect a colossal obsidian mech on a mist-shrouded stone bridge at dusk.',
+      'In a neon rainstorm alley, two martial artists with crackling lightning aura race across wet rooftops at high speed.',
+      'An acrobat leaps across floating sky-temple pillars, weaving ribbons of glowing turquoise wind around a crystal dragon.',
+      'A wandering mystic channels swirling golden wind in an autumn bamboo grove, parting a towering spiral of glowing leaves.',
+      'A gravity-bending acrobat launches floating canyon stones into glowing rings in a high-speed aerial contest.',
     ],
   },
   {
@@ -151,18 +151,78 @@ export const KINDS = [
   },
   {
     id: 'action', name: 'Action chase',
-    look: 'visceral big-budget action cinema: clean edge-to-edge widescreen framing, low-slung pursuit cameras, high-speed tracking and whip pans, crisp motion blur, flying sparks and debris, gritty natural lighting, and thunderous impact foley',
+    look: 'visceral big-budget action cinema: clean edge-to-edge widescreen framing, low-slung pursuit cameras, high-speed tracking and whip pans, crisp motion blur, flying sparks and rain spray, gritty natural lighting, and punchy foley',
     ideas: [
-      'A stunt courier on a matte-black streetbike drifts beneath a jackknifing tanker truck on a rain-slicked overpass.',
-      'A parkour runner vaults across terracotta rooftops and leaps over a sunlit canyon alley as a drone swarm closes in.',
-      'A rally coupe slides sideways along a crumbling coastal cliff road, launching across a collapsed stone bridge at sunset.',
-      'A freeride skier carves down a sheer alpine chute at breakneck speed while a roaring white avalanche crests behind.',
-      'An undercover driver threads a vintage muscle car through a bustling night-market alleyway, kicking up neon sparks.',
-      'A wingsuit flyer threads a razor-narrow granite canyon at golden hour, skimming treetops before flaring the chute.',
+      'A stunt rider on a matte-black streetbike drifts cleanly around rain-slicked highway curves under glowing city lights.',
+      'A parkour runner vaults across sunlit terracotta rooftops and leaps over a canyon alley with glowing drones trailing.',
+      'A rally coupe slides sideways along a winding coastal cliff road, kicking up golden gravel spray at sunset.',
+      'A freeride skier carves down a sunlit alpine ridge at high speed, kicking up glittering curtains of fresh powder.',
+      'A sleek vintage sports car threads a bustling lantern-lit night market alleyway, kicking up shimmering neon reflections.',
+      'A wingsuit flyer glides through a sunlit granite canyon at golden hour, skimming treetops before opening the parachute.',
     ],
   },
 ];
 export const kindOf = (id) => KINDS.find((k) => k.id === id) || null;
+
+// (2026-12-02) Visual styles — picked independently from story genre (like Dreamina Drama Studio's Style + Genre toolbar)
+export const STYLES = [
+  { id: 'cinema', name: 'Live-action cinema', hint: 'Film look', look: 'clean edge-to-edge live-action cinema: natural skin tones, grounded practical lighting, shallow depth of field, authentic textures, never cartoon or CGI plastic' },
+  { id: 'anime', name: '2D Anime', hint: 'Hand-drawn cel', look: 'high-budget 2D Japanese anime sakuga (never 3D CGI): crisp hand-drawn ink linework, dramatic cel shading, painted backgrounds, expressive anime eyes, dynamic motion smears' },
+  { id: 'eastern', name: 'Eastern Fantasy', hint: 'Painterly xianxia', look: 'lush painterly Eastern fantasy cinema: misty emerald peaks, flowing silk robes, warm lantern-lit courtyards, drifting golden spirit petals, clean full-frame widescreen' },
+  { id: 'retro', name: 'Retro Film', hint: '1990s 35mm', look: 'nostalgic 1990s 35mm film cinema: warm amber and jade tones, gentle lamp halation, organic grain, intimate handheld framing, authentic period textures' },
+  { id: 'cyber', name: 'Neon Sci-Fi', hint: 'Futuristic glow', look: 'prestige futuristic cinema: rain-slicked neon reflections, volumetric light shafts, sleek titanium and glass architecture, crisp depth of field' },
+  { id: 'clay', name: 'Clay / Stop-Motion', hint: 'Handcrafted', look: 'tactile handcrafted claymation stop-motion: subtle sculpted clay textures, warm miniature studio sets, charming physical animation, macro shallow depth of field' },
+  { id: 'stylized-3d', name: '3D Stylized', hint: 'Theatrical CG', look: 'high-craft theatrical 3D animated cinema: luminous subsurface skin lighting, painterly stylized textures, expressive animation, rich rim light' },
+  { id: 'commercial', name: 'Luxury Commercial', hint: 'Studio macro', look: 'luxury broadcast commercial: sculpted studio key and rim lighting, razor-sharp macro details, smooth motion-control slider moves, zero logos or text' },
+];
+export const styleOf = (id) => STYLES.find((s) => s.id === id) || null;
+
+// (2026-12-02) One-click Director Skills below the Drama Studio composer (server reads brief by id only)
+export const SKILLS = [
+  {
+    id: 'narrated-drama', label: '/ Narrated Drama', hint: 'Emotional arc + tight dialogue hooks',
+    style: 'cinema', kind: 'drama', dialogue: true, flow: 'cuts',
+    starter: 'At a rain-streaked train station, an heirloom watch stops the exact second a long-lost partner steps off the train.',
+    brief: 'Direct like a prestige narrated mini-drama: open with an immediate visual hook in the first 2 seconds, weave crisp emotionally loaded spoken lines or brief voiceover thoughts into key turning points, and land on an unforgettable final reaction shot.',
+  },
+  {
+    id: 'eastern-fantasy', label: '/ Eastern Fantasy', hint: 'Misty peaks, silk & spirit magic',
+    style: 'eastern', kind: 'fantasy', dialogue: true, flow: 'cuts',
+    starter: 'A lantern-bearing traveler steps onto a mist-shrouded bridge as floating golden spirit petals awaken an ancient courtyard.',
+    brief: 'Direct like a poetic Eastern fantasy drama: emphasize billowing silk movement, drifting mist, glowing lanterns, graceful martial-arts elegance, serene wide reveals paired with soulful close-ups, and traditional flute/string atmospheric accents.',
+  },
+  {
+    id: 'anime-sakuga', label: '/ 2D Anime Sakuga', hint: 'Hand-drawn cel action, never 3D',
+    style: 'anime', kind: 'anime-fight', dialogue: true, flow: 'one',
+    starter: 'Two rival martial artists trade glowing energy waves atop a speeding rain-slicked bullet train under neon lightning.',
+    brief: 'Direct like peak 2D Japanese anime sakuga: crisp hand-drawn cel-shaded animation (NEVER 3D CGI), dramatic speed streaks, glowing aura bursts, dynamic whip pans, high-impact martial-arts stances, and energetic anime SFX without realistic weapons.',
+  },
+  {
+    id: 'script-breakdown', label: '/ Script Breakdown', hint: 'Turn your script into locked shots',
+    source: 'script', style: 'cinema', kind: 'drama', dialogue: true, flow: 'cuts',
+    starter: '',
+    brief: 'Act as a film script supervisor breaking down the user’s script into locked cinematic shots: faithfully preserve their scene beats, character names, emotional turns, and exact spoken dialogue while translating every moment into crisp visual blocking and camera moves.',
+  },
+  {
+    id: 'twist-drama', label: '/ Twist Mini-Drama', hint: 'Vertical 9:16 hook & reveal',
+    style: 'cinema', kind: 'drama', ratio: '9:16', dialogue: true, flow: 'cuts',
+    starter: 'Inside a sunlit glass elevator, a courier trades a glowing silver briefcase with a stranger right before the twist reveals who they really are.',
+    brief: 'Direct like a high-retention vertical micro-drama: hook viewers instantly in Shot 1 with a bold close-up or visual mystery, escalate tension rapidly through Shot 2 and Shot 3 with punchy natural dialogue, and deliver a sharp emotional twist in the final shot.',
+  },
+  {
+    id: 'clay-story', label: '/ Claymation Story', hint: 'Handcrafted stop-motion charm',
+    style: 'clay', kind: 'comedy', dialogue: false, flow: 'cuts',
+    starter: 'A determined clay pastry chef chases a mischievous rolling frosting ball through a cozy miniature bakery kitchen.',
+    brief: 'Direct like an award-winning handcrafted claymation short: charming miniature sets, expressive sculpted clay faces, snappy physical comedy timing, crisp tactile stop-motion movement, and playful acoustic foley.',
+  },
+  {
+    id: 'luxury-ad', label: '/ Luxury Ad', hint: '120fps studio macro hero film',
+    style: 'commercial', kind: 'ad', dialogue: false, flow: 'cuts',
+    starter: 'A faceted amber perfume bottle rises through dark rippling water as golden caustics refract across the glass.',
+    brief: 'Direct like a global luxury commercial: sculpted rim lighting, crystal-clear macro textures, silky slow-motion liquid or light caustics, smooth orbital hero reveals, crisp tactile foley, and zero logos or on-screen text.',
+  },
+];
+export const skillOf = (id) => SKILLS.find((s) => s.id === id) || null;
 
 // A random idea: of one kind, or of any; never the one given
 export function rollIdea(kindId = null, not = '') {

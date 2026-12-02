@@ -5,6 +5,7 @@ import { h, add, put, icon, btn, dialog, toast } from '../ui.js';
 import { errorText, clock, num } from '../words.js';
 import { posterUrl, videoUrl, saveBlob } from '../media.js';
 import { BOARD, takeOf } from './doc.js';
+import { goFullscreen } from './player.js';
 
 const MAKING = new Set(['queued', 'making', 'saving']);
 
@@ -119,7 +120,8 @@ export function mountTimeline(api, box) {
     const where = h('p', { class: 'cv-player-where vs-num' });
     const prev = btn('Previous', { size: 'sm', icon: 'left' });
     const next = btn('Next', { size: 'sm', icon: 'right' });
-    add(d.body, h('div', { class: 'cv-player-frame' }, a, b), h('div', { class: 'cv-player-bar' }, prev, where, next));
+    const fs = btn('Fullscreen', { kind: 'primary', size: 'sm', icon: 'fit', on: { click: () => goFullscreen(a) } });
+    add(d.body, h('div', { class: 'cv-player-frame' }, a, b), h('div', { class: 'cv-player-bar' }, prev, where, next, fs));
     let i = 0;
     const play = (k) => {
       i = Math.max(0, Math.min(list.length - 1, k));

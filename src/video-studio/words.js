@@ -64,7 +64,7 @@ export function errorText(d = {}, ctx = {}) {
   if (e === 'model_busy') return settingsNo('busy', ctx);
   if (e === 'refs_long') return 'Your reference clips (or sounds) add up to more than 30 seconds. Use shorter ones.';
   if (e === 'too_many') return 'You already have 4 videos being made. Wait for one to finish.';
-  if (e === 'cooldown') return 'Three of your videos were refused by the safety check today. You can make more tomorrow.';
+  if (e === 'cooldown') return 'Several videos were blocked by the safety check in a row. Wait a few minutes, tweak your prompt, and try again.';
   if (e === 'busy_day') return 'AGI Studio has made all the videos it can today. Come back tomorrow.';
   if (e === 'closed') return 'AGI Studio is private for now: only wallets on its list can make videos.';
   if (e === 'banned') return "This wallet can't make videos here. Open a support ticket on agi1.app if you think that's a mistake.";
@@ -142,6 +142,7 @@ export function errorText(d = {}, ctx = {}) {
 export function failText(why) {
   return {
     refused: 'The safety check refused it.',
+    filtered: 'The model’s filter turned this shot down. Tweak the wording (avoid weapons, blades, or fire near people) and try again.',
     settings: "The model turned down this resolution or aspect ratio. Try another one, or another model.",
     timeout: 'It took too long.',
     expired: "It couldn't be saved in time.",
