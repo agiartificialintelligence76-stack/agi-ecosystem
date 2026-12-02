@@ -9,12 +9,13 @@ import { errorText, num, creditsText, usd, resLabel } from '../words.js';
 import { RATIOS, MODELS, MODEL_GROUPS, modelsIn, RES, modelSpan, secondsAt, snapSeconds, pickRoute, fromRate, usdText } from '../catalog.js';
 import { BOARD, newNodeId } from './doc.js';
 import { fitNode } from './shot.js';
-import { KINDS, kindOf, STYLES, rollIdea, DETAIL, DETAIL_ORDER, FLOW } from './ideas.js';
+import { KINDS, kindOf, rollIdea, DETAIL, DETAIL_ORDER, FLOW } from './ideas.js';
+import { openStyleModal, styleLabelOf } from './styles-modal.js';
 
 export const IDEA = { MIN: 12, MAX: 1200, SCRIPT_MAX: 4000 };
 
 // ---------- the options, kept within what the model can make ----------
-export const planDefaults = () => ({ idea: '', kind: null, style: null, skill: null, source: 'idea', shots: 4, seconds: 5, res: '1080p', ratio: '16:9', model: 'seedance', detail: 'normal', flow: 'cuts', dialogue: true, character: true, name: '' });
+export const planDefaults = () => ({ idea: '', kind: null, style: null, customStyle: '', skill: null, source: 'idea', shots: 4, seconds: 5, res: '1080p', ratio: '16:9', model: 'seedance', detail: 'normal', flow: 'cuts', dialogue: true, character: true, name: '' });
 // The most shots: 20, fewer for very detailed words, and 3 minutes in all
 export const mostShots = (S) => Math.max(1, Math.min(BOARD.PLAN_SHOTS, DETAIL[S.detail].shots, Math.floor(BOARD.JOIN_SECONDS / Math.max(1, S.seconds))));
 export function fitPlan(S, { down = new Set() } = {}) {
@@ -61,6 +62,15 @@ export function openPlan(api) {
     }));
     model.value = S.model;
     model.addEventListener('change', () => { S.model = model.value; draw(); });
+    const stylePick = styleLabelOf(S.style, S.customStyle);
+    const styleBtn = h('button', { type: 'button', class: 'cv-chip cvf-style-pick-btn' },
+      stylePick?.img ? h('img', { src: stylePick.img, alt: '', class: 'cvs-pill-thumb' }) : icon('image', { size: 15 }),
+      h('span', { text: stylePick ? stylePick.name : 'Auto (match genre)' }),
+      h('small', { text: 'Browse 29 styles' }));
+    styleBtn.addEventListener('click', () => openStyleModal({
+      selected: S.style, customStyle: S.customStyle,
+      onPick: ({ style, customStyle }) => { S.style = style; S.customStyle = customStyle; draw(); },
+    }));
     put(opts,
       h('div', { class: 'cv-plan-nums' },
         stepper('Shots', S.shots, 1, mostShots(S), (v) => { S.shots = v; draw(); }, { hint: `up to ${mostShots(S)}` }),
@@ -72,7 +82,7 @@ export function openPlan(api) {
       chipRow('Resolution', span.res.map((r) => ({ v: r, label: RES[r].label, note: `${usdText(fromRate(S.model, r, S.seconds))}/s` })), S.res, (v) => { S.res = v; draw(); }),
       chipRow('Aspect ratio', span.ratios.map((r) => ({ v: r, label: r, note: RATIOS[r].label, glyph: r })), S.ratio, (v) => { S.ratio = v; draw(); }),
       chipRow('Words for each shot', DETAIL_ORDER.map((k) => ({ v: k, label: DETAIL[k].name, note: DETAIL[k].hint })), S.detail, (v) => { S.detail = v; draw(); }),
-      chipRow('Visual style', [{ v: null, label: 'Auto', note: 'Matches genre' }, ...STYLES.map((st) => ({ v: st.id, label: st.name, note: st.hint }))], S.style, (v) => { S.style = v; draw(); }),
+      h('div', { class: 'vs-field cv-chip-field' }, h('span', { class: 'vs-label', text: 'Visual style' }), h('div', { class: 'cv-chips' }, styleBtn)),
       chipRow('Flow', Object.entries(FLOW).map(([k, f]) => ({ v: k, label: f.name, note: f.hint })), S.flow, (v) => { S.flow = v; draw(); }),
       dialogueRow(S),
       characterRow(S));
@@ -106,6 +116,7 @@ export function openPlan(api) {
 // written; inline: they have none and no card, so each shot's words say how they look)
 export const askPlan = (ctx, S, { pics = [], refs = false, inline = false } = {}) => ctx.act('vid-plan', {
   idea: S.idea, shots: S.shots, seconds: S.seconds, ratio: S.ratio, character: S.character, kind: S.kind, style: S.style || null,
+  customStyle: !S.style && S.customStyle ? S.customStyle : '',
   skill: S.skill || null, source: S.source === 'script' ? 'script' : S.source === 'remake' ? 'remake' : 'idea', detail: S.detail, flow: S.flow,
   dialogue: S.dialogue !== false, name: S.name, refs: refs || pics.length > 0, pics, inline,
 });
@@ -335,6 +346,8 @@ export function lay(api, plan, S, { ups = [], studio = false } = {}) {
       ...(s.dialogue ? { dialogue: s.dialogue } : {}),
       ...(s.audio ? { audio: s.audio } : {}),
       ...(s.endsOn ? { endsOn: s.endsOn } : {}),
+      ...(s.score ? { score: s.score } : {}),
+      ...(s.critique ? { critique: s.critique } : {}),
       ...(Array.isArray(s.assets) && s.assets.length ? { assets: s.assets } : {}),
     };
     let prompt = s.prompt;
@@ -405,8 +418,10 @@ export function buildStudioDoc(plan, S, { ups = [], down = new Set(), hevc = nul
     sourceIdea: S.idea || '',
     sourceMode: S.source === 'script' ? 'script' : S.source === 'remake' ? 'remake' : 'idea',
     style: S.style || '',
+    customStyle: !S.style && S.customStyle ? S.customStyle : '',
     kind: S.kind || '',
     skill: S.skill || '',
+    ...(plan.notes ? { notes: plan.notes } : {}),
     flow: S.flow === 'one' ? 'one' : 'cuts',
     dialogue: S.dialogue !== false,
     bible: plan.bible || null,

@@ -14,6 +14,8 @@ import {
   MODELS, MODEL_ORDER, ROUTES, TOOLS, RES, RATIOS, UPSCALE, EDIT, MAX_REFS, VID_ID,
   pickRoute, modelSpan, secondsAt, toCredits, usdText, creditsUsd, upscaleUsd,
 } from '../src/video-studio/catalog.js';
+import { KINDS, STYLES, STYLE_CATS, SKILLS, DETAIL_ORDER, FLOW } from '../src/video-studio/canvas/ideas.js';
+import { BOARD, BOARD_ID, takeOf, cleanTitle } from '../src/video-studio/canvas/doc.js';
 import { errorText, failText } from '../src/video-studio/words.js';
 
 export const MCP_URL = 'https://www.agi1.app/mcp/v1';
@@ -200,6 +202,87 @@ export const MCP_TOOLS = [
       additionalProperties: false,
     },
   },
+  {
+    name: 'list_film_presets',
+    title: 'List Film Studio skills, visual styles, and genres',
+    description: 'List all 12 Film Studio Director Skills (Narrated Drama Scriptwriter, Eastern Mythology, Novel Breakdown, Script Doctor, Shot-by-Shot Analysis, Clay Render, Partial Video Retouching, Emotion Director, Cinematography Enhancer, Prop Size Optimization, Clip Scoring, Creative Script Generation), all 29 Visual Styles (Live-action, 2D, and 3D), and all 13 Story Genres for use with plan_film. Public read-only tool.',
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    inputSchema: {
+      type: 'object',
+      properties: {},
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'plan_film',
+    title: 'Plan, polish, or score a multi-shot Film Studio storyboard (Free)',
+    description: 'Free AI director for AGI Film Studio: turn an idea, pasted script, novel excerpt, or existing storyboard into a locked multi-shot Production Bible, Cast/Scenes/Props asset breakdown, Director Notes, optional Clip Scores (1–10), and Seedance-ready shot prompts using any of the 12 Director Skills and 29 Visual Styles. Set save_project: true to save it straight to the user’s Film Studio projects (returns studio_url). Does not spend video credits.',
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        idea: { type: 'string', description: 'Story premise, pasted script, novel excerpt, or existing storyboard summary to plan, polish, or score (12–1200 chars for ideas, up to 4000 chars when source is "script").' },
+        skill: { type: 'string', enum: SKILLS.map((s) => s.id), description: 'Optional Film Studio Director Skill (e.g. "narrated-drama", "eastern-mythology", "novel-breakdown", "script-doctor", "shot-analysis", "clay-render", "video-retouching", "emotion-director", "cinematography-enhancer", "prop-optimization", "clip-scoring", "creative-script").' },
+        style: { type: 'string', enum: STYLES.map((s) => s.id), description: 'Optional official visual style id (call list_film_presets for all 29 ids, e.g. "glossy-kdrama", "cel-90s", "retro-neon", "hollywood-tech", "eastern", "clay").' },
+        custom_style: { type: 'string', description: 'Optional custom visual style description (up to 160 chars) used when no official style id is selected.' },
+        genre: { type: 'string', enum: KINDS.map((k) => k.id), description: 'Optional story genre (e.g. "drama", "anime-fight", "trailer", "scifi", "fantasy", "romance", "horror", "comedy", "action").' },
+        source: { type: 'string', enum: ['idea', 'script', 'remake'], description: 'Input mode: "idea" (AI scriptwriter, default), "script" (adapt/diagnose/score a supplied script or storyboard), or "remake" (restyle a reference clip/concept).' },
+        shots: { type: 'integer', minimum: 1, maximum: BOARD.PLAN_SHOTS, description: 'Number of shots (default: 4, max: 20, or max 12 for detail "very").' },
+        seconds: { type: 'integer', minimum: 1, maximum: 30, description: 'Seconds per shot (default: 5). Total film length (shots × seconds) must be <= 180s.' },
+        ratio: { type: 'string', enum: Object.keys(RATIOS), description: 'Aspect ratio (default: "16:9"; use "9:16" for vertical mini-dramas).' },
+        flow: { type: 'string', enum: Object.keys(FLOW), description: 'Continuity mode: "cuts" (edited drama cuts anchored to Shot 1, default) or "one" (continuous single-take extend chain).' },
+        detail: { type: 'string', enum: DETAIL_ORDER, description: 'Prompt detail level: "short", "normal", "detailed" (default), or "very".' },
+        dialogue: { type: 'boolean', description: 'Include short natural spoken dialogue lines when dramatic (default: true).' },
+        character_name: { type: 'string', description: 'Optional lead character name.' },
+        reference_images: { type: 'array', items: { type: 'string' }, maxItems: 3, description: 'Optional up to 3 upload_ids (from upload_reference_image) of your lead character/subject so the AI director sees them and wires them automatically.' },
+        save_project: { type: 'boolean', description: 'If true, saves the planned storyboard directly as a Film Studio project in your wallet and returns project_id and studio_url (default: true).' },
+        model: { type: 'string', enum: MODEL_ORDER, description: 'Default video model stored on the saved Film Studio project (default: "seedance").' },
+        res: { type: 'string', enum: ['720p', '1080p', '4k'], description: 'Default render quality stored on the saved Film Studio project (default: "1080p").' },
+      },
+      required: ['idea'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'list_films',
+    title: 'List saved Film Studio projects',
+    description: 'List your wallet’s saved AGI Film Studio projects with project id, title, card count, last updated timestamp, and direct studio_url. Requires your AGI Studio MCP key.',
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    inputSchema: {
+      type: 'object',
+      properties: {},
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'get_film',
+    title: 'Inspect a saved Film Studio project and its shots',
+    description: 'Load a saved Film Studio project by its 22-character project_id, returning its title, stage, Production Bible, Director Notes, Cast/Scenes/Props asset cards, and every Storyboard shot (prompt, dialogue, sound, score, critique, and live video render status + watch/download links). Requires your AGI Studio MCP key.',
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project_id: { type: 'string', description: 'The 22-character Film Studio project id from plan_film or list_films.' },
+      },
+      required: ['project_id'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'join_film',
+    title: 'Join finished shots into one MP4 (Free) or check join status',
+    description: 'Join 1 to 24 finished AGI Studio videos (up to 3 minutes total) into one seamless MP4 for free. Pass video_ids in order, OR pass project_id to join all finished shots of a Film Studio project, OR pass join_id to check progress and get the final MP4 download link. Requires your AGI Studio MCP key.',
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        video_ids: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: BOARD.JOIN_CLIPS, description: 'Ordered array of finished 22-character video ids to join into one MP4.' },
+        project_id: { type: 'string', description: 'Alternatively, pass a 22-character Film Studio project_id to join all of its finished timeline shots in order.' },
+        join_id: { type: 'string', description: 'Pass an existing 22-character join_id returned earlier to check progress and retrieve the download link.' },
+      },
+      additionalProperties: false,
+    },
+  },
 ];
 
 // ---------- formatting helpers ----------
@@ -382,11 +465,39 @@ async function runTool(cfg, request, name, args, now) {
     return toolOk(data, `Estimated cost: ${pick.credits} credits (${creditsUsd(pick.credits)}) for ${seconds}s of ${MODELS[model].name} at ${res} (${ratio}).`);
   }
 
+  if (name === 'list_film_presets') {
+    if (!mcpReadBurst(ipCode, now)) return toolErr('Too many requests. Slow down a little and try again.');
+    const data = {
+      film_studio_url: `${STUDIO_ORIGIN}/studio/film`,
+      skills: SKILLS.map((s) => ({
+        id: s.id,
+        name: s.name,
+        description: s.desc,
+        default_source: s.source || 'idea',
+        default_style: s.style || null,
+        default_genre: s.kind || null,
+        works_on_existing_storyboard: s.inProject === true,
+        produces_scores: s.scores === true,
+      })),
+      style_categories: STYLE_CATS.filter((c) => c.id !== 'mine'),
+      styles: STYLES.map((s) => ({
+        id: s.id,
+        name: s.name,
+        category: s.cat === 'live' ? 'Live-action' : s.cat.toUpperCase(),
+        hint: s.hint,
+        preview_url: `${STUDIO_ORIGIN}${s.img}`,
+      })),
+      genres: KINDS.map((k) => ({ id: k.id, name: k.name })),
+      flows: FLOW,
+    };
+    return toolOk(data, `AGI Film Studio has ${SKILLS.length} Director Skills, ${STYLES.length} Visual Styles, and ${KINDS.length} Genres.`);
+  }
+
   // Authenticated tools
   const authRes = await requireAuth(cfg, request, now);
   if (authRes.err) return authRes.err;
   const { auth, code } = authRes;
-  const isAct = name === 'create_video' || name === 'upload_reference_image';
+  const isAct = name === 'create_video' || name === 'upload_reference_image' || name === 'plan_film' || name === 'join_film';
   if (!(isAct ? mcpActBurst(code, now) : mcpReadBurst(code, now))) {
     return toolErr('Too many requests. Slow down a little and try again.');
   }
@@ -445,6 +556,88 @@ async function runTool(cfg, request, name, args, now) {
           ? `Failed: ${video.error} Your credits were refunded.`
           : `Status: ${video.status}${video.progress !== null ? ` (${video.progress}%)` : ''}. Most videos take 3 to 15 minutes — check again shortly.`;
       return toolOk({ video, next_step: hint }, hint);
+    }
+
+    if (name === 'list_films') {
+      const { boardList } = await import('./vid-boards.js');
+      const rows = await boardList(cfg, code);
+      const films = rows.map((b) => ({
+        project_id: b.id,
+        title: b.title,
+        cards: b.nodes,
+        created_at: b.created ? new Date(b.created).toISOString() : null,
+        updated_at: b.updated ? new Date(b.updated).toISOString() : null,
+        studio_url: `${STUDIO_ORIGIN}/studio/film/${b.id}`,
+      }));
+      return toolOk({ count: films.length, max: BOARD.MAX, films }, films.length ? `Found ${films.length} saved Film Studio project(s).` : 'No Film Studio projects saved yet. Call plan_film to create one for free.');
+    }
+
+    if (name === 'get_film') {
+      const projectId = String(input.project_id || '').trim();
+      if (!BOARD_ID.test(projectId)) return toolErr('Invalid project_id. Pass the 22-character id returned by plan_film or list_films.');
+      const { boardGet } = await import('./vid-boards.js');
+      const g = await boardGet(cfg, code, projectId, { now });
+      if (!g.ok) return toolErr('Film Studio project not found for this wallet.');
+      const { board } = g;
+      const doc = board.doc;
+      const assets = doc.nodes.filter((n) => n.type === 'character').map((a) => ({
+        id: a.id,
+        name: a.name,
+        role: a.role || 'character',
+        description: a.desc || '',
+        uploaded_files: (a.ups || []).length,
+        upload_ids: a.ups || [],
+      }));
+      const shotNodes = doc.timeline.length
+        ? doc.timeline.map((t) => doc.nodes.find((n) => n.id === t.node && n.type === 'video')).filter(Boolean)
+        : doc.nodes.filter((n) => n.type === 'video');
+      const takeIds = [...new Set(shotNodes.map(takeOf).filter(Boolean))];
+      const jobRows = takeIds.length ? await rpc(cfg, 'vid_some', { p_wallet: code, p_ids: takeIds }, 'videos') : [];
+      const jobMap = new Map((Array.isArray(jobRows) ? jobRows : []).map((j) => [j.id, formatJob(j)]));
+      const shots = shotNodes.map((n, i) => {
+        const tid = takeOf(n);
+        const video = tid ? (jobMap.get(tid) || { id: tid, status: 'unknown' }) : null;
+        return {
+          index: i + 1,
+          title: n.title || `Shot ${i + 1}`,
+          tool: n.tool,
+          model: n.model,
+          res: n.res,
+          seconds: n.seconds,
+          ratio: n.ratio,
+          prompt: n.prompt,
+          ...(n.meta?.shotType ? { shot_type: n.meta.shotType } : {}),
+          ...(n.meta?.dialogue ? { dialogue: n.meta.dialogue } : {}),
+          ...(n.meta?.audio ? { audio: n.meta.audio } : {}),
+          ...(n.meta?.endsOn ? { ends_on: n.meta.endsOn } : {}),
+          ...(n.meta?.score ? { score: n.meta.score } : {}),
+          ...(n.meta?.critique ? { critique: n.meta.critique } : {}),
+          ...(n.meta?.assets ? { assets: n.meta.assets } : {}),
+          video,
+        };
+      });
+      const doneCount = shots.filter((s) => s.video?.status === 'done').length;
+      const f = doc.film || {};
+      const data = {
+        project_id: board.id,
+        title: board.title,
+        stage: f.stage || 'assets',
+        studio_url: `${STUDIO_ORIGIN}/studio/film/${board.id}`,
+        updated_at: board.updated ? new Date(board.updated).toISOString() : null,
+        logline: f.logline || '',
+        style: f.style || null,
+        custom_style: f.customStyle || null,
+        genre: f.kind || null,
+        skill: f.skill || null,
+        flow: f.flow || 'cuts',
+        bible: f.bible || null,
+        director_notes: f.notes || null,
+        assets,
+        shots_done: doneCount,
+        shots_total: shots.length,
+        shots,
+      };
+      return toolOk(data, `Film "${board.title}" (${doneCount}/${shots.length} shots rendered). Open in Film Studio: ${data.studio_url}`);
     }
 
     if (!vidOn(cfg)) return toolErr('AGI Studio video generation is temporarily offline. Check back shortly.');
@@ -559,6 +752,160 @@ async function runTool(cfg, request, name, args, now) {
       return toolOk(data, `Started video ${r.id} (${r.cost} credits / ${creditsUsd(r.cost)}). Watch page: ${data.watch_url}`);
     }
 
+    if (name === 'plan_film') {
+      const { makePlan, readPlan, buildStudioProjectDoc, boardSave } = await import('./vid-boards.js');
+      const pics = Array.isArray(input.reference_images) ? input.reference_images : [];
+      const planIn = {
+        idea: input.idea,
+        skill: input.skill || null,
+        style: input.style || null,
+        customStyle: input.custom_style || '',
+        kind: input.genre || null,
+        source: input.source || 'idea',
+        shots: Number.isInteger(Number(input.shots)) ? Number(input.shots) : 4,
+        seconds: Number.isInteger(Number(input.seconds)) ? Number(input.seconds) : 5,
+        ratio: input.ratio || '16:9',
+        flow: input.flow === 'one' ? 'one' : 'cuts',
+        detail: input.detail || 'detailed',
+        dialogue: input.dialogue !== false,
+        character: true,
+        name: input.character_name || '',
+        refs: pics.length > 0,
+        pics,
+        inline: !pics.length,
+      };
+      const r = await makePlan(cfg, code, planIn);
+      if (!r.ok) return toolErr(errorText({ error: r.why, ...r }));
+      const plan = r.plan;
+      const ask = readPlan(planIn).ask;
+      let savedProject = null;
+      if (input.save_project !== false) {
+        const specs = await fhSpecs(cfg, { now, wait: false }).catch(() => ({ down: new Set() }));
+        const doc = buildStudioProjectDoc(plan, ask, {
+          model: input.model || 'seedance',
+          res: input.res || '1080p',
+          ups: pics,
+          down: specs.down,
+        });
+        if (doc) {
+          const pid = newOrderId();
+          const saved = await boardSave(cfg, code, { board: pid, title: cleanTitle(plan.title), doc, version: null });
+          if (saved.ok) savedProject = { project_id: pid, studio_url: `${STUDIO_ORIGIN}/studio/film/${pid}` };
+        }
+      }
+      const data = {
+        ok: true,
+        free: true,
+        ...(savedProject || {}),
+        title: plan.title,
+        logline: plan.logline,
+        skill: ask.skill || null,
+        style: ask.style || null,
+        custom_style: ask.customStyle || null,
+        genre: ask.kind || null,
+        flow: ask.flow,
+        ratio: ask.ratio,
+        bible: plan.bible || null,
+        director_notes: plan.notes || null,
+        cast: plan.cast || [],
+        scenes: plan.scenes || [],
+        props: plan.props || [],
+        shots: plan.shots,
+        next_step: savedProject
+          ? `Open ${savedProject.studio_url} to upload cast/scene/prop photos or click Generate — OR call create_video for Shot 1 (and tool: "extend" / images refs for Shots 2..N), then call join_film to export one MP4 for free.`
+          : 'Call create_video with these shot prompts (or re-run plan_film with skill: "script-doctor", "clip-scoring", or "cinematography-enhancer" to refine them for free).',
+      };
+      const head = savedProject
+        ? `Planned "${plan.title}" (${plan.shots.length} shots × ${ask.seconds}s, free) and saved to Film Studio: ${savedProject.studio_url}`
+        : `Planned "${plan.title}" (${plan.shots.length} shots × ${ask.seconds}s, free).`;
+      return toolOk(data, head);
+    }
+
+    if (name === 'join_film') {
+      const { openJoin, lookJoin } = await import('./vid-join.js');
+      const base = `${STUDIO_ORIGIN}/api/launch`;
+      const formatJoin = (j) => {
+        const out = {
+          join_id: j.id,
+          status: j.status,
+          progress: j.progress ?? null,
+          seconds: j.seconds ?? null,
+        };
+        if (j.status === 'done') {
+          out.bytes = j.bytes;
+          out.parts = j.parts;
+          out.stream_url = `${base}?vid-join-file=${j.id}.mp4`;
+          out.download_url = j.parts === 1 ? `${base}?vid-join-dl=${j.id}.mp4` : `${base}?vid-join-file=${j.id}.mp4`;
+        }
+        if (j.status === 'failed') out.error = errorText({ error: j.why || 'busy' });
+        return out;
+      };
+
+      const checkId = typeof input.join_id === 'string' && input.join_id.trim() ? input.join_id.trim() : null;
+      if (checkId) {
+        const j = await lookJoin(cfg, { code, id: checkId });
+        if (!j) return toolErr('Join job not found for this wallet.');
+        const out = formatJoin(j);
+        const msg = out.status === 'done'
+          ? `Joined MP4 ready! Download: ${out.download_url}`
+          : out.status === 'failed'
+            ? `Join failed: ${out.error}`
+            : `Joining in progress (${out.progress ?? 0}%). Call join_film with join_id "${out.join_id}" again shortly.`;
+        return toolOk(out, msg);
+      }
+
+      let clips = Array.isArray(input.video_ids) ? input.video_ids.map((x) => String(x || '').trim()).filter(Boolean) : [];
+      if (!clips.length && typeof input.project_id === 'string' && input.project_id.trim()) {
+        const pid = input.project_id.trim();
+        if (!BOARD_ID.test(pid)) return toolErr('Invalid project_id.');
+        const { boardGet } = await import('./vid-boards.js');
+        const g = await boardGet(cfg, code, pid, { now });
+        if (!g.ok) return toolErr('Film Studio project not found for this wallet.');
+        const doc = g.board.doc;
+        const shotNodes = doc.timeline.length
+          ? doc.timeline.map((t) => doc.nodes.find((n) => n.id === t.node && n.type === 'video')).filter(Boolean)
+          : doc.nodes.filter((n) => n.type === 'video');
+        clips = shotNodes.map(takeOf).filter(Boolean);
+        if (!clips.length || clips.length < shotNodes.length) {
+          return toolErr(`Only ${clips.length} of ${shotNodes.length} shots in this project have rendered takes. Render every shot first before joining.`);
+        }
+      }
+      if (!clips.length) return toolErr('Provide video_ids (ordered finished video ids), project_id, or join_id.');
+
+      const opened = await openJoin(cfg, { code, clips, id: newOrderId(), now });
+      if (!opened.ok) return toolErr(errorText({ error: opened.why }));
+
+      // Kick off ffmpeg join worker on /api/feed?vid-join; wait up to 20s so fast stream-copy joins return done immediately
+      let doneNow = null;
+      try {
+        const ac = new AbortController();
+        const timer = setTimeout(() => ac.abort(), 20_000);
+        try {
+          const jr = await fetch(`${STUDIO_ORIGIN}/api/feed?vid-join`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ticket: opened.ticket }),
+            signal: ac.signal,
+          });
+          const jd = await jr.json().catch(() => null);
+          if (jr.ok && jd?.ok) {
+            doneNow = { id: opened.id, status: 'done', progress: 100, bytes: jd.bytes, parts: jd.parts, seconds: opened.seconds };
+          } else if (!jr.ok && jd?.error) {
+            return toolErr(errorText({ error: jd.error }));
+          }
+        } finally {
+          clearTimeout(timer);
+        }
+      } catch { /* longer re-encoded join continues on /api/feed — caller can poll join_id */ }
+
+      const state = doneNow || (await lookJoin(cfg, { code, id: opened.id })) || { id: opened.id, status: 'making', progress: 5, seconds: opened.seconds };
+      const out = { ok: true, free: true, clips_count: clips.length, ...formatJoin(state) };
+      const msg = out.status === 'done'
+        ? `Joined ${clips.length} clip(s) into one MP4 (free)! Download: ${out.download_url}`
+        : `Started joining ${clips.length} clip(s) into one MP4 (free). Call join_film with join_id "${out.join_id}" in 15–30 seconds to get the download link.`;
+      return toolOk(out, msg);
+    }
+
     return toolErr(`Unknown tool "${name}". Call tools/list to see available AGI Studio tools.`);
   } catch (err) {
     if (err?.code === 'PGRST202') return toolErr('AGI Studio is still starting up. Try again shortly.');
@@ -594,8 +941,8 @@ async function handleRpc(cfg, request, msg, now) {
     return rpcOk(id, {
       protocolVersion,
       capabilities: { tools: { listChanged: false } },
-      serverInfo: { name: 'agi-studio', title: 'AGI Studio', version: '1.0.0' },
-      instructions: 'AGI Studio lets you generate, extend, edit, and upscale AI videos (including Seedance 2.5 up to 4K at $0.09/s) at cost using the user’s wallet credits (1 credit = $0.01). Call list_models or estimate_video before generating if the user asks about prices, and poll get_video after create_video until status is "done".',
+      serverInfo: { name: 'agi-studio', title: 'AGI Studio', version: '1.1.0' },
+      instructions: 'AGI Studio lets you plan multi-shot films in AGI Film Studio (free AI scriptwriter with 12 Dreamina-style Director Skills, 29 Visual Styles, Production Bible, Cast/Scenes/Props breakdown, Director Notes & Clip Scoring), generate/extend/edit/upscale AI videos (including Seedance 2.5 up to 4K at $0.09/s) at cost using the user’s wallet credits (1 credit = $0.01), and join finished shots into one MP4 for free. Call list_film_presets for all 12 Skills and 29 Visual Styles, plan_film to build or refine a storyboard (free), list_models or estimate_video before spending credits, poll get_video after create_video until status is "done", and join_film to merge finished shots.',
     });
   }
   if (method === 'ping') return rpcOk(id, {});
@@ -623,7 +970,7 @@ export async function mcpHandle(cfg, request, { now = Date.now() } = {}) {
     return resp(200, {
       name: 'agi-studio',
       title: 'AGI Studio MCP',
-      version: '1.0.0',
+      version: '1.1.0',
       transport: 'streamable-http',
       protocolVersions: MCP_PROTOCOL_VERSIONS,
       endpoint: MCP_URL,

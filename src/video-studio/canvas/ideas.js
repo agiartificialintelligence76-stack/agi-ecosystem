@@ -164,65 +164,291 @@ export const KINDS = [
 ];
 export const kindOf = (id) => KINDS.find((k) => k.id === id) || null;
 
-// (2026-12-02) Visual styles — picked independently from story genre (like Dreamina Drama Studio's Style + Genre toolbar)
-export const STYLES = [
-  { id: 'cinema', name: 'Live-action cinema', hint: 'Film look', look: 'clean edge-to-edge live-action cinema: natural skin tones, grounded practical lighting, shallow depth of field, authentic textures, never cartoon or CGI plastic' },
-  { id: 'anime', name: '2D Anime', hint: 'Hand-drawn cel', look: 'high-budget 2D Japanese anime sakuga (never 3D CGI): crisp hand-drawn ink linework, dramatic cel shading, painted backgrounds, expressive anime eyes, dynamic motion smears' },
-  { id: 'eastern', name: 'Eastern Fantasy', hint: 'Painterly xianxia', look: 'lush painterly Eastern fantasy cinema: misty emerald peaks, flowing silk robes, warm lantern-lit courtyards, drifting golden spirit petals, clean full-frame widescreen' },
-  { id: 'retro', name: 'Retro Film', hint: '1990s 35mm', look: 'nostalgic 1990s 35mm film cinema: warm amber and jade tones, gentle lamp halation, organic grain, intimate handheld framing, authentic period textures' },
-  { id: 'cyber', name: 'Neon Sci-Fi', hint: 'Futuristic glow', look: 'prestige futuristic cinema: rain-slicked neon reflections, volumetric light shafts, sleek titanium and glass architecture, crisp depth of field' },
-  { id: 'clay', name: 'Clay / Stop-Motion', hint: 'Handcrafted', look: 'tactile handcrafted claymation stop-motion: subtle sculpted clay textures, warm miniature studio sets, charming physical animation, macro shallow depth of field' },
-  { id: 'stylized-3d', name: '3D Stylized', hint: 'Theatrical CG', look: 'high-craft theatrical 3D animated cinema: luminous subsurface skin lighting, painterly stylized textures, expressive animation, rich rim light' },
-  { id: 'commercial', name: 'Luxury Commercial', hint: 'Studio macro', look: 'luxury broadcast commercial: sculpted studio key and rim lighting, razor-sharp macro details, smooth motion-control slider moves, zero logos or text' },
+// (2026-12-02) 29 Visual Styles — 1:1 with Dreamina Drama Studio's Style Picker (Official · Live-action · 2D · 3D)
+// Every preview image is served from public/film-styles/<id>.webp (strict CSP 'self'). Server reads .look by id only.
+export const STYLE_CATS = [
+  { id: 'official', label: 'Official' },
+  { id: 'mine', label: 'My styles' },
+  { id: 'live', label: 'Live-action' },
+  { id: '2d', label: '2D' },
+  { id: '3d', label: '3D' },
 ];
-export const styleOf = (id) => STYLES.find((s) => s.id === id) || null;
 
-// (2026-12-02) One-click Director Skills below the Drama Studio composer (server reads brief by id only)
+export const STYLES = [
+  {
+    id: 'retro-neon', name: 'Retro Neon Wasteland', cat: 'live', img: '/film-styles/retro-neon.webp', hint: 'Magenta & cyan neon',
+    look: 'moody retro neon wasteland live-action cinema: drenched magenta and electric cyan neon reflections, nocturnal haze, gritty weathered textures, high-contrast shallow depth of field, analog 35mm halation',
+  },
+  {
+    id: 'american-boom', name: 'American Boom', cat: 'live', img: '/film-styles/american-boom.webp', hint: '1950s sunlit Americana',
+    look: 'mid-century sunlit Americana live-action cinema: rich Kodachrome reds, chrome and turquoise accents, warm golden window shafts, crisp nostalgic diner and suburban textures, 35mm film grain',
+  },
+  {
+    id: 'glossy-american', name: 'Glossy American Drama', cat: 'live', img: '/film-styles/glossy-american.webp', hint: 'Prestige TV drama',
+    look: 'prestige glossy American streaming drama live-action cinema: clean edge-to-edge widescreen framing, sculpted warm tungsten key light and cool slate shadow fill, razor-sharp creamy bokeh, natural expressive skin tones',
+  },
+  {
+    id: 'surreal-cg', name: 'Surreal Western CG', cat: '3d', img: '/film-styles/surreal-cg.webp', hint: 'Dreamy ethereal 3D',
+    look: 'luminous surreal Western CG animated cinema: ethereal backlit bloom, porcelain subsurface skin glow, drifting crystalline light motes, painterly depth of field, delicate fantastical atmosphere',
+  },
+  {
+    id: 'vintage-hollywood', name: 'Vintage Hollywood', cat: 'live', img: '/film-styles/vintage-hollywood.webp', hint: 'Golden Age glamour',
+    look: 'Golden Age vintage Hollywood live-action cinema: warm champagne tungsten spotlights, shimmering gala bokeh, velvet shadows, classic diffusion glow, subtle 35mm celluloid film grain and glamorous staging',
+  },
+  {
+    id: 'american-game', name: 'American Game Art', cat: '2d', img: '/film-styles/american-game.webp', hint: 'Bold painted concept',
+    look: 'stylized Western AAA game key-art 2D animation (never generic photo): bold angular ink contours, painterly sunset brush textures, windswept dramatic silhouettes, vivid warm-gold and violet rim lighting',
+  },
+  {
+    id: 'cartoon-3d', name: '3D Cartoon', cat: '3d', img: '/film-styles/cartoon-3d.webp', hint: 'Feature animated 3D',
+    look: 'high-craft theatrical 3D cartoon feature animation: expressive stylized characters, luminous subsurface scattering, soft plush textures, vibrant warm rim light, charming cinematic camera movement',
+  },
+  {
+    id: 'adult-3d', name: '3D Adult Cartoon', cat: '3d', img: '/film-styles/adult-3d.webp', hint: 'Noir velvet stylized 3D',
+    look: 'sleek noir stylized 3D animated drama: rich crimson velvet and warm amber key light, dramatic chiaroscuro rim shadows, polished stylized character design, sultry theatrical staging',
+  },
+  {
+    id: 'retro-pop', name: 'Retro Pop Art', cat: '2d', img: '/film-styles/retro-pop.webp', hint: 'Comic Ben-Day halftone',
+    look: 'vibrant 1960s retro pop-art 2D animation: bold primary red, yellow and cobalt panels, crisp black ink outlines, vintage Ben-Day halftone dot shading, snappy graphic composition',
+  },
+  {
+    id: 'bw-hollywood', name: 'B&W Hollywood', cat: 'live', img: '/film-styles/bw-hollywood.webp', hint: 'Silver-gelatin monochrome',
+    look: 'classic black-and-white Hollywood silver-gelatin live-action cinema: deep velvety blacks, luminous pearl highlights, sculpted dramatic shadows, timeless 35mm monochrome grain, zero color',
+  },
+  {
+    id: 'dark-illustration', name: 'Dark Illustration', cat: '2d', img: '/film-styles/dark-illustration.webp', hint: 'High-contrast ink noir',
+    look: 'razor-sharp dark noir graphic-novel 2D illustration: stark ivory and jet-black ink contrast, dramatic overhead spotlight beams, crisp architectural silhouettes, atmospheric smoky mood',
+  },
+  {
+    id: 'dark-fantasy', name: 'Dark Fantasy Art', cat: '2d', img: '/film-styles/dark-fantasy.webp', hint: 'Gothic painterly lace',
+    look: 'gothic dark fantasy painterly 2D illustration: pale moonlit porcelain highlights, swirling mist, intricate filigree and lace textures, crimson rose accents, brooding cathedral atmosphere',
+  },
+  {
+    id: 'flat-kids', name: 'Flat Kids Illustration', cat: '2d', img: '/film-styles/flat-kids.webp', hint: 'Picture-book gouache',
+    look: 'warm children’s picture-book flat 2D gouache illustration: gentle rounded shapes, sunlit emerald meadows, soft pastel skies, charming handcrafted paper texture, playful storybook motion',
+  },
+  {
+    id: 'hollywood-tech', name: 'Hollywood Tech Film', cat: 'live', img: '/film-styles/hollywood-tech.webp', hint: 'Crisp corporate thriller',
+    look: 'crisp modern Hollywood tech-thriller live-action cinema: sleek glass-and-steel architecture, cool cyan-slate daylight grade, razor-sharp focus, smooth steadi-cam tracking, grounded boardroom and city realism',
+  },
+  {
+    id: 'kdrama-glow', name: 'K-Drama Urban Glow', cat: 'live', img: '/film-styles/kdrama-glow.webp', hint: 'Warm Seoul golden hour',
+    look: 'prestige Korean urban drama live-action cinema: warm golden-hour sunlight streaming through modern city cafés, creamy shallow depth of field, soft flattering skin glow, intimate eye-line framing',
+  },
+  {
+    id: 'glossy-kdrama', name: 'Glossy K-Drama', cat: 'live', img: '/film-styles/glossy-kdrama.webp', hint: 'Luminous cool-pastel K-drama',
+    look: 'glossy high-budget Korean streaming drama live-action cinema: luminous airy pastel-blue and soft pearl lighting, crystal-clean high-key contrast, ultra-shallow portrait bokeh, polished modern wardrobe',
+  },
+  {
+    id: 'korean-cool', name: 'Korean Cool Tone', cat: 'live', img: '/film-styles/korean-cool.webp', hint: 'Auteur indie realism',
+    look: 'understated Korean auteur indie live-action cinema: cool muted slate and warm wood natural daylight, unhurried observational framing, authentic quiet interior textures, grounded filmic restraint',
+  },
+  {
+    id: 'japanese-youth', name: 'Japanese Youth Film', cat: 'live', img: '/film-styles/japanese-youth.webp', hint: 'Sunlit spring coming-of-age',
+    look: 'airy Japanese coming-of-age live-action cinema: bright overexposed spring daylight, drifting pale blossom petals, translucent cyan-white sky tones, gentle handheld lens flare, poetic quiet nostalgia',
+  },
+  {
+    id: 'japanese-daily', name: 'Japanese Daily Life', cat: 'live', img: '/film-styles/japanese-daily.webp', hint: 'Quiet tatami morning light',
+    look: 'serene Japanese slice-of-life live-action cinema: soft filtered morning light through wooden shoji windows, muted cedar and olive tones, calm composed framing, tactile everyday atmospheric stillness',
+  },
+  {
+    id: 'japanese-romance', name: 'Glossy Japanese Romance', cat: 'live', img: '/film-styles/japanese-romance.webp', hint: 'Amber twilight intimacy',
+    look: 'glossy Japanese romantic drama live-action cinema: warm amber sunset rim light against twilight dusk, soft silky bloom, intimate close-up bokeh, tender emotional camera drift',
+  },
+  {
+    id: 'fujifilm-xs10', name: 'Fujifilm X-S10', cat: 'live', img: '/film-styles/fujifilm-xs10.webp', hint: 'Classic Chrome film sim',
+    look: 'crisp modern mirrorless film-simulation live-action cinema: rich Classic Chrome deep cobalt sky and coastal emerald tones, subtle organic film grain, clean sunlit dynamic range, natural skin tones',
+  },
+  {
+    id: 'scifi-line', name: 'Sci-Fi Line Art', cat: '2d', img: '/film-styles/scifi-line.webp', hint: 'Detailed architectural anime',
+    look: 'meticulous 2D sci-fi line-art animation (never 3D CGI): ultra-fine architectural pen inkwork, moody slate-and-teal painted urban streets, glowing warm signal accents, crisp cinematic layout',
+  },
+  {
+    id: 'tezuka-cartoon', name: 'Tezuka Cartoon', cat: '2d', img: '/film-styles/tezuka-cartoon.webp', hint: 'Classic storybook cel',
+    look: 'classic mid-century hand-drawn 2D Japanese animation: expressive bold ink lines, luminous azure painted cloudscapes, graceful storybook character acting, warm nostalgic hand-painted cel color',
+  },
+  {
+    id: 'cel-90s', name: '90s Cel Animation', cat: '2d', img: '/film-styles/cel-90s.webp', hint: 'Retro 1990s hand-painted cel',
+    look: 'authentic 1990s 2D Japanese anime sakuga cel animation (never 3D CGI): rich hand-painted gouache backgrounds, crisp ink linework, warm twilight cel shading, subtle analog film halation and grain',
+  },
+  {
+    id: 'vivid-manga', name: 'Vivid Japanese Manga', cat: '2d', img: '/film-styles/vivid-manga.webp', hint: 'Electric chromatic manga',
+    look: 'explosive vivid Japanese action manga 2D animation (never 3D CGI): bold heavy ink crosshatching, hyper-saturated violet, gold and crimson aura bursts, kinetic speedlines, dramatic heroic low angles',
+  },
+  {
+    id: 'dark-shonen', name: 'Dark Shonen Manga', cat: '2d', img: '/film-styles/dark-shonen.webp', hint: 'Ink-wash & screentone',
+    look: 'intense dark shonen manga 2D animation (never 3D CGI): razor-sharp monochrome ink linework, gritty screentone shading, swirling black ink-wash smoke, stark high-contrast slashes of white light',
+  },
+  {
+    id: 'showa-anime', name: 'Shōwa-Era Anime', cat: '2d', img: '/film-styles/showa-anime.webp', hint: '1980s city-pop OVA',
+    look: 'nostalgic 1980s Shōwa-era city-pop 2D OVA anime (never 3D CGI): crisp hand-drawn character silhouettes, neon twilight skyline reflections, pastel magenta and cyan highlights, warm vintage cel grain',
+  },
+  {
+    id: 'eastern', name: 'Eastern Fantasy', cat: 'live', img: '/film-styles/eastern.webp', hint: 'Painterly xianxia cinema',
+    look: 'lush painterly Eastern fantasy live-action cinema: misty emerald peaks, flowing silk robes, warm lantern-lit courtyards, drifting golden spirit petals, clean full-frame widescreen',
+  },
+  {
+    id: 'clay', name: 'Clay / Stop-Motion', cat: '3d', img: '/film-styles/clay.webp', hint: 'Handcrafted claymation',
+    look: 'tactile handcrafted claymation stop-motion: subtle sculpted clay textures, warm miniature studio sets, charming physical frame-by-frame animation, macro shallow depth of field',
+  },
+];
+
+const STYLE_ALIASES = {
+  cinema: 'glossy-american',
+  anime: 'cel-90s',
+  retro: 'american-boom',
+  cyber: 'retro-neon',
+  'stylized-3d': 'cartoon-3d',
+  commercial: 'hollywood-tech',
+};
+export const styleOf = (id) => {
+  const key = STYLE_ALIASES[id] || id;
+  return STYLES.find((s) => s.id === key) || null;
+};
+
+// (2026-12-02) All 12 exact Dreamina Drama Studio Skills — available in the composer Skills popover, / Skill pills,
+// inside active Film Studio projects (Run AI Skill), AND via AGI Studio's remote MCP server. Server reads .brief by id only.
 export const SKILLS = [
   {
-    id: 'narrated-drama', label: '/ Narrated Drama', hint: 'Emotional arc + tight dialogue hooks',
-    style: 'cinema', kind: 'drama', dialogue: true, flow: 'cuts',
+    id: 'narrated-drama',
+    name: 'Narrated Drama Scriptwriter',
+    label: '/ Narrated Drama Scriptwriter',
+    desc: 'Rewrite your novel or screenplay as a short drama told with punchy hooks, emotional narration & tight dialogue.',
+    hint: 'Short drama with hook & narration',
+    style: 'glossy-kdrama', kind: 'drama', dialogue: true, flow: 'cuts',
     starter: 'At a rain-streaked train station, an heirloom watch stops the exact second a long-lost partner steps off the train.',
-    brief: 'Direct like a prestige narrated mini-drama: open with an immediate visual hook in the first 2 seconds, weave crisp emotionally loaded spoken lines or brief voiceover thoughts into key turning points, and land on an unforgettable final reaction shot.',
+    brief: 'Act as a Narrated Drama Scriptwriter: adapt the premise or screenplay into a binge-worthy short drama opened by an instant 2-second visual hook, weaving concise emotionally charged narration or spoken lines into every turning point, and landing on a memorable cliffhanger or reaction shot.',
   },
   {
-    id: 'eastern-fantasy', label: '/ Eastern Fantasy', hint: 'Misty peaks, silk & spirit magic',
+    id: 'eastern-mythology',
+    name: 'Eastern Mythology',
+    label: '/ Eastern Mythology',
+    desc: 'Expand or generate from scratch early-stage Eastern mythology & xianxia worlds with silk, mist & lantern spectacle.',
+    hint: 'Mythic peaks, silk & spirit light',
     style: 'eastern', kind: 'fantasy', dialogue: true, flow: 'cuts',
     starter: 'A lantern-bearing traveler steps onto a mist-shrouded bridge as floating golden spirit petals awaken an ancient courtyard.',
-    brief: 'Direct like a poetic Eastern fantasy drama: emphasize billowing silk movement, drifting mist, glowing lanterns, graceful martial-arts elegance, serene wide reveals paired with soulful close-ups, and traditional flute/string atmospheric accents.',
+    brief: 'Act as an Eastern Mythology Drama Director: expand the concept into a poetic mythic xianxia world rich with billowing silk, drifting mountain mist, glowing spirit lanterns, celestial architecture, graceful martial-arts elegance, serene wide reveals paired with soulful close-ups, and traditional flute/guzheng atmospheric sound.',
   },
   {
-    id: 'anime-sakuga', label: '/ 2D Anime Sakuga', hint: 'Hand-drawn cel action, never 3D',
-    style: 'anime', kind: 'anime-fight', dialogue: true, flow: 'one',
-    starter: 'Two rival martial artists trade glowing energy waves atop a speeding rain-slicked bullet train under neon lightning.',
-    brief: 'Direct like peak 2D Japanese anime sakuga: crisp hand-drawn cel-shaded animation (NEVER 3D CGI), dramatic speed streaks, glowing aura bursts, dynamic whip pans, high-impact martial-arts stances, and energetic anime SFX without realistic weapons.',
-  },
-  {
-    id: 'script-breakdown', label: '/ Script Breakdown', hint: 'Turn your script into locked shots',
-    source: 'script', style: 'cinema', kind: 'drama', dialogue: true, flow: 'cuts',
+    id: 'novel-breakdown',
+    name: 'Novel Breakdown',
+    label: '/ Novel Breakdown',
+    desc: 'Breaks down novels and web fiction for adaptation into locked cast, scenes, props and visual shot beats.',
+    hint: 'Adapt web fiction into locked shots',
+    source: 'script', style: 'glossy-american', kind: 'drama', dialogue: true, flow: 'cuts',
     starter: '',
-    brief: 'Act as a film script supervisor breaking down the user’s script into locked cinematic shots: faithfully preserve their scene beats, character names, emotional turns, and exact spoken dialogue while translating every moment into crisp visual blocking and camera moves.',
+    brief: 'Act as a Novel Breakdown Adapter: dissect the supplied novel excerpt or web-fiction passage into an adaptable short-drama structure — extract every recurring character, iconic location, and plot-critical prop cleanly, distill inner monologue into visible cinematic acting and tight spoken lines, and preserve story continuity across every shot.',
   },
   {
-    id: 'twist-drama', label: '/ Twist Mini-Drama', hint: 'Vertical 9:16 hook & reveal',
-    style: 'cinema', kind: 'drama', ratio: '9:16', dialogue: true, flow: 'cuts',
-    starter: 'Inside a sunlit glass elevator, a courier trades a glowing silver briefcase with a stranger right before the twist reveals who they really are.',
-    brief: 'Direct like a high-retention vertical micro-drama: hook viewers instantly in Shot 1 with a bold close-up or visual mystery, escalate tension rapidly through Shot 2 and Shot 3 with punchy natural dialogue, and deliver a sharp emotional twist in the final shot.',
+    id: 'script-doctor',
+    name: 'Script Doctor',
+    label: '/ Script Doctor',
+    desc: 'Diagnoses and optimizes scripts: pinpoints issues with pacing, stakes & dialogue, upgrades shots, and writes Director Notes.',
+    hint: 'Diagnose & upgrade pacing + stakes',
+    source: 'script', style: null, kind: 'drama', dialogue: true, flow: 'cuts',
+    inProject: true, diagnostic: true,
+    starter: '',
+    brief: 'Act as a veteran Script Doctor: diagnose weaknesses in the provided story or script (slow openings, unclear stakes, flat dialogue, weak transitions), sharpen the emotional escalation and payoff across all shots, and write a concise, actionable diagnostic report in `notes` explaining the exact pacing and script fixes you applied.',
   },
   {
-    id: 'clay-story', label: '/ Claymation Story', hint: 'Handcrafted stop-motion charm',
+    id: 'shot-analysis',
+    name: 'Shot-by-Shot Analysis',
+    label: '/ Shot-by-Shot Analysis',
+    desc: 'Performs shot-by-shot structural analysis of short-drama rhythm, visual hooks, framing variety and continuity handoffs.',
+    hint: 'Structural rhythm & shot breakdown',
+    source: 'script', style: null, kind: 'drama', dialogue: true, flow: 'cuts',
+    inProject: true, diagnostic: true,
+    starter: '',
+    brief: 'Act as a Shot-by-Shot Structural Analyst: engineer every shot for short-drama retention — specify exact shot size progression (Hook → Establishing → Escalation → Payoff), clear camera axis and spatial continuity between `startsFrom` and `endsOn`, and summarize the structural shot-rhythm analysis in `notes` (plus a short craft note in each shot’s `critique`).',
+  },
+  {
+    id: 'clay-render',
+    name: 'Clay Render',
+    label: '/ Clay Render',
+    desc: 'Turns stories or rough clay-model clips into tactile handcrafted stop-motion clay animation with miniature sets.',
+    hint: 'Handcrafted stop-motion claymation',
     style: 'clay', kind: 'comedy', dialogue: false, flow: 'cuts',
     starter: 'A determined clay pastry chef chases a mischievous rolling frosting ball through a cozy miniature bakery kitchen.',
-    brief: 'Direct like an award-winning handcrafted claymation short: charming miniature sets, expressive sculpted clay faces, snappy physical comedy timing, crisp tactile stop-motion movement, and playful acoustic foley.',
+    brief: 'Act as a Clay Render Stop-Motion Director: direct every shot in tactile handcrafted claymation style with visible sculpted clay micro-textures, cozy miniature practical studio lighting, expressive stop-motion physical comedy and micro-movements, shallow macro depth of field, and charming acoustic foley.',
   },
   {
-    id: 'luxury-ad', label: '/ Luxury Ad', hint: '120fps studio macro hero film',
-    style: 'commercial', kind: 'ad', dialogue: false, flow: 'cuts',
-    starter: 'A faceted amber perfume bottle rises through dark rippling water as golden caustics refract across the glass.',
-    brief: 'Direct like a global luxury commercial: sculpted rim lighting, crystal-clear macro textures, silky slow-motion liquid or light caustics, smooth orbital hero reveals, crisp tactile foley, and zero logos or on-screen text.',
+    id: 'video-retouching',
+    name: 'Partial Video Retouching',
+    label: '/ Partial Video Retouching',
+    desc: 'Plans targeted visual restyling, lighting polish & designated region retouching for uploaded clips or remake shots.',
+    hint: 'Targeted clip restyle & polish',
+    source: 'remake', style: null, kind: 'drama', dialogue: false, flow: 'cuts',
+    starter: 'Keep the subject’s performance and camera timing intact while transforming the rainy alley lighting into warm golden neon twilight.',
+    brief: 'Act as a Partial Video Retouching & VFX Supervisor: keep core subject blocking, timing, and composition faithfully anchored while specifying exact targeted visual enhancements (lighting relight, wardrobe/set texture polish, weather atmosphere, background replacement, or style transfer) cleanly for each shot, and summarize the retouching plan in `notes`.',
+  },
+  {
+    id: 'emotion-director',
+    name: 'Emotion Director',
+    label: '/ Emotion Director',
+    desc: 'Transforms raw outlines or scripts into deeply felt performances with micro-expressions, pauses & emotional subtext.',
+    hint: 'Deepen acting & micro-expressions',
+    style: 'kdrama-glow', kind: 'drama', dialogue: true, flow: 'cuts',
+    inProject: true,
+    starter: 'Across a sunlit café table, two former best friends recognize each other but pretend they are strangers until one drops a familiar key.',
+    brief: 'Act as an Emotion Director: transform raw plot beats into deeply human screen performances — choreograph subtle eye contact, breath catches, trembling hands, meaningful silences before spoken lines, intimate close-up reactions, and emotionally swelling soundscapes so viewers feel every shift in subtext.',
+  },
+  {
+    id: 'cinematography-enhancer',
+    name: 'Cinematography Enhancer',
+    label: '/ Cinematography Enhancer',
+    desc: 'Elevates camera position, composition, camera movement, lens depth and practical lighting across every shot.',
+    hint: 'Upgrade framing, lighting & camera',
+    style: 'glossy-american', kind: 'trailer', dialogue: true, flow: 'cuts',
+    inProject: true,
+    starter: 'Inside a rain-slicked observatory dome at midnight, a lone astronomer turns as a beam of silver starlight cuts across the brass telescope.',
+    brief: 'Act as a Master Cinematographer (DP): elevate every shot with motivated camera blocking, foreground-midground-background depth layering, deliberate dolly/steadicam/crane moves, sculpted key/rim/practical lighting ratios, crisp edge-to-edge widescreen framing, and cohesive color continuity — summarize key DP upgrades in `notes`.',
+  },
+  {
+    id: 'prop-optimization',
+    name: 'Prop Size Optimization',
+    label: '/ Prop Size Optimization',
+    desc: 'Automatically detects proportion, scale & placement continuity issues between characters and key props across shots.',
+    hint: 'Fix prop scale & visual continuity',
+    style: null, kind: 'drama', dialogue: true, flow: 'cuts',
+    inProject: true, diagnostic: true,
+    starter: '',
+    brief: 'Act as a Prop & Continuity Supervisor performing Prop Size Optimization: explicitly lock realistic physical dimensions, hand-grip scale, exact placement, and material color of every key prop relative to characters across all shots so objects never shrink, grow, vanish, or swap hands between cuts, and list the scale/continuity rules locked in `notes`.',
+  },
+  {
+    id: 'clip-scoring',
+    name: 'Clip Scoring',
+    label: '/ Clip Scoring',
+    desc: 'Evaluates the quality of every storyboard shot (1–10 score + targeted upgrade advice) for hooks, pacing & visual craft.',
+    hint: 'Score shots 1–10 + upgrade tips',
+    source: 'script', style: null, kind: 'drama', dialogue: true, flow: 'cuts',
+    inProject: true, diagnostic: true, scores: true,
+    starter: '',
+    brief: 'Act as a Short-Drama Executive Producer running Clip Scoring: evaluate and upgrade every shot for visual hook strength, continuity, lighting/composition, and emotional clarity. For EVERY shot you MUST assign a realistic integer `score` from 1 to 10 and a concise 1-sentence `critique` explaining why and how the upgraded prompt improves it, plus an overall film verdict in `notes`.',
+  },
+  {
+    id: 'creative-script',
+    name: 'Creative Script Generation',
+    label: '/ Creative Script Generation',
+    desc: 'Upload reference materials or describe your story idea to generate an original high-retention mini-drama from scratch.',
+    hint: 'Original high-retention mini-drama',
+    style: 'glossy-american', kind: 'drama', ratio: '9:16', dialogue: true, flow: 'cuts',
+    starter: 'Inside a sunlit glass elevator, a courier trades a glowing silver briefcase with a stranger right before the doors reveal who they really are.',
+    brief: 'Act as a Creative Short-Drama Showrunner: generate a fresh, high-retention original mini-drama with an unforgettable opening hook in Shot 1, crisp escalating conflict in the middle beats, vivid visual storytelling tailored to any uploaded reference materials, and a sharp emotional twist or reveal in the final shot.',
   },
 ];
-export const skillOf = (id) => SKILLS.find((s) => s.id === id) || null;
+
+const SKILL_ALIASES = {
+  'eastern-fantasy': 'eastern-mythology',
+  'script-breakdown': 'novel-breakdown',
+  'clay-story': 'clay-render',
+  'anime-sakuga': 'cinematography-enhancer',
+  'twist-drama': 'creative-script',
+  'luxury-ad': 'cinematography-enhancer',
+};
+export const skillOf = (id) => {
+  const key = SKILL_ALIASES[id] || id;
+  return SKILLS.find((s) => s.id === key) || null;
+};
 
 // A random idea: of one kind, or of any; never the one given
 export function rollIdea(kindId = null, not = '') {

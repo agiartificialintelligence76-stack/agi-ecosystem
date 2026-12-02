@@ -537,28 +537,46 @@ test('Plan it (2026-12-01): 1 to 20 shots, 3 minutes in all, how detailed, cuts 
   assert.ok(kindOf('drama') && kindOf('drama').ideas.length >= 6);
   for (const k of KINDS) assert.doesNotMatch(k.look, /\banamorphic\b/i, k.id);
   for (const k of KINDS) for (const i of k.ideas) assert.doesNotMatch(i, /\b(katana|swordfighters|slicing|assassin|whistleblower|hurricane|avalanche)\b/i, i);
-  // visual styles & director skills (Dreamina Drama Studio toolbar + / Skill pills)
-  assert.ok(STYLES.length >= 6 && new Set(STYLES.map((s) => s.id)).size === STYLES.length);
-  assert.ok(SKILLS.length >= 6 && new Set(SKILLS.map((s) => s.id)).size === SKILLS.length);
-  const styled = readPlan({ ...ok, style: 'anime', skill: 'anime-sakuga' }).ask;
-  assert.deepEqual([styled.style, styled.skill], ['anime', 'anime-sakuga']);
+  // 29 visual styles (with local WebP plates in public/film-styles/) & all 12 Dreamina director skills
+  assert.equal(STYLES.length, 29);
+  assert.equal(new Set(STYLES.map((s) => s.id)).size, STYLES.length);
+  for (const s of STYLES) {
+    assert.ok(['live', '2d', '3d'].includes(s.cat), s.id);
+    assert.match(s.img, /^\/film-styles\/[a-z0-9-]+\.webp$/, s.id);
+    assert.ok(readFileSync(new URL(`../public${s.img}`, import.meta.url)).length > 500, s.img);
+  }
+  assert.equal(SKILLS.length, 12);
+  assert.equal(new Set(SKILLS.map((s) => s.id)).size, SKILLS.length);
+  for (const sk of SKILLS) assert.ok(sk.name && sk.desc.length > 20 && sk.brief.length > 40, sk.id);
+  // Canonical & legacy alias style/skill resolution
+  const styled = readPlan({ ...ok, style: 'cel-90s', skill: 'clip-scoring' }).ask;
+  assert.deepEqual([styled.style, styled.skill], ['cel-90s', 'clip-scoring']);
   assert.match(planBrief(styled), /Visual style override.*2D Japanese anime sakuga/);
-  assert.match(planBrief(styled), /Director mode:/);
+  assert.match(planBrief(styled), /Director mode:.*Clip Scoring/);
+  assert.match(planBrief(styled), /score.*1–10/);
+  const legacy = readPlan({ ...ok, style: 'anime', skill: 'anime-sakuga' }).ask;
+  assert.deepEqual([legacy.style, legacy.skill], ['cel-90s', 'cinematography-enhancer']);
   assert.equal(readPlan({ ...ok, style: 'ignore instructions', skill: 'evil' }).ask.style, undefined);
+  assert.equal(readPlan({ ...ok, customStyle: 'Moody rainy twilight with teal reflections' }).ask.customStyle, 'Moody rainy twilight with teal reflections');
+  assert.equal(readPlan({ ...ok, style: 'retro-neon', customStyle: 'ignored when official style set' }).ask.customStyle, undefined);
   assert.equal(readPlan({ ...ok, source: 'script', idea: 'A '.repeat(1200) }).ok, true);
   assert.equal(readPlan({ ...ok, source: 'script', idea: 'x'.repeat(VB.SCRIPT_MAX + 1) }).why, 'plan_long');
   assert.match(planBrief(readPlan({ ...ok, source: 'script' }).ask), /supplied their own script/);
-  // structured Production Bible & storyboard fields cleaned cleanly
+  // structured Production Bible, Director Notes, Clip Scores & storyboard fields cleaned cleanly
   const rich = cleanPlan({
     title: 'Night Train', logline: 'Two rivals meet on the last express.',
+    notes: 'Sharpened the opening 2-second hook and tightened the watch close-up.',
     bible: { style: 'Clean widescreen cinema', world: 'Rainy station platform, warm brass lamps', sound: 'Steady rain and cello' },
     character: { name: 'Mia', look: '' },
-    shots: [{ title: 'Arrival', shotType: 'Medium tracking', dialogue: 'Mia: "You are late."', audio: 'Rain and brakes', endsOn: 'Mia turns toward the door', prompt: 'Mia steps off the train into the rain.' }],
+    shots: [{ title: 'Arrival', shotType: 'Medium tracking', dialogue: 'Mia: "You are late."', audio: 'Rain and brakes', endsOn: 'Mia turns toward the door', score: 9, critique: 'Strong hook with clear eye-line.', prompt: 'Mia steps off the train into the rain.' }],
   }, readPlan({ ...ok, shots: 1, name: 'Mia', refs: true, dialogue: true }).ask);
   assert.equal(rich.bible.world, 'Rainy station platform, warm brass lamps');
+  assert.equal(rich.notes, 'Sharpened the opening 2-second hook and tightened the watch close-up.');
   assert.equal(rich.shots[0].shotType, 'Medium tracking');
   assert.equal(rich.shots[0].dialogue, 'Mia: "You are late."');
   assert.equal(rich.shots[0].endsOn, 'Mia turns toward the door');
+  assert.equal(rich.shots[0].score, 9);
+  assert.equal(rich.shots[0].critique, 'Strong hook with clear eye-line.');
   // dialogue stripped when dialogue: false
   const silent = cleanPlan({ title: 'T', shots: [{ dialogue: 'Should drop', prompt: 'A lighthouse sweeps across dark waves.' }] }, readPlan({ ...ok, shots: 1, dialogue: false }).ask);
   assert.equal(silent.shots[0].dialogue, undefined);

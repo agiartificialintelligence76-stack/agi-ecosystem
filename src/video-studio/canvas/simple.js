@@ -17,7 +17,10 @@ import { planDefaults, askPlan, lay, chipRow, setShotAsset, syncAssetUploads, ap
 import { joinShots, joinUrl, saveJoin } from './timeline.js';
 import { openTheater, goFullscreen } from './player.js';
 import { mountComposer } from './composer.js';
-import { FLOW } from './ideas.js';
+import { FLOW, SKILLS, skillOf } from './ideas.js';
+import { openStyleModal, styleLabelOf } from './styles-modal.js';
+
+const PROJECT_SKILLS = SKILLS.filter((s) => s.inProject);
 
 const QUALITY = [{ v: '720p', note: 'Cheapest' }, { v: '1080p', note: 'Full HD' }, { v: '4k', note: 'Sharpest' }];
 const MAKING = new Set(['queued', 'making', 'saving']);
@@ -161,8 +164,10 @@ export function mountSimple(api, host) {
           sourceIdea: S.idea,
           sourceMode: S.source === 'script' ? 'script' : S.source === 'remake' ? 'remake' : 'idea',
           style: S.style || '',
+          customStyle: !S.style && S.customStyle ? S.customStyle : '',
           kind: S.kind || '',
           skill: S.skill || '',
+          notes: r.data.plan.notes || '',
           flow: S.flow === 'one' ? 'one' : 'cuts',
           dialogue: S.dialogue !== false,
           bible: r.data.plan.bible || null,
@@ -206,6 +211,110 @@ export function mountSimple(api, host) {
       b.addEventListener('click', () => setStage(st.id));
       return b;
     }));
+  }
+
+  // ---------- In-project AI Director Skill Runner (preserves uploaded assets & finished takes!) ----------
+  function buildProjectBrief(rows, assets, f) {
+    const lines = [
+      `Title: ${api.title()}`,
+      f.logline ? `Logline: ${f.logline}` : '',
+      f.bible?.style ? `Visual Style: ${f.bible.style}` : '',
+      f.bible?.world ? `World & Props: ${f.bible.world}` : '',
+      f.bible?.sound ? `Sound: ${f.bible.sound}` : '',
+      assets.length ? `Assets: ${assets.map((a) => `${a.name} (${a.role || 'character'}${a.desc ? `: ${a.desc}` : ''})`).join('; ')}` : '',
+      'Current Storyboard Shots:',
+      ...rows.map((x, i) => `Shot ${i + 1} (${api.titleOf(x.n)}): ${x.n.prompt}${x.n.meta?.dialogue ? ` | Dialogue: ${x.n.meta.dialogue}` : ''}${x.n.meta?.audio ? ` | Sound: ${x.n.meta.audio}` : ''}`),
+    ].filter(Boolean).join('\n');
+    return [...lines].slice(0, IDEA.SCRIPT_MAX).join('');
+  }
+
+  async function runSkillOnProject(skillId, triggerBtn) {
+    const sk = skillOf(skillId);
+    if (!sk) return;
+    if (!(await ctx.requireAdult()) || !(await ctx.requireWallet())) return;
+    await busy(triggerBtn, `Running ${sk.name}…`, async () => {
+      const doc = api.doc();
+      const rows = rowsNow();
+      const assets = assetsNow();
+      const f = doc.film || {};
+      const first = rows[0]?.n;
+      const keepUps = assets.flatMap((a) => a.ups || []).slice(0, 3);
+      const S = {
+        ...planDefaults(),
+        idea: buildProjectBrief(rows, assets, f),
+        source: 'script',
+        style: f.style || null,
+        customStyle: f.customStyle || '',
+        kind: f.kind || null,
+        skill: sk.id,
+        flow: f.flow || (rows.slice(1).some((x) => x.n.tool === 'extend') ? 'one' : 'cuts'),
+        dialogue: f.dialogue !== false,
+        model: first?.model || 'seedance',
+        res: first?.res || '1080p',
+        ratio: first?.ratio || '16:9',
+        shots: Math.max(1, Math.min(12, rows.length || 4)),
+        seconds: first?.seconds || 5,
+        detail: 'detailed',
+        character: true,
+        name: assets[0]?.name || '',
+      };
+      const r = await askPlan(ctx, S, { pics: keepUps, refs: keepUps.length > 0, inline: !keepUps.length });
+      if (!r.ok) { toast(errorText(r.data), 'bad'); return; }
+      const plan = r.data.plan;
+      api.pushUndo(api.snapshot());
+      // Update each shot IN-PLACE so uploaded cast/scenes/props and already-rendered video takes are never lost
+      const unwired = assets.filter((a) => !a.ups.length && a.name);
+      const esc = (s) => String(s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      rows.forEach((x, i) => {
+        const s = plan.shots[i];
+        if (!s) return;
+        let prompt = s.prompt;
+        for (const a of unwired) prompt = prompt.replace(new RegExp(`@(${esc(a.name)})(?![\\p{L}\\p{N}_])`, 'giu'), '$1');
+        const nextMeta = {
+          ...(x.n.meta || {}),
+          ...(s.shotType ? { shotType: s.shotType } : {}),
+          ...(s.startsFrom ? { startsFrom: s.startsFrom } : {}),
+          ...(s.dialogue ? { dialogue: s.dialogue } : {}),
+          ...(s.audio ? { audio: s.audio } : {}),
+          ...(s.endsOn ? { endsOn: s.endsOn } : {}),
+          ...(s.score ? { score: s.score } : {}),
+          ...(s.critique ? { critique: s.critique } : {}),
+        };
+        x.n.meta = nextMeta;
+        if (x.state !== 'done' && x.state !== 'making') {
+          x.n.prompt = prompt;
+          if (s.title) x.n.title = s.title.slice(0, BOARD.LABEL);
+        }
+      });
+      api.setFilm({
+        skill: sk.id,
+        notes: plan.notes || `${sk.name} upgraded your storyboard prompts.`,
+        ...(plan.bible ? { bible: plan.bible } : {}),
+        ...(plan.logline ? { logline: plan.logline } : {}),
+      });
+      api.dirty();
+      api.refreshShots?.();
+      renderedKey = '';
+      update();
+      toast(`${sk.name} complete!`, 'good');
+    });
+  }
+
+  function directorNotesBanner(f) {
+    if (!f?.notes) return null;
+    const sk = skillOf(f.skill);
+    const dismiss = h('button', {
+      type: 'button', class: 'cv-icon-btn',
+      attrs: { 'aria-label': 'Dismiss director notes', title: 'Dismiss' },
+      on: { click: () => { api.setFilm({ notes: '' }); renderedKey = ''; update(); } },
+    }, icon('close', { size: 14 }));
+    return h('div', { class: 'cvf-notes' },
+      h('span', { class: 'cvf-notes-ic' }, icon('wand', { size: 18 })),
+      h('div', { class: 'cvf-notes-body' },
+        h('div', { class: 'cvf-notes-head' },
+          h('strong', { text: sk ? `${sk.name} · Director Notes` : 'Director Notes' }),
+          dismiss),
+        h('p', { text: f.notes })));
   }
 
   // ---------- Stage 1: Script & Production Bible ----------
@@ -256,11 +365,28 @@ export function mountSimple(api, host) {
     modelSel.value = curModel;
     modelSel.addEventListener('change', () => patchUnmade({ model: modelSel.value }));
 
+    const stylePick = styleLabelOf(f.style, f.customStyle);
+    const styleBtn = h('button', { type: 'button', class: 'cv-chip cvf-style-pick-btn' },
+      stylePick?.img ? h('img', { src: stylePick.img, alt: '', class: 'cvs-pill-thumb' }) : icon('image', { size: 15 }),
+      h('span', { text: stylePick ? stylePick.name : 'Auto (match genre)' }),
+      h('small', { text: 'Browse 29 styles' }));
+    styleBtn.addEventListener('click', () => openStyleModal({
+      selected: f.style || null,
+      customStyle: f.customStyle || '',
+      onPick: ({ style, customStyle }) => {
+        api.setFilm({ style: style || '', customStyle: customStyle || '' });
+        renderedKey = '';
+        update();
+        toast('Visual style updated — click Re-write or run a Skill to apply to shots.', 'good');
+      },
+    }));
+
     const settingsCard = h('section', { class: 'cvf-card' },
       h('div', { class: 'cvf-card-head' },
         h('div', {}, h('h2', { class: 'cvf-h2', text: 'Production settings' }), h('p', { class: 'vs-hint', text: 'Changes apply to all shots not rendered yet.' }))),
       h('div', { class: 'cvf-grid-2' },
         h('label', { class: 'vs-field' }, h('span', { class: 'vs-label', text: 'Video model' }), modelSel),
+        h('div', { class: 'vs-field' }, h('span', { class: 'vs-label', text: 'Visual style' }), h('div', { class: 'cv-chips' }, styleBtn)),
         chipRow('Continuity flow', Object.entries(FLOW).map(([k, v]) => ({ v: k, label: v.name, note: v.hint })), curFlow, (v) => {
           api.pushUndo(api.snapshot());
           applyFlow(doc, v, { down: ctx.down() });
@@ -271,6 +397,19 @@ export function mountSimple(api, host) {
         }),
         chipRow('Quality', QUALITY.filter((q) => span.res.includes(q.v)).map((q) => ({ v: q.v, label: RES[q.v].label, note: q.note })), curRes, (v) => patchUnmade({ res: v })),
         chipRow('Aspect ratio', span.ratios.map((r) => ({ v: r, label: r, note: RATIOS[r].label, glyph: r })), curRatio, (v) => patchUnmade({ ratio: v }))));
+
+    const skillsCard = h('section', { class: 'cvf-card' },
+      h('div', { class: 'cvf-card-head' },
+        h('div', {},
+          h('h2', { class: 'cvf-h2', text: 'Director AI Skills (Free)' }),
+          h('p', { class: 'vs-hint', text: 'Run any specialist skill on your current script & storyboard — keeps your uploaded assets and finished shots.' }))),
+      h('div', { class: 'cvf-skill-grid' }, PROJECT_SKILLS.map((sk) => {
+        const b = h('button', { type: 'button', class: 'cvf-skill-card', dataset: { active: f.skill === sk.id ? '1' : '0' } },
+          h('span', { class: 'cvf-skill-card-head' }, icon('wand', { size: 15 }), h('strong', { text: sk.name })),
+          h('small', { text: sk.desc }));
+        b.addEventListener('click', () => runSkillOnProject(sk.id, b));
+        return b;
+      })));
 
     const bibleField = (key, label, ph) => {
       const ta = h('textarea', { class: 'vs-input', attrs: { rows: '3', maxlength: '400', placeholder: ph, 'aria-label': label } });
@@ -309,6 +448,7 @@ export function mountSimple(api, host) {
         idea: text,
         source: f.sourceMode || 'idea',
         style: f.style || null,
+        customStyle: f.customStyle || '',
         kind: f.kind || null,
         skill: f.skill || null,
         flow: curFlow,
@@ -329,7 +469,8 @@ export function mountSimple(api, host) {
       api.setFilm({
         at: Date.now(), auto: false, draft: true, stage: 'assets',
         logline: r.data.plan.logline || '', sourceIdea: text, sourceMode: S.source,
-        style: S.style || '', kind: S.kind || '', skill: S.skill || '', flow: S.flow, dialogue: S.dialogue,
+        style: S.style || '', customStyle: !S.style && S.customStyle ? S.customStyle : '',
+        kind: S.kind || '', skill: S.skill || '', notes: r.data.plan.notes || '', flow: S.flow, dialogue: S.dialogue,
         bible: r.data.plan.bible || null, join: null, key: '',
       });
       renderedKey = '';
@@ -352,7 +493,7 @@ export function mountSimple(api, host) {
         btn('Jump to Storyboard', { kind: 'secondary', on: { click: () => setStage('storyboard') } }),
         btn('Next: Cast, Scenes & Props', { kind: 'primary', size: 'lg', icon: 'right', on: { click: () => setStage('assets') } })));
 
-    put(stageBody, scriptCard, bibleCard, settingsCard, foot);
+    put(stageBody, directorNotesBanner(f), scriptCard, skillsCard, bibleCard, settingsCard, foot);
     document.title = `Script · ${api.title()} · Film Studio`;
   }
 
@@ -584,6 +725,14 @@ export function mountSimple(api, host) {
         return b;
       }));
 
+    const skillBar = h('div', { class: 'cvf-sb-skills', attrs: { 'aria-label': 'Director AI skills' } },
+      h('span', { class: 'cvf-sb-skills-lbl' }, icon('wand', { size: 14 }), 'AI Skills:'),
+      ...PROJECT_SKILLS.map((sk) => {
+        const b = h('button', { type: 'button', class: 'cvf-sb-skill-btn', dataset: { active: f.skill === sk.id ? '1' : '0' }, attrs: { title: sk.desc }, text: sk.name });
+        b.addEventListener('click', () => runSkillOnProject(sk.id, b));
+        return b;
+      }));
+
     const prodBar = h('div', { class: 'cvf-sb-bar' },
       h('div', { class: 'cvf-sb-bar-l' },
         h('strong', { text: `${all} shot${all === 1 ? '' : 's'} · ${totalSecs}s` }),
@@ -741,12 +890,15 @@ export function mountSimple(api, host) {
         api.generate(n.id, genBtn);
       });
 
+      const scoreVal = n.meta?.score;
+      const scoreTier = scoreVal >= 8 ? 'high' : scoreVal >= 6 ? 'mid' : 'low';
       return h('li', { class: 'cvf-shot-card', dataset: { state: x.state } },
         h('div', { class: 'cvf-shot-media' }, frame, ...mediaActs),
         h('div', { class: 'cvf-shot-body' },
           h('div', { class: 'cvf-shot-head' },
             h('span', { class: 'vs-num cvs-shot-n', text: `${i + 1}` }),
             titleIn,
+            scoreVal ? h('span', { class: 'cvf-score-pill vs-num', dataset: { tier: scoreTier }, text: `Score ${scoreVal}/10` }) : null,
             n.meta?.shotType ? h('span', { class: 'cvs-sb-pill', text: n.meta.shotType }) : null,
             link ? h('span', { class: 'cvs-sb-pill cvs-sb-pill-link', dataset: { kind: link.kind }, text: link.text }) : null,
             h('div', { class: 'cvf-shot-tools' },
@@ -756,6 +908,7 @@ export function mountSimple(api, host) {
               h('button', { type: 'button', class: 'cv-icon-btn', attrs: { 'aria-label': 'Delete shot', title: 'Delete shot', disabled: rows.length <= 1 ? true : null }, on: { click: () => { api.removeNodes([n.id]); renderedKey = ''; update(); } } }, icon('trash', { size: 14 })))),
           refRow,
           promptTa,
+          n.meta?.critique ? h('p', { class: 'cvf-critique' }, icon('wand', { size: 13 }), h('span', { text: n.meta.critique })) : null,
           h('div', { class: 'cvf-cue-grid' },
             h('label', { class: 'cvf-cue-box' }, h('span', { text: 'Dialogue' }), dialIn),
             h('label', { class: 'cvf-cue-box' }, h('span', { text: 'Sound' }), audIn)),
@@ -771,7 +924,7 @@ export function mountSimple(api, host) {
         btn('Add shot', { kind: 'secondary', icon: 'plus', on: { click: () => addNewShot() } }),
         btn('Next: Film & Export', { kind: done === all && all > 0 ? 'primary' : 'secondary', size: 'lg', icon: 'right', on: { click: () => setStage('export') } })));
 
-    put(stageBody, prodBar, progressStrip, list, foot);
+    put(stageBody, prodBar, skillBar, directorNotesBanner(f), progressStrip, list, foot);
     document.title = makingAny ? `(${done}/${all}) Rendering… · ${api.title()} · Film Studio` : `Storyboard · ${api.title()} · Film Studio`;
   }
 
@@ -980,10 +1133,10 @@ export function mountSimple(api, host) {
     drawStepper(stage, rows, assets, joinedFilm);
 
     const nextKey = JSON.stringify([
-      stage, api.title(), f?.flow, joinedId, joinedFilm?.id, looked.get(joinedId) === 'looking',
+      stage, api.title(), f?.flow, f?.style, f?.customStyle, f?.skill, f?.notes, joinedId, joinedFilm?.id, looked.get(joinedId) === 'looking',
       joining?.p, joining?.words, joining?.error,
       assets.map((a) => [a.id, a.name, a.role, a.ups, (api.localPics?.(a.id) || []).length]),
-      rows.map((x) => [x.n.id, x.n.model, x.n.res, x.n.seconds, x.n.ratio, x.n.tool, x.n.take, x.n.takes?.length, x.state, x.blocked, x.j?.progress, x.j?.poster]),
+      rows.map((x) => [x.n.id, x.n.model, x.n.res, x.n.seconds, x.n.ratio, x.n.tool, x.n.take, x.n.takes?.length, x.state, x.blocked, x.j?.progress, x.j?.poster, x.n.meta?.score, x.n.meta?.critique]),
       doc.edges.length,
     ]);
     if (nextKey === renderedKey) return;

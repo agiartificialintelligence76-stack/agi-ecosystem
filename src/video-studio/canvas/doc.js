@@ -128,12 +128,15 @@ function cleanNode(n) {
       const takes = [...new Set((Array.isArray(n.takes) ? n.takes : []).filter((t) => typeof t === 'string' && UP_ID.test(t)))].slice(-BOARD.TAKES);
       const m = n.meta && typeof n.meta === 'object' && !Array.isArray(n.meta) ? n.meta : null;
       const assets = Array.isArray(m?.assets) ? [...new Set(m.assets.map((a) => line(a, BOARD.NAME)).filter(Boolean))].slice(0, 8) : [];
+      const score = Number.isInteger(Number(m?.score)) && Number(m.score) >= 1 && Number(m.score) <= 10 ? Number(m.score) : null;
       const meta = m ? {
         ...(line(m.shotType, 80) ? { shotType: line(m.shotType, 80) } : {}),
         ...(line(m.startsFrom, 220) ? { startsFrom: line(m.startsFrom, 220) } : {}),
         ...(line(m.dialogue, 200) ? { dialogue: line(m.dialogue, 200) } : {}),
         ...(line(m.audio, 220) ? { audio: line(m.audio, 220) } : {}),
         ...(line(m.endsOn, 220) ? { endsOn: line(m.endsOn, 220) } : {}),
+        ...(score ? { score } : {}),
+        ...(line(m.critique, 220) ? { critique: line(m.critique, 220) } : {}),
         ...(assets.length ? { assets } : {}),
       } : null;
       return {
@@ -199,8 +202,10 @@ export function cleanDoc(raw) {
     const logline = line(f.logline, 300);
     const sourceIdea = text(f.sourceIdea, 4000).trim();
     const style = line(f.style, 30);
+    const customStyle = line(f.customStyle, 160);
     const kind = line(f.kind, 30);
     const skill = line(f.skill, 40);
+    const notes = line(f.notes, 600);
     const flow = f.flow === 'one' || f.flow === 'cuts' ? f.flow : null;
     out.film = {
       at, auto: f.auto === true, join: typeof f.join === 'string' && UP_ID.test(f.join) ? f.join : null,
@@ -212,8 +217,10 @@ export function cleanDoc(raw) {
       ...(sourceIdea ? { sourceIdea } : {}),
       ...(sourceMode ? { sourceMode } : {}),
       ...(style ? { style } : {}),
+      ...(customStyle ? { customStyle } : {}),
       ...(kind ? { kind } : {}),
       ...(skill ? { skill } : {}),
+      ...(notes ? { notes } : {}),
       ...(flow ? { flow } : {}),
       ...(typeof f.dialogue === 'boolean' ? { dialogue: f.dialogue } : {}),
     };

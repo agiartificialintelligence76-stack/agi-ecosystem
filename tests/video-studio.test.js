@@ -881,7 +881,7 @@ test('AGI Studio MCP: signed keys, Streamable HTTP protocol, public & authentica
   assert.equal(info.status, 200);
   const infoJson = await info.json();
   assert.equal(infoJson.endpoint, MCP_URL);
-  assert.equal(infoJson.tools.length, 7);
+  assert.equal(infoJson.tools.length, 12);
   const sseGet = await mcpHandle(cfg, new Request(MCP_URL, { method: 'GET', headers: { Accept: 'text/event-stream' } }), { now: NOW });
   assert.equal(sseGet.status, 405);
   assert.match(sseGet.headers.get('allow') || '', /POST/);
@@ -892,9 +892,41 @@ test('AGI Studio MCP: signed keys, Streamable HTTP protocol, public & authentica
   // 3. Handshake, notification, ping, tools/list, and public tools (with mocked fetch)
   const realFetch = globalThis.fetch;
   const JOB_ID = 'AbCdEfGhIjKlMnOpQrStUv';
+  const PROJ_ID = 'PpRrOoJjEeCcTt12345678';
+  const JOIN_ID = 'JjOoIiNn12345678901234';
   const mockRpc = (fn, body) => {
     if (fn === 'inf_credits') return { paid: 500, free: 100, bonus: 25, total: 625 };
     if (fn === 'inf_role') return { role: null, banned: false };
+    if (fn === 'vid_boards') return [{ id: PROJ_ID, title: 'Midnight Watch', nodes: 6, cover: JOB_ID, created_at: '2026-12-02T10:00:00Z', updated_at: '2026-12-02T11:30:00Z' }];
+    if (fn === 'vid_board_get') {
+      if (body?.p_id === PROJ_ID && body?.p_wallet === CODE) {
+        return {
+          id: PROJ_ID, title: 'Midnight Watch', version: 1, updated_at: '2026-12-02T11:30:00Z',
+          doc: {
+            v: 1, view: { x: 0, y: 0, z: 1 },
+            nodes: [
+              { id: 'na1', type: 'character', x: 40, y: 90, name: 'Maya', ups: [] },
+              { id: 'nv1', type: 'video', x: 400, y: 90, title: 'Arrival', tool: 'text', model: 'seedance', res: '1080p', seconds: 5, ratio: '9:16', prompt: 'Maya steps onto the wet platform.', takes: [JOB_ID], take: 0, meta: { score: 9, critique: 'Crisp hook.' } },
+            ],
+            edges: [], timeline: [{ id: 't1', node: 'nv1' }],
+            film: { at: NOW, auto: false, stage: 'storyboard', style: 'glossy-kdrama', skill: 'clip-scoring', notes: 'Strong visual hook.' },
+          },
+        };
+      }
+      return null;
+    }
+    if (fn === 'vid_some') {
+      return [{
+        id: JOB_ID, wallet_code: CODE, tool: 'text', model: 'seedance', prompt: 'Maya steps onto the wet platform.',
+        res: '1080p', seconds: 5, ratio: '9:16', cost: 40, status: 'done', progress: 100,
+        created_at: '2026-12-02T11:00:00Z', done_at: '2026-12-02T11:04:00Z',
+        bytes: 8_000_000, parts: 1, part_size: 33_554_432, poster: true, frame: true, c2pa: true, settings: {},
+      }];
+    }
+    if (fn === 'vid_join_get') {
+      if (body?.p_id === JOIN_ID) return { id: JOIN_ID, wallet_code: CODE, status: 'done', progress: 100, bytes: 12_000_000, parts: 1, seconds: 10 };
+      return null;
+    }
     if (fn === 'vid_mine') return [{
       id: JOB_ID, wallet_code: CODE, tool: 'text', model: 'seedance', prompt: 'A glowing lighthouse at dusk',
       res: '1080p', seconds: 5, ratio: '16:9', cost: 40, status: 'done', progress: 100,
@@ -956,6 +988,28 @@ test('AGI Studio MCP: signed keys, Streamable HTTP protocol, public & authentica
     const estRes = await (await post({ jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'estimate_video', arguments: { model: 'seedance', res: '4k', seconds: 10 } } })).json();
     assert.equal(estRes.result.structuredContent.credits, 90);
     assert.equal(estRes.result.structuredContent.usd, '$0.90');
+
+    // Public Film Studio presets tool: 12 Skills, 29 Visual Styles, 13 Genres
+    const presetsRes = await (await post({ jsonrpc: '2.0', id: 51, method: 'tools/call', params: { name: 'list_film_presets', arguments: {} } })).json();
+    assert.equal(presetsRes.result.isError, undefined);
+    assert.equal(presetsRes.result.structuredContent.skills.length, 12);
+    assert.equal(presetsRes.result.structuredContent.styles.length, 29);
+    assert.equal(presetsRes.result.structuredContent.genres.length, 13);
+
+    // Authenticated Film Studio project tools: list_films, get_film, join_film
+    const filmsRes = await (await post({ jsonrpc: '2.0', id: 52, method: 'tools/call', params: { name: 'list_films', arguments: {} } }, { Authorization: `Bearer ${key}` })).json();
+    assert.equal(filmsRes.result.structuredContent.count, 1);
+    assert.equal(filmsRes.result.structuredContent.films[0].studio_url, `https://www.agi1.app/studio/film/${PROJ_ID}`);
+
+    const filmRes = await (await post({ jsonrpc: '2.0', id: 53, method: 'tools/call', params: { name: 'get_film', arguments: { project_id: PROJ_ID } } }, { Authorization: `Bearer ${key}` })).json();
+    assert.equal(filmRes.result.structuredContent.style, 'glossy-kdrama');
+    assert.equal(filmRes.result.structuredContent.director_notes, 'Strong visual hook.');
+    assert.equal(filmRes.result.structuredContent.shots[0].score, 9);
+    assert.equal(filmRes.result.structuredContent.shots_done, 1);
+
+    const joinRes = await (await post({ jsonrpc: '2.0', id: 54, method: 'tools/call', params: { name: 'join_film', arguments: { join_id: JOIN_ID } } }, { Authorization: `Bearer ${key}` })).json();
+    assert.equal(joinRes.result.structuredContent.status, 'done');
+    assert.equal(joinRes.result.structuredContent.download_url, `https://www.agi1.app/api/launch?vid-join-dl=${JOIN_ID}.mp4`);
 
     // Auth required without key
     const noAuth = await (await post({ jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'get_account', arguments: {} } })).json();

@@ -7,7 +7,8 @@ import { kindOf } from '../uploads.js';
 import { RATIOS, RES, MODELS, MODEL_GROUPS, modelsIn, modelSpan } from '../catalog.js';
 import { BOARD } from './doc.js';
 import { planDefaults, fitPlan, planPrice, chipRow, stepper, IDEA } from './plan.js';
-import { KINDS, kindOf as filmKindOf, STYLES, styleOf, SKILLS, rollIdea, FLOW, LENGTHS } from './ideas.js';
+import { KINDS, kindOf as filmKindOf, SKILLS, skillOf, rollIdea, FLOW, LENGTHS } from './ideas.js';
+import { openStyleModal, styleLabelOf } from './styles-modal.js';
 
 const QUALITY = [{ v: '720p', note: 'Cheapest' }, { v: '1080p', note: 'Full HD' }, { v: '4k', note: 'Sharpest' }];
 const CAP = { image: BOARD.PICS, video: BOARD.CHAR_VIDEOS, audio: BOARD.CHAR_SOUNDS };
@@ -134,6 +135,35 @@ export function mountComposer(ctx, host, { uploadOne, ready, onCanvas, onSubmit,
         : 'Optional · or upload cast, scenes & props in Step 2';
   }
 
+  function applySkill(sk, { toggle = false } = {}) {
+    if (toggle && F.skill === sk.id) {
+      F.skill = null;
+      drawToolbar();
+      drawTray();
+      drawSkills();
+      return;
+    }
+    F.skill = sk.id;
+    if (sk.style) { F.style = sk.style; F.customStyle = ''; }
+    if (sk.kind) F.kind = sk.kind;
+    if (sk.flow) F.flow = sk.flow;
+    if (sk.ratio) F.ratio = sk.ratio;
+    if (typeof sk.dialogue === 'boolean') F.dialogue = sk.dialogue;
+    F.source = sk.source === 'script' ? 'script' : sk.source === 'remake' ? 'remake' : 'idea';
+    if (sk.starter) {
+      ghostIdea = sk.starter;
+      if (!F.idea.trim() || F.rolled === F.idea) { idea.value = sk.starter; F.idea = sk.starter; F.rolled = sk.starter; }
+    }
+    if (openTray === 'skills') openTray = null;
+    drawTabs();
+    drawStoryState();
+    drawToolbar();
+    drawTray();
+    drawSkills();
+    drawGo();
+    idea.focus();
+  }
+
   function drawToolbar() {
     const down = ctx.down();
     if (!F.customShots) {
@@ -142,7 +172,8 @@ export function mountComposer(ctx, host, { uploadOne, ready, onCanvas, onSubmit,
       F.seconds = L.seconds;
     }
     fitPlan(F, { down });
-    const st = styleOf(F.style);
+    const sk = skillOf(F.skill);
+    const st = styleLabelOf(F.style, F.customStyle);
     const kd = filmKindOf(F.kind);
     const pill = (id, ic, text, active) => {
       const b = h('button', { type: 'button', class: 'cvs-pill', dataset: { open: openTray === id ? '1' : '0', set: active ? '1' : '0' }, attrs: { 'aria-expanded': String(openTray === id) } },
@@ -150,11 +181,29 @@ export function mountComposer(ctx, host, { uploadOne, ready, onCanvas, onSubmit,
       b.addEventListener('click', () => { openTray = openTray === id ? null : id; drawToolbar(); drawTray(); });
       return b;
     };
+    const styleBtn = h('button', { type: 'button', class: 'cvs-pill', dataset: { set: st ? '1' : '0' }, attrs: { title: 'Browse 29 visual styles or create your own' } },
+      st?.img ? h('img', { src: st.img, alt: '', class: 'cvs-pill-thumb' }) : icon('image', { size: 15 }),
+      h('span', { text: st ? st.name : 'Style' }));
+    styleBtn.addEventListener('click', () => {
+      openTray = null;
+      drawToolbar();
+      drawTray();
+      openStyleModal({
+        selected: F.style,
+        customStyle: F.customStyle,
+        onPick: ({ style, customStyle }) => {
+          F.style = style;
+          F.customStyle = customStyle;
+          drawToolbar();
+        },
+      });
+    });
     const dice = h('button', { type: 'button', class: 'cvs-pill cvs-pill-dice', attrs: { title: 'Roll a fresh story idea', 'aria-label': 'Roll an idea' } },
       icon('dice', { size: 15 }), h('span', { text: 'Roll idea' }));
     dice.addEventListener('click', rollNow);
     const left = h('div', { class: 'cvs-tb-left' },
-      pill('style', 'image', st ? st.name : 'Style', Boolean(st)),
+      pill('skills', 'wand', sk ? sk.name : 'Skills', Boolean(sk)),
+      styleBtn,
       pill('genre', 'film', kd ? kd.name : 'Genre', Boolean(kd)),
       pill('ratio', 'frame', F.ratio, F.ratio !== '16:9'),
       pill('settings', 'strip', `${MODELS[F.model]?.short || 'Seedance 2.5'} · ${F.shots} shots × ${F.seconds}s · ${RES[F.res].label}`, true),
@@ -168,10 +217,27 @@ export function mountComposer(ctx, host, { uploadOne, ready, onCanvas, onSubmit,
     if (!openTray) { put(trayEl); return; }
     const down = ctx.down();
     const span = modelSpan(F.model, { down });
-    if (openTray === 'style') {
-      put(trayEl, chipRow('Visual style (locked across every shot)',
-        [{ v: null, label: 'Auto', note: 'Matches genre' }, ...STYLES.map((s) => ({ v: s.id, label: s.name, note: s.hint }))],
-        F.style, (v) => { F.style = v; drawToolbar(); drawTray(); }));
+    if (openTray === 'skills') {
+      const clearRow = F.skill
+        ? h('div', { class: 'cvs-skill-pop-head' },
+          h('span', { class: 'vs-label', text: 'Director Skills (12)' }),
+          btn('Clear skill', { kind: 'quiet', size: 'sm', on: { click: () => { F.skill = null; openTray = null; drawToolbar(); drawTray(); drawSkills(); } } }))
+        : h('div', { class: 'cvs-skill-pop-head' }, h('span', { class: 'vs-label', text: 'Director Skills (12)' }));
+      put(trayEl, clearRow, h('div', { class: 'cvs-skill-pop', attrs: { role: 'menu', 'aria-label': 'Director skills' } }, SKILLS.map((sk) => {
+        const on = F.skill === sk.id;
+        const item = h('button', {
+          type: 'button',
+          class: 'cvs-skill-item',
+          dataset: { active: on ? '1' : '0' },
+          attrs: { role: 'menuitemradio', 'aria-checked': String(on) },
+        },
+          h('span', { class: 'cvs-skill-item-ic' }, icon('wand', { size: 16 })),
+          h('span', { class: 'cvs-skill-item-body' },
+            h('strong', { text: sk.name }),
+            h('small', { text: sk.desc })));
+        item.addEventListener('click', () => applySkill(sk, { toggle: true }));
+        return item;
+      })));
     } else if (openTray === 'genre') {
       put(trayEl, chipRow('Genre & story mood',
         [{ v: null, label: 'Auto', note: 'Any genre' }, ...KINDS.map((k) => ({ v: k.id, label: k.name }))],
@@ -216,29 +282,9 @@ export function mountComposer(ctx, host, { uploadOne, ready, onCanvas, onSubmit,
   function drawSkills() {
     put(skillsEl, SKILLS.map((sk) => {
       const on = F.skill === sk.id;
-      const b = h('button', { type: 'button', class: 'cvs-skill', attrs: { 'aria-pressed': String(on), title: sk.hint } },
+      const b = h('button', { type: 'button', class: 'cvs-skill', attrs: { 'aria-pressed': String(on), title: sk.desc } },
         h('span', { text: sk.label }));
-      b.addEventListener('click', () => {
-        if (F.skill === sk.id) { F.skill = null; drawSkills(); return; }
-        F.skill = sk.id;
-        if (sk.style) F.style = sk.style;
-        if (sk.kind) F.kind = sk.kind;
-        if (sk.flow) F.flow = sk.flow;
-        if (sk.ratio) F.ratio = sk.ratio;
-        if (typeof sk.dialogue === 'boolean') F.dialogue = sk.dialogue;
-        F.source = sk.source === 'script' ? 'script' : 'idea';
-        if (sk.starter) {
-          ghostIdea = sk.starter;
-          if (!F.idea.trim() || F.rolled === F.idea) { idea.value = sk.starter; F.idea = sk.starter; F.rolled = sk.starter; }
-        }
-        drawTabs();
-        drawStoryState();
-        drawToolbar();
-        drawTray();
-        drawSkills();
-        drawGo();
-        idea.focus();
-      });
+      b.addEventListener('click', () => applySkill(sk, { toggle: true }));
       return b;
     }));
   }
