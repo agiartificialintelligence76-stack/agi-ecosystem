@@ -12,7 +12,10 @@ import { parseRoute, baseOf, hrefFor } from '../src/video-studio/routes.js';
 import * as W from '../src/video-studio/words.js';
 import { FH_MODEL, resName, routeOf } from '../server/fh-models.js';
 import { fhError, scrubFh, taskBody, isAssetUrl, isContentUrl, fhSpecs, fhTask, fhCreate, _resetFh, TASK_ID } from '../server/fh.js';
-import { readShot, fullPrompt, failWhy, jobView, TAG, partPath, hasC2pa, C2PA_UUID, frameSize, picturesFit, FITS_PICTURES, REROUTE } from '../server/vid-jobs.js';
+import {
+  readShot, fullPrompt, failWhy, jobView, TAG, partPath, hasC2pa, C2PA_UUID, frameSize, picturesFit, FITS_PICTURES,
+  REROUTE, makeShot, poll, noteRouteOk, noteRouteFail, coolRoutes, _resetRouteHealth, _resetEstimates,
+} from '../server/vid-jobs.js';
 import { sniff, makeTicket, readTicket, filePath, VUP, fromLink, finish, viewUpload, fitFrame } from '../server/vid-uploads.js';
 import { v4Public, v6Public, linkUrl, publicAddress, fetchLink } from '../server/vid-links.js';
 import { EventEmitter } from 'node:events';
@@ -684,13 +687,213 @@ test("a shot's pictures are made the frame's own size for the routes that need i
     const out = await sharp(await fitFrame(tall, { w, h, mode }, { sharp })).metadata();
     assert.deepEqual([out.width, out.height, out.format], [w, h, 'jpeg'], `${w}×${h} ${mode}`);
   }
-  // turned down at once: the next route for the same shot, at most a quarter more (ours to pay), never after a safety refusal
-  assert.ok(REROUTE.MORE <= 1.25 && REROUTE.TRIES >= 1);
+  // turned down at once or failed asynchronously: cycles through eligible routes within REROUTE.MORE (never on key/balance/lost)
+  assert.ok(REROUTE.MORE <= 1.5 && REROUTE.TRIES >= 2 && REROUTE.ASYNC_TRIES >= 1);
   const src = read('server/vid-jobs.js');
-  assert.match(src, /turnedDown\(err\) && q && !s\.final/);
-  assert.match(src, /toCredits\(alt\.usd\) > Math\.ceil\(credits \* REROUTE\.MORE\)/);
-  assert.match(src, /const turnedDown = \(err\) => \['bad', 'access', 'gone'\]\.includes\(err\?\.why\) && !REFUSED\.test/);
+  assert.match(src, /canRerouteSync\(err\) && q && !s\.final/);
+  assert.match(src, /maxCredits: Math\.ceil\(credits \* REROUTE\.MORE\)/);
+  assert.match(src, /const canRerouteSync = \(err\) => \['bad', 'access', 'gone', 'down'\]\.includes\(err\?\.why\)/);
   assert.match(W.failText('settings'), /resolution or aspect ratio/);
+});
+
+test('smart route cycling: cheapest first, distinct higher-pass pools on safety blocks, strict cost cap and rolling cooloff', async () => {
+  // 480p 5s no video ref: #39 ($0.175) -> #41 ($0.20) -> #18 ($0.225); on safety prefer #18 (100% SR) before #41
+  const q480 = { res: '480p', seconds: 5, ratio: '16:9', img: 1, vid: 0, aud: 0 };
+  const c480 = C.pickRoute('seedance', q480);
+  assert.equal(c480.route, 'sd25');
+  assert.deepEqual(C.routeChain('seedance', q480, { tried: new Set(['sd25']), maxCredits: Math.ceil(c480.credits * REROUTE.MORE) }).map((x) => x.route), ['sd25-b', 'sd25-480']);
+  assert.deepEqual(C.routeChain('seedance', q480, { tried: new Set(['sd25']), maxCredits: Math.ceil(c480.credits * REROUTE.MORE), preferSafe: true }).map((x) => x.route), ['sd25-480', 'sd25-b']);
+
+  // 720p 5s no video ref: #39 ($0.235) -> #19 ($0.35) & #41 ($0.25) reachable, #5 ($1.20 flat = 5x) strictly blocked!
+  const q720Short = { res: '720p', seconds: 5, ratio: '9:16', img: 1, vid: 0, aud: 0 };
+  const c720Short = C.pickRoute('seedance', q720Short);
+  assert.equal(c720Short.route, 'sd25');
+  assert.deepEqual(C.routeChain('seedance', q720Short, { tried: new Set(['sd25']), maxCredits: Math.ceil(c720Short.credits * REROUTE.MORE), preferSafe: true }).map((x) => x.route), ['sd25-720', 'sd25-b']);
+  assert.deepEqual(C.routeChain('seedance', q720Short, { tried: new Set(['sd25']), maxCredits: Math.ceil(c720Short.credits * REROUTE.MORE), preferSafe: false }).map((x) => x.route), ['sd25-b', 'sd25-720']);
+
+  // 720p 4s no video ref: #41 (min 5s) & #5 (min 5s) excluded, #19 ($0.28) reachable
+  const q720Four = { res: '720p', seconds: 4, ratio: '16:9', img: 0, vid: 0, aud: 0 };
+  assert.deepEqual(C.routeChain('seedance', q720Four, { tried: new Set(['sd25']), maxCredits: Math.ceil(C.pickRoute('seedance', q720Four).credits * REROUTE.MORE), preferSafe: true }).map((x) => x.route), ['sd25-720']);
+
+  // 720p 18s no video ref: #5 ($1.20 flat, 91.7% SR) is cheaper than #19 ($1.26) and comes first on safety!
+  const q720Med = { res: '720p', seconds: 18, ratio: '9:16', img: 1, vid: 0, aud: 0 };
+  const c720Med = C.pickRoute('seedance', q720Med);
+  assert.equal(c720Med.route, 'sd25');
+  assert.deepEqual(C.routeChain('seedance', q720Med, { tried: new Set(['sd25']), maxCredits: Math.ceil(c720Med.credits * REROUTE.MORE), preferSafe: true }).map((x) => x.route), ['sd25-clip', 'sd25-720', 'sd25-b']);
+
+  // 720p 30s no video ref: #5 ($1.20 flat) is already primary; fallbacks are #39 ($1.41) then #41 ($1.50), never #19 ($2.10)
+  const q720Long = { res: '720p', seconds: 30, ratio: '9:16', img: 1, vid: 0, aud: 0 };
+  const c720Long = C.pickRoute('seedance', q720Long);
+  assert.equal(c720Long.route, 'sd25-clip');
+  assert.deepEqual(C.routeChain('seedance', q720Long, { tried: new Set(['sd25-clip']), maxCredits: Math.ceil(c720Long.credits * REROUTE.MORE) }).map((x) => x.route), ['sd25', 'sd25-b']);
+
+  // With user video ref: no-video-ref routes (#18, #19, #5) are excluded
+  const qVid = { res: '720p', seconds: 10, ratio: '16:9', img: 1, vid: 1, aud: 0, vidSeconds: 6 };
+  assert.deepEqual(C.routeChain('seedance', qVid, { tried: new Set(['sd25']), maxCredits: Math.ceil(C.pickRoute('seedance', qVid).credits * REROUTE.MORE), preferSafe: true }).map((x) => x.route), ['sd25-b']);
+
+  // Rolling route health cooloff
+  _resetRouteHealth();
+  const T0 = 1_796_000_000_000;
+  noteRouteFail('sd25', T0);
+  assert.equal(coolRoutes(T0).has('sd25'), false);
+  noteRouteFail('sd25', T0 + 1000);
+  assert.equal(coolRoutes(T0 + 2000).has('sd25'), true);
+  assert.equal(coolRoutes(T0 + REROUTE.COOL_MS + 2000).has('sd25'), false);
+  noteRouteFail('sd25', T0);
+  noteRouteFail('sd25', T0 + 100);
+  noteRouteOk('sd25');
+  assert.equal(coolRoutes(T0 + 200).has('sd25'), false);
+});
+
+test('async poll failover cycles on upstream safety block, strips optional continuity @video1, and stays safe on older SQL', async () => {
+  _resetRouteHealth();
+  _resetEstimates();
+  const NOW = Date.parse('2026-12-03T00:00:00Z');
+  const testCfg = {
+    passSecret: 'p'.repeat(40), supabaseUrl: 'https://fake.supabase.co', supabaseKey: 'k',
+    fhKey: 'sk-test-route-cycling-key', geminiKey: 'g', geminiModel: 'm', vidActiveCap: 4, vidDayCap: 100,
+  };
+
+  // 1. 720p Extend shot on sd25 with optional clipAnchor @video1 fails safety asynchronously -> cycles to sd25-720 without @video1!
+  const submitted = [];
+  const reroutes = [];
+  let failedCalls = 0;
+  let oldSqlMode = false;
+  const job720 = {
+    id: ID, wallet_code: 'w'.repeat(32), tool: 'extend', model: 'seedance', route: 'sd25',
+    prompt: 'she walks into the glowing neon market', res: '720p', seconds: 5, ratio: '9:16',
+    draft: false, cost: 24, usd: 0.235, status: 'making', task: 'task_firstfail01', tries: 0,
+    created_at: new Date(NOW - 60_000).toISOString(), sent_at: new Date(NOW - 55_000).toISOString(),
+    settings: { images: [], videos: [], audios: [], vidSeconds: 0, final: false, tried: ['sd25'], clipAnchor: true, anchorImgTag: '@image2' },
+    request: {
+      model: FH_MODEL.sd25, duration: 5, ratio: '9:16', resolution: '720p',
+      prompt: 'Continue seamlessly from the exact ending of @video1 with zero cut, opening directly on @image1 as the first frame. she walks into the glowing neon market',
+      images: ['https://www.framehush.com/v1/studio-assets/last.jpg', 'https://www.framehush.com/v1/studio-assets/anchor.jpg'],
+      videos: [{ url: 'https://www.framehush.com/v1/studio-assets/prev.mp4', duration: 5 }],
+    },
+  };
+  let activeJob = structuredClone(job720);
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url);
+    if (u.startsWith('https://fake.supabase.co/rest/v1/rpc/')) {
+      const fn = u.split('/rpc/')[1];
+      const b = JSON.parse(init.body || '{}');
+      if (fn === 'vid_lease') return Response.json(true);
+      if (fn === 'vid_get') return Response.json(activeJob);
+      if (fn === 'vid_reroute') {
+        if (oldSqlMode && 'p_task' in b) return Response.json({ code: 'PGRST202', message: 'Could not find the function public.vid_reroute' }, { status: 404 });
+        reroutes.push(b);
+        if (b.p_task) {
+          activeJob = { ...activeJob, route: b.p_route, usd: b.p_usd, request: b.p_request, task: b.p_task, settings: b.p_settings, tries: activeJob.tries + 1, progress: 0 };
+        }
+        return Response.json(true);
+      }
+      if (fn === 'vid_fail') { failedCalls += 1; return Response.json({ ok: true, refunded: true }); }
+      if (fn === 'vid_step') return Response.json(true);
+      return Response.json(null);
+    }
+    if (u.endsWith('/v1/video-studio/capabilities')) {
+      const b = JSON.parse(init.body || '{}');
+      return Response.json({ id: b.model, status: 'available', generation_ready: true });
+    }
+    if (u.includes('/v1/videos/task_firstfail01')) {
+      return Response.json({ id: 'task_firstfail01', status: 'failed', progress: 100, error: { code: 'task_failed', message: '本次请求未通过安全审核，请调整提示词或参考素材后重试。' } });
+    }
+    if (u.endsWith('/v1/videos') && init.method === 'POST') {
+      const b = JSON.parse(init.body || '{}');
+      submitted.push(b);
+      return Response.json({ id: `task_cycled00${submitted.length}`, status: 'queued', progress: 0 });
+    }
+    return new Response('unexpected', { status: 599 });
+  };
+
+  const res1 = await poll(testCfg, activeJob, { now: NOW, force: true });
+  assert.equal(res1.state, 'making');
+  assert.equal(res1.rerouted, true);
+  assert.equal(failedCalls, 0);
+  assert.equal(submitted.length, 1);
+  assert.equal(submitted[0].model, FH_MODEL['sd25-720']);           // jumped straight to #19 (no-video-ref pool)
+  assert.equal(submitted[0].videos, undefined);                      // optional continuity @video1 stripped!
+  assert.doesNotMatch(submitted[0].prompt, /@video1/);               // no dangling @video1 tag!
+  assert.match(submitted[0].prompt, /@image1.*@image2/);             // kept opening frame + Shot 1 anchor!
+  assert.equal(submitted[0].size, undefined);                        // never sends conflicting size!
+  assert.equal(activeJob.route, 'sd25-720');
+  assert.equal(activeJob.task, 'task_cycled001');
+  assert.deepEqual(activeJob.settings.tried, ['sd25', 'sd25-720']);
+
+  // 2. Single-route 4K shot with optional continuity @video1 -> retries once on sd25 without @video1!
+  submitted.length = 0; reroutes.length = 0; failedCalls = 0;
+  activeJob = {
+    ...structuredClone(job720),
+    res: '4k', cost: 45, usd: 0.45,
+    request: { ...structuredClone(job720.request), resolution: '4K' },
+  };
+  const res4k = await poll(testCfg, activeJob, { now: NOW, force: true });
+  assert.equal(res4k.state, 'making');
+  assert.equal(res4k.rerouted, true);
+  assert.equal(submitted.length, 1);
+  assert.equal(submitted[0].model, FH_MODEL.sd25);
+  assert.equal(submitted[0].resolution, '4K');
+  assert.equal(submitted[0].videos, undefined);
+  assert.doesNotMatch(submitted[0].prompt, /@video1/);
+  assert.equal(activeJob.settings.strippedClip, true);
+
+  // 3. Old 4-arg vid_reroute (PGRST202): probes BEFORE fhCreate, never orphans a billable task, fails cleanly as 'filtered'
+  submitted.length = 0; failedCalls = 0; oldSqlMode = true;
+  activeJob = structuredClone(job720);
+  const resOld = await poll(testCfg, activeJob, { now: NOW, force: true });
+  assert.equal(resOld.state, 'failed');
+  assert.equal(submitted.length, 0);
+  assert.equal(failedCalls, 1);
+
+  // 4. makeShot() proactive cooloff + sync reroute: after 2 failures on sd25, starts straight on sd25-720 at quoted 24 credits!
+  _resetRouteHealth();
+  _resetEstimates();
+  oldSqlMode = false;
+  submitted.length = 0;
+  noteRouteFail('sd25', NOW - 1000);
+  noteRouteFail('sd25', NOW - 500);
+  let startedRow = null;
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url);
+    if (u.startsWith('https://fake.supabase.co/rest/v1/rpc/')) {
+      const fn = u.split('/rpc/')[1];
+      const b = JSON.parse(init.body || '{}');
+      if (fn === 'vid_start') { startedRow = b; return Response.json({ ok: true, credits: { paid: 500, free: 0, bonus: 0 } }); }
+      if (fn === 'vid_sent') return Response.json(true);
+      if (fn === 'vid_reroute') return Response.json(true);
+      if (fn === 'vid_fail') return Response.json({ ok: true, refunded: true });
+      return Response.json(null);
+    }
+    if (u.includes('generativelanguage.googleapis.com')) {
+      return Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify({ sexual: false, minor: false, famous: false, famousSure: 0, known: false, hateful: false, violent: false, other: false, ok: true }) }] } }] });
+    }
+    if (u.endsWith('/v1/video-studio/capabilities')) {
+      const b = JSON.parse(init.body || '{}');
+      return Response.json({ id: b.model, status: 'available', generation_ready: true });
+    }
+    if (u.endsWith('/v1/video-studio/estimate')) return Response.json({ available: true, usd: 0.35 });
+    if (u.endsWith('/v1/videos') && init.method === 'POST') {
+      const b = JSON.parse(init.body || '{}');
+      submitted.push(b);
+      return Response.json({ id: 'task_proactive1', status: 'queued', progress: 0 });
+    }
+    return new Response('unexpected', { status: 599 });
+  };
+  const made = await makeShot(testCfg, {
+    wallet: '0x1234567890abcdef1234567890abcdef12345678',
+    input: { tool: 'text', model: 'seedance', res: '720p', seconds: 5, ratio: '9:16', prompt: 'A calm mountain lake at sunrise' },
+    cost: 24,
+    now: NOW,
+  });
+  assert.equal(made.ok, true);
+  assert.equal(made.cost, 24);                                        // user still pays the quoted 24 credits!
+  assert.equal(made.rerouted, true);
+  assert.equal(startedRow.p_route, 'sd25-720');                       // skipped cooled-off sd25 proactively!
+  assert.equal(submitted.length, 1);
+  assert.equal(submitted[0].model, FH_MODEL['sd25-720']);
+  assert.equal(submitted[0].size, undefined);
+  _resetRouteHealth();
 });
 
 test('supabase/videos.sql has every function our server calls, locked to the server, and says when it ran', () => {

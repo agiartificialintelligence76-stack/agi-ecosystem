@@ -217,16 +217,32 @@ begin
 end;
 $$;
 
--- (2026-12-01) Made on another route than the one first asked (that one turned it down at once): the route, what it costs
--- the studio and what was sent, as they are now
-create or replace function public.vid_reroute(p_id text, p_route text, p_usd numeric, p_request jsonb)
+-- (2026-12-01; 2026-12-03: p_task + p_settings for async failover cycling) Made on another route than the one first asked:
+-- updates the route, what it costs the studio, what was sent, and (on async failover) the new task id and tried-routes state.
+drop function if exists public.vid_reroute(text, text, numeric, jsonb);
+drop function if exists public.vid_reroute(text, text, numeric, jsonb, text, jsonb);
+create or replace function public.vid_reroute(p_id text, p_route text, p_usd numeric, p_request jsonb,
+  p_task text default null, p_settings jsonb default null)
 returns boolean
 language plpgsql
 set search_path = public
 as $$
 begin
   if p_route is null or p_route !~ '^[a-z0-9-]{2,24}$' or p_usd is null or p_usd < 0 then return false; end if;
-  update agi1_vid_jobs set route = p_route, usd = p_usd, request = coalesce(p_request, request), updated_at = now()
+  if p_task is not null and p_task !~ '^task_[A-Za-z0-9]{6,80}$' then return false; end if;
+  update agi1_vid_jobs set
+    route = p_route,
+    usd = p_usd,
+    request = coalesce(p_request, request),
+    task = coalesce(p_task, task),
+    settings = coalesce(p_settings, settings),
+    status = case when p_task is not null then 'making' else status end,
+    progress = case when p_task is not null then 0 else progress end,
+    tries = case when p_task is not null then tries + 1 else tries end,
+    sent_at = case when p_task is not null then now() else sent_at end,
+    lease_until = case when p_task is not null then null else lease_until end,
+    checked_at = now(),
+    updated_at = now()
   where id = p_id and status in ('queued', 'making');
   return found;
 end;
@@ -715,7 +731,7 @@ begin
     'vid_board_save(text, text, text, jsonb, integer, text, integer, text[], integer, integer)', 'vid_board_delete(text, text)',
     'vid_uploads_some(text, text[])', 'vid_join_open(text, text, integer, numeric, integer, integer)', 'vid_join_get(text)',
     'vid_join_claim(text)', 'vid_join_set(text, text, integer, text, bigint, integer, integer)', 'vid_take(text, text, integer, integer)',
-    'vid_reroute(text, text, numeric, jsonb)', 'vid_frame_set(text)'
+    'vid_reroute(text, text, numeric, jsonb, text, jsonb)', 'vid_frame_set(text)'
   ] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
     execute format('grant execute on function public.%s to service_role', f);

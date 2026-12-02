@@ -284,7 +284,7 @@ export async function vidPost(cfg, request, body) {
       let changed = false;
       for (const j of making) {
         const r = await tick(cfg, j.id, { now, look: true }).catch(() => null);
-        if (r && r.state !== 'making') changed = true;
+        if (r && (r.state !== 'making' || r.rerouted)) changed = true;
       }
       if (changed) list = await rpc(cfg, 'vid_some', { p_wallet: code, p_ids: ids }, 'videos');
       const out = { jobs: views(list), now, ...extra };

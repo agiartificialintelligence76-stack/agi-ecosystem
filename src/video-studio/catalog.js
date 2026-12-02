@@ -47,10 +47,10 @@ export const ROUTES = {
   'sd25-720': route(['720p'], 4, 30, SIX, 30, 0, 10, 'second', { '720p': 0.07 }),
   'sd25-clip': route(['720p'], 5, 30, SIX, 30, 0, 10, 'clip', { '720p': 1.2 }),
   'sd25-pro': route(['480p', '720p', '1080p', '4k'], 4, 30, SIX, 30, 10, 10, 'token',
-    { '480p': [6.67, 4.0], '720p': [4.83, 2.9], '1080p': [5.31, 3.17], '4k': [2.14, 1.31] }, { draft: true, edit: true, prompt: 8000 }),
+    { '480p': [6.32, 4.41], '720p': [4.83, 2.9], '1080p': [5.31, 3.17], '4k': [2.14, 1.31] }, { draft: true, edit: true, prompt: 8000 }),
   // (2026-11-30) 10 images, 5 videos, 5 audio: what the service's own studio and its model comparison take for Flash
   'sd25-flash': route(['480p', '720p', '1080p'], 4, 30, SIX, 10, 5, 5, 'token',
-    { '480p': [4.38, 2.67], '720p': [3.17, 1.93], '1080p': [3.52, 2.14] }, { edit: true, prompt: 8000 }),
+    { '480p': [4.15, 2.94], '720p': [3.17, 1.93], '1080p': [3.52, 2.14] }, { edit: true, prompt: 8000 }),
   sd20: route(['720p'], 4, 15, SIX, 9, 3, 3, 'clip', { '720p': 0.7 }),
   wan3: route(['480p', '720p', '1080p'], 2, 30, ['16:9', '9:16', '1:1'], 10, 5, 5, 'second', { '480p': 0.03, '720p': 0.06, '1080p': 0.097 }, { prompt: 15000 }),
   magi2: route(['1080p'], 5, 30, SIX, 10, 5, 3, 'second', { '1080p': 0.06 }),
@@ -240,6 +240,27 @@ export function pickRoute(model, q, { down = new Set() } = {}) {
   }
   if (!best) return { why: why || 'model' };
   return { ...best, credits: toCredits(best.usd) };
+}
+
+// (2026-12-03) Every eligible route of a model for this shot, ordered for failover cycling: cheapest first, or (when
+// preferSafe is set after a model's safety filter refuses a shot) separate no-video-ref pools (e.g. dedicated 480p/720p
+// and flat-clip routes with higher pass rates / realistic-people support) before another video-ref route.
+export function routeChain(model, q, { down = new Set(), tried = new Set(), maxCredits = null, preferSafe = false } = {}) {
+  const m = MODELS[model];
+  if (!m) return [];
+  const out = [];
+  for (let i = 0; i < m.routes.length; i++) {
+    const id = m.routes[i];
+    if (down.has(id) || tried.has(id)) continue;
+    if (routeNo(id, q)) continue;
+    const usd = routeUsd(id, q);
+    if (usd === null) continue;
+    const credits = toCredits(usd);
+    if (maxCredits !== null && credits > maxCredits) continue;
+    out.push({ route: id, usd, credits, i, tier: preferSafe && ROUTES[id].vid === 0 ? 0 : 1 });
+  }
+  out.sort((a, b) => (a.tier - b.tier) || (a.usd - b.usd) || (a.i - b.i));
+  return out.map(({ route, usd, credits }) => ({ route, usd, credits }));
 }
 
 // What a model can do at all (every route together): its resolutions, shortest and longest clip, shapes, references

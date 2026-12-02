@@ -18,7 +18,7 @@ import { refLinks, fitFrame } from './vid-uploads.js';
 import { studioWallet, newOrderId } from './studio.js';
 import { AI_XMP, XMP_UUID } from '../src/studio/ai-tag.js';
 import {
-  MODELS, ROUTES, TOOLS, RES, RATIOS, UPSCALE, MAX_REFS, PROMPT, VID_ID, EDIT, pickRoute, toCredits, toolLead, continuityLead, missingTags, upscaleUsd,
+  MODELS, ROUTES, TOOLS, RES, RATIOS, UPSCALE, MAX_REFS, PROMPT, VID_ID, EDIT, pickRoute, routeChain, toCredits, toolLead, continuityLead, missingTags, upscaleUsd,
 } from '../src/video-studio/catalog.js';
 
 export const vidOn = (cfg) => Boolean(fhOn(cfg) && cfg.supabaseUrl && cfg.supabaseKey && cfg.passSecret.length >= 32 && cfg.geminiKey);
@@ -160,12 +160,51 @@ export function picturesFit(shot) {
   const frames = shot.tool === 'image' ? 1 : shot.tool === 'frames' ? 2 : 0;
   return Object.fromEntries(shot.images.map((id, i) => [id, { ...size, mode: i < frames ? 'cover' : 'contain' }]));
 }
-// (2026-12-01) A route that turned a shot down at once (its own 400 before any task, or the model not open to the key): the
-// next route that makes the same shot is asked, when it costs at most a quarter more (the difference ours: the page showed
-// the price). Never after a safety refusal, the account's own trouble (key, balance) or an answer that never came (it may
-// have been made).
-export const REROUTE = { MORE: 1.25, TRIES: 2 };
-const turnedDown = (err) => ['bad', 'access', 'gone'].includes(err?.why) && !REFUSED.test(String(err?.text || err?.message || ''));
+// (2026-12-01; 2026-12-03: smart route cycling across pools) A route that turns a shot down at once OR fails
+// asynchronously during polling cycles to the next eligible route for the same model within MORE (1.5x of what the page
+// quoted, so dedicated 480p/720p and flat-clip routes on 17-25s are reachable while short 5s clips never jump 5x to $1.20).
+// Never reroutes on account/key/balance errors or timeouts where a task may already exist ('lost').
+export const REROUTE = { MORE: 1.5, TRIES: 3, ASYNC_TRIES: 2, ASYNC_MAX_MS: 20 * 60_000, COOL_HITS: 2, COOL_MS: 10 * 60_000 };
+const canRerouteSync = (err) => ['bad', 'access', 'gone', 'down'].includes(err?.why);
+
+// Per-instance rolling route health: COOL_HITS consecutive failures cools a route off for COOL_MS so back-to-back shots
+// start directly on a healthier eligible pool (while keeping the user's quoted price), healing immediately on any success.
+const routeHealth = new Map();
+let oldReroute = false;
+export function noteRouteOk(route) {
+  if (route) routeHealth.delete(route);
+}
+export function noteRouteFail(route, now = Date.now()) {
+  if (!route) return;
+  const prev = routeHealth.get(route);
+  const fails = (prev && prev.at > now - REROUTE.COOL_MS ? prev.fails : 0) + 1;
+  routeHealth.set(route, { fails, at: now, until: fails >= REROUTE.COOL_HITS ? now + REROUTE.COOL_MS : 0 });
+}
+export function coolRoutes(now = Date.now()) {
+  const out = new Set();
+  for (const [r, h] of routeHealth.entries()) {
+    if (h.until > now) out.add(r);
+    else if (now - h.at >= REROUTE.COOL_MS) routeHealth.delete(r);
+  }
+  return out;
+}
+export const _resetRouteHealth = () => { routeHealth.clear(); oldReroute = false; };
+
+async function rerouteRow(cfg, { id, route, usd, request, task = null, settings = null }) {
+  const base = { p_id: id, p_route: route, p_usd: Math.round(usd * 1e6) / 1e6, p_request: request };
+  if (!oldReroute && (task !== null || settings !== null)) {
+    try {
+      return await rpc(cfg, 'vid_reroute', { ...base, p_task: task, p_settings: settings }, 'videos');
+    } catch (err) {
+      if (err?.code !== 'PGRST202') throw err;
+      oldReroute = true;
+      console.warn('[videos] vid_reroute has no p_task/p_settings: run supabase/videos.sql again (async route cycling off until then)');
+      if (task !== null) return false;
+    }
+  }
+  if (task !== null) return false;
+  return rpc(cfg, 'vid_reroute', base, 'videos').catch(() => false);
+}
 
 // → { ok: true, job, cost, credits, queued? } or { ok: false, why, …more } (its credits are never spent on a "no" before it's
 // sent; one the service refuses after is given back: refunded: true)
@@ -257,6 +296,16 @@ export async function makeShot(cfg, { wallet, input, cost = null, now = Date.now
   const credits = toCredits(pick.usd);
   // the page showed another price (a route went down, the list changed): say so first, so nobody pays what they didn't see
   if (cost !== null && Number(cost) !== credits) return { ok: false, why: 'price', cost: credits };
+  // (2026-12-03) If the cheapest route is cooled off after consecutive failures on this server copy, start straight on a
+  // healthy pool within REROUTE.MORE while keeping the quoted price unchanged.
+  let send = pick;
+  if (q && !s.final) {
+    const cool = coolRoutes(now);
+    if (cool.has(pick.route)) {
+      const healthy = routeChain(s.model, q, { down: new Set([...specs.down, ...cool]), maxCredits: Math.ceil(credits * REROUTE.MORE), preferSafe: true });
+      if (healthy.length) send = healthy[0];
+    }
+  }
   // (2026-12-02) Video-only continuity anchoring: carry the previous shot's clip (Extend) or Shot 1's clip (Cuts anchor)
   // on zero-extra-cost routes (per !== 'token' with video-ref slots) so camera momentum, lighting, props & audio lock seamlessly.
   const clipJob = s.tool === 'extend' ? src : anchorJob;
@@ -270,20 +319,21 @@ export async function makeShot(cfg, { wallet, input, cost = null, now = Date.now
   const extendFrame = s.tool === 'extend' ? framePath(src.id, 'last') : null;
   // (2026-12-01) pictures made the frame's size for the routes that need it (any route it may go to: the next one may too)
   const fit = picturesFit(s);
-  const fitFrameOpt = FITS_PICTURES(pick.route) ? { ...frameSize(s.res, s.ratio), mode: 'cover' } : null;
-  const fitAnchorOpt = FITS_PICTURES(pick.route) ? { ...frameSize(s.res, s.ratio), mode: 'contain' } : null;
+  const fitFrameOpt = FITS_PICTURES(send.route) ? { ...frameSize(s.res, s.ratio), mode: 'cover' } : null;
+  const fitAnchorOpt = FITS_PICTURES(send.route) ? { ...frameSize(s.res, s.ratio), mode: 'contain' } : null;
   const [est, verdict, links, frameLink, anchorLink, clipLink, sourceLink] = await Promise.all([
-    estimate(cfg, pick.route, s.res, s.seconds, now),
+    estimate(cfg, send.route, s.res, s.seconds, now),
     words ? checkPrompt(cfg, s.prompt).catch((err) => ({ ok: null, err })) : { ok: true },
-    upIds.length && !(s.tool === 'upscale') ? refLinks(cfg, rows, { now, fit: fit && FITS_PICTURES(pick.route) ? fit : null }) : { ok: true, refs: [] },
+    upIds.length && !(s.tool === 'upscale') ? refLinks(cfg, rows, { now, fit: fit && FITS_PICTURES(send.route) ? fit : null }) : { ok: true, refs: [] },
     extendFrame ? assetFrom(cfg, extendFrame, 'image', 'image/jpeg', { fit: fitFrameOpt }) : null,
     needAnchorImg ? anchorAssetFrom(cfg, anchorJob, { fit: fitAnchorOpt }) : null,
-    canCarryClip(pick.route) ? videoAsset(cfg, clipJob, { timeoutMs: 9000 }) : null,
+    canCarryClip(send.route) ? videoAsset(cfg, clipJob, { timeoutMs: 9000 }) : null,
     s.tool === 'upscale' ? (s.upload ? refLinks(cfg, rows, { now }) : videoAsset(cfg, src))
       : s.tool === 'edit' && !s.upload ? videoAsset(cfg, src) : null,
   ]);
-  if (est !== null && toCredits(est) > credits) {
-    console.warn(`[videos] the price list is out of date: ${pick.route} at ${s.res} for ${s.seconds} s costs $${est}, AGI Studio asks ${credits} credits (src/video-studio/catalog.js)`);
+  const estLimit = send.route === pick.route ? credits : Math.ceil(credits * REROUTE.MORE);
+  if (est !== null && toCredits(est) > estLimit) {
+    console.warn(`[videos] the price list is out of date: ${send.route} at ${s.res} for ${s.seconds} s costs $${est}, AGI Studio asks ${credits} credits (src/video-studio/catalog.js)`);
     return { ok: false, why: 'price_list' };
   }
   if (verdict.ok === null) { console.warn(`[videos] a prompt couldn't be looked at: ${verdict.err?.message}`); return { ok: false, why: 'ai' }; }
@@ -310,8 +360,8 @@ export async function makeShot(cfg, { wallet, input, cost = null, now = Date.now
     if (!link) return { ok: false, why: sourceLink?.why === 'expired' ? 'expired' : 'busy' };
     upVideos = [{ url: link, duration: s.seconds }];
   }
-  const bodyFor = (route) => {
-    const useClip = Boolean(clipLink && canCarryClip(route) && !upVideos);
+  const bodyFor = (route, { dropClip = false } = {}) => {
+    const useClip = Boolean(!dropClip && clipLink && canCarryClip(route) && !upVideos);
     const routeVideos = useClip ? [...videos, { url: clipLink, duration: Math.max(1, Math.round(Number(clipJob.seconds) || 5)) }] : (upVideos || videos);
     const clipTag = useClip ? `@video${routeVideos.length}` : null;
     let routePrompt = words;
@@ -322,25 +372,32 @@ export async function makeShot(cfg, { wallet, input, cost = null, now = Date.now
     }
     const maxLen = ROUTES[route]?.prompt || PROMPT.MAX;
     if (routePrompt.length > maxLen) routePrompt = routePrompt.slice(0, maxLen).trim();
-    return taskBody({
-      route, prompt: routePrompt, seconds: s.seconds, ratio: s.ratio, res: s.res, images, videos: routeVideos, audios,
-      draft: s.draft, from: s.final ? src.task : null, edit: s.tool === 'edit',
-    }, specs.names?.[route]);
+    return {
+      body: taskBody({
+        route, prompt: routePrompt, seconds: s.seconds, ratio: s.ratio, res: s.res, images, videos: routeVideos, audios,
+        draft: s.draft, from: s.final ? src.task : null, edit: s.tool === 'edit',
+      }, specs.names?.[route]),
+      usedClip: useClip,
+    };
   };
-  const body = bodyFor(pick.route);
+  const firstBuilt = bodyFor(send.route);
+  const body = firstBuilt.body;
   // its credits, and its row
   const id = newOrderId();
   const settings = {
     images: s.images, videos: s.videos, audios: s.audios, upload: s.upload || null, vidSeconds, final: s.final === true,
+    tried: [send.route],
+    ...(firstBuilt.usedClip ? { clipAnchor: true } : {}),
+    ...(anchorImgTag ? { anchorImgTag } : {}),
     ...(s.anchor ? { anchor: s.anchor } : {}),
     ...(s.tool === 'extend' || s.final || s.tool === 'upscale' || s.tool === 'edit' ? { fromSeconds: src?.seconds ?? (s.tool === 'edit' ? s.seconds : null), fromRes: src?.res ?? null } : {}),
   };
   let st;
   try {
     st = await rpc(cfg, 'vid_start', {
-      p_id: id, p_wallet: code, p_tool: s.tool, p_model: s.model, p_route: pick.route, p_prompt: s.final ? (src.prompt || null) : (s.prompt || null),
+      p_id: id, p_wallet: code, p_tool: s.tool, p_model: s.model, p_route: send.route, p_prompt: s.final ? (src.prompt || null) : (s.prompt || null),
       p_settings: settings, p_seconds: s.seconds, p_res: s.res, p_ratio: s.ratio, p_draft: s.draft, p_from: s.from, p_cost: credits,
-      p_usd: Math.round(pick.usd * 1e6) / 1e6, p_request: body, p_active_cap: cfg.vidActiveCap, p_day_cap: cfg.vidDayCap,
+      p_usd: Math.round(send.usd * 1e6) / 1e6, p_request: body, p_active_cap: cfg.vidActiveCap, p_day_cap: cfg.vidDayCap,
     }, 'videos');
   } catch (err) {
     // videos.sql from before Edit (its tools' check has no 'edit'): nothing was spent; every other tool works
@@ -354,33 +411,45 @@ export async function makeShot(cfg, { wallet, input, cost = null, now = Date.now
   // sent
   try {
     const t = await fhCreate(cfg, body);
+    noteRouteOk(send.route);
     await rpc(cfg, 'vid_sent', { p_id: id, p_task: t.id }, 'videos');
-    return { ok: true, id, cost: credits, credits: st.credits };
+    return { ok: true, id, cost: credits, credits: st.credits, ...(send.route !== pick.route ? { rerouted: true } : {}) };
   } catch (first) {
     let err = first;
-    // (2026-12-01) turned down at once: the next route for the same shot (its pictures already the frame's size)
-    if (turnedDown(err) && q && !s.final) {
-      const tried = new Set([pick.route]);
+    if (canRerouteSync(err) || err.why === 'busy') noteRouteFail(send.route, now);
+    // (2026-12-01; 2026-12-03) turned down at once: cycle through eligible routes within REROUTE.MORE (preferring separate
+    // no-video-ref pools on safety refusals, and never retrying key/balance/lost errors).
+    if (canRerouteSync(err) && q && !s.final) {
+      const tried = new Set([send.route]);
       for (let k = 0; k < REROUTE.TRIES; k++) {
-        const alt = pickRoute(s.model, q, { down: new Set([...specs.down, ...tried]) });
-        if (!alt.route || toCredits(alt.usd) > Math.ceil(credits * REROUTE.MORE)) break;
+        const isRefused = REFUSED.test(String(err?.text || err?.message || ''));
+        const alts = routeChain(s.model, q, { down: specs.down, tried, maxCredits: Math.ceil(credits * REROUTE.MORE), preferSafe: isRefused });
+        const alt = alts[0];
+        if (!alt) break;
         tried.add(alt.route);
-        const altBody = bodyFor(alt.route);
+        const built = bodyFor(alt.route, { dropClip: isRefused });
+        const nextSettings = {
+          ...settings,
+          tried: [...tried],
+          clipAnchor: built.usedClip,
+          ...(isRefused && firstBuilt.usedClip && !built.usedClip ? { strippedClip: true } : {}),
+        };
         try {
-          const t = await fhCreate(cfg, altBody);
+          const t = await fhCreate(cfg, built.body);
+          noteRouteOk(alt.route);
           await rpc(cfg, 'vid_sent', { p_id: id, p_task: t.id }, 'videos');
           const $ = (x) => `$${(Math.round(x * 1e4) / 1e4).toFixed(4).replace(/0+$/, '').replace(/\.$/, '')}`;
-          console.warn(`[videos] ${id}: ${pick.route} turned it down (${err.message}); made on ${alt.route} instead (${$(alt.usd)} for the ${$(pick.usd)} asked)`);
-          // its row says the route that makes it (videos.sql from before 2026-12-01 has no vid_reroute: the row keeps the first)
-          await rpc(cfg, 'vid_reroute', { p_id: id, p_route: alt.route, p_usd: Math.round(alt.usd * 1e6) / 1e6, p_request: altBody }, 'videos').catch(() => {});
+          console.warn(`[videos] ${id}: ${send.route} turned it down (${err.message}); made on ${alt.route} instead (${$(alt.usd)} for the ${$(pick.usd)} asked)`);
+          await rerouteRow(cfg, { id, route: alt.route, usd: alt.usd, request: built.body, settings: nextSettings });
           return { ok: true, id, cost: credits, credits: st.credits, rerouted: true };
         } catch (next) {
           err = next;
+          if (canRerouteSync(err) || err.why === 'busy') noteRouteFail(alt.route, now);
           if (err.why === 'busy') {
-            await rpc(cfg, 'vid_reroute', { p_id: id, p_route: alt.route, p_usd: Math.round(alt.usd * 1e6) / 1e6, p_request: altBody }, 'videos').catch(() => {});
+            await rerouteRow(cfg, { id, route: alt.route, usd: alt.usd, request: built.body, settings: nextSettings });
             break;
           }
-          if (!turnedDown(err)) break;
+          if (!canRerouteSync(err)) break;
         }
       }
     }
@@ -464,6 +533,117 @@ export async function fail(cfg, id, why, detail, refund = true) {
   return { refunded: r?.refunded === true };
 }
 
+// Rebuilds a shot's prompt without an optional continuity @video tag when cycling onto a no-video-ref route (or retrying
+// after an upstream @video safety refusal), keeping @image1 and any Shot 1 anchor image intact.
+function promptWithoutClip(j, route) {
+  const s = j.settings && typeof j.settings === 'object' ? j.settings : {};
+  const anchorImgTag = typeof s.anchorImgTag === 'string' ? s.anchorImgTag : null;
+  const raw = String(j.prompt || '');
+  const words = fullPrompt({ tool: j.tool, model: j.model, prompt: raw });
+  let out = words;
+  if (j.tool === 'extend' && anchorImgTag) {
+    out = `${continuityLead({ tool: 'extend', clipTag: null, anchorImgTag })}${raw}`.trim();
+  } else if (j.tool !== 'extend' && j.tool !== 'edit' && j.tool !== 'upscale' && anchorImgTag) {
+    out = `${continuityLead({ tool: j.tool, anchorImgTag, anchorClipTag: null })}${words}`.trim();
+  }
+  const maxLen = ROUTES[route]?.prompt || PROMPT.MAX;
+  return out.length > maxLen ? out.slice(0, maxLen).trim() : out;
+}
+
+// (2026-12-03) Async route failover when an upstream task fails during polling (e.g. #39 safety false-positive or upstream
+// error): leases the job, probes 6-arg vid_reroute before submitting (so an older DB never orphans a billable task), and
+// cycles to the next eligible route within REROUTE.MORE (preferring separate no-video-ref pools on safety blocks).
+async function cycleFailed(cfg, j, why, now) {
+  if (oldReroute) return null;
+  if (j.tool === 'upscale' || j.tool === 'edit' || j.settings?.final) return null;
+  if (!['refused', 'settings', 'failed', 'busy'].includes(why)) return null;
+  if ((Number(j.tries) || 0) >= REROUTE.ASYNC_TRIES) return null;
+  if (!j.request || typeof j.request !== 'object') return null;
+  if (j.created_at && now - Date.parse(j.created_at) > REROUTE.ASYNC_MAX_MS) return null;
+
+  const s = j.settings && typeof j.settings === 'object' ? j.settings : {};
+  const userImgs = Array.isArray(s.images) ? s.images.length : 0;
+  const userVids = Array.isArray(s.videos) ? s.videos.length : 0;
+  const userAuds = Array.isArray(s.audios) ? s.audios.length : 0;
+  const reqImgs = Array.isArray(j.request.images) ? j.request.images : [];
+  const reqVids = Array.isArray(j.request.videos) ? j.request.videos : [];
+  const reqAuds = Array.isArray(j.request.audios) ? j.request.audios : [];
+  const hasOptClip = Boolean(s.clipAnchor === true && reqVids.length > userVids);
+  const q = {
+    res: j.res,
+    seconds: j.seconds,
+    ratio: j.ratio || '16:9',
+    img: Math.max(userImgs, reqImgs.length),
+    vid: userVids,
+    aud: Math.max(userAuds, reqAuds.length),
+    vidSeconds: Number(s.vidSeconds) || 0,
+    promptLength: String(j.request.prompt || j.prompt || '').length,
+    draft: j.draft === true,
+    edit: false,
+  };
+  const tried = new Set([...(Array.isArray(s.tried) ? s.tried : []), j.route]);
+  const specs = await fhSpecs(cfg, { now, wait: false }).catch(() => ({ down: new Set(), names: {} }));
+  const maxCredits = Math.ceil(Number(j.cost || 0) * REROUTE.MORE);
+  const candidates = routeChain(j.model, q, { down: specs.down, tried, maxCredits, preferSafe: why === 'refused' });
+  // Single-route resolutions (e.g. 4K on sd25): if an optional continuity @video1 triggered safety, retry once without it.
+  if (!candidates.length && why === 'refused' && hasOptClip && !s.strippedClip && ROUTES[j.route]) {
+    candidates.push({ route: j.route, usd: Number(j.usd) || 0, credits: Number(j.cost) || 0, stripOnly: true });
+  }
+  if (!candidates.length) return null;
+
+  if (!(await rpc(cfg, 'vid_lease', { p_id: j.id, p_secs: VJ.LEASE_S }, 'videos'))) return { state: 'making', later: true };
+  const fresh = await rpc(cfg, 'vid_get', { p_id: j.id }, 'videos');
+  if (!fresh || fresh.status !== 'making' || fresh.task !== j.task) return { state: fresh?.status || 'making' };
+
+  let tries = 0;
+  for (const alt of candidates) {
+    if (tries >= REROUTE.TRIES) break;
+    tries += 1;
+    const dropClip = Boolean(hasOptClip && (alt.stripOnly || why === 'refused' || (ROUTES[alt.route]?.vid || 0) <= userVids));
+    const routeVideos = dropClip ? reqVids.slice(0, userVids) : reqVids;
+    const maxLen = ROUTES[alt.route]?.prompt || PROMPT.MAX;
+    const rawPrompt = dropClip ? promptWithoutClip(j, alt.route) : String(j.request.prompt || j.prompt || '');
+    const routePrompt = rawPrompt.length > maxLen ? rawPrompt.slice(0, maxLen).trim() : rawPrompt;
+    const altBody = taskBody({
+      route: alt.route, prompt: routePrompt, seconds: j.seconds, ratio: j.ratio || '16:9', res: j.res,
+      images: reqImgs, videos: routeVideos, audios: reqAuds, draft: j.draft === true,
+    }, specs.names?.[alt.route]);
+    tried.add(alt.route);
+    const nextSettings = {
+      ...s,
+      tried: [...tried],
+      ...(dropClip ? { clipAnchor: false, strippedClip: true } : {}),
+    };
+    // Probe 6-arg vid_reroute before submitting to FrameHush so an older DB never orphans a billable task
+    try {
+      const ok = await rpc(cfg, 'vid_reroute', {
+        p_id: j.id, p_route: j.route, p_usd: Math.round((Number(j.usd) || 0) * 1e6) / 1e6, p_request: null, p_task: null, p_settings: nextSettings,
+      }, 'videos');
+      if (!ok) return { state: 'making', later: true };
+    } catch (err) {
+      if (err?.code === 'PGRST202') {
+        oldReroute = true;
+        console.warn('[videos] vid_reroute has no p_task/p_settings: run supabase/videos.sql again (async route cycling off until then)');
+        return null;
+      }
+      throw err;
+    }
+    try {
+      const next = await fhCreate(cfg, altBody, { timeoutMs: 12_000 });
+      noteRouteOk(alt.route);
+      await rpc(cfg, 'vid_reroute', {
+        p_id: j.id, p_route: alt.route, p_usd: Math.round(alt.usd * 1e6) / 1e6, p_request: altBody, p_task: next.id, p_settings: nextSettings,
+      }, 'videos');
+      console.warn(`[videos] ${j.id}: ${j.route} failed (${why}); cycled to ${alt.route}${dropClip ? ' (without continuity clip)' : ''}`);
+      return { state: 'making', progress: 0, rerouted: true };
+    } catch (err) {
+      if (canRerouteSync(err) || err.why === 'busy') noteRouteFail(alt.route, now);
+      if (['key', 'balance', 'lost'].includes(err.why)) break;
+    }
+  }
+  return null;
+}
+
 // ---------- 2: how it's going ----------
 // Asks the service about one video that's being made, at most every VJ.LOOK_EVERY_MS (j: its row). → its state
 export async function poll(cfg, j, { now = Date.now(), force = false } = {}) {
@@ -481,10 +661,17 @@ export async function poll(cfg, j, { now = Date.now(), force = false } = {}) {
   if (t.status === 'failed') {
     // its own words decide: filtered by the model, a setting it couldn't make, or just not made
     const why = failWhy({ text: t.error?.text });
+    if (['refused', 'settings', 'failed', 'busy'].includes(why)) noteRouteFail(j.route, now);
+    const cycled = await cycleFailed(cfg, j, why, now).catch((err) => {
+      console.warn(`[videos] ${j.id}: route failover failed: ${err?.message}`);
+      return null;
+    });
+    if (cycled) return cycled;
     await fail(cfg, j.id, why === 'settings' ? 'settings' : why === 'refused' ? 'filtered' : 'failed', `${t.error?.code || ''} ${t.error?.text || ''}`.trim(), true);
     return { state: 'failed' };
   }
   if (t.status === 'done') {
+    noteRouteOk(j.route);
     await rpc(cfg, 'vid_step', { p_id: j.id, p_status: 'saving', p_progress: 100 }, 'videos');
     return { state: 'saving' };
   }
@@ -500,10 +687,12 @@ async function resend(cfg, j, { now = Date.now() } = {}) {
   }
   try {
     const t = await fhCreate(cfg, j.request);
+    noteRouteOk(j.route);
     await rpc(cfg, 'vid_sent', { p_id: j.id, p_task: t.id }, 'videos');
     return { state: 'making' };
   } catch (err) {
     if (err.why === 'busy') { await rpc(cfg, 'vid_sent', { p_id: j.id, p_task: null }, 'videos'); return { state: 'queued' }; }
+    if (canRerouteSync(err)) noteRouteFail(j.route, now);
     const why = failWhy(err);
     await fail(cfg, j.id, why === 'refused' ? 'filtered' : why, err.text || err.message, true);
     return { state: 'failed' };
