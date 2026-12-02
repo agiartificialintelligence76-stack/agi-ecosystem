@@ -150,7 +150,21 @@ export function shotFor(doc, node, env = {}) {
       if (!v) return;
       if (v.planned) { src = v.planned; return; }
       const j = v.job;
-      if (tool === 'extend' && !j.frame) { fail(prob(errorText({ error: 'no_frame' }), { port: p })); return; }
+      if (tool === 'extend' && !j.frame) {
+        const fs = env.frameState?.(j.id);
+        const canRecover = Number(j.parts) >= 1 && Number(j.bytes) > 0 && Number(j.bytes) <= 250_000_000 && fs !== 'bad';
+        if (canRecover && env.recoverFrame) {
+          if (env.plan) {
+            from = j.id;
+            src = { seconds: Number(j.seconds), res: j.res, ratio: j.ratio };
+            return;
+          }
+          fail(prob('Reading its last frame…', { soft: true, port: p }));
+          return;
+        }
+        fail(prob(errorText({ error: 'no_frame' }), { port: p }));
+        return;
+      }
       if (tool !== 'extend' && Number(j.bytes) > BIG) { fail(prob(errorText({ error: 'too_big' }, { tool }), { port: p })); return; }
       from = j.id;
       src = { seconds: Number(j.seconds), res: j.res, ratio: j.ratio };

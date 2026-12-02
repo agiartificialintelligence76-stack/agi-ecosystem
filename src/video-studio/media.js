@@ -28,6 +28,49 @@ export const posterUrl = (id) => `${API}?vid-poster=${id}.webp`;
 export const frameUrl = (id) => `${API}?vid-frame=${id}.jpg`;
 export const downloadUrl = (id) => `${API}?vid-dl=${id}.mp4`;
 
+// (2026-12-02) A finished video whose last frame wasn't saved yet (e.g. made before local-file extraction):
+// asks /api/launch for a short-lived ticket and /api/feed?vid-frame to extract last.jpg from storage on demand (~1 s).
+const FRAME_MAX_BYTES = 250_000_000;
+export const canExtend = (j) => Boolean(j?.status === 'done' && (j.frame || (Number(j.parts) >= 1 && Number(j.bytes) > 0 && Number(j.bytes) <= FRAME_MAX_BYTES)));
+const frameStates = new Map();
+const framePromises = new Map();
+export const frameState = (id) => frameStates.get(id) || null;
+export function ensureFrame(ctx, id, { retry = false } = {}) {
+  if (!id) return Promise.resolve(false);
+  const j = ctx.jobs.get(id);
+  if (j?.frame) return Promise.resolve(true);
+  if (!canExtend(j)) { frameStates.set(id, 'bad'); return Promise.resolve(false); }
+  if (!retry && frameStates.get(id) === 'bad') return Promise.resolve(false);
+  if (framePromises.has(id)) return framePromises.get(id);
+  frameStates.set(id, 'loading');
+  const p = (async () => {
+    try {
+      const open = await ctx.act('vid-frame', { job: id });
+      if (!open.ok) { frameStates.set(id, 'bad'); return false; }
+      if (!open.data?.ready) {
+        if (!open.data?.ticket) { frameStates.set(id, 'bad'); return false; }
+        const resp = await fetch('/api/feed?vid-frame', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ticket: open.data.ticket }),
+        });
+        const data = await resp.json().catch(() => null);
+        if (!resp.ok || !data?.ok) { frameStates.set(id, 'bad'); return false; }
+      }
+      frameStates.set(id, 'ok');
+      const now = ctx.jobs.get(id) || j;
+      if (now) ctx.jobs.put({ ...now, frame: true });
+      return true;
+    } catch {
+      frameStates.set(id, 'bad');
+      return false;
+    } finally {
+      framePromises.delete(id);
+    }
+  })();
+  framePromises.set(id, p);
+  return p;
+}
+
 // A video kept in several parts (over 32 MB): its bytes read from our own address, range after range (4 MB each, the most
 // Vercel answers), then saved as one file. onProgress(0…1). → true when saved
 export async function downloadParts(job, name, onProgress = () => {}) {

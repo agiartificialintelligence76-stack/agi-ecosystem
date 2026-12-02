@@ -251,7 +251,17 @@ function finished(j) {
     toast(`A video couldn't be made: your ${creditsText(j.cost)} are back.`, 'bad');
   }
 }
-addEventListener('visibilitychange', () => { if (!document.hidden && unseen) { unseen = 0; document.title = titleNow; } });
+addEventListener('visibilitychange', () => {
+  if (!document.hidden) {
+    if (unseen) { unseen = 0; document.title = titleNow; }
+    // (2026-12-02) returning to a tab with videos in progress: poll right away instead of waiting up to 20 s
+    if (state.session && jobList().some((j) => MAKING.has(j.status))) {
+      clearTimeout(watching);
+      watching = null;
+      watch(500);
+    }
+  }
+});
 let titleNow = document.title;
 let watching = null;
 // (2026-12-01) a film being made in Simple mode keeps asking with the page in the background, so its next shots start
@@ -262,7 +272,7 @@ function keepAwake() {
   let done = false;
   return () => { if (!done) { done = true; awake = Math.max(0, awake - 1); } };
 }
-function watch() {
+function watch(firstMs = 4_000) {
   if (watching) return;
   const tick = async () => {
     watching = null;
@@ -274,7 +284,7 @@ function watch() {
     }
     watching = setTimeout(tick, document.hidden ? 20_000 : 6_000);
   };
-  watching = setTimeout(tick, 4_000);
+  watching = setTimeout(tick, firstMs);
 }
 const jobs = {
   all: jobList, get: (id) => state.jobs.get(id) || null, put: (j) => { putJob(j); watch(); }, remove: removeJob, loadMore,

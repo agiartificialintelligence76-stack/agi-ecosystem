@@ -220,14 +220,20 @@ async function strangersCheck() {
   }
 }
 
-// (2026-12-01) POST /api/feed?vid-join { ticket }: a canvas timeline joined into one MP4 (server/vid-join.js). Here because this
-// is the one function that ships ffmpeg (vercel.json), and the one that may run long enough (5 minutes) to join three minutes
-// of video; its ticket (from POST /api/launch vid-join-open: this wallet, its own videos, 10 minutes) is its only key.
+// (2026-12-01) POST /api/feed?vid-join { ticket }: a canvas timeline joined into one MP4 (server/vid-join.js).
+// (2026-12-02) POST /api/feed?vid-frame { ticket }: extracts a finished video's last frame from storage (server/vid-frames.js).
+// Both run here because this is the one function that ships ffmpeg (vercel.json), and each takes its own signed 10-minute ticket.
 export async function POST(request) {
   const url = new URL(request?.url || 'https://agi1.app/api/feed');
-  if (url.search !== '?vid-join') return answer({ error: 'method_not_allowed' }, 405);
-  const { joinPost } = await import('../server/vid-join.js');
-  return joinPost(getConfig(), request);
+  if (url.search === '?vid-join') {
+    const { joinPost } = await import('../server/vid-join.js');
+    return joinPost(getConfig(), request);
+  }
+  if (url.search === '?vid-frame') {
+    const { framePost } = await import('../server/vid-frames.js');
+    return framePost(getConfig(), request);
+  }
+  return answer({ error: 'method_not_allowed' }, 405);
 }
 
 export async function GET(request) {

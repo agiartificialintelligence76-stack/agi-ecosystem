@@ -41,7 +41,7 @@ export function openPlan(api) {
   const down = ctx.down();
   const S = fitPlan(planDefaults(), { down });
   const d = dialog({ title: 'Plan a short film', sub: 'Describe it, and AGI-1 lays out its shots on this board. Nothing is made, or charged, until you press Generate.', size: 'lg', cls: 'cv-plan-dlg' });
-  const idea = h('textarea', { class: 'vs-input cv-plan-idea', attrs: { rows: '3', maxlength: String(IDEA.MAX), placeholder: 'A delivery robot in a rainy neon city finds a lost kitten and takes it home.', 'aria-label': 'Your film' } });
+  const idea = h('textarea', { class: 'vs-input cv-plan-idea', attrs: { rows: '3', maxlength: String(IDEA.MAX), placeholder: 'Two rival swordfighters clash atop a speeding rain-slicked bullet train as lightning splits the storm sky.', 'aria-label': 'Your film' } });
   const count = h('span', { class: 'vs-hint vs-num', text: `0 / ${num(IDEA.MAX)}` });
   const counted = () => { count.textContent = `${num([...idea.value].length)} / ${num(IDEA.MAX)}`; };
   idea.addEventListener('input', () => { S.idea = idea.value; counted(); });

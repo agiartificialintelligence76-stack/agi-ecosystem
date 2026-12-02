@@ -33,7 +33,7 @@ export function mountSimple(api, host) {
   const filesEl = h('div', { class: 'cvs-files' });
   const nameIn = h('input', { class: 'vs-input cvs-name', attrs: { type: 'text', maxlength: String(BOARD.NAME), placeholder: 'Their name (optional)', 'aria-label': 'Their name' } });
   nameIn.addEventListener('input', () => { F.name = nameIn.value.replace(/[^\p{L}\p{N} '-]/gu, '').slice(0, BOARD.NAME); });
-  const idea = h('textarea', { class: 'vs-input cvs-idea', attrs: { rows: '3', maxlength: String(IDEA.MAX), placeholder: 'What happens? A girl in a yellow raincoat chases a paper boat down a rainy street…', 'aria-label': 'What happens in your film' } });
+  const idea = h('textarea', { class: 'vs-input cvs-idea', attrs: { rows: '3', maxlength: String(IDEA.MAX), placeholder: 'What happens? A stunt courier drifts through neon rain on a matte-black streetbike…', 'aria-label': 'What happens in your film' } });
   idea.addEventListener('input', () => { F.idea = idea.value; drawGo(); });
   const opts = h('div', { class: 'cvs-opts' });
   const price = h('p', { class: 'cvs-price', attrs: { role: 'status' } });
@@ -162,21 +162,29 @@ export function mountSimple(api, host) {
   function rowsNow() {
     const doc = api.doc();
     return doc.timeline.map((t) => api.byId(t.node)).filter(Boolean).map((n) => {
-      const j = api.job(takeOf(n));
-      const state = !j ? (api.pending(n.id) ? 'waiting' : 'new') : j.status === 'done' ? 'done' : MAKING.has(j.status) ? 'making' : api.pending(n.id) ? 'waiting' : 'failed';
-      return { n, j, state };
+      const tid = takeOf(n);
+      const j = tid ? api.job(tid) : null;
+      const blocked = api.blocked?.(n.id) || null;
+      const state = tid && !j ? 'loading'
+        : !j ? (api.pending(n.id) ? 'waiting' : blocked ? 'blocked' : 'new')
+          : j.status === 'done' ? 'done'
+            : MAKING.has(j.status) ? 'making'
+              : api.pending(n.id) ? 'waiting' : 'failed';
+      return { n, j, state, blocked };
     });
   }
   function drawFilm(rows) {
     const doc = api.doc();
     const f = doc.film || null;
     const all = rows.length, done = rows.filter((x) => x.state === 'done').length;
-    const failed = rows.filter((x) => x.state === 'failed');
+    const failed = rows.filter((x) => x.state === 'failed' || x.state === 'blocked');
     const fresh = rows.filter((x) => x.state === 'new');
+    const loading = rows.some((x) => x.state === 'loading');
     const ids = rows.map((x) => x.j?.id || '');
     const key = done === all ? filmKey(ids) : '';
-    // carried on: a film left being made, opened again within a day (the shots not sent yet)
-    if (!resumed && f?.auto && Date.now() - f.at < RESUME_MS && fresh.length) {
+    // carried on: a film left being made, opened again within a day (only after existing takes have loaded, so a started shot
+    // is never sent twice)
+    if (!resumed && !loading && api.jobsReady?.() !== false && f?.auto && Date.now() - f.at < RESUME_MS && fresh.length) {
       resumed = true;
       api.queueShots(fresh.map((x) => x.n.id), { quiet: true });
       return;
@@ -201,7 +209,7 @@ export function mountSimple(api, host) {
     }
     // every shot made: the film put together by itself (once), when it was asked for in Simple mode
     if (ready && !joined && !joining && f?.auto) { joinFilm(rows); return; }
-    const sumKey = JSON.stringify([rows.map((x) => [x.n.id, x.state, x.j?.progress, x.j?.poster]), joined, film?.id, joining?.p, joining?.words, joining?.error, api.title()]);
+    const sumKey = JSON.stringify([rows.map((x) => [x.n.id, x.state, x.blocked, x.j?.progress, x.j?.poster]), joined, film?.id, joining?.p, joining?.words, joining?.error, api.title()]);
     if (sumKey === filmKeyShown) return;
     filmKeyShown = sumKey;
     const ratio = RATIOS[rows[0]?.j?.ratio || rows[0]?.n.ratio] || RATIOS['16:9'];
@@ -225,33 +233,36 @@ export function mountSimple(api, host) {
       const bar = h('i');
       bar.style.width = `${Math.max(2, pct)}%`;
       const line = joining ? (joining.error ? 'Your shots are made, but they couldn’t be put together.' : 'Putting your film together…')
-        : failed.length ? `${failed.length === 1 ? 'A shot' : `${failed.length} shots`} couldn’t be made. Try again below.`
+        : failed.length ? `${failed.length === 1 ? 'A shot' : `${failed.length} shots`} stopped. Try again below.`
           : ready ? 'Every shot is made.' : `Making your film: ${done} of ${all} shots made.`;
       add(head, h('p', { class: 'vs-lead cvs-status', attrs: { role: 'status', 'aria-live': 'polite' }, text: line }),
         h('div', { class: 'cvs-bar', attrs: { role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(pct), 'aria-label': 'Your film' } }, bar),
         h('p', { class: 'vs-hint', text: joining && !joining.error ? (joining.words || 'This takes a few seconds to a few minutes.')
           : 'Most shots take 3 to 15 minutes. Keep this page open until every shot has started; after that you can come back to it any time from Canvas.' }));
+      const firstTodo = rows.find((x) => x.state !== 'done');
+      const rest = rows.filter((x) => !['done', 'making', 'loading'].includes(x.state));
+      const stalled = Boolean(!loading && firstTodo && (firstTodo.state === 'new' || firstTodo.state === 'blocked') && !rows.some((x) => x.state === 'making'));
       if (joining?.error) parts.push(h('div', { class: 'vs-actions cvs-acts' }, btn('Try again', { kind: 'primary', icon: 'refresh', on: { click: () => { joining = null; joinFilm(rowsNow()); } } }), h('p', { class: 'vs-note', dataset: { kind: 'bad' }, text: joining.error })));
       else if (ready && !joining) parts.push(h('div', { class: 'vs-actions cvs-acts' }, btn('Make the film from these shots', { kind: 'primary', icon: 'film', on: { click: () => joinFilm(rowsNow()) } })));
-      else if (fresh.length && !rows.some((x) => x.state === 'waiting')) {
-        const cost = fresh.reduce((t, x) => t + (api.shot(x.n.id)?.price?.credits || 0), 0);
-        parts.push(h('div', { class: 'vs-actions cvs-acts' }, btn(`Make the rest · ${creditsText(cost)}`, { kind: 'primary', icon: 'sparkle', on: { click: () => api.queueShots(fresh.map((x) => x.n.id)) } })));
+      else if (stalled && rest.length) {
+        const cost = rest.reduce((t, x) => t + ((api.planShot?.(x.n.id) || api.shot(x.n.id))?.price?.credits || 0), 0);
+        parts.push(h('div', { class: 'vs-actions cvs-acts' }, btn(`Make the rest${cost ? ` · ${creditsText(cost)}` : ''}`, { kind: 'primary', icon: 'sparkle', on: { click: () => api.queueShots(rest.map((x) => x.n.id)) } })));
       }
       document.title = ready ? `${api.title()} · AGI Studio` : `(${done}/${all}) Making… · AGI Studio`;
     }
     // ---- its shots ----
-    const strip = h('ol', { class: 'cvs-shots' }, rows.map((x, i) => shotCard(x, i, ratio)));
+    const strip = h('ol', { class: 'cvs-shots' }, rows.map((x, i) => shotCard(x, i, ratio, rows)));
     parts.push(h('section', { class: 'cvs-shots-box' }, h('h2', { class: 'cvs-h2', text: film ? 'Its shots' : 'The shots' }), strip));
     put(filmEl, ...parts);
   }
-  function shotCard(x, i, ratio) {
+  function shotCard(x, i, ratio, rows) {
     const pic = h('div', { class: 'cvs-shot-pic', dataset: { state: x.state } });
     pic.style.aspectRatio = `${ratio.w} / ${ratio.h}`;
-    if (x.state === 'done' && x.j.poster) {
-      const img = h('img', { src: posterUrl(x.j.id), alt: '', loading: 'lazy', decoding: 'async' });
+    if (x.state === 'done') {
+      const img = x.j.poster ? h('img', { src: posterUrl(x.j.id), alt: '', loading: 'lazy', decoding: 'async' }) : null;
       const play = h('button', { type: 'button', class: 'cvs-shot-play', attrs: { 'aria-label': `Play shot ${i + 1}` } }, icon('play', { size: 18 }));
       play.addEventListener('click', () => {
-        const v = h('video', { src: videoUrl(x.j.id), poster: posterUrl(x.j.id), controls: true, autoplay: true, playsInline: true });
+        const v = h('video', { src: videoUrl(x.j.id), poster: x.j.poster ? posterUrl(x.j.id) : undefined, controls: true, autoplay: true, playsInline: true });
         put(pic, v);
       });
       add(pic, img, play);
@@ -259,17 +270,28 @@ export function mountSimple(api, host) {
       const bar = h('i');
       bar.style.width = `${Math.max(6, x.j.status === 'saving' ? 96 : x.j.progress || 8)}%`;
       add(pic, h('span', { class: 'cvs-shot-rec', text: 'REC' }), h('span', { class: 'cvs-shot-bar' }, bar));
-    } else add(pic, icon(x.state === 'failed' ? 'alert' : 'clock', { size: 20 }));
-    const what = { done: 'Made', making: x.j?.status === 'queued' ? 'In line' : x.j?.status === 'saving' ? 'Saving' : `Rendering${x.j?.progress ? ` ${x.j.progress}%` : ''}`,
-      waiting: 'Starts soon', new: 'Not started', failed: x.j ? `${failText(x.j.error)} ${creditsText(x.j.cost)} returned.` : 'Not made' }[x.state];
+    } else add(pic, icon(x.state === 'failed' || x.state === 'blocked' ? 'alert' : 'clock', { size: 20 }));
+    const what = {
+      done: 'Made',
+      loading: 'Checking…',
+      making: x.j?.status === 'queued' ? 'In line' : x.j?.status === 'saving' ? 'Saving' : `Rendering${x.j?.progress ? ` ${x.j.progress}%` : ''}`,
+      waiting: 'Starts soon',
+      new: 'Not started',
+      blocked: x.blocked || 'Couldn’t start',
+      failed: x.j ? `${failText(x.j.error)} ${creditsText(x.j.cost)} returned.` : 'Not made',
+    }[x.state];
     const li = h('li', { class: 'cvs-shot', dataset: { state: x.state } }, pic,
       h('div', { class: 'cvs-shot-meta' }, h('strong', {}, h('span', { class: 'vs-num cvs-shot-n', text: `${i + 1}` }), h('span', { text: api.titleOf(x.n) })),
         h('small', { text: what })));
-    if (x.state === 'failed') {
-      const cost = api.shot(x.n.id)?.price?.credits || 0;
+    if (x.state === 'failed' || x.state === 'blocked') {
+      const cost = (api.planShot?.(x.n.id) || api.shot(x.n.id))?.price?.credits || 0;
       const again = btn('Try again', { kind: 'secondary', size: 'sm', icon: 'refresh', cls: 'cvs-again' });
       if (cost) add(again, h('small', { text: creditsText(cost) }));
-      again.addEventListener('click', () => api.queueShots([x.n.id]));
+      // re-queue this shot plus any unmade shots after it so One take films continue cleanly
+      again.addEventListener('click', () => {
+        const tail = rows.slice(i).filter((y) => !['done', 'making', 'loading'].includes(y.state)).map((y) => y.n.id);
+        api.queueShots(tail.length ? tail : [x.n.id]);
+      });
       add(li, again);
     }
     return li;

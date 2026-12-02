@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import * as D from '../src/video-studio/canvas/doc.js';
 import { shotFor, fitNode, inputsOf, choicesFor, atName, renameMentions, mentionsOf } from '../src/video-studio/canvas/shot.js';
@@ -15,7 +16,8 @@ import { KINDS, kindOf, rollIdea, DETAIL, DETAIL_ORDER, FLOW, LENGTHS } from '..
 import { pickRoute, upscaleUsd, toCredits, MODELS } from '../src/video-studio/catalog.js';
 import { parseRoute } from '../src/video-studio/routes.js';
 import * as W from '../src/video-studio/words.js';
-import { readShot, partPath } from '../server/vid-jobs.js';
+import { readShot, partPath, framePath, posterPath, TAG } from '../server/vid-jobs.js';
+import { grabFrames, frameTicket, readFrameTicket, extractFrame, FRAME } from '../server/vid-frames.js';
 import { seeLink, readSee, boardSave, boardGet, boardList, readPlan, cleanPlan, makePlan, planBrief, VB } from '../server/vid-boards.js';
 import {
   JOIN, joinPath, joinTicket, readJoinTicket, openJoin, lookJoin, readProbe, planJoin, joinArgs, normArgs, sampleEntries, audioConfig,
@@ -267,8 +269,17 @@ test('a shot made from another: Extend from its finished take (or waits for it),
   assert.equal(r.shot, null);
   assert.deepEqual(r.waits, ['s1']);
   assert.ok(r.price.credits > 0);
-  // no last frame to continue from
-  assert.ok(shotFor(doc, doc.nodes[1], env({ job: () => ({ ...done, frame: false }) })).problem);
+  // no last frame to continue from: hard error unless recoverable from storage on demand
+  assert.equal(shotFor(doc, doc.nodes[1], env({ job: () => ({ ...done, frame: false }) })).problem.soft, false);
+  const rec = shotFor(doc, doc.nodes[1], env({ job: () => ({ ...done, frame: false, parts: 1 }), recoverFrame: true }));
+  assert.equal(rec.problem.soft, true);
+  assert.match(rec.problem.text, /Reading its last frame/);
+  const recPlan = shotFor(doc, doc.nodes[1], env({ job: () => ({ ...done, frame: false, parts: 1 }), recoverFrame: true, plan: true }));
+  assert.equal(recPlan.problem, null);
+  assert.equal(recPlan.shot.from, ID);
+  assert.ok(recPlan.price.credits > 0);
+  assert.equal(shotFor(doc, doc.nodes[1], env({ job: () => ({ ...done, frame: false, parts: 1 }), recoverFrame: true, frameState: () => 'bad' })).problem.soft, false);
+  assert.equal(shotFor(doc, doc.nodes[1], env({ job: () => ({ ...done, frame: false, parts: 0 }), recoverFrame: true })).problem.soft, false);
   // Upscale: its price for the video's whole seconds, only to a bigger size
   const up = board([shot('s1', { takes: [ID] }), shot('s2', { tool: 'upscale', upRes: '4k' })], [['s1', 's2', 'source']]);
   r = shotFor(up, up.nodes[1], env({ job: () => done }));
@@ -492,7 +503,10 @@ test('Plan it (2026-12-01): 1 to 20 shots, 3 minutes in all, how detailed, cuts 
   // what AGI-1 is told
   const brief = planBrief(a);
   assert.match(brief, /every shot starts exactly on the last frame of the shot before/);
+  assert.match(brief, /zero time-skips/);
+  assert.match(brief, /foley|SFX/i);
   assert.ok(brief.includes(kindOf('anime-fight').look));
+  assert.match(kindOf('anime-fight').look, /2D.*anime.*never 3D CGI/i);
   assert.ok(brief.includes(DETAIL.very.ask));
   assert.match(brief, /is called Mia b\. How they look comes from their own reference pictures/);
   assert.match(brief, /Pictures of them come with the idea/);
@@ -550,6 +564,11 @@ test('Simple and Pro on the page: the mode switch, Simple mode loaded only when 
   const simple = read('src/video-studio/canvas/simple.js');
   assert.match(simple, /joinShots\(ctx/);
   assert.match(simple, /keepAwake/);
+  assert.match(simple, /api\.jobsReady/);
+  assert.match(simple, /state === 'blocked'/);
+  assert.match(board, /syncAwake/);
+  assert.match(board, /recoverMissingFrames/);
+  assert.match(board, /runAgain/);
   assert.match(read('src/video-studio/views/takes.js'), /quiet = false/);
   assert.match(read('src/video-studio/main.js'), /keepAwake\(\)/);
   // its words never promise a price that isn't the board's: "at cost", "charged as each shot starts"
@@ -640,7 +659,7 @@ test('clips that are alike join as they are, byte for byte (only when their pict
 });
 
 // the real ffmpeg (the one the clock's function ships), on clips made here
-const FF = (() => { try { return spawnSync(process.execPath, ['-e', "import('@ffmpeg-installer/ffmpeg').then((m) => process.stdout.write(m.default.path))"], { encoding: 'utf8', cwd: new URL('..', import.meta.url).pathname }).stdout || null; } catch { return null; } })();
+const FF = (() => { try { return spawnSync(process.execPath, ['-e', "import('@ffmpeg-installer/ffmpeg').then((m) => process.stdout.write(m.default.path))"], { encoding: 'utf8', cwd: fileURLToPath(new URL('..', import.meta.url)) }).stdout || null; } catch { return null; } })();
 const make = (dir, name, args) => {
   const out = path.join(dir, name);
   const r = spawnSync(FF, ['-hide_banner', '-v', 'error', '-y', ...args, out], { encoding: 'utf8' });
@@ -736,6 +755,56 @@ test('the join itself, with the real ffmpeg: alike clips as they are, a tall one
   }
 });
 
+test('last-frame extraction works from local bytes and recovers older videos from storage (with the real ffmpeg)', { skip: !FF && 'no ffmpeg here' }, async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'cv-frame-'));
+  try {
+    const mp4Path = make(dir, 'clip.mp4', ['-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=24', '-t', '2', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p']);
+    const raw = fs.readFileSync(mp4Path);
+    const tagged = Buffer.concat([raw, TAG]);
+    // local Buffer and { file } both extract distinct first and last JPEGs (never passing remote HTTPS URLs to 2018 ffmpeg)
+    const fromBuf = await grabFrames(tagged, { bin: FF });
+    assert.ok(fromBuf.first && fromBuf.last, 'both frames extracted from buffer');
+    assert.equal(fromBuf.first[0], 0xff);
+    assert.equal(fromBuf.last[0], 0xff);
+    assert.ok(!fromBuf.first.equals(fromBuf.last), 'first and last frame differ');
+    const fromFile = await grabFrames({ file: mp4Path }, { bin: FF });
+    assert.ok(fromFile.first && fromFile.last && !fromFile.first.equals(fromFile.last));
+    // signed recovery tickets expire and reject tampering
+    const now = Date.parse('2026-12-02T10:00:00Z');
+    const tok = frameTicket(SECRET, { i: ID, w: CODE }, now);
+    const parsed = readFrameTicket(SECRET, tok, now);
+    assert.deepEqual([parsed.i, parsed.w], [ID, CODE]);
+    assert.equal(readFrameTicket(SECRET, tok, now + FRAME.TICKET_MS + 1000), null);
+    assert.equal(readFrameTicket('x'.repeat(40), tok, now), null);
+    assert.equal(readFrameTicket(SECRET, `${tok}a`, now), null);
+    // on-demand recovery from storage saves last.jpg (and poster.webp when missing) and marks frame = true
+    const stored = new Map();
+    const files = {
+      getFile: async (c, name) => (name === partPath(ID, 0) ? tagged : null),
+      putFile: async (c, name, bytes) => { stored.set(name, Buffer.from(bytes)); return true; },
+    };
+    const r = await withFakes((fn, args) => {
+      if (fn === 'vid_get') return { id: ID, wallet_code: CODE, status: 'done', parts: 1, bytes: tagged.length, frame: false, poster: false };
+      if (fn === 'vid_frame_set') return args.p_id === ID;
+      return null;
+    }, async (calls) => {
+      const out = await extractFrame(cfg, tok, { bin: FF, files, now });
+      return { out, calls };
+    });
+    assert.equal(r.out.ok, true);
+    assert.ok(stored.has(framePath(ID, 'last')));
+    assert.ok(stored.has(posterPath(ID)));
+    assert.ok(r.calls.some((c) => c[0] === 'vid_frame_set' && c[1].p_id === ID));
+    // wrong wallet or bad ticket: rejected without touching storage
+    await withFakes(() => ({ id: ID, wallet_code: 'SomeoneElse0123456789abc', status: 'done', parts: 1, bytes: tagged.length }), async () => {
+      assert.equal((await extractFrame(cfg, tok, { bin: FF, files, now })).why, 'gone');
+      assert.equal((await extractFrame(cfg, 'bad-ticket', { bin: FF, files, now })).why, 'ticket');
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('a joined film is saved under its board’s name (plain letters only), its parts read in ranges', async () => {
   const done = { id: ID4, wallet_code: CODE, status: 'done', bytes: 1000, parts: 1, part_size: JOIN.PART };
   const req = (q, range = null) => new Request(`https://agi1.app/api/launch?${q}`, { headers: range ? { range } : {} });
@@ -803,7 +872,10 @@ test('Canvas’s server: its actions, its body size, the join’s function (ffmp
   assert.equal(v.functions['api/feed.js'].maxDuration, 300);
   assert.ok(JOIN.RUN_MS <= 300_000 - 25_000);
   const feed = read('api/feed.js');
-  assert.match(feed, /if \(url\.search !== '\?vid-join'\) return answer\(\{ error: 'method_not_allowed' \}, 405\);/);
+  assert.match(feed, /if \(url\.search === '\?vid-join'\)/);
+  assert.match(feed, /if \(url\.search === '\?vid-frame'\)/);
+  assert.match(feed, /return answer\(\{ error: 'method_not_allowed' \}, 405\);/);
+  assert.match(api, /'vid-frame'/);
   // the database: its tables locked to our server, each function too, and the check counts them
   const sql = read('supabase/videos.sql');
   for (const t of ['agi1_vid_boards', 'agi1_vid_joins', 'agi1_vid_days']) {
@@ -811,7 +883,7 @@ test('Canvas’s server: its actions, its body size, the join’s function (ffmp
     assert.match(sql, new RegExp(`alter table public\\.${t} enable row level security`), t);
     assert.match(sql, new RegExp(`revoke all on table [^;]*public\\.${t}[^;]* from anon, authenticated`), t);
   }
-  const fns = ['vid_boards', 'vid_board_get', 'vid_board_save', 'vid_board_delete', 'vid_uploads_some', 'vid_join_open', 'vid_join_get', 'vid_join_claim', 'vid_join_set', 'vid_take'];
+  const fns = ['vid_boards', 'vid_board_get', 'vid_board_save', 'vid_board_delete', 'vid_uploads_some', 'vid_join_open', 'vid_join_get', 'vid_join_claim', 'vid_join_set', 'vid_take', 'vid_frame_set'];
   const locked = sql.slice(sql.indexOf('-- ---------- only our server'));
   for (const fn of fns) {
     assert.match(sql, new RegExp(`create or replace function public\\.${fn}\\(`), fn);

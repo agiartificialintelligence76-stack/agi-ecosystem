@@ -687,6 +687,18 @@ begin
 end;
 $$;
 
+-- (2026-12-02) A finished video whose last frame was extracted on demand (POST /api/feed?vid-frame)
+create or replace function public.vid_frame_set(p_id text)
+returns boolean
+language plpgsql
+set search_path = public
+as $$
+begin
+  update agi1_vid_jobs set frame = true, updated_at = now() where id = p_id and status = 'done';
+  return found;
+end;
+$$;
+
 -- ---------- only our server ----------
 do $do$
 declare
@@ -703,7 +715,7 @@ begin
     'vid_board_save(text, text, text, jsonb, integer, text, integer, text[], integer, integer)', 'vid_board_delete(text, text)',
     'vid_uploads_some(text, text[])', 'vid_join_open(text, text, integer, numeric, integer, integer)', 'vid_join_get(text)',
     'vid_join_claim(text)', 'vid_join_set(text, text, integer, text, bigint, integer, integer)', 'vid_take(text, text, integer, integer)',
-    'vid_reroute(text, text, numeric, jsonb)'
+    'vid_reroute(text, text, numeric, jsonb)', 'vid_frame_set(text)'
   ] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
     execute format('grant execute on function public.%s to service_role', f);
@@ -714,13 +726,13 @@ $do$;
 -- Tell Supabase's web API to notice the new functions right away.
 notify pgrst, 'reload schema';
 
--- Check: videos_ready = 1 (its 29 functions, each exactly once, its five tables, Edit among the tools, and the credits it
+-- Check: videos_ready = 1 (its 30 functions, each exactly once, its five tables, Edit among the tools, and the credits it
 -- spends from)
 select (case when (select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname in ('vid_start', 'vid_get',
     'vid_sent', 'vid_step', 'vid_lease', 'vid_saving', 'vid_done', 'vid_fail', 'vid_due', 'vid_mine', 'vid_some', 'vid_delete',
     'vid_upload_open', 'vid_upload_get', 'vid_upload_set', 'vid_tidy', 'vid_admin_stats', 'vid_admin_latest',
     'vid_boards', 'vid_board_get', 'vid_board_save', 'vid_board_delete', 'vid_uploads_some', 'vid_join_open', 'vid_join_get',
-    'vid_join_claim', 'vid_join_set', 'vid_take', 'vid_reroute')) = 29
+    'vid_join_claim', 'vid_join_set', 'vid_take', 'vid_reroute', 'vid_frame_set')) = 30
   and to_regclass('public.agi1_vid_jobs') is not null and to_regclass('public.agi1_vid_uploads') is not null
   and to_regclass('public.agi1_vid_boards') is not null and to_regclass('public.agi1_vid_joins') is not null
   and to_regclass('public.agi1_vid_days') is not null

@@ -4,7 +4,7 @@
 import { h, add, icon, btn, busy, dialog, toast, copyText } from '../ui.js';
 import { RATIOS, UPSCALE, EDIT, pickRoute } from '../catalog.js';
 import { modelName, resLabel, creditsText, usd, errorText, failText, ago, clock, sizeText } from '../words.js';
-import { videoUrl, posterUrl, downloadUrl, downloadParts, fileName } from '../media.js';
+import { videoUrl, posterUrl, downloadUrl, downloadParts, fileName, canExtend, ensureFrame } from '../media.js';
 
 const MAKING = new Set(['queued', 'making', 'saving']);
 export const isMaking = (j) => MAKING.has(j?.status);
@@ -98,7 +98,7 @@ export function monitor(ctx, j, actions = {}) {
   if (j.status === 'done') {
     add(acts, downloadButton(ctx, j));
     if (draftOpen(j)) for (const res of ['720p', '1080p']) add(acts, finalButton(ctx, j, res));
-    if (j.frame && actions.onExtend) add(acts, btn('Extend', { icon: 'extend', on: { click: () => actions.onExtend(j) } }));
+    if (canExtend(j) && actions.onExtend) add(acts, btn('Extend', { icon: 'extend', on: { click: () => actions.onExtend(j) } }));
     if (actions.onUpscale && UPSCALE.res.indexOf(j.res) < UPSCALE.res.indexOf('4k') && j.res !== '4k') add(acts, btn('Upscale', { icon: 'upscale', on: { click: () => actions.onUpscale(j) } }));
     // (2026-11-30) Edit: change something in it (4 to 30 seconds long)
     if (actions.onEdit && Number(j.seconds) >= EDIT.minSeconds - 0.25 && Number(j.seconds) <= EDIT.maxSeconds + 0.5 && !(Number(j.bytes) > 95_000_000)) {
@@ -177,6 +177,10 @@ export async function send(ctx, shot, cost, button = null, { human = null, quiet
   if (!ctx.me) await ctx.refreshMe();
   if (ctx.credits < cost) { await ctx.buyCredits({ need: cost }); if (ctx.credits < cost) return null; }
   const run = async () => {
+    if (shot.tool === 'extend' && shot.from && !ctx.jobs.get(shot.from)?.frame) {
+      const ok = await ensureFrame(ctx, shot.from);
+      if (!ok) { toast(errorText({ error: 'no_frame' }), 'bad', { ms: 9000 }); return null; }
+    }
     const r = await ctx.act('vid-make', { shot, cost, adult: true }, { human: human || document.querySelector('[data-vs-human]') || document.body });
     if (!r.ok) {
       if (r.data?.error === 'short') { toast(errorText(r.data), 'bad', { action: { label: 'Add credits', run: () => ctx.buyCredits({ need: r.data.cost }) } }); return null; }

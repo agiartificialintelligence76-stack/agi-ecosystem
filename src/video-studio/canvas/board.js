@@ -5,7 +5,7 @@
 import { h, add, put, icon, btn, dialog, toast } from '../ui.js';
 import { errorText, creditsText, usd, clock } from '../words.js';
 import { uploadFile, kindOf } from '../uploads.js';
-import { downloadUrl, downloadParts, fileName, posterUrl } from '../media.js';
+import { downloadUrl, downloadParts, fileName, posterUrl, canExtend, frameState, ensureFrame } from '../media.js';
 import { send } from '../views/takes.js';
 import { MODELS, ROUTES, TOOLS } from '../catalog.js';
 import { BOARD, OUT, KIND_NAME, makeNode, cleanDoc, cleanTitle, portsOf, portOf, wireNo, pickPort, takeOf, inOrder, newNodeId, uploadsIn } from './doc.js';
@@ -70,14 +70,20 @@ function mount(ctx, shell, data) {
     local: new Map(),                                 // node id → an upload in flight: { state, note, progress, preview }
     pics: new Map(),                                  // a character's node id → its pictures in flight: [{ key, state, preview }]
     blobs: new Map(),                                 // upload id → its preview in this tab (a blob: address)
-    sel: new Set(), wire: null, connect: null, pending: new Set(),
-    dirty: false, saving: false, again: false, conflict: false, closed: false,
+    sel: new Set(), wire: null, connect: null, pending: new Set(), blocked: new Map(),
+    dirty: false, saving: false, again: false, conflict: false, closed: false, jobsReady: false,
     undo: [], redo: [], typing: null,
     upEvents: new Set(),                              // (Simple mode) told when a character's file is in
   };
   const views = new Map();
   const cleanups = [];
   let simple = null;                                  // Simple mode's view, once it's shown (simple.js)
+  let awakeRelease = null;
+  const syncAwake = () => {
+    const need = S.pending.size > 0;
+    if (need && !awakeRelease) awakeRelease = ctx.keepAwake?.() || null;
+    if (!need && awakeRelease) { awakeRelease(); awakeRelease = null; }
+  };
   // a card that grows (a prompt typed, a picture loaded) moves its inputs: the wires follow
   let wireFrame = 0;
   const ro = 'ResizeObserver' in window ? new ResizeObserver(() => { cancelAnimationFrame(wireFrame); wireFrame = requestAnimationFrame(() => drawWires()); }) : null;
@@ -92,6 +98,8 @@ function mount(ctx, shell, data) {
     },
     down: ctx.down(),
     characters: S.doc.nodes.filter((n) => n.type === 'character'),
+    frameState,
+    recoverFrame: true,
   });
   const shots = new Map();
   const shotOf = (nid) => {
@@ -324,8 +332,26 @@ function mount(ctx, shell, data) {
     for (const e of S.doc.edges) if (e.from === nid) { const t = views.get(e.to), m = byId(e.to); if (t && m) t.update(m); }
     drawWires();
   }
+  function recoverMissingFrames({ retry = false } = {}) {
+    for (const n of S.doc.nodes) {
+      if (n.type !== 'video' || n.tool !== 'extend') continue;
+      for (const { node: src } of inputsOf(S.doc, n).source || []) {
+        if (src.type !== 'video') continue;
+        const j = ctx.jobs.get(takeOf(src));
+        const st = j && frameState(j.id);
+        if (j?.status === 'done' && !j.frame && canExtend(j) && (!st || (retry && st === 'bad'))) {
+          ensureFrame(ctx, j.id, { retry }).then(() => {
+            if (!ctx.alive()) return;
+            refreshShots();
+            if (S.pending.size) runPending();
+          });
+        }
+      }
+    }
+  }
   function refreshShots() {
     shots.clear();
+    recoverMissingFrames();
     for (const n of S.doc.nodes) if (n.type === 'video') views.get(n.id)?.update(n);
     drawWires();
     timeline.update();
@@ -723,7 +749,7 @@ function mount(ctx, shell, data) {
       wire(nid, m.id, 'source');
     };
     const items = [
-      { label: 'Extend', hint: 'A new shot from its last frame', icon: 'extend', disabled: !j.frame, run: next('extend') },
+      { label: 'Extend', hint: 'A new shot from its last frame', icon: 'extend', disabled: !canExtend(j), run: next('extend') },
       { label: 'Edit', hint: 'Change something in it', icon: 'wand', disabled: !(Number(j.seconds) >= 3.75 && Number(j.seconds) <= 30.5), run: next('edit') },
       { label: 'Upscale', hint: 'Up to 4K', icon: 'upscale', disabled: j.res === '4k', run: next('upscale') },
     ];
@@ -817,7 +843,7 @@ function mount(ctx, shell, data) {
     dirty();
     if (typing) { shots.clear(); views.get(nid)?.update(n); for (const e of S.doc.edges) if (e.from === nid) views.get(e.to)?.update(byId(e.to)); drawWires(); }
     else updateNode(nid);
-    if (n.type === 'video') timeline.update();
+    if (n.type === 'video') { timeline.update(); recoverMissingFrames(); if (S.pending.size) runPending(); }
   }
   function setTool(nid, tool) {
     const n = byId(nid);
@@ -1241,30 +1267,48 @@ function mount(ctx, shell, data) {
   }
   // shots to make, each when what it waits for is made
   function queueShots(ids, { quiet = false } = {}) {
-    for (const x of ids) S.pending.add(x);
+    for (const x of ids) { S.blocked.delete(x); S.pending.add(x); }
+    recoverMissingFrames({ retry: true });
+    syncAwake();
     if (!quiet) toast(`Generating ${ids.length} shot${ids.length === 1 ? '' : 's'}: each shows how it’s going on its card.`, 'good');
     runPending();
     refreshShots();
   }
-  let runningAll = false;
+  let runningAll = false, runAgain = false;
   async function runPending() {
-    if (runningAll || !S.pending.size) return;
+    if (runningAll) { runAgain = true; return; }
+    if (!S.pending.size) { syncAwake(); return; }
     runningAll = true;
     try {
-      for (const nid of inOrder(S.doc, [...S.pending])) {
-        if (!ctx.alive()) return;
-        const n = byId(nid);
-        if (!n) { S.pending.delete(nid); continue; }
-        if (ctx.jobs.all().filter((j) => MAKING.has(j.status)).length >= 4) break;
-        shots.clear();
-        const r = shotOf(nid);
-        if (r.shot && r.price?.credits && !r.problem) {
-          const job = await send(ctx, r.shot, r.price.credits, null, { human, quiet: true });
-          if (job) addTake(nid, job.id);
-          else { S.pending.delete(nid); refreshShots(); }
-        } else if (r.problem && !r.problem.soft) { S.pending.delete(nid); say(`${titleOf(n)}: ${r.problem.text}`, 'bad'); }
-      }
-    } finally { runningAll = false; }
+      do {
+        runAgain = false;
+        recoverMissingFrames();
+        for (const nid of inOrder(S.doc, [...S.pending])) {
+          if (!ctx.alive()) return;
+          const n = byId(nid);
+          if (!n) { S.pending.delete(nid); continue; }
+          if (ctx.jobs.all().filter((j) => MAKING.has(j.status)).length >= 4) break;
+          shots.clear();
+          const r = shotOf(nid);
+          if (r.shot && r.price?.credits && !r.problem) {
+            S.blocked.delete(nid);
+            const job = await send(ctx, r.shot, r.price.credits, null, { human, quiet: true });
+            if (job) addTake(nid, job.id);
+            else {
+              S.pending.delete(nid);
+              S.blocked.set(nid, 'Couldn’t start this shot. Try again.');
+              refreshShots();
+            }
+          } else if (r.problem && !r.problem.soft) {
+            S.pending.delete(nid);
+            S.blocked.set(nid, r.problem.text);
+            const msg = `${titleOf(n)}: ${r.problem.text}`;
+            say(msg, 'bad');
+            if (S.mode === 'simple') toast(msg, 'bad', { ms: 8000 });
+          }
+        }
+      } while (runAgain && S.pending.size && ctx.alive());
+    } finally { runningAll = false; syncAwake(); }
     refreshShots();
   }
 
@@ -1310,13 +1354,14 @@ function mount(ctx, shell, data) {
     typing: (nid) => { if (S.typing !== nid) S.typing = null; },
     connectFrom: (nid) => { if (S.connect?.to) { pickedFor(nid); return; } startConnect(nid); },
     justWired: () => Date.now() - wiredAt < 400,
-    pending: (nid) => S.pending.has(nid), onTimeline, timelineAdd, stale, say,
+    pending: (nid) => S.pending.has(nid), blocked: (nid) => S.blocked.get(nid) || null, jobsReady: () => S.jobsReady, onTimeline, timelineAdd, stale, say,
     byId, titleOf, ctx, addNode, wire, dirty, pushUndo, snapshot, render, fit, view, stage,
     timeline: () => S.doc.timeline, setTimeline: (list) => { pushUndo(snapshot()); S.doc.timeline = list; dirty(); timeline.update(); for (const n of S.doc.nodes) if (n.type === 'video') views.get(n.id)?.update(n); },
     setTitle: (t) => { S.title = cleanTitle(t); titleIn.value = S.title; dirty(); },
     title: () => S.title,
     // (Simple mode)
     queueShots, ready: () => ready(), setMode: (m) => setMode(m),
+    planShot: (nid) => { const n = byId(nid); return n ? shotFor(S.doc, n, { ...env(), plan: true }) : { problem: null, price: null }; },
     uploadOne: (file) => new Promise((resolve) => { queue.push(async () => resolve(await uploadFile(file, { act: ctx.act, human, onStep: () => {} }))); pump(); }),
     noteFile: (id, { kind, seconds }, preview) => { S.files[id] = { state: 'ok', kind, seconds: seconds ?? null, see: null }; if (preview) S.blobs.set(id, preview); },
     setFilm: (patch) => { S.doc.film = { at: 0, auto: false, join: null, key: '', ...(S.doc.film || {}), ...patch }; dirty(); save(); },
@@ -1389,14 +1434,17 @@ function mount(ctx, shell, data) {
       btn('Plan a film', { kind: 'primary', size: 'sm', icon: 'sparkle', on: { click: () => planBtn.click() } }))));
 
   // ---------- the videos on it, and how they're going ----------
+  const missingIds = [...new Set(S.doc.nodes.flatMap((n) => (n.type === 'video' ? n.takes : [])))].filter((x) => !ctx.jobs.get(x));
+  S.jobsReady = missingIds.length === 0;
   (async () => {
-    const ids = [...new Set(S.doc.nodes.flatMap((n) => (n.type === 'video' ? n.takes : [])))].filter((x) => !ctx.jobs.get(x));
-    for (let i = 0; i < ids.length; i += 40) {
-      const r = await ctx.act('vid-look', { ids: ids.slice(i, i + 40) });
+    for (let i = 0; i < missingIds.length; i += 40) {
+      const r = await ctx.act('vid-look', { ids: missingIds.slice(i, i + 40) });
       if (!ctx.alive()) return;
       if (r.ok) for (const j of r.data.jobs || []) ctx.jobs.put(j);
     }
+    S.jobsReady = true;
     refreshShots();
+    if (S.pending.size) runPending();
   })();
   ctx.on('jobs', () => { refreshShots(); if (S.pending.size) runPending(); });
   ctx.on('info', refreshShots);
@@ -1426,6 +1474,7 @@ function mount(ctx, shell, data) {
 
   return () => {
     S.closed = true;
+    awakeRelease?.();
     simple?.destroy();
     flush();
     closeMenu();

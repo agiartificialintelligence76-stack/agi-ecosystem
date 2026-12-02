@@ -9,7 +9,7 @@ import {
 } from '../catalog.js';
 import { modelName, resLabel, creditsText, usd, errorText, settingsNo, PROMPT_HINTS, SHOT_PHRASES, num, clock } from '../words.js';
 import { uploadFile, uploadLink, kindOf } from '../uploads.js';
-import { posterUrl, frameUrl } from '../media.js';
+import { posterUrl, frameUrl, canExtend, ensureFrame } from '../media.js';
 import { takeTile, tickTimers, monitor, send, isMaking } from './takes.js';
 
 const KEEP = 'vs_shot_v1';
@@ -447,7 +447,7 @@ export async function render(ctx, route, root) {
   function pickSource(id, tool) {
     const j = ctx.jobs.get(id);
     if (!j || j.status !== 'done') return null;
-    if (tool === 'extend' && !j.frame) return null;
+    if (tool === 'extend' && !canExtend(j)) return null;
     if (tool === 'upscale' && (j.res === '4k' || !(Number(j.bytes) <= 95_000_000))) return null;
     if (tool === 'edit' && (!editLength(j.seconds) || !(Number(j.bytes) <= 95_000_000))) return null;
     if (!['extend', 'upscale', 'edit'].includes(tool)) return null;
@@ -463,7 +463,8 @@ export async function render(ctx, route, root) {
     const j = S.from ? pickSource(S.from, tool) : null;
     const box = field(SOURCE[tool].label, SOURCE[tool].hint);
     if (j) {
-      add(box, h('div', { class: 'vs-source' }, h('img', { src: tool === 'extend' ? frameUrl(j.id) : posterUrl(j.id), alt: '' }),
+      if (tool === 'extend' && !j.frame) ensureFrame(ctx, j.id).then((ok) => { if (ok && ctx.alive()) drawAttach(); });
+      add(box, h('div', { class: 'vs-source' }, h('img', { src: tool === 'extend' && j.frame ? frameUrl(j.id) : posterUrl(j.id), alt: '' }),
         h('div', {}, h('p', { text: j.prompt ? j.prompt.slice(0, 90) : 'Your video' }), h('p', { class: 'vs-hint vs-num', text: `${modelName(j.model)}, ${resLabel(j.res)}, ${clock(j.seconds)}` })),
       ));
     } else if (tool !== 'extend' && S.upload) {

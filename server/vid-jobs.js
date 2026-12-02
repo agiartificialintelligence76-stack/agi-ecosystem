@@ -190,7 +190,8 @@ export async function makeShot(cfg, { wallet, input, cost = null, now = Date.now
   if (s.from) {
     src = await rpc(cfg, 'vid_get', { p_id: s.from }, 'videos');
     if (!src || src.wallet_code !== code || src.status !== 'done') return { ok: false, why: 'from' };
-    if (s.tool === 'extend' && src.frame !== true) return { ok: false, why: 'no_frame' };
+    // (2026-12-02) Extend: even if src.frame isn't flagged yet (e.g. recovered into storage before vid_frame_set SQL is run),
+    // assetFrom checks storage below and returns 'no_frame' before spending credits if last.jpg truly isn't there.
     if (s.final) {
       if (!src.draft || src.route !== 'sd25-pro' || !src.task) return { ok: false, why: 'from' };
       if (now - Date.parse(src.done_at) > VJ.DRAFT_MS) return { ok: false, why: 'draft_old' };
@@ -268,7 +269,7 @@ export async function makeShot(cfg, { wallet, input, cost = null, now = Date.now
   if (verdict.ok === null) { console.warn(`[videos] a prompt couldn't be looked at: ${verdict.err?.message}`); return { ok: false, why: 'ai' }; }
   if (!verdict.ok) return { ok: false, why: 'prompt_no', reason: verdict.why };
   if (!links.ok) return links;
-  if (extendFrame && !frameLink) return { ok: false, why: 'busy' };
+  if (extendFrame && !frameLink) return { ok: false, why: src?.frame === true ? 'busy' : 'no_frame' };
   let images = links.refs.filter((x) => x.kind === 'image').map((x) => x.url);
   let videos = links.refs.filter((x) => x.kind === 'video' && x.id !== s.upload).map((x) => ({ url: x.url, duration: Math.max(1, Math.round(x.seconds || 0)) }));
   const audios = links.refs.filter((x) => x.kind === 'audio').map((x) => ({ url: x.url, duration: Math.max(1, Math.round(x.seconds || 0)) }));
@@ -496,7 +497,8 @@ export async function save(cfg, j, { deadline, files = null, frames = null } = {
     await savingRow(cfg, { p_id: j.id, p_bytes: size + (tagged ? TAG.length : 0), p_parts: parts, p_part_size: ps, p_saved: 0, p_mime: 'video/mp4', p_tagged: tagged }, credentials);
     j = { ...j, c2pa: credentials };
   } else if (tagged) total -= TAG.length;
-  // its parts, as many as there's time for
+  // its parts, as many as there's time for (a single-part video stays in memory so ffmpeg reads it locally, never over HTTPS)
+  let localBytes = null;
   while (saved < total && left() > VJ.PART_NEEDS_MS) {
     const n = Math.floor(saved / ps);
     const end = Math.min(total, (n + 1) * ps) - 1;
@@ -512,11 +514,12 @@ export async function save(cfg, j, { deadline, files = null, frames = null } = {
       console.warn(`[videos] ${j.id}: keeping part ${n}: ${err.message}`);
       return { state: 'saving', later: true };
     }
+    if (parts === 1 && n === 0) localBytes = bytes;
     saved = end + 1;
     await savingRow(cfg, { p_id: j.id, p_bytes: total + (tagged ? TAG.length : 0), p_parts: parts, p_part_size: ps, p_saved: saved, p_mime: 'video/mp4', p_tagged: tagged }, j.c2pa === true || c2pa);
   }
   if (saved < total || left() < VJ.END_NEEDS_MS) return { state: 'saving', parts: Math.floor(saved / ps) };
-  // its poster (the service's), its first and last frames (ffmpeg), and the AI's look at them
+  // its poster (the service's), its first and last frames (ffmpeg from the local MP4 file), and the AI's look at them
   const sharp = await F.loadSharp();
   const pics = [];
   let poster = false, frame = false;
@@ -529,9 +532,16 @@ export async function save(cfg, j, { deadline, files = null, frames = null } = {
       pics.push(await sharp(p.bytes, { limitInputPixels: 60_000_000 }).resize(512, 512, { fit: 'inside' }).jpeg({ quality: 82 }).toBuffer());
     } catch (err) { console.warn(`[videos] ${j.id}: its poster: ${err.message}`); }
   }
-  const grab = frames || (await import('./vid-frames.js')).grabFrames;
   try {
-    const f = await grab(url, { first: !poster, timeoutMs: Math.max(3000, left() - 4500) });
+    const budget = Math.max(4000, left() - 3000);
+    let f = null;
+    if (frames) {
+      f = await frames(url, { first: !poster, timeoutMs: budget });
+    } else {
+      const VF = await import('./vid-frames.js');
+      if (localBytes) f = await VF.grabFrames(localBytes, { first: !poster, timeoutMs: budget });
+      else f = await VF.framesFromStorage(cfg, { id: j.id, parts, bytes: total }, { first: !poster, timeoutMs: budget, files: F });
+    }
     if (f?.first) {
       const webp = await sharp(f.first).resize(960, 960, { fit: 'inside', withoutEnlargement: true }).webp({ quality: 80 }).toBuffer();
       await F.putFile(cfg, posterPath(j.id), webp, 'image/webp', { timeoutMs: 6000 });

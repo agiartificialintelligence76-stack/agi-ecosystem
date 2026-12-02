@@ -129,7 +129,7 @@ export async function vidGet(cfg, request, key, value) {
   const F = await import('./studio-files.js');
   try {
     if (key === 'vid-poster' || key === 'vid-frame') {
-      if (key === 'vid-poster' ? !j.poster : !j.frame) return json(404, { error: 'gone' });
+      if (key === 'vid-poster' && !j.poster) return json(404, { error: 'gone' });
       const bytes = await F.getFile(cfg, key === 'vid-poster' ? posterPath(j.id) : framePath(j.id, 'last'), { max: SERVE_MAX });
       if (!bytes) return json(404, { error: 'gone' });
       return new Response(bytes, { status: 200, headers: { ...MEDIA, 'Content-Type': key === 'vid-poster' ? 'image/webp' : 'image/jpeg', 'Cache-Control': 'private, max-age=86400' } });
@@ -192,7 +192,7 @@ export async function vidBinary(cfg, request, url) {
 // ---------- POST: the app's actions ----------
 export const VID_TICKETS = ['vid-tickets', 'vid-ticket', 'vid-ticket-open', 'vid-ticket-say', 'vid-ticket-close'];
 export const VID_BOARDS = ['vid-boards', 'vid-board', 'vid-board-save', 'vid-board-delete', 'vid-plan', 'vid-join-open', 'vid-join-look'];
-export const VID_POSTS = ['vid-me', 'vid-more', 'vid-look', 'vid-make', 'vid-delete', 'vid-up-open', 'vid-up-done', 'vid-up-link', 'vid-topup', ...VID_TICKETS,
+export const VID_POSTS = ['vid-me', 'vid-more', 'vid-look', 'vid-make', 'vid-delete', 'vid-frame', 'vid-up-open', 'vid-up-done', 'vid-up-link', 'vid-topup', ...VID_TICKETS,
   'vid-gift-peek', 'vid-gift-claim', ...VID_BOARDS];
 const WHY_STATUS = {
   closed: 403, banned: 403, short: 402, too_many: 429, cooldown: 429, busy_day: 429, price: 409, price_list: 409, from: 409,
@@ -300,6 +300,19 @@ export async function vidPost(cfg, request, body) {
       if (!r?.ok) return refuse({ why: r?.why || 'gone' });
       await removeFiles(cfg, body.job, r.parts).catch((err) => console.warn(`[videos] a deleted video's files: ${err.message}`));
       return json(200, { ok: true, ...extra });
+    }
+    if (body.action === 'vid-frame') {
+      if (typeof body.job !== 'string' || !VID_ID.test(body.job)) return json(400, { error: 'bad_request', ...extra });
+      if (!(await canUse(cfg, w.wallet, { now }))) return refuse({ why: 'closed' });
+      const t = await whoIs(cfg, w.wallet, { now }).catch(() => null);
+      if (t?.banned) return refuse({ why: 'banned' });
+      const j = await rpc(cfg, 'vid_get', { p_id: body.job }, 'videos');
+      if (!j || j.wallet_code !== code || j.status !== 'done') return refuse({ why: 'from' });
+      if (j.frame === true) return json(200, { ok: true, ready: true, ...extra });
+      const { FRAME, frameTicket } = await import('./vid-frames.js');
+      if (!(Number(j.parts) >= 1)) return refuse({ why: 'no_frame' });
+      if (Number(j.bytes) > FRAME.MAX_BYTES) return refuse({ why: 'too_big' });
+      return json(200, { ok: true, ready: false, ticket: frameTicket(cfg.passSecret, { i: j.id, w: code }, now), ...extra });
     }
     if (body.action === 'vid-topup') {
       if (!(await canUse(cfg, w.wallet, { now }))) return refuse({ why: 'closed' });

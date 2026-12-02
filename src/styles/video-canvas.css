@@ -412,13 +412,13 @@
     #071416;
 }
 .cvs-shot { display: flex; flex-direction: column; gap: 8px; padding: 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--raised); }
-.cvs-shot[data-state='failed'] { border-color: rgba(255, 90, 78, 0.6); }
+.cvs-shot[data-state='failed'], .cvs-shot[data-state='blocked'] { border-color: rgba(255, 90, 78, 0.6); }
 .cvs-shot-pic { position: relative; display: grid; place-items: center; overflow: hidden; border-radius: 7px; background: var(--petrol); color: var(--dim); }
 .cvs-shot-pic > * { grid-area: 1 / 1; }
 .cvs-shot-pic img, .cvs-shot-pic video { width: 100%; height: 100%; object-fit: cover; }
 .cvs-shot-pic[data-state='making'] { background: linear-gradient(100deg, var(--petrol) 30%, #1a3d42 50%, var(--petrol) 70%) 0 0 / 300% 100%; animation: cvs-shim 1.8s linear infinite; }
 @keyframes cvs-shim { to { background-position: -150% 0; } }
-.cvs-shot-pic[data-state='failed'] { color: #ffb3a8; }
+.cvs-shot-pic[data-state='failed'], .cvs-shot-pic[data-state='blocked'] { color: #ffb3a8; }
 .cvs-shot-play { width: 40px; height: 40px; display: grid; place-items: center; border: 0; border-radius: 50%; background: rgba(6, 18, 20, 0.7); color: var(--light); cursor: pointer; }
 .cvs-shot-play:hover { background: var(--tungsten); color: var(--tungsten-ink); }
 .cvs-shot-rec { align-self: start; justify-self: start; margin: 7px; color: var(--rec); font-size: 11px; font-weight: 800; letter-spacing: 0.1em; display: inline-flex; align-items: center; gap: 5px; }
@@ -431,7 +431,7 @@
 .cvs-shot-n { color: var(--tungsten); }
 .cvs-shot-meta small { color: var(--dim); font-size: 12.5px; line-height: 1.35; }
 .cvs-shot[data-state='done'] .cvs-shot-meta small { color: var(--good); }
-.cvs-shot[data-state='failed'] .cvs-shot-meta small { color: #ffb3a8; }
+.cvs-shot[data-state='failed'] .cvs-shot-meta small, .cvs-shot[data-state='blocked'] .cvs-shot-meta small { color: #ffb3a8; }
 .cvs-again { width: 100%; height: auto; min-height: 34px; padding: 5px 8px; flex-wrap: wrap; justify-content: center; column-gap: 6px; row-gap: 0; }
 .cvs-again small { color: var(--mist); font-size: 12px; font-weight: 600; }
 
