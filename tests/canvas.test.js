@@ -897,10 +897,13 @@ test('Canvas on the page: its addresses, its place in the bar and the tabs, load
   assert.equal(v('/studio/canvas/nope').view, 'missing');
   assert.equal(parseRoute('/canvas', '', '').view, 'canvas');
   const html = read('studio.html');
-  assert.equal((html.match(/href="\/studio\/canvas" data-vs-path="\/canvas" data-vs-route="canvas"/g) || []).length, 2);   // the bar and the tabs
+  // (2026-12-02) Canvas is hidden from the nav/tabs for now while MCP takes its slot; direct /studio/canvas routes stay working
+  assert.equal((html.match(/href="\/studio\/canvas" data-vs-path="\/canvas" data-vs-route="canvas"/g) || []).length, 0);
+  assert.equal((html.match(/href="\/studio\/mcp" data-vs-path="\/mcp" data-vs-route="mcp"/g) || []).length, 2);   // the bar and the tabs
   assert.match(read('src/styles/video-studio.css'), /\.vs-tabs \{[^}]*grid-template-columns: repeat\(5, 1fr\)/);
   const main = read('src/video-studio/main.js');
   assert.match(main, /const canvas = \{ render: \(\.\.\.a\) => import\('\.\/views\/canvas\.js'\)/);
+  assert.match(main, /const mcp = \{ render: \(\.\.\.a\) => import\('\.\/views\/mcp\.js'\)/);
   assert.match(main, /if \(current\.view !== 'canvas'\) toast\(/);                  // a board's cards say it: no toast for every shot
   assert.match(read('src/video-studio/views/canvas.js'), /^import '\.\.\/\.\.\/styles\/video-canvas\.css';$/m);
   // its styles: every rule a Canvas one (.cv-…), the page's own looks
@@ -912,8 +915,8 @@ test('Canvas on the page: its addresses, its place in the bar and the tabs, load
   const generic = W.errorText({ error: 'zzz' });
   for (const why of ['big', 'version', 'boards_many', 'plan_short', 'plan_long', 'plan_many', 'join_empty', 'join_many', 'join_long', 'join_big',
     'join_not_made', 'join_making', 'join_read', 'no_ffmpeg', 'timeout', 'join_slow']) assert.notEqual(W.errorText({ error: why }), generic, why);
-  // Home and Help say what it is
-  assert.match(read('src/video-studio/views/home.js'), /href: ctx\.href\('\/canvas'\)/);
+  // Home points to MCP while Canvas is hidden; Help still documents Canvas for direct visitors
+  assert.match(read('src/video-studio/views/home.js'), /href: ctx\.href\('\/mcp'\)/);
   const help = read('src/video-studio/views/help.js');
   for (const q of ['What is Canvas?', 'How do I wire cards together?', 'What does Plan it do?', 'How does Export MP4 work?', 'Are my boards saved?']) assert.ok(help.includes(q), q);
 });

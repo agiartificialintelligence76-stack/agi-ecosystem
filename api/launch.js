@@ -89,8 +89,30 @@ function checkGasKey(cfg, env = process.env) {
   console.warn("[launch] LAUNCH_GAS_KEY isn't a wallet's private key (64 hex characters, with or without 0x): no network fees are paid back");
 }
 
+export async function OPTIONS(request) {
+  const url = new URL(request.url);
+  if (url.searchParams.has('mcp')) {
+    const { mcpHandle } = await import('../server/vid-mcp.js');
+    return mcpHandle(getConfig(), request);
+  }
+  return new Response(null, { status: 204 });
+}
+
+export async function DELETE(request) {
+  const url = new URL(request.url);
+  if (url.searchParams.has('mcp')) {
+    const { mcpHandle } = await import('../server/vid-mcp.js');
+    return mcpHandle(getConfig(), request);
+  }
+  return new Response(null, { status: 405, headers: { Allow: 'GET, POST, OPTIONS' } });
+}
+
 export async function GET(request) {
   const url = new URL(request.url);
+  if (url.searchParams.has('mcp')) {
+    const { mcpHandle } = await import('../server/vid-mcp.js');
+    return mcpHandle(getConfig(), request);
+  }
   const keys = [...url.searchParams.keys()];
   if (keys.length === 1 && STUDIO_GETS.includes(keys[0])) {
     const { studioGet } = await import('../server/studio-api.js');
@@ -142,6 +164,11 @@ export async function POST(request) {
   const cfg = getConfig();
   // (2026-10-10) an AGI Studio upload: the file's own bytes, with its ticket in the address
   const url = new URL(request.url);
+  // (2026-12-02) AGI Studio MCP server (Streamable HTTP: /mcp/v1 → /api/launch?mcp=1)
+  if (url.searchParams.has('mcp')) {
+    const { mcpHandle } = await import('../server/vid-mcp.js');
+    return mcpHandle(cfg, request);
+  }
   // (2026-10-12, the editor) …and a photo saved from the photo editor (?inf-photo=…), and a video editor's layer (?inf-cut=…)
   // (2026-11-29) a video studio upload's bytes
   if (url.searchParams.has('vid-up') && /^application\/octet-stream\b/i.test(request.headers.get('content-type') || '')) {

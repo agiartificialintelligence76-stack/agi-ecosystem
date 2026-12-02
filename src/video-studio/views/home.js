@@ -146,10 +146,10 @@ export async function render(ctx, route, root) {
       h('p', { class: 'vs-lead', text: 'From a sentence, a picture, two pictures, a clip whose moves you like, a song, or all of them at once. Then edit it, extend it or take it to 4K.' })),
     h('div', { class: 'vs-tools' }, TOOL_ORDER.map((id) => h('a', { class: 'vs-tool-tile', href: `${ctx.href('/create')}?tool=${id}`, dataset: { vsLink: '' } },
       icon(TOOLS[id].icon, { size: 24 }), h('span', { class: 'vs-h3', text: TOOLS[id].name }), h('p', { text: TOOLS[id].line }))),
-      // (2026-12-01) and a whole film: Canvas
-      h('a', { class: 'vs-tool-tile vs-tool-wide', href: ctx.href('/canvas'), dataset: { vsLink: '' } },
-        icon('canvas', { size: 24 }), h('span', { class: 'vs-h3' }, 'Canvas', h('span', { class: 'vs-badge', text: 'New' })),
-        h('p', { text: 'A whole film in one go. Simple: show who’s in it, say what happens, get one video. Pro: wire pictures, characters and notes into shots on a board, then export one MP4.' })))));
+      // (2026-12-02) Use with your AI: MCP (Canvas hidden from nav/home for now)
+      h('a', { class: 'vs-tool-tile vs-tool-wide', href: ctx.href('/mcp'), dataset: { vsLink: '' } },
+        icon('plug', { size: 24 }), h('span', { class: 'vs-h3' }, 'Use with your AI (MCP)', h('span', { class: 'vs-badge', text: 'New' })),
+        h('p', { text: 'Connect AGI Studio to ChatGPT, Claude, Cursor, Claude Code and more. Let your AI check prices, make Seedance 2.5 4K videos and grab download links using your Studio credits.' })))));
 
   // examples
   const reel = h('div', { class: 'vs-reel' }, REEL.map((r) => {

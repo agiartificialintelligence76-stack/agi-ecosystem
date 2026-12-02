@@ -192,7 +192,7 @@ export async function vidBinary(cfg, request, url) {
 // ---------- POST: the app's actions ----------
 export const VID_TICKETS = ['vid-tickets', 'vid-ticket', 'vid-ticket-open', 'vid-ticket-say', 'vid-ticket-close'];
 export const VID_BOARDS = ['vid-boards', 'vid-board', 'vid-board-save', 'vid-board-delete', 'vid-plan', 'vid-join-open', 'vid-join-look'];
-export const VID_POSTS = ['vid-me', 'vid-more', 'vid-look', 'vid-make', 'vid-delete', 'vid-frame', 'vid-up-open', 'vid-up-done', 'vid-up-link', 'vid-topup', ...VID_TICKETS,
+export const VID_POSTS = ['vid-me', 'vid-more', 'vid-look', 'vid-make', 'vid-delete', 'vid-frame', 'vid-mcp-key', 'vid-up-open', 'vid-up-done', 'vid-up-link', 'vid-topup', ...VID_TICKETS,
   'vid-gift-peek', 'vid-gift-claim', ...VID_BOARDS];
 const WHY_STATUS = {
   closed: 403, banned: 403, short: 402, too_many: 429, cooldown: 429, busy_day: 429, price: 409, price_list: 409, from: 409,
@@ -218,7 +218,7 @@ const views = (list) => (Array.isArray(list) ? list : []).map(jobView);
 export async function vidPost(cfg, request, body) {
   if (!ready(cfg)) return json(503, { error: 'not_ready' });
   const ticketing = VID_TICKETS.includes(body.action) || body.action === 'vid-gift-peek' || body.action === 'vid-gift-claim';
-  if (!ticketing && !vidOn(cfg)) {
+  if (!ticketing && body.action !== 'vid-mcp-key' && !vidOn(cfg)) {
     if (!cfg.fhKey) console.error('[videos] FRAMEHUSH_API_KEY is missing: the video studio is off');
     return json(503, { error: 'not_ready' });
   }
@@ -313,6 +313,15 @@ export async function vidPost(cfg, request, body) {
       if (!(Number(j.parts) >= 1)) return refuse({ why: 'no_frame' });
       if (Number(j.bytes) > FRAME.MAX_BYTES) return refuse({ why: 'too_big' });
       return json(200, { ok: true, ready: false, ticket: frameTicket(cfg.passSecret, { i: j.id, w: code }, now), ...extra });
+    }
+    if (body.action === 'vid-mcp-key') {
+      if (body.adult !== true) return json(400, { error: 'adult', ...extra });
+      if (!(await canUse(cfg, w.wallet, { now }))) return refuse({ why: 'closed' });
+      const t = await whoIs(cfg, w.wallet, { now }).catch(() => null);
+      if (t?.banned) return refuse({ why: 'banned' });
+      const { makeMcpKey, MCP_DAYS, MCP_URL } = await import('./vid-mcp.js');
+      const { key, expiresAt } = makeMcpKey(cfg.passSecret, { wallet: w.wallet, level: w.level }, now);
+      return json(200, { ok: true, key, expiresAt, days: MCP_DAYS, url: MCP_URL, ...extra });
     }
     if (body.action === 'vid-topup') {
       if (!(await canUse(cfg, w.wallet, { now }))) return refuse({ why: 'closed' });

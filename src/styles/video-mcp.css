@@ -1,0 +1,364 @@
+/* AGI Studio MCP tab (2026-12-02): connect AGI Studio to ChatGPT, Claude, Cursor, Claude Code and other AI apps.
+   Loaded only when /mcp is opened (src/video-studio/views/mcp.js). Uses Graded tokens from video-studio.css. */
+
+.vs-mcp {
+  padding-top: clamp(28px, 4vw, 48px);
+  padding-bottom: clamp(56px, 7vw, 96px);
+  display: grid;
+  gap: 28px;
+}
+
+.vs-mcp-hero {
+  display: grid;
+  gap: 18px;
+}
+.vs-mcp-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(111, 227, 214, 0.12);
+  border: 1px solid rgba(111, 227, 214, 0.3);
+  color: var(--key);
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+}
+
+.vs-mcp-endpoint {
+  display: grid;
+  gap: 12px;
+  padding: 18px 20px;
+  border-radius: var(--radius);
+  background: var(--raised);
+  border: 1px solid var(--line);
+}
+.vs-mcp-endpoint-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.vs-mcp-endpoint-label {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--mist);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+.vs-mcp-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 650;
+  background: rgba(127, 224, 164, 0.12);
+  border: 1px solid rgba(127, 224, 164, 0.3);
+  color: var(--good);
+}
+.vs-mcp-pill[data-tone='warn'] {
+  background: rgba(255, 159, 74, 0.14);
+  border-color: rgba(255, 159, 74, 0.35);
+  color: var(--tungsten);
+}
+.vs-mcp-pill[data-tone='key'] {
+  background: rgba(111, 227, 214, 0.12);
+  border-color: rgba(111, 227, 214, 0.3);
+  color: var(--key);
+}
+.vs-mcp-pill[data-tone='muted'] {
+  background: rgba(157, 184, 182, 0.1);
+  border-color: var(--line);
+  color: var(--mist);
+}
+
+.vs-mcp-url-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.vs-mcp-code-inline {
+  flex: 1 1 280px;
+  min-width: 0;
+  padding: 11px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--deep);
+  border: 1px solid var(--line-soft);
+  color: var(--light);
+  font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  font-size: 14px;
+  overflow-x: auto;
+  white-space: nowrap;
+}
+
+.vs-mcp-card {
+  display: grid;
+  gap: 18px;
+  padding: clamp(20px, 3vw, 28px);
+  border-radius: var(--radius);
+  background: var(--raised);
+  border: 1px solid var(--line);
+}
+.vs-mcp-step-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.vs-mcp-step-title {
+  display: grid;
+  gap: 6px;
+}
+.vs-mcp-step-num {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 3px 9px;
+  border-radius: 6px;
+  background: rgba(255, 159, 74, 0.16);
+  color: var(--tungsten);
+  font-size: 12px;
+  font-weight: 750;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.vs-mcp-card h2 {
+  font-stretch: 75%;
+  font-weight: 780;
+  font-size: clamp(22px, 2.6vw, 30px);
+  line-height: 1.08;
+  margin: 0;
+}
+.vs-mcp-card p {
+  margin: 0;
+}
+
+.vs-mcp-wallet-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 14px 16px;
+  border-radius: var(--radius-sm);
+  background: var(--deep);
+  border: 1px solid var(--line-soft);
+}
+.vs-mcp-wallet-info {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.vs-mcp-wallet-addr {
+  font-weight: 700;
+  color: var(--light);
+}
+.vs-mcp-wallet-credits {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--tungsten);
+  font-weight: 700;
+}
+
+.vs-mcp-key-box {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border-radius: var(--radius-sm);
+  background: rgba(10, 27, 30, 0.72);
+  border: 1px solid rgba(111, 227, 214, 0.34);
+}
+.vs-mcp-key-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.vs-mcp-key-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: var(--mist);
+}
+
+.vs-mcp-warn {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: rgba(255, 159, 74, 0.08);
+  border: 1px solid rgba(255, 159, 74, 0.25);
+  color: var(--mist);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+.vs-mcp-warn .vs-icon {
+  color: var(--tungsten);
+  margin-top: 2px;
+}
+
+.vs-mcp-tabs {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.vs-mcp-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 38px;
+  padding: 0 15px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--deep);
+  color: var(--mist);
+  font-size: 14px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+}
+.vs-mcp-tab:hover {
+  color: var(--light);
+  border-color: #3a6268;
+}
+.vs-mcp-tab[aria-selected='true'] {
+  background: var(--key);
+  border-color: var(--key);
+  color: var(--key-ink);
+}
+
+.vs-mcp-panel {
+  display: grid;
+  gap: 16px;
+}
+.vs-mcp-steps {
+  margin: 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 8px;
+  color: var(--light);
+  font-size: 15px;
+  line-height: 1.5;
+}
+.vs-mcp-steps li::marker {
+  color: var(--tungsten);
+  font-weight: 700;
+}
+
+.vs-mcp-snippet {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: var(--radius-sm);
+  background: var(--deep);
+  border: 1px solid var(--line-soft);
+}
+.vs-mcp-snippet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.vs-mcp-snippet-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--mist);
+}
+.vs-mcp-pre {
+  margin: 0;
+  padding: 12px;
+  border-radius: 6px;
+  background: #061215;
+  border: 1px solid var(--line-soft);
+  color: var(--light);
+  font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-x: auto;
+  white-space: pre;
+}
+
+.vs-mcp-prompts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 12px;
+}
+.vs-mcp-prompt {
+  display: grid;
+  gap: 12px;
+  align-content: space-between;
+  padding: 16px;
+  border-radius: var(--radius-sm);
+  background: var(--deep);
+  border: 1px solid var(--line-soft);
+}
+.vs-mcp-prompt-text {
+  color: var(--light);
+  font-size: 14.5px;
+  line-height: 1.5;
+}
+
+.vs-mcp-tools {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+}
+.vs-mcp-tool {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+  padding: 15px 16px;
+  border-radius: var(--radius-sm);
+  background: var(--deep);
+  border: 1px solid var(--line-soft);
+}
+.vs-mcp-tool-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.vs-mcp-tool-name {
+  font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--light);
+}
+.vs-mcp-tool-desc {
+  color: var(--mist);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.vs-mcp-foot-links {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 640px) {
+  .vs-mcp-url-row > .vs-btn,
+  .vs-mcp-key-row > .vs-btn {
+    flex: 1 1 auto;
+  }
+}

@@ -461,7 +461,9 @@ function markNav(view) {
 const owner = { render: (...a) => import('./views/owner.js').then((m) => m.render(...a)) };
 // (2026-12-01) Canvas: loaded when it's opened (its board, nodes and timeline are only for the people who use it)
 const canvas = { render: (...a) => import('./views/canvas.js').then((m) => m.render(...a)) };
-const VIEWS = { home, create, canvas, library, pricing, help, moved, owner, team: { render: teamView }, missing: { render: missingView } };
+// (2026-12-02) MCP: loaded when opened (connect AGI Studio to ChatGPT, Claude, Cursor, Claude Code and more)
+const mcp = { render: (...a) => import('./views/mcp.js').then((m) => m.render(...a)) };
+const VIEWS = { home, create, mcp, canvas, library, pricing, help, moved, owner, team: { render: teamView }, missing: { render: missingView } };
 // (on agi1.app a rewrite opens the team's own page there first: this shows only where none did)
 function teamView(ctx, route, root) {
   document.title = 'Team tools · AGI Studio';

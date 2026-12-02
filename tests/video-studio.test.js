@@ -835,3 +835,188 @@ test("Owner tools are the video studio's own page now (the team's stay theirs), 
   // the page from before sends an owner link here (a full load), never to its own owner view
   assert.match(read('src/studio/app.js'), /view === 'owner'\) \{ location\.assign\(url\.href\); return; \}/);
 });
+
+// ---------- MCP server & Studio MCP tab (2026-12-02) ----------
+test('AGI Studio MCP: signed keys, Streamable HTTP protocol, public & authenticated tools, and clean wiring', async () => {
+  const { makeMcpKey, readMcpKey, extractMcpToken, mcpHandle, MCP_TOOLS, MCP_URL } = await import('../server/vid-mcp.js');
+  const { studioWallet } = await import('../server/studio.js');
+  const { vidPost } = await import('../server/vid-api.js');
+  const { makeSession } = await import('../server/session.js');
+
+  const SECRET = 'a'.repeat(40);
+  const WALLET = '0x1234567890abcdef1234567890abcdef12345678';
+  const CODE = studioWallet(SECRET, WALLET);
+  const NOW = Date.parse('2026-12-02T12:00:00Z');
+  const cfg = {
+    passSecret: SECRET,
+    supabaseUrl: 'https://fake.supabase.co',
+    supabaseKey: 'fake-key',
+    fhKey: 'sk-test-fake-key',
+    geminiKey: 'fake-gemini-key',
+    studioOpen: true,
+    vidKeepDays: 14,
+  };
+
+  // 1. Key signing, expiry, tampering & token extraction
+  const { key, expiresAt } = makeMcpKey(SECRET, { wallet: WALLET, level: 2 }, NOW, 90);
+  assert.ok(key.startsWith('agis_'));
+  assert.equal(expiresAt, NOW + 90 * 864e5);
+  const parsed = readMcpKey(SECRET, key, NOW);
+  assert.equal(parsed.wallet, WALLET);
+  assert.equal(parsed.level, 2);
+  assert.equal(readMcpKey(SECRET, key, expiresAt + 1), null);
+  assert.equal(readMcpKey('b'.repeat(40), key, NOW), null);
+  assert.equal(readMcpKey(SECRET, `${key}x`, NOW), null);
+  assert.equal(readMcpKey('short', key, NOW), null);
+  assert.equal(extractMcpToken(new Request(MCP_URL, { headers: { Authorization: `Bearer ${key}` } })), key);
+  assert.equal(extractMcpToken(new Request(`${MCP_URL}?key=${encodeURIComponent(key)}`)), key);
+  assert.equal(extractMcpToken(new Request(MCP_URL)), null);
+
+  // 2. HTTP methods: OPTIONS, DELETE, GET discovery, GET SSE 405, invalid JSON
+  const opt = await mcpHandle(cfg, new Request(MCP_URL, { method: 'OPTIONS' }), { now: NOW });
+  assert.equal(opt.status, 204);
+  assert.equal(opt.headers.get('access-control-allow-origin'), '*');
+  assert.equal((await mcpHandle(cfg, new Request(MCP_URL, { method: 'DELETE' }), { now: NOW })).status, 204);
+  const info = await mcpHandle(cfg, new Request(MCP_URL, { method: 'GET' }), { now: NOW });
+  assert.equal(info.status, 200);
+  const infoJson = await info.json();
+  assert.equal(infoJson.endpoint, MCP_URL);
+  assert.equal(infoJson.tools.length, 7);
+  const sseGet = await mcpHandle(cfg, new Request(MCP_URL, { method: 'GET', headers: { Accept: 'text/event-stream' } }), { now: NOW });
+  assert.equal(sseGet.status, 405);
+  assert.match(sseGet.headers.get('allow') || '', /POST/);
+  const badJson = await mcpHandle(cfg, new Request(MCP_URL, { method: 'POST', body: '{bad' }), { now: NOW });
+  assert.equal(badJson.status, 400);
+  assert.equal((await badJson.json()).error.code, -32700);
+
+  // 3. Handshake, notification, ping, tools/list, and public tools (with mocked fetch)
+  const realFetch = globalThis.fetch;
+  const JOB_ID = 'AbCdEfGhIjKlMnOpQrStUv';
+  const mockRpc = (fn, body) => {
+    if (fn === 'inf_credits') return { paid: 500, free: 100, bonus: 25, total: 625 };
+    if (fn === 'inf_role') return { role: null, banned: false };
+    if (fn === 'vid_mine') return [{
+      id: JOB_ID, wallet_code: CODE, tool: 'text', model: 'seedance', prompt: 'A glowing lighthouse at dusk',
+      res: '1080p', seconds: 5, ratio: '16:9', cost: 40, status: 'done', progress: 100,
+      created_at: '2026-12-02T11:00:00Z', done_at: '2026-12-02T11:04:00Z',
+      bytes: 8_000_000, parts: 1, part_size: 33_554_432, poster: true, frame: true, c2pa: true, settings: {},
+    }];
+    if (fn === 'vid_get') {
+      if (body?.p_id === JOB_ID) {
+        return {
+          id: JOB_ID, wallet_code: CODE, tool: 'text', model: 'seedance', prompt: 'A glowing lighthouse at dusk',
+          res: '1080p', seconds: 5, ratio: '16:9', cost: 40, status: 'done', progress: 100,
+          created_at: '2026-12-02T11:00:00Z', done_at: '2026-12-02T11:04:00Z',
+          bytes: 8_000_000, parts: 1, part_size: 33_554_432, poster: true, frame: true, c2pa: true, settings: {},
+        };
+      }
+      return { id: body?.p_id, wallet_code: 'OtherWalletCode1234567890123456', status: 'done' };
+    }
+    return null;
+  };
+  globalThis.fetch = async (url, init) => {
+    const u = String(url);
+    if (u.startsWith('https://fake.supabase.co/rest/v1/rpc/')) {
+      const fn = u.split('/rpc/')[1];
+      const body = init?.body ? JSON.parse(init.body) : {};
+      return Response.json(mockRpc(fn, body));
+    }
+    return new Response('unavailable', { status: 503 });
+  };
+
+  try {
+    const post = (payload, headers = {}, url = MCP_URL) => mcpHandle(cfg, new Request(url, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(payload),
+    }), { now: NOW });
+
+    // Notification → 202
+    assert.equal((await post({ jsonrpc: '2.0', method: 'notifications/initialized' })).status, 202);
+
+    // Batch initialize + ping + tools/list
+    const batchRes = await post([
+      { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } },
+      { jsonrpc: '2.0', id: 2, method: 'ping' },
+      { jsonrpc: '2.0', id: 3, method: 'tools/list' },
+    ]);
+    assert.equal(batchRes.status, 200);
+    const batch = await batchRes.json();
+    assert.equal(batch.length, 3);
+    assert.equal(batch[0].result.protocolVersion, '2025-06-18');
+    assert.equal(batch[0].result.serverInfo.name, 'agi-studio');
+    assert.deepEqual(batch[1].result, {});
+    assert.equal(batch[2].result.tools.length, MCP_TOOLS.length);
+    assert.doesNotMatch(JSON.stringify(batch[2].result.tools), /framehush|frame hush/i);
+
+    // Public tools: list_models & estimate_video
+    const modelsRes = await (await post({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'list_models', arguments: {} } })).json();
+    assert.equal(modelsRes.result.isError, undefined);
+    assert.equal(modelsRes.result.structuredContent.models.length, 7);
+    assert.doesNotMatch(JSON.stringify(modelsRes.result), /framehush|frame hush/i);
+
+    const estRes = await (await post({ jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'estimate_video', arguments: { model: 'seedance', res: '4k', seconds: 10 } } })).json();
+    assert.equal(estRes.result.structuredContent.credits, 90);
+    assert.equal(estRes.result.structuredContent.usd, '$0.90');
+
+    // Auth required without key
+    const noAuth = await (await post({ jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'get_account', arguments: {} } })).json();
+    assert.equal(noAuth.result.isError, true);
+    assert.match(noAuth.result.content[0].text, /Authentication required/i);
+
+    // Authenticated via Bearer header: get_account + list_videos + get_video
+    const acctRes = await (await post({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'get_account', arguments: {} } }, { Authorization: `Bearer ${key}` })).json();
+    assert.equal(acctRes.result.isError, undefined);
+    assert.equal(acctRes.result.structuredContent.credits.total, 625);
+    assert.equal(acctRes.result.structuredContent.allowed, true);
+
+    // Authenticated via ?key= query param (for ChatGPT / Claude.ai URL-only custom connectors)
+    const listRes = await (await post({ jsonrpc: '2.0', id: 8, method: 'tools/call', params: { name: 'list_videos', arguments: { limit: 5 } } }, {}, `${MCP_URL}?key=${encodeURIComponent(key)}`)).json();
+    assert.equal(listRes.result.structuredContent.count, 1);
+    assert.equal(listRes.result.structuredContent.videos[0].watch_url, `https://www.agi1.app/studio/v/${JOB_ID}`);
+    assert.equal(listRes.result.structuredContent.videos[0].download_url, `https://www.agi1.app/api/launch?vid-dl=${JOB_ID}.mp4`);
+
+    const getRes = await (await post({ jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'get_video', arguments: { id: JOB_ID } } }, { Authorization: `Bearer ${key}` })).json();
+    assert.equal(getRes.result.structuredContent.video.can_extend, true);
+
+    // Cross-wallet isolation on get_video
+    const otherRes = await (await post({ jsonrpc: '2.0', id: 10, method: 'tools/call', params: { name: 'get_video', arguments: { id: 'ZzYyXxWwVvUuTtSsRrQqPp' } } }, { Authorization: `Bearer ${key}` })).json();
+    assert.equal(otherRes.result.isError, true);
+    assert.match(otherRes.result.content[0].text, /not found/i);
+
+    // create_video max_credits safeguard refuses before spending
+    const capRes = await (await post({
+      jsonrpc: '2.0', id: 11, method: 'tools/call',
+      params: { name: 'create_video', arguments: { prompt: 'A calm mountain lake at sunrise, slow drone shot', model: 'seedance', res: '4k', seconds: 10, max_credits: 50 } },
+    }, { Authorization: `Bearer ${key}` })).json();
+    assert.equal(capRes.result.isError, true);
+    assert.match(capRes.result.content[0].text, /exceeds your max_credits limit of 50/i);
+
+    // vid-mcp-key Studio endpoint: enforces adult: true and returns signed key
+    const session = makeSession(SECRET, { wallet: WALLET, level: 2, checkedAt: NOW }, NOW);
+    const noAdult = await vidPost(cfg, new Request('https://www.agi1.app/api/launch', { method: 'POST' }), { action: 'vid-mcp-key', session });
+    assert.equal(noAdult.status, 400);
+    const issued = await vidPost(cfg, new Request('https://www.agi1.app/api/launch', { method: 'POST' }), { action: 'vid-mcp-key', session, adult: true });
+    assert.equal(issued.status, 200);
+    const issuedBody = await issued.json();
+    assert.equal(issuedBody.ok, true);
+    assert.equal(readMcpKey(SECRET, issuedBody.key, NOW)?.wallet, WALLET);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+
+  // 4. Routes, rewrites, CSP & no-service-name invariants
+  assert.deepEqual(parseRoute('/studio/mcp', '', '/studio'), { view: 'mcp', q: new URLSearchParams('') });
+  assert.deepEqual(parseRoute('/mcp', '', ''), { view: 'mcp', q: new URLSearchParams('') });
+  const v = JSON.parse(read('vercel.json'));
+  const iMcp = v.rewrites.findIndex((r) => r.source === '/mcp/v1' && r.destination === '/api/launch?mcp=1');
+  const iStudioHost = v.rewrites.findIndex((r) => r.source === '/:path*' && r.has?.[0]?.value === 'studio.agi1.app');
+  assert.ok(iMcp >= 0 && iMcp < iStudioHost);
+  const launch = read('api/launch.js');
+  assert.match(launch, /export async function OPTIONS\(/);
+  assert.match(launch, /url\.searchParams\.has\('mcp'\)/);
+  for (const f of ['server/vid-mcp.js', 'src/video-studio/views/mcp.js', 'src/styles/video-mcp.css']) {
+    const s = read(f).replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`])\/\/.*$/gm, '$1');
+    assert.doesNotMatch(s, /framehush|frame hush/i, f);
+    assert.doesNotMatch(s, /\binnerHTML\b|outerHTML\s*=|insertAdjacentHTML|document\.write|\beval\(|new Function\(/, f);
+    assert.doesNotMatch(s, /\bstyle=["']/, f);
+  }
+});

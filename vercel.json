@@ -4,6 +4,8 @@
   "outputDirectory": "dist",
   "cleanUrls": true,
   "rewrites": [
+    { "source": "/mcp/v1", "destination": "/api/launch?mcp=1" },
+    { "source": "/mcp/v1/", "destination": "/api/launch?mcp=1" },
     { "source": "/launch/:draft", "destination": "/launch" },
     { "source": "/studio/mod", "destination": "/studio-team" },
     { "source": "/studio/mod/", "destination": "/studio-team" },
