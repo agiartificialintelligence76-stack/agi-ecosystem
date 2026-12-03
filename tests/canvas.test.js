@@ -12,8 +12,8 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import * as D from '../src/video-studio/canvas/doc.js';
 import { shotFor, fitNode, inputsOf, choicesFor, atName, renameMentions, renameAssetEverywhere, mentionsOf } from '../src/video-studio/canvas/shot.js';
-import { applyDirectorActions } from '../src/video-studio/canvas/actions.js';
-import { KINDS, kindOf, STYLES, styleOf, SKILLS, skillOf, rollIdea, DETAIL, DETAIL_ORDER, FLOW, LENGTHS } from '../src/video-studio/canvas/ideas.js';
+import { applyDirectorActions, recordHistoryVersion, restoreHistoryVersion } from '../src/video-studio/canvas/actions.js';
+import { KINDS, kindOf, STYLES, styleOf, SKILLS, skillOf, rollIdea, DETAIL, DETAIL_ORDER, FLOW, LENGTHS, STORY_ELEMENTS, FEATURE_CARDS } from '../src/video-studio/canvas/ideas.js';
 import { pickRoute, upscaleUsd, toCredits, MODELS } from '../src/video-studio/catalog.js';
 import { parseRoute } from '../src/video-studio/routes.js';
 import * as W from '../src/video-studio/words.js';
@@ -1160,14 +1160,69 @@ test("In-studio AI Director Agent, global character renaming, Smart Preview & MC
   assert.equal(dirLimit.ok, false);
   assert.equal(dirLimit.why, 'direct_many');
 
-  // 4. UI wiring checks: AI Director, Smart Preview, MCP pairing callout, prompt-first composer
+  // 4. UI wiring checks: AI Director, Smart Preview, MCP pairing callout, prompt-first composer, Story Elements, History & Project Memory
+  assert.equal(STORY_ELEMENTS.length, 6);
+  for (const cat of STORY_ELEMENTS) assert.ok(cat.items.length >= 3, cat.id);
+  assert.equal(FEATURE_CARDS.length, 5);
+
+  // Project Memory, Outline, Edit History, Story Element Tags & Smart Preview clips survive cleanDoc() cleanly
+  const fullFilmDoc = D.cleanDoc({
+    nodes: [
+      { id: 'nc1', type: 'character', x: 40, y: 90, name: 'Maya', title: 'Maya', ups: [ID], desc: 'Wool coat' },
+      { id: 'nv1', type: 'video', x: 400, y: 90, title: 'Hook', tool: 'refs', model: 'seedance', res: '1080p', seconds: 5, ratio: '9:16', prompt: '@Maya enters the platform.', takes: [ID2], take: 0, meta: { dialogue: 'Maya: "Stay back."' } },
+    ],
+    edges: [{ id: 'e1', from: 'nc1', to: 'nv1', port: 'refs' }],
+    timeline: [{ id: 't1', node: 'nv1' }],
+    film: {
+      at: 1764590000000, auto: false, join: null, key: '',
+      outline: '【Hook】 Maya confronts her past on platform 9.',
+      memory: 'Maya always wears a dark charcoal wool coat.',
+      memoryOn: true,
+      tags: ['Suspense', 'Revenge'],
+      spClips: ['nv1'],
+      chat: [{ role: 'user', text: 'Tighten Clip 01', quote: 'Clip 01 · Hook', at: 10 }, { role: 'assistant', text: 'Done.', ms: 2400, changes: ['Updated Clip 1'], at: 11 }],
+    },
+  });
+  assert.equal(fullFilmDoc.film.outline, '【Hook】 Maya confronts her past on platform 9.');
+  assert.equal(fullFilmDoc.film.memory, 'Maya always wears a dark charcoal wool coat.');
+  assert.deepEqual(fullFilmDoc.film.tags, ['Suspense', 'Revenge']);
+  assert.deepEqual(fullFilmDoc.film.spClips, ['nv1']);
+  assert.equal(fullFilmDoc.film.chat[0].quote, 'Clip 01 · Hook');
+  assert.equal(fullFilmDoc.film.chat[1].ms, 2400);
+
+  // Script Edit History snapshots + global rename propagation into outline & memory + restore round-trip
+  const v1 = recordHistoryVersion(fullFilmDoc, 'Station Midnight', 'Initial AI script');
+  assert.equal(v1.v, 1);
+  renameAssetEverywhere(fullFilmDoc, 'Maya', 'Sora');
+  assert.match(fullFilmDoc.film.outline, /Sora confronts/);
+  assert.match(fullFilmDoc.film.memory, /Sora always wears/);
+  const v2 = recordHistoryVersion(fullFilmDoc, 'Station Midnight', 'Renamed Maya → Sora');
+  assert.equal(v2.v, 2);
+  restoreHistoryVersion(fullFilmDoc, v1);
+  assert.match(fullFilmDoc.nodes.find((n) => n.id === 'nv1').prompt, /@Maya enters/);
+  assert.deepEqual(fullFilmDoc.nodes.find((n) => n.id === 'nv1').takes, [ID2]); // rendered take preserved on restore!
+
+  // Project Memory is injected into directBrief only when enabled, and cleanDirect preserves outline
+  const withMem = readDirect({ message: 'Tighten Clip 01', project: { title: 'Test', memory: 'Keep lines under 8 words.', memoryOn: true, shots: [{ title: 'Hook', prompt: 'Rain falls.' }] } });
+  assert.match(directBrief(withMem.ask), /Project Memory/i);
+  assert.match(directBrief(withMem.ask), /Keep lines under 8 words/);
+  const pausedMem = readDirect({ message: 'Tighten Clip 01', project: { title: 'Test', memory: 'Ignored while paused.', memoryOn: false, shots: [{ title: 'Hook', prompt: 'Rain falls.' }] } });
+  assert.doesNotMatch(directBrief(pausedMem.ask), /Ignored while paused/);
+  assert.equal(cleanDirect({ reply: 'Updated.', outline: '【Hook】 New opening.', shotMode: 'none', shots: [] }, withMem.ask).actions.outline, '【Hook】 New opening.');
+
   const comp = read('src/video-studio/canvas/composer.js');
   assert.match(comp, /Best paired with your own AI via MCP/);
   assert.match(comp, /ctx\.href\('\/mcp'\)/);
+  assert.match(comp, /STORY_ELEMENTS/);
+  assert.match(comp, /FEATURE_CARDS/);
   const simple = read('src/video-studio/canvas/simple.js');
   assert.match(simple, /mountDirector/);
   assert.match(simple, /mountSmartPreview/);
-  assert.match(simple, /Smart Preview/);
+  assert.match(simple, /openSmartPreviewModal/);
+  assert.match(simple, /openRenderFullModal/);
+  assert.match(simple, /openMemoryModal/);
+  assert.match(simple, /openClipHistoryModal/);
+  assert.match(simple, /Smart [Pp]review/);
   assert.match(simple, /Scriptwriter is best paired with your own AI via MCP/);
   for (const w of ['direct_short', 'direct_long', 'direct_many']) assert.notEqual(W.errorText({ error: w }), W.errorText({ error: 'zzz' }), w);
 });

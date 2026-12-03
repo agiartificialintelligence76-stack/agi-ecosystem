@@ -8,6 +8,7 @@ import { posterUrl } from '../media.js';
 import { uploadFile } from '../uploads.js';
 import { BOARD, blankDoc, newBoardId, cleanTitle } from '../canvas/doc.js';
 import { askPlan, buildStudioDoc } from '../canvas/plan.js';
+import { recordHistoryVersion } from '../canvas/actions.js';
 import { mountComposer } from '../canvas/composer.js';
 
 const CONSENT = 'vs_consent_v1';
@@ -52,6 +53,9 @@ export async function render(ctx, route, root) {
       if (!r.ok) { say(errorText(r.data)); return; }
       const built = buildStudioDoc(r.data.plan, S, { ups: okFiles.map((x) => x.id), down: ctx.down(), hevc: ctx.hevc });
       if (!built) { say('Could not lay out this film. Try fewer shots.'); return; }
+      if (!S.autoRun && built.doc.film) built.doc.film.stage = 'script';
+      if (Array.isArray(S.tags) && S.tags.length && built.doc.film) built.doc.film.tags = S.tags;
+      recordHistoryVersion(built.doc, built.title, 'Initial AI script');
       const id = newBoardId();
       const saved = await ctx.act('vid-board-save', { board: id, title: cleanTitle(built.title), doc: built.doc, version: null });
       if (!saved.ok) { say(errorText(saved.data)); return; }

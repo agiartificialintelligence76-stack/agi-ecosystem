@@ -95,6 +95,12 @@ const P = {
   eye: ['M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12Z', 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z'],
   search: ['M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16Z', 'm21 21-4.3-4.3'],
   ban: ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z', 'm5.6 5.6 12.8 12.8'],
+  // (2026-12-03) 1:1 Drama Studio controls: send arrow, sidebar toggle, quote clip, memory brain, flat grid
+  arrowup: ['M12 19V5', 'm6 11 6-6 6 6'],
+  sidebar: ['M3 5h18v14H3z', 'M15 5v14'],
+  quote: ['M7 8h4v4H7z', 'M7 12c0 2.5 1.5 4 3.5 4.5', 'M14 8h4v4h-4z', 'M14 12c0 2.5 1.5 4 3.5 4.5'],
+  brain: ['M9.5 4a3 3 0 0 0-3 3v.5a2.5 2.5 0 0 0-2 2.5 2.5 2.5 0 0 0 1 2 2.5 2.5 0 0 0-.5 1.5 3 3 0 0 0 3 3h1.5V4Z', 'M14.5 4a3 3 0 0 1 3 3v.5a2.5 2.5 0 0 1 2 2.5 2.5 2.5 0 0 1-1 2 2.5 2.5 0 0 1 .5 1.5 3 3 0 0 1-3 3h-1.5V4Z', 'M12 4v14'],
+  list: ['M4 6h16', 'M4 12h16', 'M4 18h16'],
 };
 export function icon(name, { size = 20, cls = '' } = {}) {
   const s = document.createElementNS(SVG, 'svg');

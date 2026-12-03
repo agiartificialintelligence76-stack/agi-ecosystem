@@ -207,6 +207,39 @@ export function cleanDoc(raw) {
     const skill = line(f.skill, 40);
     const notes = line(f.notes, 600);
     const flow = f.flow === 'one' || f.flow === 'cuts' ? f.flow : null;
+    const outline = text(f.outline, 3200).trim();
+    const memory = text(f.memory, 4000).trim();
+    const memoryOn = typeof f.memoryOn === 'boolean' ? f.memoryOn : null;
+    const tags = Array.isArray(f.tags) ? [...new Set(f.tags.map((t) => line(t, 40)).filter(Boolean))].slice(0, 12) : [];
+    const spClips = Array.isArray(f.spClips) ? [...new Set(f.spClips.filter((x) => typeof x === 'string' && NODE_ID.test(x)))].slice(0, 24) : [];
+    const history = Array.isArray(f.history)
+      ? f.history
+        .filter((h) => h && typeof h === 'object')
+        .map((h, idx) => {
+          const label = line(h.label, 90);
+          if (!label) return null;
+          const v = Number.isInteger(Number(h.v)) && Number(h.v) >= 1 ? Number(h.v) : idx + 1;
+          const hAt = Number.isFinite(Number(h.at)) && Number(h.at) > 0 ? Math.round(Number(h.at)) : 0;
+          const hShots = Array.isArray(h.shots)
+            ? h.shots.slice(0, BOARD.PLAN_SHOTS).map((s) => ({
+              title: line(s?.title, BOARD.LABEL),
+              prompt: text(s?.prompt, 1200).trim(),
+              ...(line(s?.dialogue, 200) ? { dialogue: line(s.dialogue, 200) } : {}),
+            })).filter((s) => s.title || s.prompt)
+            : [];
+          return {
+            v,
+            label,
+            ...(hAt ? { at: hAt } : {}),
+            ...(line(h.title, BOARD.TITLE) ? { title: line(h.title, BOARD.TITLE) } : {}),
+            ...(line(h.logline, 300) ? { logline: line(h.logline, 300) } : {}),
+            ...(text(h.outline, 1600).trim() ? { outline: text(h.outline, 1600).trim() } : {}),
+            ...(hShots.length ? { shots: hShots } : {}),
+          };
+        })
+        .filter(Boolean)
+        .slice(-14)
+      : [];
     const chat = Array.isArray(f.chat)
       ? f.chat
         .filter((m) => m && typeof m === 'object' && (m.role === 'user' || m.role === 'assistant'))
@@ -216,12 +249,16 @@ export function cleanDoc(raw) {
           const sk = line(m.skill, 40);
           const changes = Array.isArray(m.changes) ? m.changes.map((c) => line(c, 90)).filter(Boolean).slice(0, 8) : [];
           const mAt = Number.isFinite(Number(m.at)) && Number(m.at) > 0 ? Math.round(Number(m.at)) : 0;
+          const ms = Number.isFinite(Number(m.ms)) && Number(m.ms) > 0 ? Math.min(300_000, Math.round(Number(m.ms))) : 0;
+          const quote = line(m.quote, 120);
           return {
             role: m.role,
             text: msgText,
             ...(sk ? { skill: sk } : {}),
             ...(changes.length ? { changes } : {}),
             ...(mAt ? { at: mAt } : {}),
+            ...(ms ? { ms } : {}),
+            ...(quote ? { quote } : {}),
           };
         })
         .filter(Boolean)
@@ -243,6 +280,12 @@ export function cleanDoc(raw) {
       ...(notes ? { notes } : {}),
       ...(flow ? { flow } : {}),
       ...(typeof f.dialogue === 'boolean' ? { dialogue: f.dialogue } : {}),
+      ...(outline ? { outline } : {}),
+      ...(memory ? { memory } : {}),
+      ...(memoryOn !== null ? { memoryOn } : {}),
+      ...(tags.length ? { tags } : {}),
+      ...(spClips.length ? { spClips } : {}),
+      ...(history.length ? { history } : {}),
       ...(chat.length ? { chat } : {}),
     };
   }

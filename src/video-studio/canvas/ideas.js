@@ -495,3 +495,58 @@ export const LENGTHS = [
   { id: 30, label: '30 s', shots: 5, seconds: 6 },
   { id: 60, label: '1 min', shots: 6, seconds: 10 },
 ];
+
+// (2026-12-03) 6-tab searchable Story Elements picker (1:1 Genre matrix: Themes, Genres, Occupations, Relationships, Vibe, Audience)
+export const STORY_ELEMENTS = [
+  {
+    id: 'themes', label: 'Themes',
+    items: [
+      'Time loop', 'Rules-based mystery', 'Infinite challenges', 'Escape room', 'Survival expedition', 'Cold case reopened',
+      'Identity mystery', 'Amnesia', 'Altered memories', 'Body swap', 'Parallel worlds', 'Future sight',
+      'AI awakening', 'NPC awakening', 'Hidden identity', 'Mistaken identity', 'Unequal knowledge', 'Trope subversion',
+      'Countdown twist', 'Confined space', 'Secret alliance', 'Second chance',
+    ],
+  },
+  {
+    id: 'genres', label: 'Genres',
+    items: [
+      'Mystery', 'Investigation', 'Supernatural', 'Suspense', 'Science fiction', 'Fantasy',
+      'Adventure', 'Urban drama', 'Family', 'Campus', 'Historical', 'Gaming', 'Romance', 'Comedy', 'Action chase',
+    ],
+  },
+  {
+    id: 'occupations', label: 'Occupations',
+    items: [
+      'Ordinary person', 'Student', 'Office worker', 'Doctor', 'Detective', 'Journalist', 'Lawyer', 'Teacher',
+      'Scientist', 'Startup founder', 'Artist', 'Courier', 'Chef', 'Architect',
+      'Cool & aloof', 'Sharp-tongued', 'Devoted', 'Morally gray', 'Genius', 'Eccentric', 'Assertive', 'Fiercely protective',
+    ],
+  },
+  {
+    id: 'relationships', label: 'Relationships',
+    items: [
+      'Family members', 'Married couple', 'Lovers', 'Childhood friends', 'Partners', 'Mentor & student',
+      'Colleagues', 'Boss & subordinate', 'Sworn rivals', 'Teammates', 'Strangers', 'Neighbors',
+    ],
+  },
+  {
+    id: 'vibe', label: 'Vibe',
+    items: [
+      'Mind-bending', 'Plot twists', 'High tension', 'Slow burn', 'Eerie', 'Bizarre',
+      'Battle of wits', 'Revelations', 'Healing', 'Warmth', 'Heartbreak', 'Comedy',
+    ],
+  },
+  {
+    id: 'audience', label: 'Audience',
+    items: ['General audience', 'Female-skewing drama', 'Male-skewing action'],
+  },
+];
+
+// Compact Popular Features highlight cards on the Film Studio landing page
+export const FEATURE_CARDS = [
+  { id: 'seedance', title: 'Seedance 2.5', sub: 'Up to 4K cinema, billed at cost.', icon: 'sparkle', action: 'settings' },
+  { id: 'scriptwriter', title: 'AI Scriptwriter + MCP', sub: 'Best paired with your own AI.', icon: 'plug', action: 'mcp' },
+  { id: 'smart-preview', title: 'Smart Preview', sub: 'Test scenes & pacing fast.', icon: 'eye', action: 'preview' },
+  { id: 'remake', title: 'Video Remake', sub: 'Restyle & relight your clips.', icon: 'repeat', action: 'remake' },
+  { id: 'skills', title: '12 Director Skills', sub: 'Script Doctor, Scoring & more.', icon: 'wand', action: 'skills' },
+];

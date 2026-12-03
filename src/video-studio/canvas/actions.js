@@ -124,6 +124,11 @@ export function applyDirectorActions(doc, actions = {}, { title = '', down = new
     doc.film.logline = logVal;
     changes.push('Updated logline');
   }
+  const outVal = typeof actions.outline === 'string' ? actions.outline.trim().slice(0, 3200) : '';
+  if (outVal && outVal !== doc.film.outline) {
+    doc.film.outline = outVal;
+    changes.push('Updated episode outline');
+  }
   if (actions.style) {
     const st = styleOf(actions.style);
     if (st && st.id !== doc.film.style) {
@@ -320,4 +325,48 @@ export function applyDirectorActions(doc, actions = {}, { title = '', down = new
   syncPromptTagsAndRefs(doc);
   syncFilmNote(doc);
   return { title: nextTitle, changes, touchedShots, renamed };
+}
+
+// Records a named Script Edit History snapshot on doc.film.history (1:1 Script edit history & diff viewer)
+export function recordHistoryVersion(doc, title, label) {
+  if (!doc || typeof doc !== 'object') return;
+  doc.film = { at: Date.now(), auto: false, join: null, key: '', ...(doc.film || {}) };
+  const prev = Array.isArray(doc.film.history) ? doc.film.history : [];
+  const nextV = prev.length ? (Number(prev.at(-1).v) || prev.length) + 1 : 1;
+  const shots = orderedShots(doc).map((s) => ({
+    title: clip(s.title, BOARD.LABEL),
+    prompt: String(s.prompt || '').trim().slice(0, 1200),
+    ...(clip(s.meta?.dialogue, 200) ? { dialogue: clip(s.meta.dialogue, 200) } : {}),
+  }));
+  const snap = {
+    v: nextV,
+    label: clip(label, 90) || `Revision ${nextV}`,
+    at: Date.now(),
+    title: clip(title, BOARD.TITLE),
+    logline: clip(doc.film.logline, 300),
+    ...(doc.film.outline ? { outline: String(doc.film.outline).slice(0, 1600) } : {}),
+    shots,
+  };
+  doc.film.history = [...prev, snap].slice(-14);
+  return snap;
+}
+
+// Restores a saved Script Edit History version onto doc while preserving uploaded files & rendered takes
+export function restoreHistoryVersion(doc, snap) {
+  if (!doc || !snap) return { title: '' };
+  doc.film = { at: Date.now(), auto: false, join: null, key: '', ...(doc.film || {}) };
+  if (snap.logline !== undefined) doc.film.logline = clip(snap.logline, 300);
+  if (snap.outline !== undefined) doc.film.outline = String(snap.outline || '').slice(0, 3200);
+  const shots = orderedShots(doc);
+  if (Array.isArray(snap.shots) && snap.shots.length) {
+    snap.shots.forEach((s, i) => {
+      if (!shots[i]) return;
+      if (s.title) shots[i].title = s.title;
+      if (s.prompt) shots[i].prompt = s.prompt;
+      if (s.dialogue) shots[i].meta = { ...(shots[i].meta || {}), dialogue: s.dialogue };
+      else if (shots[i].meta) delete shots[i].meta.dialogue;
+    });
+  }
+  syncFilmNote(doc);
+  return { title: snap.title || '' };
 }

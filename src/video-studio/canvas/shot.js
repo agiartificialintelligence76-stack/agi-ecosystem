@@ -72,7 +72,7 @@ export function renameAssetEverywhere(doc, from, to) {
   }
   let changedFilm = false;
   if (doc.film && typeof doc.film === 'object') {
-    for (const k of ['logline', 'sourceIdea', 'notes']) {
+    for (const k of ['logline', 'sourceIdea', 'notes', 'outline', 'memory']) {
       if (typeof doc.film[k] === 'string') { const next = swap(doc.film[k]); if (next !== doc.film[k]) { doc.film[k] = next; changedFilm = true; } }
     }
     if (doc.film.bible && typeof doc.film.bible === 'object') {
