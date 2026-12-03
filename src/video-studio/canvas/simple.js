@@ -1,15 +1,16 @@
-// AGI Film Studio (2026-12-02): Dreamina Drama Studio-style 4-stage guided production workbench (without AI image generation —
-// users upload their own photos, reference clips, or voice audio for any character, scene, or prop).
-//   Empty project → Dreamina-style hero composer (AI Scriptwriter · Upload Script · Remake · Node Canvas)
-//   Stage 1: Script & Bible (title, logline, global quality/model/flow settings, editable Production Bible, re-plan)
-//   Stage 2: Cast, Scenes & Props (upload photos/clips/voice per asset → auto-wires @Name across matching shots)
-//   Stage 3: Storyboard (2-column director shot cards, asset toggle pills, dialogue/SFX, per-shot & batch Generate, Cinema Theater)
-//   Stage 4: Film & Export (large Cinema Preview / auto-playing sequence, filmstrip timeline, 1-click Free MP4 export & Fullscreen)
+// AGI Film Studio (2026-12-03): 1:1 Drama Studio guided workbench with AGI Studio's Graded palette, upload-only asset
+// consistency (no AI image generation), built-in conversational AI Director Agent rail, and seamless Smart Preview across
+// both rendered MP4 clips and unrendered storyboard animatics.
+//   Empty project → Prompt-first hero composer (Upload Script · AI Scriptwriter [Best paired with AI / MCP] · Remake · Node Canvas)
+//   Active project → 2-pane workbench:
+//     • Left persistent rail: AI Director Agent (live scriptwriting, global character renaming, 12 Director Skills, 1-click Undo)
+//     • Right main workspace: 4 seamless stages (1. Script & Bible · 2. Cast & Assets · 3. Storyboard · 4. Smart Preview & Export)
+//       + inline collapsible Smart Preview dock right inside Storyboard!
 // Underneath it's the exact same saved project doc as Node Canvas: switch between Film Studio and Node Canvas anytime.
 import { h, add, put, icon, btn, busy, toast } from '../ui.js';
-import { errorText, creditsText, usd, clock, failText, resLabel, num } from '../words.js';
+import { errorText, creditsText, usd, clock, failText, resLabel } from '../words.js';
 import { posterUrl, videoUrl } from '../media.js';
-import { RATIOS, RES, MODELS, MODEL_GROUPS, modelsIn, PROMPT, UPSCALE, modelSpan, secondsAt, toCredits, upscaleUsd } from '../catalog.js';
+import { RATIOS, RES, MODELS, MODEL_GROUPS, modelsIn, PROMPT, modelSpan, secondsAt, toCredits, upscaleUsd } from '../catalog.js';
 import { send } from '../views/takes.js';
 import { BOARD, takeOf, filmKey, newNodeId } from './doc.js';
 import { inputsOf, fitNode } from './shot.js';
@@ -17,6 +18,8 @@ import { planDefaults, askPlan, lay, chipRow, setShotAsset, syncAssetUploads, ap
 import { joinShots, joinUrl, saveJoin } from './timeline.js';
 import { openTheater, goFullscreen } from './player.js';
 import { mountComposer } from './composer.js';
+import { mountDirector } from './director.js';
+import { mountSmartPreview } from './preview.js';
 import { FLOW, SKILLS, skillOf } from './ideas.js';
 import { openStyleModal, styleLabelOf } from './styles-modal.js';
 
@@ -29,7 +32,7 @@ const STAGES = [
   { id: 'script', num: '1', label: 'Script & Bible' },
   { id: 'assets', num: '2', label: 'Cast & Assets' },
   { id: 'storyboard', num: '3', label: 'Storyboard' },
-  { id: 'export', num: '4', label: 'Film & Export' },
+  { id: 'export', num: '4', label: 'Smart Preview' },
 ];
 const ASSET_ROLES = [
   { id: 'character', label: 'Characters', singular: 'Character', ic: 'user', empty: 'Add a character to upload their reference photos, motion clip, or voice.' },
@@ -40,18 +43,31 @@ const ASSET_ROLES = [
 export function mountSimple(api, host) {
   const { ctx } = api;
   const formBox = h('div', { class: 'cvs-form' });
-  const studioBox = h('div', { class: 'cvf-studio' });
+  const studioBox = h('div', { class: 'cvf-studio cvf-workbench' });
+  const topBar = h('div', { class: 'cvf-workbench-bar' });
   const stepperEl = h('nav', { class: 'cvf-stepper', attrs: { 'aria-label': 'Film Studio stages' } });
+  const topActs = h('div', { class: 'cvf-workbench-acts' });
+  add(topBar, stepperEl, topActs);
+
+  const dirHost = h('div', { class: 'cvf-rail' });
+  const inlinePreviewHost = h('div', { class: 'cvf-sp-dock', hidden: true });
   const stageBody = h('div', { class: 'cvf-body' });
-  add(studioBox, stepperEl, stageBody);
+  const mainCol = h('div', { class: 'cvf-main' }, inlinePreviewHost, stageBody);
+  const splitEl = h('div', { class: 'cvf-split' }, dirHost, mainCol);
+  add(studioBox, topBar, splitEl);
   add(host, formBox, studioBox);
 
   let comp = null;
+  let director = null;
+  let inlinePreview = null;
+  let stagePreview = null;
   let renderedKey = '';
+  let previewSig = '';
   let joining = null;
   const looked = new Map();
   let resumed = false;
-  let seqIndex = 0;
+  let directorOpen = typeof window !== 'undefined' ? window.innerWidth >= 1080 : true;
+  let smartPreviewOpen = false;
 
   // Auto-wire any asset card right after an upload finishes in Stage 2
   const stopUp = api.onUp?.((nid) => {
@@ -61,6 +77,7 @@ export function mountSimple(api, host) {
     api.dirty();
     api.refreshShots?.();
     renderedKey = '';
+    previewSig = '';
     update();
   });
 
@@ -98,9 +115,54 @@ export function mountSimple(api, host) {
 
   function setStage(id) {
     api.setFilm({ stage: id });
+    if (id === 'export') {
+      smartPreviewOpen = false;
+      destroyInlinePreview();
+    }
     renderedKey = '';
     update();
     host.scrollTo?.({ top: 0, behavior: 'smooth' });
+  }
+
+  function destroyInlinePreview() {
+    inlinePreview?.destroy();
+    inlinePreview = null;
+    previewSig = '';
+    inlinePreviewHost.hidden = true;
+    put(inlinePreviewHost);
+  }
+
+  function destroyStagePreview() {
+    stagePreview?.destroy();
+    stagePreview = null;
+  }
+
+  function openDirectorWith(text, { skill = null, send: autoSend = false } = {}) {
+    directorOpen = true;
+    syncSplitLayout();
+    ensureDirector();
+    director?.prefill(text, { skill, send: autoSend });
+  }
+
+  function syncSplitLayout() {
+    splitEl.dataset.dir = directorOpen ? 'open' : 'closed';
+    dirHost.hidden = !directorOpen;
+  }
+
+  function ensureDirector() {
+    if (director) return;
+    director = mountDirector(api, dirHost, {
+      onApplied: () => {
+        renderedKey = '';
+        previewSig = '';
+        update();
+      },
+      onClose: () => {
+        directorOpen = false;
+        syncSplitLayout();
+        drawTopActs(currentStage(rowsNow()));
+      },
+    });
   }
 
   function continuityOf(doc, rows, i) {
@@ -181,7 +243,43 @@ export function mountSimple(api, host) {
     });
   }
 
-  // ---------- Top 4-Stage Pipeline Stepper ----------
+  // ---------- Top 4-Stage Pipeline Stepper + Smart Preview / AI Director Toggles ----------
+  function drawTopActs(stage) {
+    const spActive = stage === 'export' || smartPreviewOpen;
+    const spBtn = h('button', {
+      type: 'button',
+      class: 'cvf-wb-pill',
+      dataset: { on: spActive ? '1' : '0' },
+      attrs: { title: 'Preview your full sequence with rendered clips + live storyboard animatic' },
+    }, icon('eye', { size: 15 }), h('span', { text: 'Smart Preview' }));
+    spBtn.addEventListener('click', () => {
+      if (stage === 'export') { stagePreview?.play(); return; }
+      smartPreviewOpen = !smartPreviewOpen;
+      if (!smartPreviewOpen) destroyInlinePreview();
+      else syncInlinePreview(rowsNow(), assetsNow(), stage);
+      drawTopActs(stage);
+    });
+
+    const chatCount = (api.doc().film?.chat || []).length;
+    const dirBtn = h('button', {
+      type: 'button',
+      class: 'cvf-wb-pill cvf-wb-pill-ai',
+      dataset: { on: directorOpen ? '1' : '0' },
+      attrs: { 'aria-expanded': String(directorOpen), title: 'Toggle built-in AI Director Agent chat' },
+    },
+      icon('sparkle', { size: 15 }),
+      h('span', { text: 'AI Director' }),
+      chatCount ? h('em', { class: 'cvf-wb-count vs-num', text: String(Math.ceil(chatCount / 2)) }) : null);
+    dirBtn.addEventListener('click', () => {
+      directorOpen = !directorOpen;
+      syncSplitLayout();
+      if (directorOpen) { ensureDirector(); director?.update(); }
+      drawTopActs(stage);
+    });
+
+    put(topActs, spBtn, dirBtn);
+  }
+
   function drawStepper(stage, rows, assets, joinedFilm) {
     const doneCount = rows.filter((x) => x.state === 'done').length;
     const uploadedAssets = assets.filter((a) => a.ups.length > 0).length;
@@ -211,6 +309,34 @@ export function mountSimple(api, host) {
       b.addEventListener('click', () => setStage(st.id));
       return b;
     }));
+    drawTopActs(stage);
+  }
+
+  function syncInlinePreview(rows, assets, stage) {
+    if (!smartPreviewOpen || stage === 'export' || !rows.length) {
+      if (inlinePreview) destroyInlinePreview();
+      return;
+    }
+    const sig = JSON.stringify([
+      rows.map((x) => [x.n.id, x.n.title, x.n.seconds, x.state, x.j?.id, x.n.meta?.dialogue, x.n.meta?.audio, x.n.prompt?.slice(0, 60)]),
+      assets.map((a) => [a.id, a.name, a.ups.length]),
+    ]);
+    inlinePreviewHost.hidden = false;
+    if (sig === previewSig && inlinePreview) return;
+    previewSig = sig;
+    inlinePreview?.destroy();
+    inlinePreview = mountSmartPreview(inlinePreviewHost, {
+      api,
+      rows,
+      assets,
+      compact: true,
+      onRefineShot: (idx, node) => openDirectorWith(`Shot ${idx + 1} (${api.titleOf(node)}): `),
+      onClose: () => {
+        smartPreviewOpen = false;
+        destroyInlinePreview();
+        drawTopActs(currentStage(rowsNow()));
+      },
+    });
   }
 
   // ---------- In-project AI Director Skill Runner (preserves uploaded assets & finished takes!) ----------
@@ -262,7 +388,6 @@ export function mountSimple(api, host) {
       if (!r.ok) { toast(errorText(r.data), 'bad'); return; }
       const plan = r.data.plan;
       api.pushUndo(api.snapshot());
-      // Update each shot IN-PLACE so uploaded cast/scenes/props and already-rendered video takes are never lost
       const unwired = assets.filter((a) => !a.ups.length && a.name);
       const esc = (s) => String(s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       rows.forEach((x, i) => {
@@ -295,6 +420,7 @@ export function mountSimple(api, host) {
       api.dirty();
       api.refreshShots?.();
       renderedKey = '';
+      previewSig = '';
       update();
       toast(`${sk.name} complete!`, 'good');
     });
@@ -319,6 +445,7 @@ export function mountSimple(api, host) {
 
   // ---------- Stage 1: Script & Production Bible ----------
   function drawScriptStage(rows) {
+    destroyStagePreview();
     const doc = api.doc();
     const f = doc.film || {};
     const first = rows[0]?.n;
@@ -332,7 +459,6 @@ export function mountSimple(api, host) {
     const down = ctx.down();
     const span = modelSpan(curModel, { down });
 
-    // Apply global settings across all unmade shots cleanly
     const patchUnmade = (patch) => {
       api.pushUndo(api.snapshot());
       let touched = 0;
@@ -377,9 +503,17 @@ export function mountSimple(api, host) {
         api.setFilm({ style: style || '', customStyle: customStyle || '' });
         renderedKey = '';
         update();
-        toast('Visual style updated — click Re-write or run a Skill to apply to shots.', 'good');
+        toast('Visual style updated — ask AI Director or run a Skill to apply across shots.', 'good');
       },
     }));
+
+    const mcpBar = h('div', { class: 'cvf-mcp-bar' },
+      h('span', { class: 'cvs-mcp-ic' }, icon('plug', { size: 16 })),
+      h('div', { class: 'cvs-mcp-copy' },
+        h('strong', { text: 'Scriptwriter is best paired with your own AI via MCP' }),
+        h('span', { text: 'Chat with the built-in AI Director on the left, OR pair Claude, ChatGPT, Cursor, or Antigravity via AGI Studio MCP to co-write scripts, rename characters, and update this project live.' })),
+      h('a', { href: ctx.href('/mcp'), class: 'vs-btn vs-btn-secondary vs-btn-sm cvs-mcp-btn', dataset: { vsLink: '' } },
+        h('span', { text: 'Pair via MCP' }), icon('external', { size: 13 })));
 
     const settingsCard = h('section', { class: 'cvf-card' },
       h('div', { class: 'cvf-card-head' },
@@ -474,13 +608,14 @@ export function mountSimple(api, host) {
         bible: r.data.plan.bible || null, join: null, key: '',
       });
       renderedKey = '';
+      previewSig = '';
       update();
       toast('Fresh script, cast sheet & storyboard ready!', 'good');
     }));
 
     const scriptCard = h('section', { class: 'cvf-card' },
       h('div', { class: 'cvf-card-head' },
-        h('div', {}, h('h2', { class: 'cvf-h2', text: 'Story & Script' }), h('p', { class: 'vs-hint', text: 'Tweak your idea or script and re-generate the free storyboard anytime before rendering.' })),
+        h('div', {}, h('h2', { class: 'cvf-h2', text: 'Story & Script' }), h('p', { class: 'vs-hint', text: 'Use AI Director chat for surgical edits & renames, or re-generate the entire storyboard from scratch.' })),
         replanBtn),
       h('div', { class: 'cvf-grid-2' },
         h('label', { class: 'vs-field' }, h('span', { class: 'vs-label', text: 'Film title' }), titleIn),
@@ -488,23 +623,24 @@ export function mountSimple(api, host) {
       h('label', { class: 'vs-field' }, h('span', { class: 'vs-label', text: 'Original story / script' }), storyTa));
 
     const foot = h('div', { class: 'cvf-stage-foot' },
-      btn('Start over', { kind: 'quiet', on: { click: () => { renderedKey = ''; api.resetBoard(); } } }),
+      btn('Start over', { kind: 'quiet', on: { click: () => { renderedKey = ''; previewSig = ''; destroyInlinePreview(); api.resetBoard(); } } }),
       h('div', { class: 'vs-actions' },
         btn('Jump to Storyboard', { kind: 'secondary', on: { click: () => setStage('storyboard') } }),
         btn('Next: Cast, Scenes & Props', { kind: 'primary', size: 'lg', icon: 'right', on: { click: () => setStage('assets') } })));
 
-    put(stageBody, directorNotesBanner(f), scriptCard, skillsCard, bibleCard, settingsCard, foot);
+    put(stageBody, mcpBar, directorNotesBanner(f), scriptCard, skillsCard, bibleCard, settingsCard, foot);
     document.title = `Script · ${api.title()} · Film Studio`;
   }
 
   // ---------- Stage 2: Cast, Scenes & Props (Upload-Only Consistency Hub) ----------
   function drawAssetsStage(rows, assets) {
+    destroyStagePreview();
     const doc = api.doc();
     const banner = h('div', { class: 'cvf-banner' },
       icon('image', { size: 20 }),
       h('div', {},
         h('strong', { text: 'Upload reference photos, video clips, or voice audio (optional)' }),
-        h('p', { class: 'vs-muted', text: 'Drop your own image, clip, or voice onto any Character, Scene, or Prop card to lock their look into matching shots automatically. Leave any card empty and Shot 1 will establish it cleanly from the script.' })));
+        h('p', { class: 'vs-muted', text: 'Drop your own image, clip, or voice onto any Character, Scene, or Prop card to lock their look across shots automatically. Rename any card here — or tell the AI Director — and every shot, dialogue line & Bible note updates globally.' })));
 
     const addAsset = (role) => {
       const existing = assetsNow();
@@ -531,6 +667,7 @@ export function mountSimple(api, host) {
       api.dirty();
       api.refreshShots?.();
       renderedKey = '';
+      previewSig = '';
       update();
     };
 
@@ -549,7 +686,7 @@ export function mountSimple(api, host) {
           nameIn.addEventListener('change', () => {
             const ok = api.renameCharacter(a.id, nameIn.value);
             if (!ok) nameIn.value = a.name || '';
-            else { renderedKey = ''; update(); }
+            else { renderedKey = ''; previewSig = ''; update(); }
           });
 
           const descIn = h('textarea', {
@@ -588,7 +725,7 @@ export function mountSimple(api, host) {
               h('button', {
                 type: 'button', class: 'cv-icon-btn',
                 attrs: { 'aria-label': `Delete ${a.name || grp.singular}`, title: 'Remove card' },
-                on: { click: () => { api.removeNodes([a.id]); renderedKey = ''; update(); } },
+                on: { click: () => { api.removeNodes([a.id]); renderedKey = ''; previewSig = ''; update(); } },
               }, icon('trash', { size: 15 }))),
             descIn,
             a.ups.length || inFlight.length ? thumbs : null,
@@ -602,7 +739,6 @@ export function mountSimple(api, host) {
                   : 'Text-only · upload optional',
               })));
 
-          // Direct drag-and-drop onto any Character / Scene / Prop card
           card.addEventListener('dragover', (e) => { if ([...(e.dataTransfer?.types || [])].includes('Files')) { e.preventDefault(); card.dataset.over = '1'; } });
           card.addEventListener('dragleave', () => { delete card.dataset.over; });
           card.addEventListener('drop', (e) => {
@@ -648,6 +784,7 @@ export function mountSimple(api, host) {
     else if (rows[0]?.n && rows[0].n.id !== n.id) api.wire(rows[0].n.id, n.id, 'anchor');
     api.setTimeline([...api.timeline(), { id: newNodeId('t'), node: n.id }]);
     renderedKey = '';
+    previewSig = '';
     update();
     toast(`Added ${n.title}`, 'good');
   }
@@ -661,6 +798,7 @@ export function mountSimple(api, host) {
     const flow = api.doc().film?.flow;
     if (flow) { applyFlow(api.doc(), flow, { down: ctx.down() }); api.dirty(); }
     renderedKey = '';
+    previewSig = '';
     update();
   }
 
@@ -678,11 +816,13 @@ export function mountSimple(api, host) {
     api.dirty();
     api.saveNow?.();
     renderedKey = '';
+    previewSig = '';
     update();
     toast(`Upscaling ${api.titleOf(n)} to 4K…`, 'good');
   }
 
   function drawStoryboardStage(rows, assets) {
+    destroyStagePreview();
     const doc = api.doc();
     const f = doc.film || {};
     const curFlow = f.flow || (rows.slice(1).some((x) => x.n.tool === 'extend') ? 'one' : 'cuts');
@@ -733,16 +873,29 @@ export function mountSimple(api, host) {
         return b;
       }));
 
+    const spToggleBtn = btn(smartPreviewOpen ? 'Hide Preview' : 'Smart Preview', {
+      kind: 'secondary', size: 'sm', icon: 'eye',
+      on: {
+        click: () => {
+          smartPreviewOpen = !smartPreviewOpen;
+          if (!smartPreviewOpen) destroyInlinePreview();
+          else syncInlinePreview(rowsNow(), assetsNow(), 'storyboard');
+          renderedKey = '';
+          update();
+        },
+      },
+    });
+
     const prodBar = h('div', { class: 'cvf-sb-bar' },
       h('div', { class: 'cvf-sb-bar-l' },
         h('strong', { text: `${all} shot${all === 1 ? '' : 's'} · ${totalSecs}s` }),
         flowToggle,
         btn('Add shot', { kind: 'secondary', size: 'sm', icon: 'plus', on: { click: () => addNewShot() } })),
       h('div', { class: 'cvf-sb-bar-r' },
-        done > 0 ? btn('Film & Export', { kind: 'secondary', size: 'md', icon: 'film2', on: { click: () => setStage('export') } }) : null,
+        spToggleBtn,
+        done > 0 ? btn('Export MP4', { kind: 'secondary', size: 'sm', icon: 'film2', on: { click: () => setStage('export') } }) : null,
         genAllBtn));
 
-    // Live render progress strip
     let progressStrip = null;
     if (makingAny || (done > 0 && done < all)) {
       const makingSum = rows.reduce((t, x) => t + (x.state === 'done' ? 1 : x.state === 'making' ? Math.min(0.95, (x.j?.progress || 5) / 100) : 0), 0);
@@ -797,19 +950,17 @@ export function mountSimple(api, host) {
         add(frame, icon('alert', { size: 24 }),
           h('span', { class: 'cvf-frame-err', text: x.state === 'failed' && x.j ? `${failText(x.j.error)} ${creditsText(x.j.cost)} returned.` : (x.blocked || 'Could not start') }));
       } else {
-        // Preview box before rendering: shows attached cast/scene/prop thumbs + framing badge
         const refThumbs = wiredAssets.flatMap((a) => (a.ups || []).slice(0, 1).map((u) => api.preview(null, u))).filter(Boolean).slice(0, 3);
         add(frame,
           refThumbs.length ? h('div', { class: 'cvf-frame-refs' }, refThumbs.map((src) => h('img', { src, alt: '' }))) : icon('film2', { size: 26 }),
           h('span', { class: 'cvf-frame-status', text: x.state === 'waiting' ? (link?.kind === 'cut' ? 'Waiting for Shot 1…' : 'Starts next…') : (n.meta?.shotType || `Shot ${i + 1} · ${n.ratio}`) }));
       }
 
-      // Take switcher & clip actions when rendered
       const mediaActs = [];
       if (n.takes?.length > 1) {
         const cur = Math.min(n.take || 0, n.takes.length - 1);
-        const prevT = h('button', { type: 'button', class: 'cv-icon-btn', attrs: { 'aria-label': 'Previous take', disabled: cur <= 0 ? true : null }, on: { click: () => { api.change(n.id, { take: cur - 1 }); renderedKey = ''; update(); } } }, icon('left', { size: 14 }));
-        const nextT = h('button', { type: 'button', class: 'cv-icon-btn', attrs: { 'aria-label': 'Next take', disabled: cur >= n.takes.length - 1 ? true : null }, on: { click: () => { api.change(n.id, { take: cur + 1 }); renderedKey = ''; update(); } } }, icon('right', { size: 14 }));
+        const prevT = h('button', { type: 'button', class: 'cv-icon-btn', attrs: { 'aria-label': 'Previous take', disabled: cur <= 0 ? true : null }, on: { click: () => { api.change(n.id, { take: cur - 1 }); renderedKey = ''; previewSig = ''; update(); } } }, icon('left', { size: 14 }));
+        const nextT = h('button', { type: 'button', class: 'cv-icon-btn', attrs: { 'aria-label': 'Next take', disabled: cur >= n.takes.length - 1 ? true : null }, on: { click: () => { api.change(n.id, { take: cur + 1 }); renderedKey = ''; previewSig = ''; update(); } } }, icon('right', { size: 14 }));
         mediaActs.push(h('div', { class: 'cvf-takes' }, prevT, h('span', { class: 'vs-num', text: `Take ${cur + 1}/${n.takes.length}` }), nextT));
       }
       if (x.state === 'done') {
@@ -831,13 +982,12 @@ export function mountSimple(api, host) {
       const secsList = secOpts.steps || Array.from({ length: Math.min(30, secOpts.max) - secOpts.min + 1 }, (_, k) => secOpts.min + k);
       const secSel = h('select', { class: 'vs-input cvf-mini-sel', attrs: { 'aria-label': 'Duration' } }, secsList.map((s) => h('option', { value: String(s), text: `${s}s` })));
       secSel.value = String(n.seconds);
-      secSel.addEventListener('change', () => { api.change(n.id, { seconds: Number(secSel.value) }, { fit: true }); renderedKey = ''; update(); });
+      secSel.addEventListener('change', () => { api.change(n.id, { seconds: Number(secSel.value) }, { fit: true }); renderedKey = ''; previewSig = ''; update(); });
 
       const resSel = h('select', { class: 'vs-input cvf-mini-sel', attrs: { 'aria-label': 'Quality' } }, span.res.map((r) => h('option', { value: r, text: RES[r].label })));
       resSel.value = n.res;
       resSel.addEventListener('change', () => { api.change(n.id, { res: resSel.value }, { fit: true }); renderedKey = ''; update(); });
 
-      // Cast/Scene/Prop attach pills
       const refRow = uploadedAssets.length
         ? h('div', { class: 'cvf-ref-row' },
           h('span', { class: 'cvf-ref-lbl', text: 'Cast & assets:' }),
@@ -851,6 +1001,7 @@ export function mountSimple(api, host) {
               api.dirty();
               api.refreshShots?.();
               renderedKey = '';
+              previewSig = '';
               update();
             });
             return chip;
@@ -858,7 +1009,6 @@ export function mountSimple(api, host) {
         : h('div', { class: 'cvf-ref-row' },
           h('button', { type: 'button', class: 'vs-link-btn', text: '+ Upload cast, scene or prop photo in Step 2', on: { click: () => setStage('assets') } }));
 
-      // Inline Dialogue & Sound cues
       const dialIn = h('input', { class: 'vs-input cvf-cue-in', attrs: { type: 'text', maxlength: '200', placeholder: 'Optional dialogue line…', 'aria-label': 'Dialogue' } });
       dialIn.value = n.meta?.dialogue || '';
       dialIn.addEventListener('input', () => api.change(n.id, { meta: { ...(n.meta || {}), dialogue: dialIn.value } }, { typing: true }));
@@ -871,6 +1021,11 @@ export function mountSimple(api, host) {
       promptTa.value = n.prompt || '';
       promptTa.addEventListener('input', () => api.change(n.id, { prompt: promptTa.value }, { typing: true }));
       autoGrow(promptTa, 84);
+
+      const refineAiBtn = btn('Refine with AI', {
+        kind: 'quiet', size: 'sm', icon: 'wand',
+        on: { click: () => openDirectorWith(`Shot ${i + 1} (${api.titleOf(n)}): `) },
+      });
 
       const genBtn = btn(
         x.state === 'making' ? 'Rendering…'
@@ -905,7 +1060,7 @@ export function mountSimple(api, host) {
               secSel, resSel,
               h('button', { type: 'button', class: 'cv-icon-btn', attrs: { 'aria-label': 'Move up', title: 'Move up', disabled: i === 0 ? true : null }, on: { click: () => moveShot(i, -1) } }, icon('left', { size: 14 })),
               h('button', { type: 'button', class: 'cv-icon-btn', attrs: { 'aria-label': 'Move down', title: 'Move down', disabled: i === rows.length - 1 ? true : null }, on: { click: () => moveShot(i, 1) } }, icon('right', { size: 14 })),
-              h('button', { type: 'button', class: 'cv-icon-btn', attrs: { 'aria-label': 'Delete shot', title: 'Delete shot', disabled: rows.length <= 1 ? true : null }, on: { click: () => { api.removeNodes([n.id]); renderedKey = ''; update(); } } }, icon('trash', { size: 14 })))),
+              h('button', { type: 'button', class: 'cv-icon-btn', attrs: { 'aria-label': 'Delete shot', title: 'Delete shot', disabled: rows.length <= 1 ? true : null }, on: { click: () => { api.removeNodes([n.id]); renderedKey = ''; previewSig = ''; update(); } } }, icon('trash', { size: 14 })))),
           refRow,
           promptTa,
           n.meta?.critique ? h('p', { class: 'cvf-critique' }, icon('wand', { size: 13 }), h('span', { text: n.meta.critique })) : null,
@@ -915,20 +1070,20 @@ export function mountSimple(api, host) {
           n.meta?.endsOn ? h('p', { class: 'cvs-sb-end' }, h('strong', { text: 'Ends on: ' }), h('span', { text: n.meta.endsOn })) : null,
           h('div', { class: 'cvf-shot-foot' },
             h('span', { class: 'vs-hint vs-num', text: cost ? `${usd(cost)} · ${MODELS[n.model]?.short || ''}` : '' }),
-            genBtn)));
+            h('div', { class: 'vs-actions' }, refineAiBtn, genBtn))));
     }));
 
     const foot = h('div', { class: 'cvf-stage-foot' },
       btn('Back to Cast & Assets', { kind: 'quiet', icon: 'left', on: { click: () => setStage('assets') } }),
       h('div', { class: 'vs-actions' },
         btn('Add shot', { kind: 'secondary', icon: 'plus', on: { click: () => addNewShot() } }),
-        btn('Next: Film & Export', { kind: done === all && all > 0 ? 'primary' : 'secondary', size: 'lg', icon: 'right', on: { click: () => setStage('export') } })));
+        btn('Next: Smart Preview & Export', { kind: done === all && all > 0 ? 'primary' : 'secondary', size: 'lg', icon: 'right', on: { click: () => setStage('export') } })));
 
     put(stageBody, prodBar, skillBar, directorNotesBanner(f), progressStrip, list, foot);
     document.title = makingAny ? `(${done}/${all}) Rendering… · ${api.title()} · Film Studio` : `Storyboard · ${api.title()} · Film Studio`;
   }
 
-  // ---------- Stage 4: Film Preview, Timeline & 1-Click Free MP4 Export ----------
+  // ---------- Stage 4: Smart Preview, Timeline & 1-Click Free MP4 Export ----------
   async function joinFilm(rows) {
     if (joining) return;
     const ids = rows.map((x) => x.j.id);
@@ -949,15 +1104,18 @@ export function mountSimple(api, host) {
     if (document.hidden) document.title = '✓ Film ready · AGI Studio';
   }
 
-  function drawExportStage(rows, joinedFilm, joinedId) {
+  function drawExportStage(rows, assets, joinedFilm, joinedId) {
+    destroyInlinePreview();
+    destroyStagePreview();
     const all = rows.length;
     const doneRows = rows.filter((x) => x.state === 'done');
     const allDone = doneRows.length === all && all > 0;
     const ratio = RATIOS[rows[0]?.j?.ratio || rows[0]?.n.ratio] || RATIOS['16:9'];
-    const totalSecs = doneRows.reduce((t, x) => t + Number(x.j?.seconds || 0), 0);
+    const totalSecs = rows.reduce((t, x) => t + (Number(x.j?.seconds || x.n.seconds) || 5), 0);
 
-    // ---- Large Cinema Preview Monitor ----
     const cinemaBox = h('section', { class: 'cvf-cinema' });
+    const tlRefs = new Map();
+
     if (joinedId && looked.get(joinedId) === 'looking') {
       put(cinemaBox, h('p', { class: 'vs-lead', text: 'Opening your joined film…' }));
     } else if (joinedFilm) {
@@ -982,34 +1140,13 @@ export function mountSimple(api, host) {
           btn('Make another film', { kind: 'secondary', icon: 'sparkle', on: { click: () => ctx.nav(ctx.href('/film')) } }),
           btn('Back to Storyboard', { kind: 'quiet', icon: 'left', on: { click: () => setStage('storyboard') } }),
           btn('Open in Node Canvas', { kind: 'quiet', icon: 'canvas', on: { click: () => api.setMode('pro') } })));
-    } else if (doneRows.length) {
-      // Seamless auto-playing sequence monitor across finished shots
-      seqIndex = Math.max(0, Math.min(doneRows.length - 1, seqIndex));
-      const cur = doneRows[seqIndex];
-      const v = h('video', {
-        class: 'cvs-player', src: videoUrl(cur.j.id),
-        poster: cur.j.poster ? posterUrl(cur.j.id) : undefined,
-        controls: true, playsInline: true, preload: 'metadata',
-      });
-      v.style.aspectRatio = `${ratio.w} / ${ratio.h}`;
-      const nowPlaying = h('span', { class: 'vs-hint', text: `Previewing Shot ${rows.indexOf(cur) + 1} of ${all}: ${api.titleOf(cur.n)}` });
-      const loadClip = (idx, play = true) => {
-        seqIndex = idx;
-        const item = doneRows[seqIndex];
-        if (!item) return;
-        v.poster = item.j.poster ? posterUrl(item.j.id) : '';
-        v.src = videoUrl(item.j.id);
-        nowPlaying.textContent = `Previewing Shot ${rows.indexOf(item) + 1} of ${all}: ${api.titleOf(item.n)}`;
-        for (const el of stageBody.querySelectorAll('.cvf-tl-item')) el.dataset.playing = el.dataset.node === item.n.id ? '1' : '0';
-        if (play) v.play().catch(() => {});
-      };
-      v.addEventListener('ended', () => { if (seqIndex + 1 < doneRows.length) loadClip(seqIndex + 1, true); });
-
+    } else {
+      const spHost = h('div', { class: 'cvf-sp-stage-wrap' });
       const joinAct = joining
         ? null
         : allDone
           ? btn('Join & Export One MP4 (Free)', { kind: 'primary', size: 'lg', icon: 'film2', on: { click: () => joinFilm(rowsNow()) } })
-          : btn(`Render remaining ${all - doneRows.length} shot${all - doneRows.length === 1 ? '' : 's'}`, { kind: 'primary', size: 'lg', icon: 'sparkle', on: { click: () => setStage('storyboard') } });
+          : btn(doneRows.length ? `Render remaining ${all - doneRows.length} shot${all - doneRows.length === 1 ? '' : 's'}` : 'Render shots in Storyboard', { kind: 'primary', size: 'lg', icon: 'sparkle', on: { click: () => setStage('storyboard') } });
 
       let joinProg = null;
       if (joining) {
@@ -1025,43 +1162,42 @@ export function mountSimple(api, host) {
       put(cinemaBox,
         h('div', { class: 'cvf-cinema-head' },
           h('div', {},
-            h('span', { class: 'cvf-kicker', text: `Sequence preview · ${doneRows.length}/${all} shots ready · ${clock(totalSecs)}` }),
-            h('h1', { class: 'cvs-title', text: api.title(), attrs: { tabindex: '-1' } }),
-            nowPlaying),
-          h('div', { class: 'vs-actions' },
-            joinAct,
-            btn('Fullscreen', { kind: 'secondary', size: 'lg', icon: 'fit', on: { click: () => goFullscreen(v) } }))),
+            h('span', { class: 'cvf-kicker', text: `Smart Preview · ${doneRows.length}/${all} shots rendered · ${clock(totalSecs)}` }),
+            h('h1', { class: 'cvs-title', text: api.title(), attrs: { tabindex: '-1' } })),
+          h('div', { class: 'vs-actions' }, joinAct)),
         joinProg,
-        h('div', { class: 'cvs-player-box' }, v));
+        spHost);
 
-      cinemaBox._loadClip = loadClip;
-    } else {
-      put(cinemaBox,
-        h('div', { class: 'cvf-empty-export' },
-          icon('film2', { size: 36 }),
-          h('h2', { class: 'vs-h3', text: 'Render your shots in Storyboard first' }),
-          h('p', { class: 'vs-muted', text: 'Once your shots finish rendering, preview them back-to-back here and join them into one MP4 for free.' }),
-          btn('Go to Storyboard', { kind: 'primary', size: 'lg', icon: 'sparkle', on: { click: () => setStage('storyboard') } })));
+      stagePreview = mountSmartPreview(spHost, {
+        api,
+        rows,
+        assets,
+        compact: false,
+        onJumpShot: (idx) => {
+          for (const [k, el] of tlRefs) el.dataset.playing = k === idx ? '1' : '0';
+        },
+        onRefineShot: (idx, node) => openDirectorWith(`Shot ${idx + 1} (${api.titleOf(node)}): `),
+      });
     }
 
-    // ---- Visual Filmstrip Timeline ----
+    // ---- Interactive Visual Filmstrip Timeline ----
     const strip = h('ol', { class: 'cvf-tl-strip' }, rows.map((x, i) => {
-      const doneIdx = doneRows.indexOf(x);
       const pic = h('div', { class: 'cvf-tl-pic', dataset: { state: x.state } });
       if (x.state === 'done' && x.j.poster) add(pic, h('img', { src: posterUrl(x.j.id), alt: '', loading: 'lazy' }));
       else add(pic, icon(x.state === 'done' ? 'play' : x.state === 'making' ? 'clock' : 'film2', { size: 18 }));
       const li = h('li', {
         class: 'cvf-tl-item',
-        dataset: { node: x.n.id, state: x.state, playing: doneIdx === seqIndex && doneIdx >= 0 && !joinedFilm ? '1' : '0' },
+        dataset: { node: x.n.id, state: x.state, playing: i === 0 && !joinedFilm ? '1' : '0' },
       },
         pic,
         h('div', { class: 'cvf-tl-meta' },
           h('strong', {}, h('span', { class: 'vs-num cvs-shot-n', text: `${i + 1}` }), h('span', { text: api.titleOf(x.n) })),
-          h('small', { text: x.state === 'done' ? `${resLabel(x.j.res)} · ${clock(x.j.seconds)}` : x.state === 'making' ? 'Rendering…' : 'Not rendered' })),
+          h('small', { text: x.state === 'done' ? `${resLabel(x.j.res)} · ${clock(x.j.seconds)}` : x.state === 'making' ? 'Rendering…' : `Animatic · ${x.n.seconds || 5}s` })),
         h('div', { class: 'cvf-tl-acts' },
           h('button', { type: 'button', class: 'cv-icon-btn', attrs: { 'aria-label': 'Move left', disabled: i === 0 ? true : null }, on: { click: (e) => { e.stopPropagation(); moveShot(i, -1); } } }, icon('left', { size: 13 })),
           h('button', { type: 'button', class: 'cv-icon-btn', attrs: { 'aria-label': 'Move right', disabled: i === rows.length - 1 ? true : null }, on: { click: (e) => { e.stopPropagation(); moveShot(i, 1); } } }, icon('right', { size: 13 }))));
-      if (doneIdx >= 0 && cinemaBox._loadClip) li.addEventListener('click', () => cinemaBox._loadClip(doneIdx, true));
+      tlRefs.set(i, li);
+      if (stagePreview) li.addEventListener('click', () => stagePreview.jump(i, true));
       return li;
     }));
 
@@ -1069,11 +1205,11 @@ export function mountSimple(api, host) {
       h('div', { class: 'cvf-card-head' },
         h('div', {},
           h('h2', { class: 'cvf-h2', text: 'Film timeline' }),
-          h('p', { class: 'vs-hint', text: 'Click any finished shot to preview it, or use arrows to reorder before exporting one MP4.' }))),
+          h('p', { class: 'vs-hint', text: 'Click any shot to jump Smart Preview directly there, or reorder with arrows before exporting one MP4.' }))),
       strip);
 
     put(stageBody, cinemaBox, tlCard);
-    document.title = joinedFilm ? `${api.title()} · Film Studio` : `Export · ${api.title()} · Film Studio`;
+    document.title = joinedFilm ? `${api.title()} · Film Studio` : `Smart Preview · ${api.title()} · Film Studio`;
   }
 
   // ---------- Main update loop ----------
@@ -1086,18 +1222,22 @@ export function mountSimple(api, host) {
     formBox.hidden = !showForm;
     studioBox.hidden = showForm;
 
-    // Keep browser awake while rendering shots
     const busyNow = rows.some((x) => x.state === 'waiting' || x.state === 'making');
     if (busyNow && !release) release = ctx.keepAwake?.() || null;
     if (!busyNow && release) { release(); release = null; }
 
     if (showForm) {
+      destroyInlinePreview();
+      destroyStagePreview();
       ensureComposer();
       document.title = 'Film Studio · AGI Studio';
       return;
     }
 
-    // Carry on unfinished auto-rendered films opened again within 24h
+    syncSplitLayout();
+    if (directorOpen) ensureDirector();
+    director?.update();
+
     const f = doc.film || null;
     const loading = rows.some((x) => x.state === 'loading');
     const fresh = rows.filter((x) => x.state === 'new');
@@ -1122,7 +1262,6 @@ export function mountSimple(api, host) {
     }
     const joinedFilm = joinedId && looked.get(joinedId) && typeof looked.get(joinedId) === 'object' ? looked.get(joinedId) : null;
 
-    // Auto-join into one MP4 once every shot finishes when triggered via batch Generate
     if (doneAll && !joinedId && !joining && f?.auto) {
       api.setFilm({ stage: 'export' });
       joinFilm(rows);
@@ -1131,16 +1270,17 @@ export function mountSimple(api, host) {
 
     const stage = currentStage(rows);
     drawStepper(stage, rows, assets, joinedFilm);
+    syncInlinePreview(rows, assets, stage);
 
     const nextKey = JSON.stringify([
-      stage, api.title(), f?.flow, f?.style, f?.customStyle, f?.skill, f?.notes, joinedId, joinedFilm?.id, looked.get(joinedId) === 'looking',
+      stage, api.title(), f?.flow, f?.style, f?.customStyle, f?.skill, f?.notes, smartPreviewOpen,
+      joinedId, joinedFilm?.id, looked.get(joinedId) === 'looking',
       joining?.p, joining?.words, joining?.error,
       assets.map((a) => [a.id, a.name, a.role, a.ups, (api.localPics?.(a.id) || []).length]),
-      rows.map((x) => [x.n.id, x.n.model, x.n.res, x.n.seconds, x.n.ratio, x.n.tool, x.n.take, x.n.takes?.length, x.state, x.blocked, x.j?.progress, x.j?.poster, x.n.meta?.score, x.n.meta?.critique]),
+      rows.map((x) => [x.n.id, x.n.title, x.n.model, x.n.res, x.n.seconds, x.n.ratio, x.n.tool, x.n.take, x.n.takes?.length, x.state, x.blocked, x.j?.progress, x.j?.poster, x.n.meta?.score, x.n.meta?.critique, x.n.prompt?.slice(0, 40)]),
       doc.edges.length,
     ]);
     if (nextKey === renderedKey) return;
-    // Don't rip out an input/textarea while the user is actively typing in Script/Assets/Storyboard
     const activeEl = document.activeElement;
     if (renderedKey && activeEl && stageBody.contains(activeEl) && (activeEl.tagName === 'TEXTAREA' || activeEl.tagName === 'INPUT') && nextKey.startsWith(JSON.stringify([stage]).slice(0, -1))) {
       return;
@@ -1150,13 +1290,13 @@ export function mountSimple(api, host) {
     if (stage === 'script') drawScriptStage(rows);
     else if (stage === 'assets') drawAssetsStage(rows, assets);
     else if (stage === 'storyboard') drawStoryboardStage(rows, assets);
-    else drawExportStage(rows, joinedFilm, joinedId);
+    else drawExportStage(rows, assets, joinedFilm, joinedId);
   }
 
   return {
     update,
     paste(files) { if (!formBox.hidden && comp) comp.paste(files); },
-    destroy() { release?.(); stopUp?.(); comp?.destroy(); },
+    destroy() { release?.(); stopUp?.(); destroyInlinePreview(); destroyStagePreview(); comp?.destroy(); },
   };
 }
 

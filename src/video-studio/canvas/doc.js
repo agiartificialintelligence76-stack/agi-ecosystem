@@ -207,6 +207,26 @@ export function cleanDoc(raw) {
     const skill = line(f.skill, 40);
     const notes = line(f.notes, 600);
     const flow = f.flow === 'one' || f.flow === 'cuts' ? f.flow : null;
+    const chat = Array.isArray(f.chat)
+      ? f.chat
+        .filter((m) => m && typeof m === 'object' && (m.role === 'user' || m.role === 'assistant'))
+        .map((m) => {
+          const msgText = text(m.text, 1400).trim();
+          if (!msgText) return null;
+          const sk = line(m.skill, 40);
+          const changes = Array.isArray(m.changes) ? m.changes.map((c) => line(c, 90)).filter(Boolean).slice(0, 8) : [];
+          const mAt = Number.isFinite(Number(m.at)) && Number(m.at) > 0 ? Math.round(Number(m.at)) : 0;
+          return {
+            role: m.role,
+            text: msgText,
+            ...(sk ? { skill: sk } : {}),
+            ...(changes.length ? { changes } : {}),
+            ...(mAt ? { at: mAt } : {}),
+          };
+        })
+        .filter(Boolean)
+        .slice(-24)
+      : [];
     out.film = {
       at, auto: f.auto === true, join: typeof f.join === 'string' && UP_ID.test(f.join) ? f.join : null,
       key: typeof f.key === 'string' && /^[a-z0-9]{1,16}$/.test(f.key) ? f.key : '',
@@ -223,6 +243,7 @@ export function cleanDoc(raw) {
       ...(notes ? { notes } : {}),
       ...(flow ? { flow } : {}),
       ...(typeof f.dialogue === 'boolean' ? { dialogue: f.dialogue } : {}),
+      ...(chat.length ? { chat } : {}),
     };
   }
   return out;

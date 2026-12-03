@@ -15,6 +15,7 @@ const TOOL_CARDS = [
   { name: 'plan_film', tone: 'key', badge: 'Free · Film Studio', desc: 'Directs a complete multi-shot storyboard, Production Bible, Cast/Scenes/Props & Clip Scores using any of the 12 Skills & 29 Styles — and saves it straight to Film Studio.' },
   { name: 'list_films', tone: 'key', badge: 'Uses key', desc: 'Lists your wallet’s saved Film Studio projects with direct links to open them on the web.' },
   { name: 'get_film', tone: 'key', badge: 'Uses key', desc: 'Inspects any Film Studio project: Production Bible, Director Notes, Cast/Scenes/Props assets, shot scores and live video links.' },
+  { name: 'update_film', tone: 'key', badge: 'Free · Co-Direct', desc: 'Live-edits any saved Film Studio project straight from your AI: renames characters globally, rewrites shots, adds twists, and updates the Production Bible.' },
   { name: 'join_film', tone: 'key', badge: 'Free · MP4', desc: 'Joins 1–24 finished videos (or an entire Film Studio project) into one seamless MP4 for free and returns the download link.' },
   { name: 'get_account', tone: 'key', badge: 'Uses key', desc: 'Checks your connected wallet’s credit balance (paid, monthly free and bonus credits) and Studio access.' },
   { name: 'list_videos', tone: 'key', badge: 'Uses key', desc: 'Lists your recent Studio videos with progress, watch links and download links.' },
@@ -24,9 +25,9 @@ const TOOL_CARDS = [
 ];
 
 const STARTER_PROMPTS = [
-  'Use AGI Film Studio with the Narrated Drama Scriptwriter skill and Glossy K-Drama style to plan a 4-shot vertical 9:16 short drama about a watch that stops at a rainy train station, save it to my Film Studio, then run Clip Scoring on the shots.',
+  'Pair with my AGI Film Studio: use plan_film with Narrated Drama Scriptwriter and Glossy K-Drama style for a 4-shot 9:16 elevator rivalry twist, then use update_film to rename the lead to Sora and tighten Shot 1’s hook.',
+  'Inspect my latest Film Studio project with list_films and get_film, diagnose weak pacing, and live-edit the storyboard with update_film so every shot scores 9/10 before I render.',
   'Use AGI Studio to make a 5-second 720p Seedance 2.5 video of a rainy Tokyo ramen stand at night, slow dolly in, 35mm film. Estimate the cost first.',
-  'Check my AGI Studio credits, list my latest Film Studio projects, and join the finished shots of my newest film into one MP4.',
 ];
 
 const maskKey = (k) => (k ? `${k.slice(0, 11)}••••••••••••••••••••${k.slice(-6)}` : '');
@@ -136,8 +137,8 @@ export async function render(ctx, _route, root) {
 
   const hero = h('section', { class: 'vs-mcp-hero', attrs: { 'aria-labelledby': 'vs-mcp-h1' } },
     h('span', { class: 'vs-mcp-eyebrow' }, icon('plug', { size: 15 }), 'Model Context Protocol'),
-    h('h1', { class: 'vs-title', attrs: { id: 'vs-mcp-h1', tabindex: '-1' }, text: 'Use AGI Studio inside your AI.' }),
-    h('p', { class: 'vs-lead', text: 'Connect AGI Studio to ChatGPT, Claude, Cursor, Claude Code or any MCP app. Plan multi-shot films with all 12 Film Studio Skills & 29 Visual Styles for free, generate Seedance 2.5 4K videos at cost, and export joined MP4s — straight from your AI chat.' }),
+    h('h1', { class: 'vs-title', attrs: { id: 'vs-mcp-h1', tabindex: '-1' }, text: 'Pair AGI Film Studio with your AI.' }),
+    h('p', { class: 'vs-lead', text: 'AGI Film Studio’s Scriptwriter is best paired with your own AI (Claude, ChatGPT, Cursor, Claude Code, or Antigravity) over MCP. Co-write sharper scripts, rename cast globally, live-edit storyboards with update_film for free, render Seedance 2.5 4K shots at cost, and export joined MP4s.' }),
     endpointBox);
 
   // ---------- 2. Step 1: Personal MCP Key ----------
@@ -367,7 +368,7 @@ export async function render(ctx, _route, root) {
   // ---------- 5. Tools overview ----------
   const toolsCard = h('section', { class: 'vs-mcp-card', attrs: { 'aria-labelledby': 'vs-mcp-tools' } },
     h('div', { class: 'vs-mcp-step-title' },
-      h('h2', { attrs: { id: 'vs-mcp-tools' }, text: 'What your AI can do (12 tools)' }),
+      h('h2', { attrs: { id: 'vs-mcp-tools' }, text: 'What your AI can do (13 tools)' }),
       h('p', { class: 'vs-muted', text: 'Every generation uses the exact same at-cost prices, PG-13 safety checks and automatic failure refunds as the Studio website.' })),
     h('div', { class: 'vs-mcp-tools' }, TOOL_CARDS.map((t) => h('div', { class: 'vs-mcp-tool' },
       h('div', { class: 'vs-mcp-tool-top' },

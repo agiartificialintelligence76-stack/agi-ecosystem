@@ -9,7 +9,7 @@ import { downloadUrl, downloadParts, fileName, posterUrl, canExtend, frameState,
 import { send } from '../views/takes.js';
 import { MODELS, ROUTES, TOOLS } from '../catalog.js';
 import { BOARD, OUT, KIND_NAME, makeNode, cleanDoc, cleanTitle, portsOf, portOf, wireNo, pickPort, takeOf, inOrder, newNodeId, uploadsIn } from './doc.js';
-import { shotFor, fitNode, inputsOf, renameMentions, mentionsOf } from './shot.js';
+import { shotFor, fitNode, inputsOf, renameMentions, renameAssetEverywhere, mentionsOf } from './shot.js';
 import { nodeView, titleOf, TYPE_NAME } from './nodes.js';
 
 const CONSENT = 'vs_consent_v1';
@@ -807,12 +807,16 @@ function mount(ctx, shell, data) {
     const before = snapshot();
     const old = n.name;
     n.name = name;
-    const changed = mentions && old ? renameMentions(S.doc, old, name) : [];
+    n.title = name;
+    const res = mentions && old
+      ? (S.doc.film ? renameAssetEverywhere(S.doc, old, name) : { changedNodes: renameMentions(S.doc, old, name), changedFilm: false })
+      : { changedNodes: [], changedFilm: false };
+    const changed = res.changedNodes.filter((id) => id !== nid);
     pushUndo(before);
     dirty();
-    if (changed.length) {
+    if (changed.length || res.changedFilm) {
       for (const c of changed) { const v = views.get(c); const m = byId(c); if (v && m) { v.el.querySelector('textarea')?.blur(); v.update(m); } }
-      toast(`@${old} is @${name} now, in ${changed.length} ${changed.length === 1 ? 'shot or note' : 'shots and notes'}`, 'good', { action: { label: 'Undo', run: undo } });
+      toast(changed.length ? `Renamed ${old} → ${name} across ${changed.length} ${changed.length === 1 ? 'card' : 'cards'}` : `Renamed ${old} → ${name} in script`, 'good', { action: { label: 'Undo', run: undo } });
     }
     updateNode(nid);
     refreshShots();
@@ -1376,7 +1380,7 @@ function mount(ctx, shell, data) {
     connectFrom: (nid) => { if (S.connect?.to) { pickedFor(nid); return; } startConnect(nid); },
     justWired: () => Date.now() - wiredAt < 400,
     pending: (nid) => S.pending.has(nid), blocked: (nid) => S.blocked.get(nid) || null, jobsReady: () => S.jobsReady, onTimeline, timelineAdd, stale, say,
-    byId, titleOf, ctx, addNode, removeNodes, duplicate, wire, unwire, dirty, pushUndo, snapshot, render, refreshShots, fit, view, stage,
+    byId, titleOf, ctx, addNode, removeNodes, duplicate, wire, unwire, dirty, pushUndo, snapshot, undo, canUndo: () => S.undo.length > 0, render, refreshShots, fit, view, stage,
     timeline: () => S.doc.timeline, setTimeline: (list) => { pushUndo(snapshot()); S.doc.timeline = list; dirty(); timeline.update(); for (const n of S.doc.nodes) if (n.type === 'video') views.get(n.id)?.update(n); simple?.update(); },
     setTitle: (t) => { S.title = cleanTitle(t); titleIn.value = S.title; dirty(); },
     title: () => S.title,

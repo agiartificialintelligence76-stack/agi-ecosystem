@@ -18,6 +18,8 @@ const nameOf = (n) => (n.type === 'video' ? n.title || 'that shot' : n.type === 
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // "@Mia" in words, as a whole name (not "@Miami")
 export const atName = (name) => new RegExp(`@${escape(name)}(?![\\p{L}\\p{N}_])`, 'giu');
+// Whole-word name (with or without leading "@"), preserving "@" when present
+export const wordName = (name) => new RegExp(`(?<![\\p{L}\\p{N}_])(@?)${escape(name)}(?![\\p{L}\\p{N}_])`, 'giu');
 // (2026-12-01; the owner: "when they change the name it will change the @ for all the shots") a character renamed: @Old becomes
 // @New in every shot's words and every note on the board. → the ids of the nodes changed
 export function renameMentions(doc, from, to) {
@@ -31,6 +33,55 @@ export function renameMentions(doc, from, to) {
     changed.push(n.id);
   }
   return changed;
+}
+// Global Film Studio asset rename: updates @Old and plain Old across asset cards, every shot's prompt/title/dialogue/
+// startsFrom/endsOn/critique/assets, notes, and doc.film (logline, sourceIdea, notes, bible).
+export function renameAssetEverywhere(doc, from, to) {
+  const a = String(from || '').trim(), b = String(to || '').trim();
+  if (!a || !b || a.toLowerCase() === b.toLowerCase()) return { changedNodes: [], changedFilm: false, count: 0 };
+  const swap = (s) => (typeof s === 'string' && wordName(a).test(s) ? s.replace(wordName(a), (_, at) => `${at}${b}`) : s);
+  const changedNodes = [];
+  let count = 0;
+  for (const n of doc.nodes || []) {
+    let hit = false;
+    if (n.type === 'character') {
+      if (String(n.name || '').trim().toLowerCase() === a.toLowerCase()) { n.name = b; n.title = b; hit = true; }
+      if (typeof n.desc === 'string') { const next = swap(n.desc); if (next !== n.desc) { n.desc = next; hit = true; } }
+    } else if (n.type === 'note') {
+      const next = swap(n.text);
+      if (next !== n.text) { n.text = next; hit = true; }
+    } else if (n.type === 'video') {
+      for (const k of ['title', 'prompt']) {
+        if (typeof n[k] === 'string') { const next = swap(n[k]); if (next !== n[k]) { n[k] = next; hit = true; } }
+      }
+      if (n.meta && typeof n.meta === 'object') {
+        for (const k of ['dialogue', 'startsFrom', 'endsOn', 'audio', 'critique']) {
+          if (typeof n.meta[k] === 'string') { const next = swap(n.meta[k]); if (next !== n.meta[k]) { n.meta[k] = next; hit = true; } }
+        }
+        if (Array.isArray(n.meta.assets)) {
+          let listHit = false;
+          const nextAssets = n.meta.assets.map((x) => {
+            if (String(x || '').trim().toLowerCase() === a.toLowerCase()) { listHit = true; return b; }
+            return x;
+          });
+          if (listHit) { n.meta.assets = [...new Set(nextAssets)]; hit = true; }
+        }
+      }
+    }
+    if (hit) { changedNodes.push(n.id); count++; }
+  }
+  let changedFilm = false;
+  if (doc.film && typeof doc.film === 'object') {
+    for (const k of ['logline', 'sourceIdea', 'notes']) {
+      if (typeof doc.film[k] === 'string') { const next = swap(doc.film[k]); if (next !== doc.film[k]) { doc.film[k] = next; changedFilm = true; } }
+    }
+    if (doc.film.bible && typeof doc.film.bible === 'object') {
+      for (const k of ['style', 'world', 'sound']) {
+        if (typeof doc.film.bible[k] === 'string') { const next = swap(doc.film.bible[k]); if (next !== doc.film.bible[k]) { doc.film.bible[k] = next; changedFilm = true; } }
+      }
+    }
+  }
+  return { changedNodes, changedFilm, count };
 }
 // How many shots and notes say @Name
 export const mentionsOf = (doc, name) => (String(name || '').trim()

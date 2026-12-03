@@ -126,6 +126,9 @@ export function errorText(d = {}, ctx = {}) {
   if (e === 'plan_many') return 'You’ve planned 30 films today, the most for a day. Try again tomorrow.';
   if (e === 'plan_shots') return `With words that detailed, a film has ${d.most || 12} shots at most. Pick fewer shots, or shorter words.`;
   if (e === 'plan_film_long') return 'A film is 3 minutes at most, so it exports as one video. Pick fewer shots, or shorter ones.';
+  if (e === 'direct_short') return 'Tell the AI Director what you want to write, rename, or change.';
+  if (e === 'direct_long') return 'Keep each Director message under 2,000 characters.';
+  if (e === 'direct_many') return 'You’ve reached today’s AI Director message limit. Try again tomorrow, or connect your own AI via MCP.';
   if (e === 'join_empty') return 'Add finished shots to the timeline first.';
   if (e === 'join_many') return 'A timeline joins 24 clips at most. Remove some first.';
   if (e === 'join_long') return 'A timeline joins 3 minutes at most. Remove a clip first.';

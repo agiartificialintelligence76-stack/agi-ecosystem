@@ -269,6 +269,80 @@ export const MCP_TOOLS = [
     },
   },
   {
+    name: 'update_film',
+    title: 'Live-edit a saved Film Studio project (script, character renames & shots, Free)',
+    description: 'Co-direct a saved AGI Film Studio project directly from your AI chat: globally rename characters/scenes/props across all shots and Bible, update title/logline/style/Production Bible/Director Notes, upsert cast/scenes/props without losing uploaded photos, and patch, add, remove, or rewrite storyboard shots cleanly. Saves live to the user’s Film Studio URL for free.',
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project_id: { type: 'string', description: 'The 22-character Film Studio project id from plan_film or list_films.' },
+        title: { type: 'string', description: 'Optional updated film title.' },
+        logline: { type: 'string', description: 'Optional updated 1-sentence logline.' },
+        style: { type: 'string', enum: STYLES.map((s) => s.id), description: 'Optional official visual style id.' },
+        custom_style: { type: 'string', description: 'Optional custom visual style description (up to 160 chars).' },
+        flow: { type: 'string', enum: Object.keys(FLOW), description: 'Optional continuity flow: "cuts" or "one".' },
+        dialogue: { type: 'boolean', description: 'Optional spoken dialogue flag.' },
+        director_notes: { type: 'string', description: 'Optional Director Notes summary shown in Film Studio.' },
+        bible: {
+          type: 'object',
+          properties: { style: { type: 'string' }, world: { type: 'string' }, sound: { type: 'string' } },
+          additionalProperties: false,
+          description: 'Optional Production Bible fields to update.',
+        },
+        renames: {
+          type: 'array',
+          maxItems: 8,
+          items: { type: 'object', properties: { from: { type: 'string' }, to: { type: 'string' } }, required: ['from', 'to'], additionalProperties: false },
+          description: 'Global character/scene/prop renames propagated across asset cards, @tags, prompts, dialogue, Bible, and logline.',
+        },
+        assets: {
+          type: 'array',
+          maxItems: 10,
+          items: {
+            type: 'object',
+            properties: {
+              op: { type: 'string', enum: ['upsert', 'remove'] },
+              name: { type: 'string' },
+              role: { type: 'string', enum: ['character', 'scene', 'prop'] },
+              desc: { type: 'string' },
+            },
+            required: ['name'],
+            additionalProperties: false,
+          },
+          description: 'Add, update, or remove character/scene/prop cards (upserts preserve uploaded files).',
+        },
+        shot_mode: { type: 'string', enum: ['none', 'patch', 'replace_all'], description: 'Use "patch" for targeted shot edits/adds/removes (default when shots is passed) or "replace_all" to rewrite the whole storyboard.' },
+        shots: {
+          type: 'array',
+          maxItems: BOARD.PLAN_SHOTS,
+          items: {
+            type: 'object',
+            properties: {
+              op: { type: 'string', enum: ['update', 'add', 'remove'] },
+              index: { type: 'integer', minimum: 1, maximum: BOARD.PLAN_SHOTS },
+              title: { type: 'string' },
+              shot_type: { type: 'string' },
+              seconds: { type: 'integer', minimum: 1, maximum: 30 },
+              starts_from: { type: 'string' },
+              dialogue: { type: 'string' },
+              audio: { type: 'string' },
+              ends_on: { type: 'string' },
+              score: { type: 'integer', minimum: 1, maximum: 10 },
+              critique: { type: 'string' },
+              assets: { type: 'array', items: { type: 'string' }, maxItems: 8 },
+              prompt: { type: 'string' },
+            },
+            additionalProperties: false,
+          },
+          description: 'Shot edits (1-based index for update/remove, or new shot data for add/replace_all).',
+        },
+      },
+      required: ['project_id'],
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'join_film',
     title: 'Join finished shots into one MP4 (Free) or check join status',
     description: 'Join 1 to 24 finished AGI Studio videos (up to 3 minutes total) into one seamless MP4 for free. Pass video_ids in order, OR pass project_id to join all finished shots of a Film Studio project, OR pass join_id to check progress and get the final MP4 download link. Requires your AGI Studio MCP key.',
@@ -821,6 +895,79 @@ async function runTool(cfg, request, name, args, now) {
       return toolOk(data, head);
     }
 
+    if (name === 'update_film') {
+      const projectId = String(input.project_id || '').trim();
+      if (!BOARD_ID.test(projectId)) return toolErr('Invalid project_id. Pass the 22-character id returned by plan_film or list_films.');
+      const { boardGet, boardSave } = await import('./vid-boards.js');
+      const { applyDirectorActions } = await import('../src/video-studio/canvas/actions.js');
+      const g = await boardGet(cfg, code, projectId, { now });
+      if (!g.ok) return toolErr('Film Studio project not found for this wallet.');
+      const doc = g.board.doc;
+      const shotsIn = Array.isArray(input.shots)
+        ? input.shots.map((s) => ({
+          op: s?.op || 'update',
+          index: s?.index,
+          title: s?.title,
+          shotType: s?.shot_type,
+          seconds: s?.seconds,
+          startsFrom: s?.starts_from,
+          dialogue: s?.dialogue,
+          audio: s?.audio,
+          endsOn: s?.ends_on,
+          score: s?.score,
+          critique: s?.critique,
+          assets: s?.assets,
+          prompt: s?.prompt,
+        }))
+        : [];
+      const actions = {
+        ...(input.title ? { title: input.title } : {}),
+        ...(input.logline ? { logline: input.logline } : {}),
+        ...(input.style ? { style: input.style } : {}),
+        ...(input.custom_style ? { customStyle: input.custom_style } : {}),
+        ...(input.flow ? { flow: input.flow } : {}),
+        ...(typeof input.dialogue === 'boolean' ? { dialogue: input.dialogue } : {}),
+        ...(input.director_notes ? { notes: input.director_notes } : {}),
+        ...(input.bible ? { bible: input.bible } : {}),
+        ...(Array.isArray(input.renames) && input.renames.length ? { renames: input.renames } : {}),
+        ...(Array.isArray(input.assets) && input.assets.length ? { assets: input.assets } : {}),
+        shotMode: input.shot_mode || (shotsIn.length ? 'patch' : 'none'),
+        ...(shotsIn.length ? { shots: shotsIn } : {}),
+      };
+      const specs = await fhSpecs(cfg, { now, wait: false }).catch(() => ({ down: new Set() }));
+      const applied = applyDirectorActions(doc, actions, { title: g.board.title, down: specs.down });
+      const saved = await boardSave(cfg, code, {
+        board: projectId,
+        title: cleanTitle(applied.title || g.board.title),
+        doc,
+        version: g.board.version,
+      });
+      if (!saved.ok) return toolErr(errorText({ error: saved.why }));
+      const studioUrl = `${STUDIO_ORIGIN}/studio/film/${projectId}`;
+      const shotNodes = doc.timeline.length
+        ? doc.timeline.map((t) => doc.nodes.find((n) => n.id === t.node && n.type === 'video')).filter(Boolean)
+        : doc.nodes.filter((n) => n.type === 'video');
+      const data = {
+        ok: true,
+        free: true,
+        project_id: projectId,
+        version: saved.version,
+        title: applied.title || g.board.title,
+        studio_url: studioUrl,
+        changes: applied.changes,
+        shots_total: shotNodes.length,
+        shots: shotNodes.map((n, i) => ({
+          index: i + 1,
+          title: n.title || `Shot ${i + 1}`,
+          seconds: n.seconds,
+          prompt: n.prompt,
+          ...(n.meta?.dialogue ? { dialogue: n.meta.dialogue } : {}),
+          ...(n.meta?.score ? { score: n.meta.score } : {}),
+        })),
+      };
+      return toolOk(data, `Updated "${data.title}" (${applied.changes.length ? applied.changes.join(' · ') : 'saved'}). Open in Film Studio: ${studioUrl}`);
+    }
+
     if (name === 'join_film') {
       const { openJoin, lookJoin } = await import('./vid-join.js');
       const base = `${STUDIO_ORIGIN}/api/launch`;
@@ -941,8 +1088,8 @@ async function handleRpc(cfg, request, msg, now) {
     return rpcOk(id, {
       protocolVersion,
       capabilities: { tools: { listChanged: false } },
-      serverInfo: { name: 'agi-studio', title: 'AGI Studio', version: '1.1.0' },
-      instructions: 'AGI Studio lets you plan multi-shot films in AGI Film Studio (free AI scriptwriter with 12 Dreamina-style Director Skills, 29 Visual Styles, Production Bible, Cast/Scenes/Props breakdown, Director Notes & Clip Scoring), generate/extend/edit/upscale AI videos (including Seedance 2.5 up to 4K at $0.09/s) at cost using the user’s wallet credits (1 credit = $0.01), and join finished shots into one MP4 for free. Call list_film_presets for all 12 Skills and 29 Visual Styles, plan_film to build or refine a storyboard (free), list_models or estimate_video before spending credits, poll get_video after create_video until status is "done", and join_film to merge finished shots.',
+      serverInfo: { name: 'agi-studio', title: 'AGI Studio', version: '1.2.0' },
+      instructions: 'AGI Studio lets you co-direct multi-shot films in AGI Film Studio (free AI scriptwriter with 12 Director Skills, 29 Visual Styles, Production Bible, Cast/Scenes/Props breakdown, global character renaming, live project editing via update_film, Director Notes & Clip Scoring), generate/extend/edit/upscale AI videos (including Seedance 2.5 up to 4K at $0.09/s) at cost using the user’s wallet credits (1 credit = $0.01), and join finished shots into one MP4 for free. Call list_film_presets for all 12 Skills and 29 Visual Styles, plan_film to create a storyboard (free), get_film and update_film to inspect, rename cast, and live-edit saved Film Studio projects (free), list_models or estimate_video before spending credits, poll get_video after create_video until status is "done", and join_film to merge finished shots.',
     });
   }
   if (method === 'ping') return rpcOk(id, {});
@@ -970,7 +1117,7 @@ export async function mcpHandle(cfg, request, { now = Date.now() } = {}) {
     return resp(200, {
       name: 'agi-studio',
       title: 'AGI Studio MCP',
-      version: '1.1.0',
+      version: '1.2.0',
       transport: 'streamable-http',
       protocolVersions: MCP_PROTOCOL_VERSIONS,
       endpoint: MCP_URL,

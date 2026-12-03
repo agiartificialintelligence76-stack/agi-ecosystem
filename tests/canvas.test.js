@@ -11,14 +11,15 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import * as D from '../src/video-studio/canvas/doc.js';
-import { shotFor, fitNode, inputsOf, choicesFor, atName, renameMentions, mentionsOf } from '../src/video-studio/canvas/shot.js';
+import { shotFor, fitNode, inputsOf, choicesFor, atName, renameMentions, renameAssetEverywhere, mentionsOf } from '../src/video-studio/canvas/shot.js';
+import { applyDirectorActions } from '../src/video-studio/canvas/actions.js';
 import { KINDS, kindOf, STYLES, styleOf, SKILLS, skillOf, rollIdea, DETAIL, DETAIL_ORDER, FLOW, LENGTHS } from '../src/video-studio/canvas/ideas.js';
 import { pickRoute, upscaleUsd, toCredits, MODELS } from '../src/video-studio/catalog.js';
 import { parseRoute } from '../src/video-studio/routes.js';
 import * as W from '../src/video-studio/words.js';
 import { readShot, partPath, framePath, posterPath, TAG } from '../server/vid-jobs.js';
 import { grabFrames, frameTicket, readFrameTicket, extractFrame, FRAME } from '../server/vid-frames.js';
-import { seeLink, readSee, boardSave, boardGet, boardList, readPlan, cleanPlan, makePlan, planBrief, VB } from '../server/vid-boards.js';
+import { seeLink, readSee, boardSave, boardGet, boardList, readPlan, cleanPlan, makePlan, planBrief, readDirect, cleanDirect, directBrief, directFilm, VB } from '../server/vid-boards.js';
 import {
   JOIN, joinPath, joinTicket, readJoinTicket, openJoin, lookJoin, readProbe, planJoin, joinArgs, normArgs, sampleEntries, audioConfig,
   readMoov, runJoin, joinFile,
@@ -1005,8 +1006,8 @@ test('Canvas’s server: its actions, its body size, the join’s function (ffmp
   const gets = (s) => JSON.parse(/VID_GETS = (\[[^\]]+\])/.exec(s)[1].replace(/'/g, '"'));
   assert.deepEqual(gets(launch), gets(api));
   for (const g of ['vid-see', 'vid-join-file', 'vid-join-dl']) assert.ok(gets(api).includes(g), g);
-  assert.match(api, /const VID_BOARDS = \['vid-boards', 'vid-board', 'vid-board-save', 'vid-board-delete', 'vid-plan', 'vid-join-open', 'vid-join-look'\]/);
-  for (const a of ['vid-boards', 'vid-board', 'vid-board-save', 'vid-board-delete', 'vid-plan', 'vid-join-open', 'vid-join-look']) assert.match(a, /^vid-[a-z-]{2,12}$/, a);
+  assert.match(api, /const VID_BOARDS = \['vid-boards', 'vid-board', 'vid-board-save', 'vid-board-delete', 'vid-plan', 'vid-direct', 'vid-join-open', 'vid-join-look'\]/);
+  for (const a of ['vid-boards', 'vid-board', 'vid-board-save', 'vid-board-delete', 'vid-plan', 'vid-direct', 'vid-join-open', 'vid-join-look']) assert.match(a, /^vid-[a-z-]{2,12}$/, a);
   // a board's body may be bigger than a shot's, and only a board's
   const body = Number(/const VID_BOARD_BODY = ([\d_]+);/.exec(launch)[1].replace(/_/g, ''));
   assert.ok(body >= D.BOARD.BYTES + 20_000 && body <= 400_000, String(body));
@@ -1051,10 +1052,130 @@ test('Canvas’s server: its actions, its body size, the join’s function (ffmp
   assert.match(read('server/studio-files.js'), /vjoin\/\$\{ID\}\/v\[0-9\]\{1,3\}\\\\\.mp4/);
 });
 
+test("In-studio AI Director Agent, global character renaming, Smart Preview & MCP Scriptwriter pairing", async () => {
+  // 1. cleanDoc preserves bounded film.chat history and drops invalid turns
+  const withChat = D.cleanDoc({
+    nodes: [], edges: [], timeline: [],
+    film: {
+      at: 1764590000000, auto: false, join: null, key: '',
+      chat: [
+        { role: 'user', text: 'Rename Maya to Sora', skill: 'script-doctor', at: 100 },
+        { role: 'assistant', text: 'Done — renamed Maya everywhere.', changes: ['Renamed Maya → Sora'], at: 101 },
+        { role: 'bogus', text: 'dropped' },
+        { role: 'user', text: '   ' },
+      ],
+    },
+  });
+  assert.equal(withChat.film.chat.length, 2);
+  assert.deepEqual(withChat.film.chat[1].changes, ['Renamed Maya → Sora']);
+  assert.equal(D.cleanDoc({ film: { at: 1, chat: [] } }).film.chat, undefined);
+
+  // 2. Global character rename & live Director actions preserve uploaded files and rendered takes
+  const doc = D.cleanDoc({
+    nodes: [
+      { id: 'nc1', type: 'character', x: 40, y: 90, name: 'Maya', title: 'Maya', ups: [ID], desc: 'Maya wears a dark wool coat.' },
+      { id: 'nn1', type: 'note', x: 40, y: 300, title: 'The film', text: 'Maya meets her rival at dawn.' },
+      { id: 'nv1', type: 'video', x: 400, y: 90, title: 'Maya arrives', tool: 'refs', model: 'seedance', res: '1080p', seconds: 5, ratio: '9:16', prompt: '@Maya steps off the rain-soaked train.', takes: [ID2], take: 0, meta: { dialogue: 'Maya: "You are late."', assets: ['Maya'] } },
+      { id: 'nv2', type: 'video', x: 780, y: 90, title: 'The standoff', tool: 'text', model: 'seedance', res: '1080p', seconds: 5, ratio: '9:16', prompt: 'Maya holds the watch steady.', takes: [], take: 0, meta: { startsFrom: 'Maya facing camera', endsOn: 'Maya turns away', assets: ['Maya'] } },
+    ],
+    edges: [{ id: 'e1', from: 'nc1', to: 'nv1', port: 'refs' }],
+    timeline: [{ id: 't1', node: 'nv1' }, { id: 't2', node: 'nv2' }],
+    film: { at: 1, auto: false, join: null, key: '', logline: 'Maya confronts her past.', bible: { style: '35mm', world: 'Station where Maya waits.', sound: 'Rain' } },
+  });
+  const rn = renameAssetEverywhere(doc, 'Maya', 'Sora');
+  assert.ok(rn.count >= 3 && rn.changedFilm);
+  assert.equal(doc.nodes.find((n) => n.id === 'nc1').name, 'Sora');
+  assert.deepEqual(doc.nodes.find((n) => n.id === 'nc1').ups, [ID]);
+  assert.match(doc.nodes.find((n) => n.id === 'nv1').prompt, /@Sora steps off/);
+  assert.equal(doc.nodes.find((n) => n.id === 'nv1').meta.dialogue, 'Sora: "You are late."');
+  assert.deepEqual(doc.nodes.find((n) => n.id === 'nv1').meta.assets, ['Sora']);
+  assert.match(doc.film.logline, /Sora confronts/);
+  assert.match(doc.film.bible.world, /Sora waits/);
+
+  // Apply structured AI Director actions (patch Shot 2 + add Shot 3 + add Prop + update style)
+  const applied = applyDirectorActions(doc, {
+    title: 'Neon Platform',
+    style: 'glossy-kdrama',
+    assets: [{ op: 'upsert', name: 'Silver Locket', role: 'prop', desc: 'Palm-sized engraved locket' }],
+    shotMode: 'patch',
+    shots: [
+      { op: 'update', index: 2, title: 'Close confrontation', prompt: 'Slow push-in on Sora lifting the Silver Locket in cold neon rain.', dialogue: 'Sora: "Open it."', score: 9, critique: 'Sharp dramatic beat.', assets: ['Sora', 'Silver Locket'] },
+      { op: 'add', title: 'Final reveal', seconds: 6, prompt: 'Extreme close-up as the Silver Locket clicks open to reveal a torn photo.', assets: ['Silver Locket'] },
+    ],
+  }, { title: 'Old Title' });
+  assert.equal(applied.title, 'Neon Platform');
+  assert.equal(doc.timeline.length, 3);
+  assert.equal(doc.film.style, 'glossy-kdrama');
+  assert.deepEqual(doc.nodes.find((n) => n.id === 'nv1').takes, [ID2]); // rendered take untouched!
+  assert.ok(doc.nodes.some((n) => n.type === 'character' && n.role === 'prop' && n.name === 'Silver Locket'));
+  assert.match(doc.nodes.find((n) => n.id === 'nv2').prompt, /@Sora/);  // uploaded Sora auto-wired & @tagged!
+  assert.doesNotMatch(doc.nodes.find((n) => n.id === 'nv2').prompt, /@Silver Locket/); // unwired prop stays text-only!
+
+  // 3. Backend readDirect / directBrief / cleanDirect / directFilm
+  assert.equal(readDirect({ message: 'hi' }).why, 'direct_short');
+  assert.equal(readDirect({ message: 'x'.repeat(2001) }).why, 'direct_long');
+  const rd = readDirect({ message: 'Rename Maya to Sora and score Shot 1', skill: 'clip-scoring', project: { title: 'Test', shots: [{ title: 'Open', prompt: 'Maya waits at dusk.' }] } });
+  assert.equal(rd.ok, true);
+  assert.match(directBrief(rd.ask), /Clip Scoring/);
+  const cleaned = cleanDirect({ reply: 'Renamed Maya to Sora.', renames: [{ from: 'Maya', to: 'Sora' }], shotMode: 'none', shots: [] }, rd.ask);
+  assert.deepEqual(cleaned.actions.renames, [{ from: 'Maya', to: 'Sora' }]);
+
+  const dirRes = await withFakes((fn) => {
+    if (fn === 'vid_take') return { ok: true, left: 119 };
+    return null;
+  }, async () => {
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = async (url, init) => {
+      if (String(url).includes('generativelanguage.googleapis.com')) {
+        return Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify({ sexual: false, minor: false, famous: false, famousSure: 0, known: false, hateful: false, violent: false, other: false, ok: true }) }] } }] });
+      }
+      return realFetch(url, init);
+    };
+    try {
+      return await directFilm(cfg, CODE, { message: 'Rename Maya to Sora', project: { title: 'Test', assets: [{ name: 'Maya', role: 'character' }], shots: [{ title: 'Open', prompt: 'Maya steps in.' }] } }, {
+        ask: async () => ({ reply: 'Renamed Maya to Sora everywhere.', title: '', logline: '', notes: '', style: '', bible: { style: '', world: '', sound: '' }, renames: [{ from: 'Maya', to: 'Sora' }], assets: [], shotMode: 'none', shots: [] }),
+      });
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+  assert.equal(dirRes.ok, true);
+  assert.deepEqual(dirRes.actions.renames, [{ from: 'Maya', to: 'Sora' }]);
+
+  // Daily cap returns direct_many cleanly
+  const dirLimit = await withFakes((fn) => (fn === 'vid_take' ? { ok: false, why: 'too_many' } : null), async () => {
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = async (url, init) => {
+      if (String(url).includes('generativelanguage.googleapis.com')) {
+        return Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify({ sexual: false, minor: false, famous: false, famousSure: 0, known: false, hateful: false, violent: false, other: false, ok: true }) }] } }] });
+      }
+      return realFetch(url, init);
+    };
+    try {
+      return await directFilm(cfg, CODE, { message: 'Tighten Shot 1 hook', project: { title: 'Test', shots: [] } });
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+  assert.equal(dirLimit.ok, false);
+  assert.equal(dirLimit.why, 'direct_many');
+
+  // 4. UI wiring checks: AI Director, Smart Preview, MCP pairing callout, prompt-first composer
+  const comp = read('src/video-studio/canvas/composer.js');
+  assert.match(comp, /Best paired with your own AI via MCP/);
+  assert.match(comp, /ctx\.href\('\/mcp'\)/);
+  const simple = read('src/video-studio/canvas/simple.js');
+  assert.match(simple, /mountDirector/);
+  assert.match(simple, /mountSmartPreview/);
+  assert.match(simple, /Smart Preview/);
+  assert.match(simple, /Scriptwriter is best paired with your own AI via MCP/);
+  for (const w of ['direct_short', 'direct_long', 'direct_many']) assert.notEqual(W.errorText({ error: w }), W.errorText({ error: 'zzz' }), w);
+});
+
 test("Canvas's code: never HTML from strings, never an inline style, never the video service's name", () => {
   const dir = new URL('../src/video-studio/canvas/', import.meta.url);
   const files = [...readdirSync(dir).map((f) => `src/video-studio/canvas/${f}`), 'src/video-studio/views/canvas.js', 'src/styles/video-canvas.css', 'server/vid-boards.js', 'server/vid-join.js'];
-  assert.ok(files.length >= 9);
+  assert.ok(files.length >= 12);
   for (const f of files) {
     const s = read(f).replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`])\/\/.*$/gm, '$1');
     assert.doesNotMatch(s, /framehush|frame hush/i, f);

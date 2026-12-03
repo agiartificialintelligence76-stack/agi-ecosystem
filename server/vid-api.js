@@ -191,7 +191,7 @@ export async function vidBinary(cfg, request, url) {
 
 // ---------- POST: the app's actions ----------
 export const VID_TICKETS = ['vid-tickets', 'vid-ticket', 'vid-ticket-open', 'vid-ticket-say', 'vid-ticket-close'];
-export const VID_BOARDS = ['vid-boards', 'vid-board', 'vid-board-save', 'vid-board-delete', 'vid-plan', 'vid-join-open', 'vid-join-look'];
+export const VID_BOARDS = ['vid-boards', 'vid-board', 'vid-board-save', 'vid-board-delete', 'vid-plan', 'vid-direct', 'vid-join-open', 'vid-join-look'];
 export const VID_POSTS = ['vid-me', 'vid-more', 'vid-look', 'vid-make', 'vid-delete', 'vid-frame', 'vid-mcp-key', 'vid-up-open', 'vid-up-done', 'vid-up-link', 'vid-topup', ...VID_TICKETS,
   'vid-gift-peek', 'vid-gift-claim', ...VID_BOARDS];
 const WHY_STATUS = {
@@ -205,6 +205,7 @@ const WHY_STATUS = {
   too_many_open: 429, secret: 422, not_yours: 404,
   gifts_off: 403, gift_gone: 404, gift_claimed: 409, gift_canceled: 409, gift_expired: 409, gift_own: 409, gift_held: 409, gift_state: 409,
   big: 413, version: 409, boards_many: 429, plan_short: 400, plan_long: 400, plan_many: 429, plan_shots: 400, plan_film_long: 400,
+  direct_short: 400, direct_long: 400, direct_many: 429,
   join_empty: 400, join_many: 400, join_long: 422, join_big: 422, join_not_made: 409, join_making: 409,
 };
 const TICKET_WHY = { topic: 'ticket_topic', empty: 'ticket_empty', long: 'ticket_long', too_many: 'ticket_too_many', busy_day: 'ticket_busy_day', closed: 'ticket_closed', bad: 'bad_request' };
@@ -430,6 +431,10 @@ async function boards(cfg, body, { w, code, extra, refuse, canUse, whoIs, now })
   if (body.action === 'vid-plan') {
     const r = await B.makePlan(cfg, code, body);
     return r.ok ? json(200, { plan: r.plan, ...extra }) : refuse(r);
+  }
+  if (body.action === 'vid-direct') {
+    const r = await B.directFilm(cfg, code, body);
+    return r.ok ? json(200, { reply: r.reply, actions: r.actions, ...extra }) : refuse(r);
   }
   // vid-join-open
   const { openJoin } = await import('./vid-join.js');

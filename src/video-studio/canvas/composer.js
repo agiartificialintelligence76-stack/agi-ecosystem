@@ -1,6 +1,8 @@
-// AGI Film Studio (2026-12-02): Dreamina Drama Studio-style hero composer shared by the Film Studio landing page (/studio/film)
-// and empty projects. Tabs: AI Scriptwriter · Upload Script · Remake · Creative Canvas (Node Canvas). Upload-only media
+// AGI Film Studio (2026-12-03): prompt-first hero composer shared by the Film Studio landing page (/studio/film) and blank
+// projects. Tabs: Upload Script · AI Scriptwriter (Best paired with AI / MCP) · Remake · Node Canvas. Upload-only media
 // dropbox (images, reference clips, voice audio, or .txt/.md scripts — never AI image generation).
+// Prompt-first rule: clicking a Skill or Genre configures directing rules and offers a subtle optional example — never
+// forcibly stuffing canned preset text over your fresh idea.
 import { h, add, put, icon, btn, busy, toast } from '../ui.js';
 import { errorText, creditsText, usd, clock, num } from '../words.js';
 import { kindOf } from '../uploads.js';
@@ -15,19 +17,23 @@ const CAP = { image: BOARD.PICS, video: BOARD.CHAR_VIDEOS, audio: BOARD.CHAR_SOU
 const SCRIPT_FILE = /\.(txt|md|fountain|srt)$/i;
 
 // Mounts the Film Studio composer inside `host`.
-// callbacks:
-//   uploadOne(file) → Promise<{ ok, id, kind, seconds?, data? }>
-//   ready() → Promise<boolean> (wallet + 18+ + upload consent)
-//   onCanvas() → open blank Node Canvas
-//   onSubmit({ S, okFiles, say }) → Promise<void>
 export function mountComposer(ctx, host, { uploadOne, ready, onCanvas, onSubmit, initial = null } = {}) {
   const F = { ...planDefaults(), model: 'seedance', detail: 'detailed', length: 20, files: [], rolled: '', autoRun: false, ...(initial || {}) };
   const lengthOf = () => LENGTHS.find((x) => x.id === F.length) || LENGTHS[1];
   const maxChars = () => (F.source === 'script' ? IDEA.SCRIPT_MAX : IDEA.MAX);
-  let openTray = null;                           // null | 'style' | 'genre' | 'ratio' | 'settings'
+  let openTray = null;                           // null | 'skills' | 'genre' | 'ratio' | 'settings'
   let ghostIdea = rollIdea('drama').idea;
 
   const tabsEl = h('div', { class: 'cvs-tabs', attrs: { role: 'tablist', 'aria-label': 'How to start' } });
+  const mcpBar = h('div', { class: 'cvs-mcp-callout' },
+    h('span', { class: 'cvs-mcp-ic' }, icon('plug', { size: 15 })),
+    h('div', { class: 'cvs-mcp-copy' },
+      h('strong', { text: 'Best paired with your own AI via MCP' }),
+      h('span', { text: 'Connect Claude, ChatGPT, Cursor, or Antigravity to write tighter scripts, rename cast, and edit storyboards live — or write fresh ideas directly below.' })),
+    h('a', { href: ctx.href('/mcp'), class: 'vs-btn vs-btn-secondary vs-btn-sm cvs-mcp-btn', dataset: { vsLink: '' } },
+      h('span', { text: 'Connect MCP' }), icon('external', { size: 13 })));
+
+  const skillGuideEl = h('div', { class: 'cvs-skill-guide', hidden: true });
   const filesEl = h('div', { class: 'cvs-files' });
   const nameIn = h('input', { class: 'vs-input cvs-name', attrs: { type: 'text', maxlength: String(BOARD.NAME), placeholder: 'Lead character name (optional)', 'aria-label': 'Lead character name' } });
   nameIn.addEventListener('input', () => { F.name = nameIn.value.replace(/[^\p{L}\p{N} '-]/gu, '').slice(0, BOARD.NAME); });
@@ -68,31 +74,64 @@ export function mountComposer(ctx, host, { uploadOne, ready, onCanvas, onSubmit,
   const countEl = h('span', { class: 'cvs-count vs-num' });
   const price = h('p', { class: 'cvs-price', attrs: { role: 'status' } });
   const msg = h('p', { class: 'vs-note', attrs: { role: 'status' }, hidden: true });
-  const go = btn('Write storyboard', { kind: 'primary', size: 'md', icon: 'sparkle', cls: 'cvs-submit' });
+  const go = btn('Create film', { kind: 'primary', size: 'md', icon: 'sparkle', cls: 'cvs-submit' });
 
   const picker = h('input', { type: 'file', hidden: true, attrs: { multiple: '', accept: '.txt,.md,.fountain,text/plain,image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm,audio/*,.mp3,.wav,.m4a,.ogg' } });
   picker.addEventListener('change', () => { handleDroppedFiles([...(picker.files || [])]); picker.value = ''; });
-  const dropTitle = h('strong', { text: 'Upload scripts, images, or videos' });
-  const dropSub = h('span', { text: 'Optional · cast photos, clips, voice or .txt script' });
+  const dropTitle = h('strong', { text: 'Upload cast, clips, or script' });
+  const dropSub = h('span', { text: 'Optional · photos, clips, voice or .txt script' });
   const dropZone = h('button', { type: 'button', class: 'cvs-drop-sq' },
     h('span', { class: 'cvs-drop-plus' }, icon('plus', { size: 20 })), dropTitle, dropSub);
   dropZone.addEventListener('click', () => picker.click());
   for (const [type, fn] of [['dragover', (e) => { e.preventDefault(); dropZone.dataset.over = '1'; }], ['dragleave', () => { delete dropZone.dataset.over; }],
     ['drop', (e) => { e.preventDefault(); delete dropZone.dataset.over; handleDroppedFiles([...(e.dataTransfer?.files || [])]); }]]) dropZone.addEventListener(type, fn);
 
+  function drawSkillGuide() {
+    const sk = skillOf(F.skill);
+    skillGuideEl.hidden = !sk;
+    if (!sk) { put(skillGuideEl); return; }
+    const tryBtn = sk.starter
+      ? btn('Use example', {
+        kind: 'quiet', size: 'sm',
+        on: {
+          click: () => {
+            idea.value = sk.starter;
+            F.idea = sk.starter;
+            F.rolled = sk.starter;
+            drawStoryState();
+            drawGo();
+            idea.focus();
+          },
+        },
+      })
+      : null;
+    put(skillGuideEl,
+      h('span', { class: 'cvs-sg-badge' }, icon('wand', { size: 13 }), h('strong', { text: sk.name })),
+      h('span', { class: 'cvs-sg-tip', text: sk.promptTip || sk.desc }),
+      h('div', { class: 'cvs-sg-acts' },
+        tryBtn,
+        h('button', {
+          type: 'button', class: 'cv-icon-btn',
+          attrs: { 'aria-label': 'Clear skill', title: 'Clear skill' },
+          on: { click: () => { F.skill = null; drawSkillGuide(); drawToolbar(); drawSkills(); drawStoryState(); } },
+        }, icon('close', { size: 13 }))));
+  }
+
   function drawStoryState() {
     const empty = !idea.value.trim();
     const isScript = F.source === 'script';
     const isRemake = F.source === 'remake';
+    const sk = skillOf(F.skill);
     idea.setAttribute('maxlength', String(maxChars()));
     idea.setAttribute('placeholder', isScript
-      ? 'Paste your script, dialogue or scene breakdown here — or drop a .txt / .md file on the left…'
+      ? (sk?.promptTip || 'Paste your script, novel excerpt, or scene breakdown — or drop a .txt / .md file on the left…')
       : isRemake
-        ? 'Upload a reference clip or pictures on the left, then say how to remake or restyle it (e.g., “Remake this scene in 2D anime style at neon twilight”)…'
+        ? 'Upload a reference clip or frames on the left, then state what stays locked and how to restyle or relight it…'
         : '');
     ghostBtn.hidden = !empty || isScript || isRemake;
-    ghostText.textContent = ghostIdea;
+    ghostText.textContent = `Prompt your own story idea — or press Tab for an example: “${ghostIdea}”`;
     countEl.textContent = `${num([...idea.value].length)} / ${num(maxChars())}`;
+    mcpBar.hidden = isRemake;
   }
 
   function rollNow() {
@@ -120,14 +159,14 @@ export function mountComposer(ctx, host, { uploadOne, ready, onCanvas, onSubmit,
     };
     put(tabsEl,
       mk('script', 'Upload script', 'upload', null, () => { F.source = 'script'; drawTabs(); drawStoryState(); drawGo(); idea.focus(); }),
-      mk('idea', 'AI scriptwriter', 'sparkle', 'Free', () => { F.source = 'idea'; drawTabs(); drawStoryState(); drawGo(); idea.focus(); }),
+      mk('idea', 'AI scriptwriter', 'sparkle', 'AI + MCP', () => { F.source = 'idea'; drawTabs(); drawStoryState(); drawGo(); idea.focus(); }),
       mk('remake', 'Remake', 'repeat', null, () => { F.source = 'remake'; drawTabs(); drawStoryState(); drawGo(); idea.focus(); }),
       mk('pro', 'Node canvas', 'external', 'Pro', () => onCanvas?.()));
     dropTitle.textContent = F.source === 'script'
       ? 'Upload script or cast'
       : F.source === 'remake'
         ? 'Upload clip or frames to remake'
-        : 'Upload scripts, images, or videos';
+        : 'Upload cast, clips, or script';
     dropSub.textContent = F.source === 'script'
       ? 'Drop a .txt script, or add reference photos'
       : F.source === 'remake'
@@ -138,9 +177,11 @@ export function mountComposer(ctx, host, { uploadOne, ready, onCanvas, onSubmit,
   function applySkill(sk, { toggle = false } = {}) {
     if (toggle && F.skill === sk.id) {
       F.skill = null;
+      drawSkillGuide();
       drawToolbar();
       drawTray();
       drawSkills();
+      drawStoryState();
       return;
     }
     F.skill = sk.id;
@@ -150,12 +191,11 @@ export function mountComposer(ctx, host, { uploadOne, ready, onCanvas, onSubmit,
     if (sk.ratio) F.ratio = sk.ratio;
     if (typeof sk.dialogue === 'boolean') F.dialogue = sk.dialogue;
     F.source = sk.source === 'script' ? 'script' : sk.source === 'remake' ? 'remake' : 'idea';
-    if (sk.starter) {
-      ghostIdea = sk.starter;
-      if (!F.idea.trim() || F.rolled === F.idea) { idea.value = sk.starter; F.idea = sk.starter; F.rolled = sk.starter; }
-    }
+    // Prompt-first: update the subtle optional ghost hint ONLY — never auto-stuff canned text into the user's box
+    if (sk.starter) ghostIdea = sk.starter;
     if (openTray === 'skills') openTray = null;
     drawTabs();
+    drawSkillGuide();
     drawStoryState();
     drawToolbar();
     drawTray();
@@ -198,8 +238,8 @@ export function mountComposer(ctx, host, { uploadOne, ready, onCanvas, onSubmit,
         },
       });
     });
-    const dice = h('button', { type: 'button', class: 'cvs-pill cvs-pill-dice', attrs: { title: 'Roll a fresh story idea', 'aria-label': 'Roll an idea' } },
-      icon('dice', { size: 15 }), h('span', { text: 'Roll idea' }));
+    const dice = h('button', { type: 'button', class: 'cvs-pill cvs-pill-dice', attrs: { title: 'Insert a random high-stakes drama spark', 'aria-label': 'Spark an idea' } },
+      icon('dice', { size: 15 }), h('span', { text: 'Spark idea' }));
     dice.addEventListener('click', rollNow);
     const left = h('div', { class: 'cvs-tb-left' },
       pill('skills', 'wand', sk ? sk.name : 'Skills', Boolean(sk)),
@@ -221,7 +261,7 @@ export function mountComposer(ctx, host, { uploadOne, ready, onCanvas, onSubmit,
       const clearRow = F.skill
         ? h('div', { class: 'cvs-skill-pop-head' },
           h('span', { class: 'vs-label', text: 'Director Skills (12)' }),
-          btn('Clear skill', { kind: 'quiet', size: 'sm', on: { click: () => { F.skill = null; openTray = null; drawToolbar(); drawTray(); drawSkills(); } } }))
+          btn('Clear skill', { kind: 'quiet', size: 'sm', on: { click: () => { F.skill = null; openTray = null; drawSkillGuide(); drawToolbar(); drawTray(); drawSkills(); drawStoryState(); } } }))
         : h('div', { class: 'cvs-skill-pop-head' }, h('span', { class: 'vs-label', text: 'Director Skills (12)' }));
       put(trayEl, clearRow, h('div', { class: 'cvs-skill-pop', attrs: { role: 'menu', 'aria-label': 'Director skills' } }, SKILLS.map((sk) => {
         const on = F.skill === sk.id;
@@ -243,8 +283,8 @@ export function mountComposer(ctx, host, { uploadOne, ready, onCanvas, onSubmit,
         [{ v: null, label: 'Auto', note: 'Any genre' }, ...KINDS.map((k) => ({ v: k.id, label: k.name }))],
         F.kind, (v) => {
           F.kind = v;
+          // Prompt-first: refresh the subtle ghost example without overwriting the textarea
           if (v) ghostIdea = rollIdea(v, F.idea).idea;
-          if (v && (!F.idea.trim() || F.rolled === F.idea)) { F.idea = ghostIdea; F.rolled = ghostIdea; idea.value = ghostIdea; }
           drawStoryState();
           drawToolbar();
           drawTray();
@@ -311,7 +351,7 @@ export function mountComposer(ctx, host, { uploadOne, ready, onCanvas, onSubmit,
       ? h('span', { text: 'This length can’t be made at this quality — open settings to pick another.' })
       : F.autoRun
         ? h('span', { text: `${usd(p.credits)} in all, at cost, charged as each shot starts · ${F.shots} shots × ${F.seconds}\u00a0s (${RES[F.res].label}).` })
-        : h('span', { text: `Free script, cast sheet & storyboard first · Rendering costs ${usd(p.credits)} (${creditsText(p.credits)}) total, charged only when you render.` }));
+        : h('span', { text: `Free AI Director script, cast sheet & Smart Preview first · Rendering costs ${usd(p.credits)} (${creditsText(p.credits)}) total, charged only when you render.` }));
   }
 
   function drawFiles() {
@@ -399,6 +439,8 @@ export function mountComposer(ctx, host, { uploadOne, ready, onCanvas, onSubmit,
 
   const composer = h('section', { class: 'cvs-composer', attrs: { 'aria-label': 'Film Studio composer' } },
     tabsEl,
+    mcpBar,
+    skillGuideEl,
     h('div', { class: 'cvs-comp-body' },
       dropZone,
       h('div', { class: 'cvs-story-wrap' }, idea, ghostBtn)),
@@ -409,8 +451,8 @@ export function mountComposer(ctx, host, { uploadOne, ready, onCanvas, onSubmit,
   put(host,
     h('header', { class: 'cvs-hero' },
       h('span', { class: 'cvf-kicker' }, icon('film2', { size: 14 }), 'AGI Film Studio'),
-      h('h1', { class: 'cvs-hero-title', attrs: { tabindex: '-1' } }, 'Create ', h('em', { text: 'better stories' }), ' your way'),
-      h('p', { class: 'vs-lead cvs-hero-sub', text: 'Turn an idea or script into a multi-shot film. AI writes your script, cast & storyboard for free — upload your own photos, clips or voice for any character, scene or prop, render shots at cost, and export one MP4.' })),
+      h('h1', { class: 'cvs-hero-title', attrs: { tabindex: '-1' } }, 'Direct ', h('em', { text: 'original stories' }), ' with AI'),
+      h('p', { class: 'vs-lead cvs-hero-sub', text: 'Prompt a fresh idea or paste your script. Built-in AI Director writes your script, renames cast globally, previews pacing with Smart Preview, and exports one MP4 — best paired with your own AI via MCP.' })),
     composer,
     skillsEl,
     price,
@@ -418,6 +460,7 @@ export function mountComposer(ctx, host, { uploadOne, ready, onCanvas, onSubmit,
     picker);
 
   drawTabs();
+  drawSkillGuide();
   drawFiles();
   drawStoryState();
   drawToolbar();

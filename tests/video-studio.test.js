@@ -1084,7 +1084,7 @@ test('AGI Studio MCP: signed keys, Streamable HTTP protocol, public & authentica
   assert.equal(info.status, 200);
   const infoJson = await info.json();
   assert.equal(infoJson.endpoint, MCP_URL);
-  assert.equal(infoJson.tools.length, 12);
+  assert.equal(infoJson.tools.length, 13);
   const sseGet = await mcpHandle(cfg, new Request(MCP_URL, { method: 'GET', headers: { Accept: 'text/event-stream' } }), { now: NOW });
   assert.equal(sseGet.status, 405);
   assert.match(sseGet.headers.get('allow') || '', /POST/);
@@ -1118,6 +1118,7 @@ test('AGI Studio MCP: signed keys, Streamable HTTP protocol, public & authentica
       }
       return null;
     }
+    if (fn === 'vid_board_save') return { ok: true, version: (body?.p_version || 0) + 1 };
     if (fn === 'vid_some') {
       return [{
         id: JOB_ID, wallet_code: CODE, tool: 'text', model: 'seedance', prompt: 'Maya steps onto the wet platform.',
@@ -1209,6 +1210,23 @@ test('AGI Studio MCP: signed keys, Streamable HTTP protocol, public & authentica
     assert.equal(filmRes.result.structuredContent.director_notes, 'Strong visual hook.');
     assert.equal(filmRes.result.structuredContent.shots[0].score, 9);
     assert.equal(filmRes.result.structuredContent.shots_done, 1);
+
+    // MCP update_film: global rename + shot rewrite saved live to Film Studio
+    const updRes = await (await post({
+      jsonrpc: '2.0', id: 531, method: 'tools/call',
+      params: {
+        name: 'update_film',
+        arguments: {
+          project_id: PROJ_ID,
+          renames: [{ from: 'Maya', to: 'Sora' }],
+          shots: [{ op: 'update', index: 1, title: 'Opening Hook', prompt: 'Sora halts mid-step on the glistening neon platform as the clock chimes midnight.' }],
+        },
+      },
+    }, { Authorization: `Bearer ${key}` })).json();
+    assert.equal(updRes.result.isError, undefined);
+    assert.equal(updRes.result.structuredContent.version, 2);
+    assert.ok(updRes.result.structuredContent.changes.some((c) => /Renamed Maya → Sora/.test(c)));
+    assert.match(updRes.result.structuredContent.shots[0].prompt, /Sora halts/);
 
     const joinRes = await (await post({ jsonrpc: '2.0', id: 54, method: 'tools/call', params: { name: 'join_film', arguments: { join_id: JOIN_ID } } }, { Authorization: `Bearer ${key}` })).json();
     assert.equal(joinRes.result.structuredContent.status, 'done');
