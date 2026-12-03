@@ -1097,6 +1097,8 @@ test('AGI Studio MCP: signed keys, Streamable HTTP protocol, public & authentica
   const JOB_ID = 'AbCdEfGhIjKlMnOpQrStUv';
   const PROJ_ID = 'PpRrOoJjEeCcTt12345678';
   const JOIN_ID = 'JjOoIiNn12345678901234';
+  const UPLOAD_ID = 'UuPpLlOoAaDd1234567890';
+  let savedBoardDoc = null;
   const mockRpc = (fn, body) => {
     if (fn === 'inf_credits') return { paid: 500, free: 100, bonus: 25, total: 625 };
     if (fn === 'inf_role') return { role: null, banned: false };
@@ -1112,13 +1114,25 @@ test('AGI Studio MCP: signed keys, Streamable HTTP protocol, public & authentica
               { id: 'nv1', type: 'video', x: 400, y: 90, title: 'Arrival', tool: 'text', model: 'seedance', res: '1080p', seconds: 5, ratio: '9:16', prompt: 'Maya steps onto the wet platform.', takes: [JOB_ID], take: 0, meta: { score: 9, critique: 'Crisp hook.' } },
             ],
             edges: [], timeline: [{ id: 't1', node: 'nv1' }],
-            film: { at: NOW, auto: false, stage: 'storyboard', style: 'glossy-kdrama', skill: 'clip-scoring', notes: 'Strong visual hook.' },
+            film: {
+              at: NOW, auto: false, stage: 'storyboard', style: 'glossy-kdrama', skill: 'clip-scoring', notes: 'Strong visual hook.',
+              outline: '【Hook】 Maya arrives at midnight.',
+              memory: 'Keep shots grounded 35mm handheld.',
+              memoryOn: true,
+              tags: ['Suspense', 'Plot twists'],
+              spClips: ['nv1'],
+              history: [{ v: 1, label: 'Initial AI script', at: NOW - 60_000, title: 'Midnight Watch', logline: '', shots: [{ title: 'Arrival', prompt: 'Original opening beat.' }] }],
+            },
           },
         };
       }
       return null;
     }
-    if (fn === 'vid_board_save') return { ok: true, version: (body?.p_version || 0) + 1 };
+    if (fn === 'vid_uploads_some') {
+      const ids = Array.isArray(body?.p_ids) ? body.p_ids : [];
+      return ids.filter((u) => u === UPLOAD_ID).map((u) => ({ id: u, wallet_code: CODE, status: 'ok', kind: 'image', ext: 'jpg', seconds: null }));
+    }
+    if (fn === 'vid_board_save') { savedBoardDoc = body?.p_doc || null; return { ok: true, version: (body?.p_version || 0) + 1 }; }
     if (fn === 'vid_some') {
       return [{
         id: JOB_ID, wallet_code: CODE, tool: 'text', model: 'seedance', prompt: 'Maya steps onto the wet platform.',
@@ -1193,12 +1207,13 @@ test('AGI Studio MCP: signed keys, Streamable HTTP protocol, public & authentica
     assert.equal(estRes.result.structuredContent.credits, 90);
     assert.equal(estRes.result.structuredContent.usd, '$0.90');
 
-    // Public Film Studio presets tool: 12 Skills, 29 Visual Styles, 13 Genres
+    // Public Film Studio presets tool: 12 Skills, 29 Visual Styles, 13 Genres, 6 Story Elements tabs
     const presetsRes = await (await post({ jsonrpc: '2.0', id: 51, method: 'tools/call', params: { name: 'list_film_presets', arguments: {} } })).json();
     assert.equal(presetsRes.result.isError, undefined);
     assert.equal(presetsRes.result.structuredContent.skills.length, 12);
     assert.equal(presetsRes.result.structuredContent.styles.length, 29);
     assert.equal(presetsRes.result.structuredContent.genres.length, 13);
+    assert.equal(presetsRes.result.structuredContent.story_elements.length, 6);
 
     // Authenticated Film Studio project tools: list_films, get_film, join_film
     const filmsRes = await (await post({ jsonrpc: '2.0', id: 52, method: 'tools/call', params: { name: 'list_films', arguments: {} } }, { Authorization: `Bearer ${key}` })).json();
@@ -1208,25 +1223,49 @@ test('AGI Studio MCP: signed keys, Streamable HTTP protocol, public & authentica
     const filmRes = await (await post({ jsonrpc: '2.0', id: 53, method: 'tools/call', params: { name: 'get_film', arguments: { project_id: PROJ_ID } } }, { Authorization: `Bearer ${key}` })).json();
     assert.equal(filmRes.result.structuredContent.style, 'glossy-kdrama');
     assert.equal(filmRes.result.structuredContent.director_notes, 'Strong visual hook.');
+    assert.equal(filmRes.result.structuredContent.outline, '【Hook】 Maya arrives at midnight.');
+    assert.deepEqual(filmRes.result.structuredContent.project_memory, { text: 'Keep shots grounded 35mm handheld.', enabled: true });
+    assert.deepEqual(filmRes.result.structuredContent.story_elements, ['Suspense', 'Plot twists']);
+    assert.equal(filmRes.result.structuredContent.script_history.length, 1);
+    assert.deepEqual(filmRes.result.structuredContent.smart_preview_clips, [1]);
     assert.equal(filmRes.result.structuredContent.shots[0].score, 9);
     assert.equal(filmRes.result.structuredContent.shots_done, 1);
 
-    // MCP update_film: global rename + shot rewrite saved live to Film Studio
+    // MCP update_film: global rename + outline + Project Memory + reference upload wiring + Script Edit History snapshot
     const updRes = await (await post({
       jsonrpc: '2.0', id: 531, method: 'tools/call',
       params: {
         name: 'update_film',
         arguments: {
           project_id: PROJ_ID,
+          outline: '【Hook】 Sora confronts her past at midnight.',
+          project_memory: 'Sora wears a dark wool coat in every clip.',
+          memory_enabled: true,
+          story_elements: ['Time loop', 'Sworn rivals'],
           renames: [{ from: 'Maya', to: 'Sora' }],
+          assets: [{ op: 'upsert', name: 'Sora', role: 'character', upload_ids: [UPLOAD_ID] }],
           shots: [{ op: 'update', index: 1, title: 'Opening Hook', prompt: 'Sora halts mid-step on the glistening neon platform as the clock chimes midnight.' }],
         },
       },
     }, { Authorization: `Bearer ${key}` })).json();
     assert.equal(updRes.result.isError, undefined);
     assert.equal(updRes.result.structuredContent.version, 2);
+    assert.equal(updRes.result.structuredContent.script_history_version, 2);
+    assert.equal(updRes.result.structuredContent.outline, '【Hook】 Sora confronts her past at midnight.');
+    assert.deepEqual(updRes.result.structuredContent.project_memory, { text: 'Sora wears a dark wool coat in every clip.', enabled: true });
+    assert.deepEqual(updRes.result.structuredContent.story_elements, ['Time loop', 'Sworn rivals']);
     assert.ok(updRes.result.structuredContent.changes.some((c) => /Renamed Maya → Sora/.test(c)));
-    assert.match(updRes.result.structuredContent.shots[0].prompt, /Sora halts/);
+    assert.match(updRes.result.structuredContent.shots[0].prompt, /@Sora halts/);
+    assert.equal(savedBoardDoc?.film?.history?.length, 2);
+
+    // MCP update_film restore_version restores Version 1 cleanly while keeping rendered takes
+    const restRes = await (await post({
+      jsonrpc: '2.0', id: 532, method: 'tools/call',
+      params: { name: 'update_film', arguments: { project_id: PROJ_ID, restore_version: 1 } },
+    }, { Authorization: `Bearer ${key}` })).json();
+    assert.equal(restRes.result.isError, undefined);
+    assert.equal(restRes.result.structuredContent.shots[0].prompt, 'Original opening beat.');
+    assert.ok(restRes.result.structuredContent.changes.includes('Restored Version 1'));
 
     const joinRes = await (await post({ jsonrpc: '2.0', id: 54, method: 'tools/call', params: { name: 'join_film', arguments: { join_id: JOIN_ID } } }, { Authorization: `Bearer ${key}` })).json();
     assert.equal(joinRes.result.structuredContent.status, 'done');

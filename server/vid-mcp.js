@@ -14,7 +14,7 @@ import {
   MODELS, MODEL_ORDER, ROUTES, TOOLS, RES, RATIOS, UPSCALE, EDIT, MAX_REFS, VID_ID,
   pickRoute, modelSpan, secondsAt, toCredits, usdText, creditsUsd, upscaleUsd,
 } from '../src/video-studio/catalog.js';
-import { KINDS, STYLES, STYLE_CATS, SKILLS, DETAIL_ORDER, FLOW } from '../src/video-studio/canvas/ideas.js';
+import { KINDS, STYLES, STYLE_CATS, SKILLS, DETAIL_ORDER, FLOW, STORY_ELEMENTS } from '../src/video-studio/canvas/ideas.js';
 import { BOARD, BOARD_ID, takeOf, cleanTitle } from '../src/video-studio/canvas/doc.js';
 import { errorText, failText } from '../src/video-studio/words.js';
 
@@ -204,8 +204,8 @@ export const MCP_TOOLS = [
   },
   {
     name: 'list_film_presets',
-    title: 'List Film Studio skills, visual styles, and genres',
-    description: 'List all 12 Film Studio Director Skills (Narrated Drama Scriptwriter, Eastern Mythology, Novel Breakdown, Script Doctor, Shot-by-Shot Analysis, Clay Render, Partial Video Retouching, Emotion Director, Cinematography Enhancer, Prop Size Optimization, Clip Scoring, Creative Script Generation), all 29 Visual Styles (Live-action, 2D, and 3D), and all 13 Story Genres for use with plan_film. Public read-only tool.',
+    title: 'List Film Studio skills, visual styles, genres, and story elements',
+    description: 'List all 12 Film Studio Director Skills (Narrated Drama Scriptwriter, Eastern Mythology, Novel Breakdown, Script Doctor, Shot-by-Shot Analysis, Clay Render, Partial Video Retouching, Emotion Director, Cinematography Enhancer, Prop Size Optimization, Clip Scoring, Creative Script Generation), all 29 Visual Styles (Live-action, 2D, and 3D), all 13 Story Genres, and all 6 Story Elements categories (Themes, Genres, Occupations, Relationships, Vibe, Audience) for use with plan_film and update_film. Public read-only tool.',
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     inputSchema: {
       type: 'object',
@@ -216,7 +216,7 @@ export const MCP_TOOLS = [
   {
     name: 'plan_film',
     title: 'Plan, polish, or score a multi-shot Film Studio storyboard (Free)',
-    description: 'Free AI director for AGI Film Studio: turn an idea, pasted script, novel excerpt, or existing storyboard into a locked multi-shot Production Bible, Cast/Scenes/Props asset breakdown, Director Notes, optional Clip Scores (1–10), and Seedance-ready shot prompts using any of the 12 Director Skills and 29 Visual Styles. Set save_project: true to save it straight to the user’s Film Studio projects (returns studio_url). Does not spend video credits.',
+    description: 'Free AI director for AGI Film Studio: turn an idea, pasted script, novel excerpt, or existing storyboard into a locked multi-shot Production Bible, Episode Outline, Cast/Locations/Props asset breakdown, Director Notes, optional Clip Scores (1–10), and Seedance-ready shot prompts using any of the 12 Director Skills, 29 Visual Styles, and 6-category Story Elements. Set save_project: true to save it straight to the user’s Film Studio (returns studio_url and records Version 1 in Script Edit History). Does not spend video credits.',
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     inputSchema: {
       type: 'object',
@@ -226,6 +226,7 @@ export const MCP_TOOLS = [
         style: { type: 'string', enum: STYLES.map((s) => s.id), description: 'Optional official visual style id (call list_film_presets for all 29 ids, e.g. "glossy-kdrama", "cel-90s", "retro-neon", "hollywood-tech", "eastern", "clay").' },
         custom_style: { type: 'string', description: 'Optional custom visual style description (up to 160 chars) used when no official style id is selected.' },
         genre: { type: 'string', enum: KINDS.map((k) => k.id), description: 'Optional story genre (e.g. "drama", "anime-fight", "trailer", "scifi", "fantasy", "romance", "horror", "comedy", "action").' },
+        story_elements: { type: 'array', items: { type: 'string' }, maxItems: 8, description: 'Optional up to 8 Story Element tags (from list_film_presets story_elements, e.g. ["Time loop", "Suspense", "Sworn rivals", "Plot twists"]).' },
         source: { type: 'string', enum: ['idea', 'script', 'remake'], description: 'Input mode: "idea" (AI scriptwriter, default), "script" (adapt/diagnose/score a supplied script or storyboard), or "remake" (restyle a reference clip/concept).' },
         shots: { type: 'integer', minimum: 1, maximum: BOARD.PLAN_SHOTS, description: 'Number of shots (default: 4, max: 20, or max 12 for detail "very").' },
         seconds: { type: 'integer', minimum: 1, maximum: 30, description: 'Seconds per shot (default: 5). Total film length (shots × seconds) must be <= 180s.' },
@@ -256,8 +257,8 @@ export const MCP_TOOLS = [
   },
   {
     name: 'get_film',
-    title: 'Inspect a saved Film Studio project and its shots',
-    description: 'Load a saved Film Studio project by its 22-character project_id, returning its title, stage, Production Bible, Director Notes, Cast/Scenes/Props asset cards, and every Storyboard shot (prompt, dialogue, sound, score, critique, and live video render status + watch/download links). Requires your AGI Studio MCP key.',
+    title: 'Inspect a saved Film Studio project, memory, history & clips',
+    description: 'Load a saved Film Studio project by its 22-character project_id, returning its title, stage, Episode Outline, Project Memory (text + enabled flag), Story Elements, Script Edit History versions, Production Bible, Director Notes, Characters/Locations/Props asset cards, Smart Preview clip selection, and every Storyboard clip (prompt, dialogue, sound, score, critique, and live video render status + watch/download links). Requires your AGI Studio MCP key.',
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     inputSchema: {
       type: 'object',
@@ -270,8 +271,8 @@ export const MCP_TOOLS = [
   },
   {
     name: 'update_film',
-    title: 'Live-edit a saved Film Studio project (script, character renames & shots, Free)',
-    description: 'Co-direct a saved AGI Film Studio project directly from your AI chat: globally rename characters/scenes/props across all shots and Bible, update title/logline/style/Production Bible/Director Notes, upsert cast/scenes/props without losing uploaded photos, and patch, add, remove, or rewrite storyboard shots cleanly. Saves live to the user’s Film Studio URL for free.',
+    title: 'Live-edit a saved Film Studio project (script, memory, history, renames & clips, Free)',
+    description: 'Co-direct a saved AGI Film Studio project directly from your AI chat: globally rename characters/locations/props across all clips, outline, memory, and Bible; update title, logline, Episode Outline, persistent Project Memory (enable/pause/edit), Story Elements, style, Production Bible, or Director Notes; upsert cast/locations/props (including attaching upload_reference_image upload_ids to wire them automatically); patch, add, remove, or rewrite clips; or restore any Script Edit History version. Automatically records a new Script Edit History snapshot and saves live to the user’s Film Studio URL for free.',
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     inputSchema: {
       type: 'object',
@@ -279,6 +280,13 @@ export const MCP_TOOLS = [
         project_id: { type: 'string', description: 'The 22-character Film Studio project id from plan_film or list_films.' },
         title: { type: 'string', description: 'Optional updated film title.' },
         logline: { type: 'string', description: 'Optional updated 1-sentence logline.' },
+        outline: { type: 'string', description: 'Optional Episode Outline (e.g. 【Hook】, 【Conflict】, 【Turning Point】, 【Ending】 beats, up to 3200 chars).' },
+        project_memory: { type: 'string', description: 'Optional persistent Project Memory creative rules followed on every Drama Agent turn (up to 4000 chars; pass "" to clear).' },
+        memory_enabled: { type: 'boolean', description: 'Optional flag to enable (true) or pause (false) Project Memory.' },
+        story_elements: { type: 'array', items: { type: 'string' }, maxItems: 8, description: 'Optional Story Element tags for this project (up to 8).' },
+        stage: { type: 'string', enum: ['script', 'assets', 'storyboard'], description: 'Optional workspace stage to open in Film Studio ("script", "assets", or "storyboard").' },
+        restore_version: { type: 'integer', minimum: 1, maximum: 999, description: 'Optional Script Edit History version number (from get_film script_history) to restore cleanly while keeping uploaded photos and rendered takes.' },
+        history_label: { type: 'string', description: 'Optional short summary label stored in Script Edit History for this revision.' },
         style: { type: 'string', enum: STYLES.map((s) => s.id), description: 'Optional official visual style id.' },
         custom_style: { type: 'string', description: 'Optional custom visual style description (up to 160 chars).' },
         flow: { type: 'string', enum: Object.keys(FLOW), description: 'Optional continuity flow: "cuts" or "one".' },
@@ -294,7 +302,7 @@ export const MCP_TOOLS = [
           type: 'array',
           maxItems: 8,
           items: { type: 'object', properties: { from: { type: 'string' }, to: { type: 'string' } }, required: ['from', 'to'], additionalProperties: false },
-          description: 'Global character/scene/prop renames propagated across asset cards, @tags, prompts, dialogue, Bible, and logline.',
+          description: 'Global character/location/prop renames propagated across asset cards, @tags, prompts, dialogue, outline, memory, Bible, and logline.',
         },
         assets: {
           type: 'array',
@@ -306,13 +314,14 @@ export const MCP_TOOLS = [
               name: { type: 'string' },
               role: { type: 'string', enum: ['character', 'scene', 'prop'] },
               desc: { type: 'string' },
+              upload_ids: { type: 'array', items: { type: 'string' }, maxItems: BOARD.CHAR_FILES, description: 'Optional upload_ids (from upload_reference_image) to attach to this asset and auto-wire as @Name references into matching clips.' },
             },
             required: ['name'],
             additionalProperties: false,
           },
-          description: 'Add, update, or remove character/scene/prop cards (upserts preserve uploaded files).',
+          description: 'Add, update, or remove character/location/prop cards (upserts preserve existing uploaded files unless upload_ids is provided).',
         },
-        shot_mode: { type: 'string', enum: ['none', 'patch', 'replace_all'], description: 'Use "patch" for targeted shot edits/adds/removes (default when shots is passed) or "replace_all" to rewrite the whole storyboard.' },
+        shot_mode: { type: 'string', enum: ['none', 'patch', 'replace_all'], description: 'Use "patch" for targeted clip edits/adds/removes (default when shots is passed) or "replace_all" to rewrite the whole storyboard.' },
         shots: {
           type: 'array',
           maxItems: BOARD.PLAN_SHOTS,
@@ -335,7 +344,7 @@ export const MCP_TOOLS = [
             },
             additionalProperties: false,
           },
-          description: 'Shot edits (1-based index for update/remove, or new shot data for add/replace_all).',
+          description: 'Clip edits (1-based index for update/remove, or new clip data for add/replace_all).',
         },
       },
       required: ['project_id'],
@@ -562,9 +571,10 @@ async function runTool(cfg, request, name, args, now) {
         preview_url: `${STUDIO_ORIGIN}${s.img}`,
       })),
       genres: KINDS.map((k) => ({ id: k.id, name: k.name })),
+      story_elements: STORY_ELEMENTS.map((c) => ({ id: c.id, label: c.label, items: c.items })),
       flows: FLOW,
     };
-    return toolOk(data, `AGI Film Studio has ${SKILLS.length} Director Skills, ${STYLES.length} Visual Styles, and ${KINDS.length} Genres.`);
+    return toolOk(data, `AGI Film Studio has ${SKILLS.length} Director Skills, ${STYLES.length} Visual Styles, ${KINDS.length} Genres, and ${STORY_ELEMENTS.length} Story Elements categories.`);
   }
 
   // Authenticated tools
@@ -681,6 +691,7 @@ async function runTool(cfg, request, name, args, now) {
           ratio: n.ratio,
           prompt: n.prompt,
           ...(n.meta?.shotType ? { shot_type: n.meta.shotType } : {}),
+          ...(n.meta?.startsFrom ? { starts_from: n.meta.startsFrom } : {}),
           ...(n.meta?.dialogue ? { dialogue: n.meta.dialogue } : {}),
           ...(n.meta?.audio ? { audio: n.meta.audio } : {}),
           ...(n.meta?.endsOn ? { ends_on: n.meta.endsOn } : {}),
@@ -692,13 +703,30 @@ async function runTool(cfg, request, name, args, now) {
       });
       const doneCount = shots.filter((s) => s.video?.status === 'done').length;
       const f = doc.film || {};
+      const scriptHistory = Array.isArray(f.history)
+        ? f.history.map((h) => ({
+          version: h.v,
+          label: h.label,
+          saved_at: h.at ? new Date(h.at).toISOString() : null,
+          title: h.title || '',
+          shots_count: Array.isArray(h.shots) ? h.shots.length : 0,
+        }))
+        : [];
+      const spSet = new Set(Array.isArray(f.spClips) ? f.spClips : []);
+      const smartPreviewClips = shotNodes.map((n, i) => (spSet.has(n.id) ? i + 1 : null)).filter(Boolean);
       const data = {
         project_id: board.id,
         title: board.title,
-        stage: f.stage || 'assets',
+        stage: f.stage || 'script',
         studio_url: `${STUDIO_ORIGIN}/studio/film/${board.id}`,
         updated_at: board.updated ? new Date(board.updated).toISOString() : null,
         logline: f.logline || '',
+        outline: f.outline || '',
+        project_memory: {
+          text: f.memory || '',
+          enabled: f.memoryOn !== false,
+        },
+        story_elements: Array.isArray(f.tags) ? f.tags : [],
         style: f.style || null,
         custom_style: f.customStyle || null,
         genre: f.kind || null,
@@ -706,12 +734,14 @@ async function runTool(cfg, request, name, args, now) {
         flow: f.flow || 'cuts',
         bible: f.bible || null,
         director_notes: f.notes || null,
+        script_history: scriptHistory,
+        smart_preview_clips: smartPreviewClips,
         assets,
         shots_done: doneCount,
         shots_total: shots.length,
         shots,
       };
-      return toolOk(data, `Film "${board.title}" (${doneCount}/${shots.length} shots rendered). Open in Film Studio: ${data.studio_url}`);
+      return toolOk(data, `Film "${board.title}" (${doneCount}/${shots.length} clips rendered). Open in Film Studio: ${data.studio_url}`);
     }
 
     if (!vidOn(cfg)) return toolErr('AGI Studio video generation is temporarily offline. Check back shortly.');
@@ -828,9 +858,15 @@ async function runTool(cfg, request, name, args, now) {
 
     if (name === 'plan_film') {
       const { makePlan, readPlan, buildStudioProjectDoc, boardSave } = await import('./vid-boards.js');
+      const { recordHistoryVersion } = await import('../src/video-studio/canvas/actions.js');
       const pics = Array.isArray(input.reference_images) ? input.reference_images : [];
+      const storyElements = Array.isArray(input.story_elements)
+        ? [...new Set(input.story_elements.map((x) => String(x || '').trim().slice(0, 40)).filter(Boolean))].slice(0, 8)
+        : [];
+      const rawIdea = typeof input.idea === 'string' ? input.idea.trim() : '';
+      const enrichedIdea = storyElements.length ? `${rawIdea}\n\nStory elements: ${storyElements.join(', ')}` : rawIdea;
       const planIn = {
-        idea: input.idea,
+        idea: enrichedIdea,
         skill: input.skill || null,
         style: input.style || null,
         customStyle: input.custom_style || '',
@@ -860,8 +896,11 @@ async function runTool(cfg, request, name, args, now) {
           res: input.res || '1080p',
           ups: pics,
           down: specs.down,
+          tags: storyElements,
+          stage: 'script',
         });
         if (doc) {
+          recordHistoryVersion(doc, cleanTitle(plan.title), 'Initial AI script');
           const pid = newOrderId();
           const saved = await boardSave(cfg, code, { board: pid, title: cleanTitle(plan.title), doc, version: null });
           if (saved.ok) savedProject = { project_id: pid, studio_url: `${STUDIO_ORIGIN}/studio/film/${pid}` };
@@ -877,6 +916,7 @@ async function runTool(cfg, request, name, args, now) {
         style: ask.style || null,
         custom_style: ask.customStyle || null,
         genre: ask.kind || null,
+        story_elements: storyElements,
         flow: ask.flow,
         ratio: ask.ratio,
         bible: plan.bible || null,
@@ -886,12 +926,12 @@ async function runTool(cfg, request, name, args, now) {
         props: plan.props || [],
         shots: plan.shots,
         next_step: savedProject
-          ? `Open ${savedProject.studio_url} to upload cast/scene/prop photos or click Generate — OR call create_video for Shot 1 (and tool: "extend" / images refs for Shots 2..N), then call join_film to export one MP4 for free.`
+          ? `Open ${savedProject.studio_url} to review Script, Production assets & 4-pane Clip Editor — OR call update_film to set Project Memory, update Episode Outlines, rename cast, attach reference photos, or refine clips for free.`
           : 'Call create_video with these shot prompts (or re-run plan_film with skill: "script-doctor", "clip-scoring", or "cinematography-enhancer" to refine them for free).',
       };
       const head = savedProject
-        ? `Planned "${plan.title}" (${plan.shots.length} shots × ${ask.seconds}s, free) and saved to Film Studio: ${savedProject.studio_url}`
-        : `Planned "${plan.title}" (${plan.shots.length} shots × ${ask.seconds}s, free).`;
+        ? `Planned "${plan.title}" (${plan.shots.length} clips × ${ask.seconds}s, free) and saved to Film Studio: ${savedProject.studio_url}`
+        : `Planned "${plan.title}" (${plan.shots.length} clips × ${ask.seconds}s, free).`;
       return toolOk(data, head);
     }
 
@@ -899,10 +939,72 @@ async function runTool(cfg, request, name, args, now) {
       const projectId = String(input.project_id || '').trim();
       if (!BOARD_ID.test(projectId)) return toolErr('Invalid project_id. Pass the 22-character id returned by plan_film or list_films.');
       const { boardGet, boardSave } = await import('./vid-boards.js');
-      const { applyDirectorActions } = await import('../src/video-studio/canvas/actions.js');
+      const { applyDirectorActions, recordHistoryVersion, restoreHistoryVersion } = await import('../src/video-studio/canvas/actions.js');
       const g = await boardGet(cfg, code, projectId, { now });
       if (!g.ok) return toolErr('Film Studio project not found for this wallet.');
       const doc = g.board.doc;
+      doc.film = { at: Date.now(), auto: false, join: null, key: '', ...(doc.film || {}) };
+      const extraChanges = [];
+      let baseTitle = g.board.title;
+
+      // Optional Script Edit History version restore
+      if (input.restore_version !== undefined && input.restore_version !== null) {
+        const verNum = Number(input.restore_version);
+        const hist = Array.isArray(doc.film.history) ? doc.film.history : [];
+        const snap = hist.find((h) => Number(h.v) === verNum);
+        if (!snap) return toolErr(`Version ${verNum} not found in Script Edit History. Call get_film to inspect available script_history versions.`);
+        const restored = restoreHistoryVersion(doc, snap);
+        if (restored.title) baseTitle = restored.title;
+        extraChanges.push(`Restored Version ${verNum}`);
+      }
+
+      // Optional Project Memory, Story Elements, and Stage updates
+      if (typeof input.project_memory === 'string') {
+        const nextMem = input.project_memory.trim().slice(0, 4000);
+        if (nextMem !== (doc.film.memory || '')) {
+          doc.film.memory = nextMem;
+          extraChanges.push(nextMem ? 'Updated Project Memory' : 'Cleared Project Memory');
+        }
+      }
+      if (typeof input.memory_enabled === 'boolean' && (doc.film.memoryOn !== false) !== input.memory_enabled) {
+        doc.film.memoryOn = input.memory_enabled;
+        extraChanges.push(input.memory_enabled ? 'Enabled Project Memory' : 'Paused Project Memory');
+      }
+      if (Array.isArray(input.story_elements)) {
+        const nextTags = [...new Set(input.story_elements.map((x) => String(x || '').trim().slice(0, 40)).filter(Boolean))].slice(0, 8);
+        doc.film.tags = nextTags;
+        extraChanges.push('Updated Story Elements');
+      }
+      if (['script', 'assets', 'storyboard'].includes(input.stage)) {
+        doc.film.stage = input.stage;
+      }
+
+      // Verify ownership of any upload_ids attached to assets via upload_reference_image
+      const requestedUps = [...new Set(
+        (Array.isArray(input.assets) ? input.assets : [])
+          .flatMap((a) => (Array.isArray(a?.upload_ids) ? a.upload_ids : []))
+          .map((u) => String(u || '').trim())
+          .filter((u) => VID_ID.test(u)),
+      )];
+      let verifiedUps = new Set();
+      if (requestedUps.length) {
+        const rows = await rpc(cfg, 'vid_uploads_some', { p_wallet: code, p_ids: requestedUps }, 'videos');
+        verifiedUps = new Set((Array.isArray(rows) ? rows : []).filter((u) => u && u.status === 'ok').map((u) => u.id));
+        const missing = requestedUps.filter((u) => !verifiedUps.has(u));
+        if (missing.length) {
+          return toolErr(`Reference upload_id(s) not found or not ready for this wallet: ${missing.join(', ')}. Upload them first with upload_reference_image.`);
+        }
+      }
+      const assetsIn = Array.isArray(input.assets)
+        ? input.assets.map((a) => ({
+          op: a?.op || 'upsert',
+          name: a?.name,
+          role: a?.role,
+          desc: a?.desc,
+          ...(Array.isArray(a?.upload_ids) ? { ups: a.upload_ids.map((u) => String(u || '').trim()).filter((u) => verifiedUps.has(u)) } : {}),
+        }))
+        : [];
+
       const shotsIn = Array.isArray(input.shots)
         ? input.shots.map((s) => ({
           op: s?.op || 'update',
@@ -923,6 +1025,7 @@ async function runTool(cfg, request, name, args, now) {
       const actions = {
         ...(input.title ? { title: input.title } : {}),
         ...(input.logline ? { logline: input.logline } : {}),
+        ...(typeof input.outline === 'string' && input.outline.trim() ? { outline: input.outline } : {}),
         ...(input.style ? { style: input.style } : {}),
         ...(input.custom_style ? { customStyle: input.custom_style } : {}),
         ...(input.flow ? { flow: input.flow } : {}),
@@ -930,15 +1033,21 @@ async function runTool(cfg, request, name, args, now) {
         ...(input.director_notes ? { notes: input.director_notes } : {}),
         ...(input.bible ? { bible: input.bible } : {}),
         ...(Array.isArray(input.renames) && input.renames.length ? { renames: input.renames } : {}),
-        ...(Array.isArray(input.assets) && input.assets.length ? { assets: input.assets } : {}),
+        ...(assetsIn.length ? { assets: assetsIn } : {}),
         shotMode: input.shot_mode || (shotsIn.length ? 'patch' : 'none'),
         ...(shotsIn.length ? { shots: shotsIn } : {}),
       };
       const specs = await fhSpecs(cfg, { now, wait: false }).catch(() => ({ down: new Set() }));
-      const applied = applyDirectorActions(doc, actions, { title: g.board.title, down: specs.down });
+      const applied = applyDirectorActions(doc, actions, { title: baseTitle, down: specs.down });
+      const allChanges = [...extraChanges, ...applied.changes];
+      const finalTitle = cleanTitle(applied.title || baseTitle);
+      const customLabel = typeof input.history_label === 'string' ? input.history_label.trim().slice(0, 90) : '';
+      const historySnap = allChanges.length || customLabel
+        ? recordHistoryVersion(doc, finalTitle, customLabel || allChanges.slice(0, 2).join(' · ') || 'MCP revision')
+        : null;
       const saved = await boardSave(cfg, code, {
         board: projectId,
-        title: cleanTitle(applied.title || g.board.title),
+        title: finalTitle,
         doc,
         version: g.board.version,
       });
@@ -952,20 +1061,27 @@ async function runTool(cfg, request, name, args, now) {
         free: true,
         project_id: projectId,
         version: saved.version,
-        title: applied.title || g.board.title,
+        ...(historySnap ? { script_history_version: historySnap.v } : {}),
+        title: finalTitle,
         studio_url: studioUrl,
-        changes: applied.changes,
+        outline: doc.film.outline || '',
+        project_memory: {
+          text: doc.film.memory || '',
+          enabled: doc.film.memoryOn !== false,
+        },
+        story_elements: Array.isArray(doc.film.tags) ? doc.film.tags : [],
+        changes: allChanges,
         shots_total: shotNodes.length,
         shots: shotNodes.map((n, i) => ({
           index: i + 1,
-          title: n.title || `Shot ${i + 1}`,
+          title: n.title || `Clip ${i + 1}`,
           seconds: n.seconds,
           prompt: n.prompt,
           ...(n.meta?.dialogue ? { dialogue: n.meta.dialogue } : {}),
           ...(n.meta?.score ? { score: n.meta.score } : {}),
         })),
       };
-      return toolOk(data, `Updated "${data.title}" (${applied.changes.length ? applied.changes.join(' · ') : 'saved'}). Open in Film Studio: ${studioUrl}`);
+      return toolOk(data, `Updated "${data.title}" (${allChanges.length ? allChanges.join(' · ') : 'saved'}). Open in Film Studio: ${studioUrl}`);
     }
 
     if (name === 'join_film') {
@@ -1088,8 +1204,8 @@ async function handleRpc(cfg, request, msg, now) {
     return rpcOk(id, {
       protocolVersion,
       capabilities: { tools: { listChanged: false } },
-      serverInfo: { name: 'agi-studio', title: 'AGI Studio', version: '1.2.0' },
-      instructions: 'AGI Studio lets you co-direct multi-shot films in AGI Film Studio (free AI scriptwriter with 12 Director Skills, 29 Visual Styles, Production Bible, Cast/Scenes/Props breakdown, global character renaming, live project editing via update_film, Director Notes & Clip Scoring), generate/extend/edit/upscale AI videos (including Seedance 2.5 up to 4K at $0.09/s) at cost using the user’s wallet credits (1 credit = $0.01), and join finished shots into one MP4 for free. Call list_film_presets for all 12 Skills and 29 Visual Styles, plan_film to create a storyboard (free), get_film and update_film to inspect, rename cast, and live-edit saved Film Studio projects (free), list_models or estimate_video before spending credits, poll get_video after create_video until status is "done", and join_film to merge finished shots.',
+      serverInfo: { name: 'agi-studio', title: 'AGI Studio', version: '1.3.0' },
+      instructions: 'AGI Studio lets you co-direct multi-shot films in AGI Film Studio (free AI scriptwriter with 12 Director Skills, 29 Visual Styles, 6-category Story Elements, Episode Outlines, persistent Project Memory, Script Edit History versioning & restore, Production Bible, Characters/Locations/Props assets with reference photo wiring, global character renaming, live project editing via update_film, Director Notes & Clip Scoring), generate/extend/edit/upscale AI videos (including Seedance 2.5 up to 4K at $0.09/s) at cost using the user’s wallet credits (1 credit = $0.01), and join finished clips into one MP4 for free. Call list_film_presets for all 12 Skills, 29 Styles, 13 Genres & 6 Story Elements tabs, plan_film to create a storyboard (free), get_film and update_film to inspect, set Project Memory, update Episode Outlines, rename cast, attach reference photos, restore history versions, and live-edit saved projects (free), list_models or estimate_video before spending credits, poll get_video after create_video until status is "done", and join_film to merge finished clips.',
     });
   }
   if (method === 'ping') return rpcOk(id, {});
@@ -1117,7 +1233,7 @@ export async function mcpHandle(cfg, request, { now = Date.now() } = {}) {
     return resp(200, {
       name: 'agi-studio',
       title: 'AGI Studio MCP',
-      version: '1.2.0',
+      version: '1.3.0',
       transport: 'streamable-http',
       protocolVersions: MCP_PROTOCOL_VERSIONS,
       endpoint: MCP_URL,

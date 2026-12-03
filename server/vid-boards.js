@@ -533,7 +533,7 @@ export async function directFilm(cfg, code, input, { ask: askAi = null } = {}) {
 }
 
 // Pure server-safe builder: turns a cleaned plan + ask into a Film Studio board document (used by MCP plan_film).
-export function buildStudioProjectDoc(plan, ask, { model = 'seedance', res = '1080p', ups = [], down = new Set() } = {}) {
+export function buildStudioProjectDoc(plan, ask, { model = 'seedance', res = '1080p', ups = [], down = new Set(), tags = [], stage = 'script' } = {}) {
   const safeModel = Object.hasOwn(MODELS, model) ? model : 'seedance';
   const span = modelSpan(safeModel, { down });
   const safeRes = span.res.includes(res) ? res : (span.res.includes('1080p') ? '1080p' : span.res[0] || '720p');
@@ -606,14 +606,16 @@ export function buildStudioProjectDoc(plan, ask, { model = 'seedance', res = '10
     for (const a of wiredAssets) doc.edges.push({ id: newNodeId('e'), from: a.id, to: s.id, port: 'refs' });
     if (doc.timeline.length < BOARD.TIMELINE) doc.timeline.push({ id: newNodeId('t'), node: s.id });
   });
+  const cleanTags = Array.isArray(tags) ? [...new Set(tags.map((x) => String(x || '').trim().slice(0, 40)).filter(Boolean))].slice(0, 8) : [];
   doc.film = {
-    at: Date.now(), auto: false, draft: true, stage: 'assets',
+    at: Date.now(), auto: false, draft: true, stage: ['script', 'assets', 'storyboard'].includes(stage) ? stage : 'script',
     logline: plan.logline || '', sourceIdea: ask.idea || '',
     sourceMode: ask.source === 'script' ? 'script' : ask.source === 'remake' ? 'remake' : 'idea',
     ...(ask.style ? { style: ask.style } : {}),
     ...(ask.customStyle ? { customStyle: ask.customStyle } : {}),
     ...(ask.kind ? { kind: ask.kind } : {}),
     ...(ask.skill ? { skill: ask.skill } : {}),
+    ...(cleanTags.length ? { tags: cleanTags } : {}),
     ...(plan.notes ? { notes: plan.notes } : {}),
     flow: one ? 'one' : 'cuts', dialogue: ask.dialogue !== false,
     ...(plan.bible ? { bible: plan.bible } : {}),

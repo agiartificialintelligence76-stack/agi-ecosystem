@@ -185,12 +185,16 @@ export function applyDirectorActions(doc, actions = {}, { title = '', down = new
       let mod = false;
       if (desc && desc !== existing.desc) { existing.desc = desc; mod = true; }
       if (role !== 'character' && existing.role !== role) { existing.role = role; mod = true; }
+      if (Array.isArray(a.ups)) {
+        const nextUps = a.ups.slice(0, BOARD.CHAR_FILES);
+        if (JSON.stringify(nextUps) !== JSON.stringify(existing.ups || [])) { existing.ups = nextUps; mod = true; }
+      }
       if (mod) changes.push(`Updated ${nm}`);
     } else if (doc.nodes.length < BOARD.NODES) {
       const count = doc.nodes.filter((n) => n.type === 'character').length;
       doc.nodes.push({
         id: newNodeId('n'), type: 'character', x: 40, y: 90 + count * 165,
-        name: nm, title: nm, ups: [],
+        name: nm, title: nm, ups: Array.isArray(a.ups) ? a.ups.slice(0, BOARD.CHAR_FILES) : [],
         ...(role !== 'character' ? { role } : {}),
         ...(desc ? { desc } : {}),
       });
