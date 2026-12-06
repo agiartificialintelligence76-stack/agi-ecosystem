@@ -1066,19 +1066,45 @@ begin
 end
 $do$;
 
--- The clock: every minute, Supabase Cron calls our site's studio with the key (pg_net, an HTTPS request; nothing else is
--- sent): it moves the characters being made along (Meshy's steps, then their files kept), and their videos, makes a 3D model's
--- extra downloads (2026-10-13: one file a run), and tidies up.
--- Only when both switches above are on.
+-- The clock: checks every minute inside Postgres, and only wakes Vercel (/api/feed?studio) when there is active work
+-- (a character, video, 3D extra download, AGI Studio job, or unmarked video) or every 30 minutes for routine tidy-up/alerts.
+-- Saves ~96% of idle Vercel function invocations while keeping 1-minute latency whenever someone is creating.
 do $do$
 begin
   if exists (select 1 from pg_extension where extname = 'pg_cron') and exists (select 1 from pg_extension where extname = 'pg_net') then
     perform cron.schedule('agi1-studio', '* * * * *', $cmd$
-      select net.http_get(
-        url := 'https://www.agi1.app/api/feed?studio',
-        headers := jsonb_build_object('Authorization', 'Bearer ' || (select key from public.agi1_studio_state where id = 1)),
-        timeout_milliseconds := 25000
-      );
+      do $tick$
+      declare
+        v_due boolean := extract(minute from now())::int % 30 = 0
+          or exists (select 1 from public.agi1_studio_orders where status in ('paid', 'making') or (status = 'done' and not hidden and cardinality(formats_todo) > 0 and dl_until > now()))
+          or exists (select 1 from public.agi1_studio_videos where status in ('paid', 'making'));
+      begin
+        if not v_due and to_regclass('public.agi1_vid_jobs') is not null then
+          execute $q$
+            select exists (
+              select 1 from public.agi1_vid_jobs
+              where status in ('queued', 'making', 'saving')
+            )
+          $q$ into v_due;
+        end if;
+        if not v_due and to_regclass('public.agi1_inf_jobs') is not null then
+          execute $q$
+            select exists (
+              select 1 from public.agi1_inf_jobs
+              where status in ('paid', 'making')
+                 or (kind in ('trend', 'video') and status = 'done' and not hidden and not marked and mark_tries < 3 and parts = 1 and not editor and layers is null and done_at > now() - interval '30 days')
+            )
+          $q$ into v_due;
+        end if;
+        if v_due then
+          perform net.http_get(
+            url := 'https://www.agi1.app/api/feed?studio',
+            headers := jsonb_build_object('Authorization', 'Bearer ' || (select key from public.agi1_studio_state where id = 1)),
+            timeout_milliseconds := 25000
+          );
+        end if;
+      end
+      $tick$;
     $cmd$);
   else
     raise notice 'The studio''s clock is not set yet: switch on Integrations → Cron (pg_cron) and Database → Extensions → pg_net, then run this file again';

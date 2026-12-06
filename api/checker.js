@@ -33,8 +33,8 @@ const cache = (browser, cdn, stale = 0, ifError = 0) => ({
 // list that clank.trade cut short (a page it still didn't answer, asked twice) is kept a minute, so the whole one is back soon.
 const LIST = cache(60, 300, 600, DAY / 1000);
 const LIST_SHORT = cache(30, 60, 240, DAY / 1000);
-// the newest coins: 10 seconds, no stale copies (the point is to be fresh)
-const LATEST = cache(5, 10);
+// the newest coins: shared by the CDN for 30 seconds (browser 15 s) to stay well inside Hobby quotas
+const LATEST = cache(15, 30, 30);
 // a scan: a coin under a day old changes fast (1 minute), an older one less (5 minutes)
 // (a scan from the chain alone, 2026-09-29, while clank.trade doesn't answer: a minute, so the full scan is back soon after it does)
 const scanCache = (scan, now) => (scan.source === 'chain' || (scan.createdAt > 0 && now - scan.createdAt < DAY) ? cache(30, 60, 60) : cache(60, 300, 300));
@@ -53,7 +53,7 @@ async function coinList() {
   return running;
 }
 async function newest() {
-  if (fresh.data && Date.now() - fresh.at < 4000) return fresh.data;
+  if (fresh.data && Date.now() - fresh.at < 15_000) return fresh.data;
   freshRunning ??= latestClank().then((data) => { fresh = { at: Date.now(), data }; return data; }).finally(() => { freshRunning = null; });
   return freshRunning;
 }

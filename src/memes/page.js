@@ -245,15 +245,15 @@ function makeCard(m, g) {
   return li;
 }
 
-// a muted preview while the mouse rests on a video card (computers only, never with "reduce motion" or data saver); the
-// one-second loop just plays on its own
+// a muted preview while the mouse rests on a short video card (computers only, never with "reduce motion" or data saver);
+// long videos wait for a click so browsing never downloads tens of MB of Vercel bandwidth on hover
 function peek(li, btn, m) {
   let timer = 0;
   let vid = null;
   let observer = null;
   const startPeek = () => {
     if (vid) return;
-    vid = el('video', 'mm-peek', { muted: true, playsinline: true, loop: true, preload: 'auto', 'aria-hidden': 'true', tabindex: '-1' });
+    vid = el('video', 'mm-peek', { muted: true, playsinline: true, loop: true, preload: 'metadata', 'aria-hidden': 'true', tabindex: '-1' });
     vid.muted = true;
     vid.src = fileOf(m);
     btn.append(vid);
@@ -274,7 +274,8 @@ function peek(li, btn, m) {
     if (io) io.observe(li); else startPeek();
     return () => { observer?.disconnect(); stopPeek(true); };
   }
-  li.addEventListener('mouseenter', () => { if (canPeek()) timer = setTimeout(startPeek, 280); });
+  if (!(m.secs > 0 && m.secs <= 15)) return () => {};
+  li.addEventListener('mouseenter', () => { if (canPeek()) timer = setTimeout(startPeek, 600); });
   li.addEventListener('mouseleave', () => stopPeek());
   return () => { observer?.disconnect(); stopPeek(true); };
 }
@@ -348,7 +349,7 @@ function render() {
   clear();
   let media;
   if (isVideo(m)) {
-    media = el('video', 'mm-v-media', { controls: true, autoplay: true, playsinline: true, preload: 'auto', poster: thumbOf(m), loop: m.loop || false });
+    media = el('video', 'mm-v-media', { controls: true, autoplay: true, playsinline: true, preload: 'metadata', poster: thumbOf(m), loop: m.loop || false });
     media.src = fileOf(m);
     if (m.loop) media.muted = true;
     media.play?.().catch(() => {});

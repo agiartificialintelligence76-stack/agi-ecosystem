@@ -18,7 +18,7 @@ import { markCopycats } from '../checker/copycat.js';
 import { parseCoinInput } from '../prices/parse.js';
 
 const PAGE = 30;                        // coins shown at first, and per "Show more"
-const LIVE_EVERY = 10_000;              // the newest coins, while ClankChecker is on screen (the CDN keeps them 10 s)
+const LIVE_EVERY = 30_000;              // the newest coins, while ClankChecker is on screen (the CDN keeps them 30 s)
 const LIST_EVERY = 5 * 60_000;          // the whole list (the CDN keeps it 5 minutes)
 const IDLE_AFTER = 10 * 60_000;         // nobody has touched the page for 10 minutes: live updates rest until someone does
                                         // (a tab forgotten on this section doesn't ask our server every 10 s all night)

@@ -455,13 +455,13 @@ grant execute on function public.game_sending(bigint, text) to service_role;
 grant execute on function public.game_sent(bigint, text, boolean) to service_role;
 grant execute on function public.game_tidy() to service_role;
 
--- The clock: every 2 minutes, Supabase Cron calls our site's games with the key (pg_net, an HTTPS request; nothing else is
--- sent): a game when one is due, settling a game Telegram didn't tell us closed, the tidy-up. Its run history is tidied
--- once a day (the same job as her buy bot's: whichever file ran last set it). Only when both switches above are on.
+-- The clock: every 5 minutes, Supabase Cron calls our site's games with the key (pg_net, an HTTPS request; nothing else is
+-- sent): a game when one is due, settling a game Telegram didn't tell us closed, AI news/Discord checks, the tidy-up.
+-- Its run history is tidied once a day (the same job as her buy bot's: whichever file ran last set it). Only when both switches above are on.
 do $do$
 begin
   if exists (select 1 from pg_extension where extname = 'pg_cron') and exists (select 1 from pg_extension where extname = 'pg_net') then
-    perform cron.schedule('agi1-games', '*/2 * * * *', $cmd$
+    perform cron.schedule('agi1-games', '*/5 * * * *', $cmd$
       select net.http_get(
         url := 'https://www.agi1.app/api/feed?games',
         headers := jsonb_build_object('Authorization', 'Bearer ' || (select key from public.agi1_game_state where id = 1)),

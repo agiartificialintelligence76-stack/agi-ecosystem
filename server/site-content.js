@@ -8,7 +8,7 @@ import { startMediaUpload, finishMediaUpload, verifyMediaProofs } from './site-m
 
 export const siteOwnerBurst = makeBurstLimit({ max: 40, windowMs: 60_000 });
 const json = (status, body, headers = { 'Cache-Control': 'no-store' }) => Response.json(body, { status, headers });
-const SHARED = { 'Cache-Control': 'public, max-age=0, s-maxage=10, stale-while-revalidate=10' };
+const SHARED = { 'Cache-Control': 'public, max-age=60, s-maxage=300, stale-while-revalidate=600' };
 const ready = (cfg) => Boolean(cfg.supabaseUrl && cfg.supabaseKey);
 const revision = (v) => Number.isSafeInteger(v) && v >= 0;
 const missing = (err) => ['PGRST202', '42P01', '42883'].includes(err.code);

@@ -383,7 +383,7 @@ test('her status: the same for everyone (5 s on the CDN), question numbers only,
   delete process.env.LIVE_SECRET;
   let r = await get();
   assert.deepEqual(r.data, { ready: false });
-  assert.match(r.cache, /s-maxage=5/);
+  assert.match(r.cache, /s-maxage=30/);
   assert.equal(calls.length, 0, 'not set up: nothing asked');
   process.env.LIVE_SECRET = LIVE_KEY;
   r = await get();
@@ -395,6 +395,7 @@ test('her status: the same for everyone (5 s on the CDN), question numbers only,
   for (let i = 0; i < 3; i++) assert.equal((await post({ ...askOk, name: `Fan${i}`, question: `secret question number ${i}` }, { ip: `9.9.9.${i}` })).status, 200);
   r = await get();
   assert.equal(r.data.on, true);
+  assert.match(r.cache, /s-maxage=5/);
   assert.equal(r.data.status, 'live');
   assert.deepEqual(r.data.waiting, [1, 2, 3]);
   const text = JSON.stringify(r.data);

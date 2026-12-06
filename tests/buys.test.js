@@ -599,8 +599,8 @@ test("supabase/buys.sql's promises: two tables nobody else can read, the same tr
   assert.match(body, /on conflict \(id\) do nothing/, 'each id once, even when two checks run at once');
   assert.match(body, /interval '7 days'/);
   assert.match(body, /insert into public\.agi1_buy_state \(id\) values \(1\) on conflict \(id\) do nothing/, 'running it again keeps the key');
-  // the clock: every minute, our own address, exactly ?buys, the key read from the table each time, never written in here
-  assert.match(body, /cron\.schedule\('agi1-buys', '\* \* \* \* \*'/);
+  // the clock: every 3 minutes, our own address, exactly ?buys, the key read from the table each time, never written in here
+  assert.match(body, /cron\.schedule\('agi1-buys', '\*\/3 \* \* \* \*'/);
   assert.match(body, /url := 'https:\/\/www\.agi1\.app\/api\/feed\?buys'/);
   assert.match(body, /'Bearer ' \|\| \(select key from public\.agi1_buy_state where id = 1\)/);
   assert.match(body, /if exists \(select 1 from pg_extension where extname = 'pg_cron'\) and exists \(select 1 from pg_extension where extname = 'pg_net'\)/);

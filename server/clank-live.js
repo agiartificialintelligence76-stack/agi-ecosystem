@@ -322,7 +322,7 @@ export async function clankTerminalResponse(request, instance = service) {
   if ((key && !CLANK_ADDRESS.test(key)) || !CLANK_INTERVALS.includes(interval) || cursor.length > 1024 || !/^[A-Za-z0-9_-]*$/.test(cursor) || query.length > 80 || /[\u0000-\u001f]/.test(query) || key && (cursor || query)) return bad();
   try {
     const body = key ? await instance.detail(key, interval) : await instance.list({ cursor, query });
-    return Response.json(body, { headers: { 'Cache-Control': 'public, max-age=0, s-maxage=2', 'X-Content-Type-Options': 'nosniff' } });
+    return Response.json(body, { headers: { 'Cache-Control': 'public, max-age=5, s-maxage=15, stale-while-revalidate=30', 'X-Content-Type-Options': 'nosniff' } });
   } catch {
     return Response.json({ error: 'unavailable', source: 'clank.trade' }, { status: 503, headers: { 'Cache-Control': 'no-store' } });
   }

@@ -592,7 +592,7 @@ test('her music lines: PG-13, no pet names, never money, no links, within Telegr
 // ---------- on Vercel ----------
 test('on Vercel: her songs are files in public/music/ (cached a day), sent from the address her webhook uses; no new function; her bot stays light', async () => {
   const vercel = JSON.parse(readFileSync(new URL('../vercel.json', import.meta.url), 'utf8'));
-  assert.deepEqual(vercel.headers.find((h) => h.source === '/music/(.*)')?.headers, [{ key: 'Cache-Control', value: 'public, max-age=86400' }]);
+  assert.deepEqual(vercel.headers.find((h) => h.source === '/music/(.*)')?.headers, [{ key: 'Cache-Control', value: 'public, max-age=2592000, stale-while-revalidate=86400' }]);
   assert.ok(![...vercel.rewrites, ...(vercel.redirects || [])].some((r) => /music/.test(r.source)), 'served as they are');
   assert.equal(readdirSync(new URL('../api/', import.meta.url)).filter((f) => /\.js$/.test(f)).length, 12, 'Vercel Hobby: 12 functions at most (none added)');
   const vite = readFileSync(new URL('../vite.config.js', import.meta.url), 'utf8');

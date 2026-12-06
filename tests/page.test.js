@@ -176,7 +176,8 @@ test('browser caching: built files and fonts a year, pages never', () => {
   const cache = Object.fromEntries(cfg.headers.flatMap((r) => r.headers.filter((h) => h.key === 'Cache-Control').map((h) => [r.source, h.value])));
   assert.equal(cache['/assets/(.*)'], 'public, max-age=31536000, immutable');
   assert.equal(cache['/fonts/(.*)'], 'public, max-age=31536000, immutable');
-  for (const s of ['/models/(.*)', '/images/(.*)', '/cards/(.*)', '/theme.js']) assert.equal(cache[s], 'public, max-age=86400', s);
+  for (const s of ['/models/(.*)', '/images/(.*)', '/cards/(.*)', '/memes/(.*)', '/pfp/(.*)', '/audio/(.*)']) assert.equal(cache[s], 'public, max-age=2592000, stale-while-revalidate=86400', s);
+  assert.equal(cache['/theme.js'], 'public, max-age=86400', '/theme.js');
   assert.ok(!Object.keys(cache).some((s) => ['/(.*)', '/', '/index.html', '/diary', '/api/(.*)'].includes(s)), 'pages and /api keep the default (always rechecked)');
 });
 

@@ -502,8 +502,13 @@ export function startSiteContent(root = document) {
     }, true);
     ready();
   }
-  const refresh = async () => {
+  const REFRESH_MS = 300_000;
+  const MIN_VISIBLE_GAP = 60_000;
+  let lastFetchAt = 0;
+  const refresh = async (force = false) => {
     if (stopped || root.visibilityState === 'hidden' || (state.preview && previewReceived)) return;
+    if (!force && lastFetchAt && Date.now() - lastFetchAt < MIN_VISIBLE_GAP) return;
+    lastFetchAt = Date.now();
     const controller = new AbortController();
     const timeout = win.setTimeout(() => controller.abort(), 7000);
     const unavailable = () => {
@@ -525,7 +530,7 @@ export function startSiteContent(root = document) {
     } catch { unavailable(); /* An unavailable content service leaves the original website usable. */ }
     finally { win.clearTimeout(timeout); }
   };
-  state.refresh = refresh;
+  state.refresh = () => refresh(true);
   // Studio uses pushState; observing only DOM changes misses a route with identical markup.
   const history = win.history;
   for (const method of ['pushState', 'replaceState']) {
@@ -534,10 +539,10 @@ export function startSiteContent(root = document) {
   }
   win.addEventListener('popstate', schedule);
   root.addEventListener('visibilitychange', () => { if (root.visibilityState !== 'hidden') refresh(); });
-  let interval = win.setInterval(refresh, 15000);
+  let interval = win.setInterval(() => refresh(true), REFRESH_MS);
   win.addEventListener('pagehide', () => { stopped = true; state.observer?.disconnect(); win.clearInterval(interval); win.clearTimeout(timer); win.clearTimeout(readyTimer); });
-  win.addEventListener('pageshow', (event) => { if (event.persisted) { stopped = false; timer = 0; readyTimer = 0; state.observe?.(); interval = win.setInterval(refresh, 15000); refresh(); scheduleReady(); } });
-  refresh();
+  win.addEventListener('pageshow', (event) => { if (event.persisted) { stopped = false; timer = 0; readyTimer = 0; state.observe?.(); interval = win.setInterval(() => refresh(true), REFRESH_MS); refresh(); scheduleReady(); } });
+  refresh(true);
   return state;
 }
 

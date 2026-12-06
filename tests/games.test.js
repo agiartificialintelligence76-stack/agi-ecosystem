@@ -922,7 +922,7 @@ test("supabase/games.sql's promises: tables nobody else can read, 14 functions f
     assert.match(body, new RegExp(`revoke all on function public\\.${e} from public, anon, authenticated`), f);
     assert.match(body, new RegExp(`grant execute on function public\\.${e} to service_role`), f);
   }
-  assert.match(body, /cron\.schedule\('agi1-games', '\*\/2 \* \* \* \*'/, 'every 2 minutes');
+  assert.match(body, /cron\.schedule\('agi1-games', '\*\/5 \* \* \* \*'/, 'every 5 minutes');
   assert.match(body, /url := 'https:\/\/www\.agi1\.app\/api\/feed\?games'/, 'www (agi1.app redirects, and a redirect would drop the key)');
   assert.match(body, /'Bearer ' \|\| \(select key from public\.agi1_game_state where id = 1\)/);
   assert.match(body, /\/ 14 as games_ready/);

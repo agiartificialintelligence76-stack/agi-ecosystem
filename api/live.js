@@ -35,8 +35,9 @@ import { tgToken } from '../server/tg-api.js';
 const MAX_BODY = 4096;
 const noStore = { 'Cache-Control': 'no-store' };
 const json = (status, body, headers = noStore) => Response.json(body, { status, headers });
-// (her status: the same for everyone, so the CDN shares one answer for 5 seconds)
+// (her status: 5 s while live, 30 s while offline so Vercel's CDN absorbs idle polling)
 const shared = { 'Cache-Control': 'public, max-age=5, s-maxage=5, stale-while-revalidate=10' };
+const sharedOffline = { 'Cache-Control': 'public, max-age=30, s-maxage=30, stale-while-revalidate=60' };
 const idOf = (v) => (Number.isSafeInteger(v) && v > 0 ? v : null);
 const timeOf = (v) => {
   if (v === null || v === undefined || v === '') return null;
@@ -49,7 +50,7 @@ export async function GET(request) {
   const url = new URL(request.url);
   const keys = [...url.searchParams.keys()];
   if (keys.some((k) => k !== 'q') || keys.length > 1) return json(400, { error: 'bad_request' });
-  if (!liveReady(cfg)) return json(200, { ready: false }, shared);
+  if (!liveReady(cfg)) return json(200, { ready: false }, sharedOffline);
 
   if (url.searchParams.has('q')) {
     const id = readTicket(cfg.passSecret, url.searchParams.get('q'));
@@ -76,9 +77,9 @@ export async function GET(request) {
       paused: s.paused === true, closed: s.closed === true,
       waiting: Array.isArray(s.waiting) ? s.waiting.filter(idOf) : [], done: s.done && typeof s.done === 'object' ? s.done : {},
       watch: WATCH_URL,
-    }, shared);
+    }, s.on === true ? shared : sharedOffline);
   } catch (err) {
-    if (err.code === 'PGRST202') return json(200, { ready: false }, shared);
+    if (err.code === 'PGRST202') return json(200, { ready: false }, sharedOffline);
     console.error('[live] status unavailable:', err.message);
     return json(503, { error: 'busy' });
   }

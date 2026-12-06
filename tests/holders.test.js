@@ -712,7 +712,7 @@ test("/api/feed every 5 minutes (its own schedule): only 👤 Stranger, nothing 
   assert.equal(getConfig({}).dcStrangers, true, 'on unless switched off');
   assert.equal(getConfig({ DISCORD_STRANGERS: 'off' }).dcStrangers, false);
   const vercel = JSON.parse(read('vercel.json'));
-  assert.deepEqual(vercel.crons.filter((c) => c.schedule === ROLES_SCHEDULE), [{ path: '/api/feed', schedule: '*/5 * * * *' }]);
+  assert.deepEqual(vercel.crons.filter((c) => c.schedule === ROLES_SCHEDULE), [], 'no sub-daily cron in vercel.json (Hobby-compatible)');
 });
 
 // ---------- her lines, the page's words ----------

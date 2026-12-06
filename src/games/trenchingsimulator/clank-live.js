@@ -13,7 +13,7 @@ const validCoin = (c) => c && ADDRESS.test(c.address) && typeof c.name === 'stri
 const merge = (old, next) => ({ ...old, ...Object.fromEntries(Object.entries(next).filter(([, v]) => v !== null && v !== undefined && v !== '')) });
 
 export function createClankFeed({ url = '/api/checker?terminal=clank', fetch: fetcher = globalThis.fetch, now = Date.now,
-  timers = { set: (fn, ms) => setTimeout(fn, ms), clear: (id) => clearTimeout(id) }, listMs = 4000, detailMs = 3000 } = {}) {
+  timers = { set: (fn, ms) => setTimeout(fn, ms), clear: (id) => clearTimeout(id) }, listMs = 15000, detailMs = 10000 } = {}) {
   const S = { status: 'idle', wanted: false, generation: 0, coins: new Map(), details: new Map(), intervals: new Map(),
     watch: [], px: {}, stocks: [], recentTrades: [], next: null, paged: false, query: '', queryNext: null, querySeq: 0,
     listed: [], trending: [], timers: new Set(), aborts: new Set(), pending: new Map() };

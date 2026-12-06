@@ -18,7 +18,7 @@ import { STATUS, segmentText, lineText, askError, mineText, ownerText, fromText,
 // (2026-10-10, holder perks) wallet: the site's wallet session, shared with the home page and the launch page
 // (src/chat/relationship.js): { session, wallet, level, name, notes }
 const KEYS = { adult: 'agi1_18plus', mine: 'agi1_live_q', owner: 'agi1_live_owner', wallet: 'agi_wallet' };
-const STATUS_EVERY = 15_000, MINE_EVERY = 30_000, OWNER_EVERY = 5_000, MINE_HOURS = 6;
+const STATUS_EVERY = 15_000, STATUS_OFFLINE_EVERY = 60_000, MINE_EVERY = 30_000, OWNER_EVERY = 5_000, MINE_HOURS = 6;
 const store = {
   get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode: this visit only */ } },
@@ -68,9 +68,10 @@ function start() {
   let sending = false;
 
   // ---------- is she on? ----------
-  let statusTimer = null;
+  let statusTimer = null, lastStatusAt = 0;
   async function pollStatus() {
     clearTimeout(statusTimer);
+    lastStatusAt = Date.now();
     try {
       const res = await fetch('/api/live');
       const data = await res.json().catch(() => ({}));
@@ -79,14 +80,20 @@ function start() {
     } catch {
       if (!status) showLoadError();
     }
-    if (visible()) statusTimer = setTimeout(pollStatus, STATUS_EVERY);
+    const gap = status?.on ? STATUS_EVERY : STATUS_OFFLINE_EVERY;
+    if (visible()) statusTimer = setTimeout(pollStatus, gap);
   }
   function showLoadError() {
     now.dataset.state = 'off';
     ui.badge.textContent = 'Offline?';
     ui.headline.textContent = "Couldn't check whether she's live. Trying again…";
   }
-  document.addEventListener('visibilitychange', () => { if (visible()) { pollStatus(); if (mine && !finished(mine)) pollMine(); } });
+  document.addEventListener('visibilitychange', () => {
+    if (!visible()) return;
+    const gap = status?.on ? STATUS_EVERY : STATUS_OFFLINE_EVERY;
+    if (Date.now() - lastStatusAt >= gap) pollStatus();
+    if (mine && !finished(mine)) pollMine();
+  });
 
   function render() {
     const s = status;

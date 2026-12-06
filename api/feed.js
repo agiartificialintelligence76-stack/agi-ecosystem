@@ -86,7 +86,7 @@ async function gamesCheck(request) {
   const now = Date.now();
   try {
     const out = await gamesTick(cfg, token, { now, deadline: now + 19_000 });
-    // (2026-11-23) Wake up AI News Telegram alerts (groups + DM subs) on the 2-minute Supabase clock
+    // (2026-11-23) Wake up AI News Telegram alerts (groups + DM subs) on the Supabase clock
     // whenever time remains (2m in-memory gate + 3m/5m Supabase cooldown; Gemini Pulse still strictly 30m).
     if (cfg.tgAiNews && cfg.ainewsPulse && cfg.geminiKey && now - lastGamesAiNewsAt >= 2 * 60_000 && now + 19_000 - Date.now() >= 7_000) {
       lastGamesAiNewsAt = now;
@@ -98,6 +98,18 @@ async function gamesCheck(request) {
         }
       } catch (err) {
         console.warn(`[games] AI news Telegram alert tick skipped: ${err.message}`);
+      }
+    }
+    // (Hobby optimization) Check Discord 👤 Stranger role on the Supabase clock (~every 10 min) so it works
+    // without a Vercel Pro sub-daily cron job in vercel.json.
+    if (process.env.DISCORD_BOT_TOKEN && cfg.dcGuilds?.size && cfg.dcStrangers && now - lastGamesStrangersAt >= 10 * 60_000 && now + 19_000 - Date.now() >= 6_000) {
+      lastGamesStrangersAt = now;
+      try {
+        const { strangersClock } = await import('../server/dc-holders.js');
+        const s = await strangersClock(cfg, { env: process.env, now: Date.now(), deadline: Math.min(now + 18_000, Date.now() + 5_000) });
+        if (s.given || s.taken) console.log(`[games] 👤 Stranger: given to ${s.given}, taken off ${s.taken}`);
+      } catch (err) {
+        console.warn(`[games] 👤 Stranger check skipped: ${err.message}`);
       }
     }
     return answer({ ok: true, ...out });
@@ -202,7 +214,7 @@ async function studioCheck(request) {
   }
   return answer(out);
 }
-let warnedApps = false, warnedAlerts = false, warnedVids = false, lastGamesAiNewsAt = 0;
+let warnedApps = false, warnedAlerts = false, warnedVids = false, lastGamesAiNewsAt = 0, lastGamesStrangersAt = 0;
 
 // (round 4) the 5-minute clock: her Discord server's 👤 Stranger role, and nothing else (no Supabase, no Telegram)
 async function strangersCheck() {

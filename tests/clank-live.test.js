@@ -167,7 +167,7 @@ test('Clank feed refreshes official listings and details, restricts chain, and s
   const feed = createClankFeed({ ...clock, fetch: async () => { count++; return Response.json(wire([coin(A, { marketCapUsdg: 4000 + count })])); } });
   feed.setChain('solana'); assert.equal(feed.chain, 'robinhood'); feed.start(); await flush();
   assert.equal(feed.status, 'live'); assert.equal(feed.coins().length, 1); assert.equal(feed.coins()[0].observedAt, NOW);
-  await clock.advance(4000); assert.equal(count, 2); assert.equal(feed.coins()[0].marketCapUsd, 4002);
+  await clock.advance(15000); assert.equal(count, 2); assert.equal(feed.coins()[0].marketCapUsd, 4002);
   feed.stop(); assert.equal(feed.status, 'idle'); assert.equal(feed.coins().length, 0); assert.equal(clock.count(), 0);
   await clock.advance(30000); assert.equal(count, 2);
   let resolve;
@@ -186,7 +186,7 @@ test('Clank practice uses only real identities and continues local trading throu
   const stats = m.stats(first.id); assert.equal(stats.holders, 7); assert.ok(stats.liq > 0); assert.equal(stats.buys5m, 0);
   assert.equal(stats.change5m, 0); assert.equal(stats.ath, 40); assert.equal(m.baseTime, NOW); assert.equal(m.clankPractice, true);
   assert.equal(m.lists().new[0].createdAt, 1793600100000); assert.equal(m.find(A)[0], first.id);
-  fail = true; await clock.advance(4000); assert.equal(feed.status, 'down');
+  fail = true; await clock.advance(15000); assert.equal(feed.status, 'down');
   assert.equal(m.lists().trending.length, 2); assert.ok(m.lists().trending.every((c) => c.live && c.tracked && !c.metadataLive));
   assert.equal(m.order({ coin: first.id, side: 'buy', sol: .1, slippage: 1 }).ok, true);
   m.advanceTo(120); assert.equal(m.size.coins, 2, 'fictional discovery stays paused through an outage');

@@ -2068,8 +2068,14 @@ const deal = await clank.createPitchDeal({
     }, 6800);
   }
 
-  setInterval(() => { if (!document.hidden) syncLiveFeed(); }, 12_000);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && state.liveStatus !== 'connecting') syncLiveFeed(); });
+  let lastFeedSyncAt = 0;
+  const syncFeedThrottled = () => {
+    if (Date.now() - lastFeedSyncAt < 15_000) return;
+    lastFeedSyncAt = Date.now();
+    syncLiveFeed();
+  };
+  setInterval(() => { if (!document.hidden) syncFeedThrottled(); }, 30_000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && state.liveStatus !== 'connecting') syncFeedThrottled(); });
 
   // ---------- Mount ----------
   root.replaceChildren(header, notice, main, tape, walletDialog, dossierDialog, toastEl);

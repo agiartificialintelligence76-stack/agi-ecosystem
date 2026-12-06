@@ -327,7 +327,7 @@ test('GET ?votes: { ready: false } until the database is set up or votes.sql is 
   process.env.SUPABASE_URL = '';
   let r = await get();
   assert.deepEqual(r.data, { ready: false });
-  assert.match(r.cache, /s-maxage=15/, 'the owner\'s changes show within 15 seconds');
+  assert.match(r.cache, /s-maxage=60/, 'the CDN shares the votes a minute');
   process.env.SUPABASE_URL = ENV.SUPABASE_URL;
   fake.sqlMissing = true;
   r = await get();

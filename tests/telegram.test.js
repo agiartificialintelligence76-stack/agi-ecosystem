@@ -901,11 +901,11 @@ test('the build never ships the bot token, and the cron runs 8 times a day', () 
   const pattern = /\b\d{6,12}:AA[0-9A-Za-z_-]{33}\b/;
   assert.ok(pattern.test(TOKEN) && check.includes(String(pattern).slice(1, -1)), 'the token\'s shape is checked too');
   const vercel = JSON.parse(readFileSync(new URL('../vercel.json', import.meta.url), 'utf8'));
-  // (2026-10-29, round 4) and one more on the same path every 5 minutes: only her Discord server's 👤 Stranger role
-  const feed = vercel.crons.filter((c) => c.path === '/api/feed' && c.schedule !== '*/5 * * * *');
+  // Hobby-compatible: every /api/feed Vercel cron is once a day (sub-daily checks run via Supabase Cron)
+  const feed = vercel.crons.filter((c) => c.path === '/api/feed');
   assert.equal(feed.length, 8);
   assert.ok(feed.every((c) => /^30 \d{1,2} \* \* \*$/.test(c.schedule)), 'once a day each, half past the hour');
-  assert.equal(vercel.crons.filter((c) => c.path === '/api/feed' && c.schedule === '*/5 * * * *').length, 1);
+  assert.equal(vercel.crons.filter((c) => c.schedule === '*/5 * * * *').length, 0);
   // Shared connections include the live relay and the exact owner media signing path; Telegram stays server-only.
   assert.match(vercel.headers[0].headers[0].value, /connect-src 'self' blob: https:\/\/api\.dexscreener\.com wss:\/\/live\.agi1\.app https:\/\/vujaxukucukjxzhcxlea\.supabase\.co\/storage\/v1\/object\/upload\/sign\/agi1-owner-media\/;/, 'Telegram adds no browser connection source');
 });

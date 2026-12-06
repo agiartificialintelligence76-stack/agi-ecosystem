@@ -33,7 +33,7 @@ test('its address: agi1.app/talk (and /talk/), the home page at another address,
   assert.equal(vercel.headers[0].source, '/(.*)');
   assert.doesNotMatch(vercel.headers[0].headers[0].value, /manifest-src/, 'the manifest uses the site’s default source');
   assert.match(vercel.headers[0].headers[0].value, /worker-src 'self' blob:;/, 'the 3D renderer only uses local workers');
-  assert.ok(vercel.headers.some((h) => h.source === '/icons/(.*)' && /max-age=86400/.test(h.headers[0].value)));
+  assert.ok(vercel.headers.some((h) => h.source === '/icons/(.*)' && /max-age=2592000/.test(h.headers[0].value)));
   // and `npm run dev` / `vite preview` serve it too
   assert.match(read('vite.config.js'), /if \(\/\^\\\/talk\\\/\?\$\/\.test\(path\)\) req\.url = /);
 });

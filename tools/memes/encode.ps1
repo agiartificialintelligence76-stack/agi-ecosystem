@@ -57,11 +57,10 @@ foreach ($k in $videos.Keys) {
     if (-not (Test-Path $poster) -or (Get-Item $poster).Length -eq 0) { & $ff -v error -y -i $in -frames:v 1 -vf "scale='min(720,iw)':-2" -c:v libwebp -quality 78 $poster }
   }
   if (Test-Path $mp4) { "skip $name"; continue }
-  # long edits get a lower bitrate cap so they stay small; short clips keep more detail
-  $dur = [double](& (Join-Path (Split-Path $ff) 'ffprobe.exe') -v error -show_entries format=duration -of csv=p=0 $in 2>$null)
-  $cap = if ($dur -gt 120) { @('-maxrate', '2500k', '-bufsize', '5000k') } else { @('-maxrate', '6000k', '-bufsize', '12000k') }
-  & $ff -v error -y -i $in -vf "scale='min(1920,iw)':-2" -c:v libx264 -preset medium -crf 22 @cap -pix_fmt yuv420p `
-    -c:a aac -b:a 160k -movflags +faststart "$mp4.part.mp4"
+  # web-optimized 720p H.264/AAC to keep Vercel Hobby bandwidth low while staying sharp
+  $cap = @('-maxrate', '1100k', '-bufsize', '2200k')
+  & $ff -v error -y -i $in -vf "scale='min(1280,iw)':-2" -c:v libx264 -preset medium -crf 27 @cap -pix_fmt yuv420p `
+    -c:a aac -b:a 128k -ac 2 -movflags +faststart "$mp4.part.mp4"
   if ($LASTEXITCODE -eq 0) { Move-Item -Force "$mp4.part.mp4" $mp4; "done $name {0:N1}MB" -f ((Get-Item $mp4).Length / 1MB) } else { "FAILED $name" }
 }
 

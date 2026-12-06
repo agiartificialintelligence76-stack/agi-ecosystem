@@ -107,17 +107,17 @@ export function mediaTile(ctx, item, { onopen, can = true, liked = null, showNam
 
 // a trend clip's tile plays its clip while the pointer rests on it (a computer's mouse only: never on phones, never by itself)
 const fine = () => matchMedia('(hover: hover) and (pointer: fine)').matches;
-const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches || navigator.connection?.saveData === true;
 export function hoverPlay(tile, src) {
   if (!fine() || calm()) return;
   let timer = null, video = null;
   const frame = tile.querySelector('.sa-trend-frame') || tile;
   tile.addEventListener('pointerenter', () => {
     timer = setTimeout(() => {
-      video = h('video', { class: 'sa-trend-live', src, muted: true, loop: true, playsinline: true, autoplay: true, preload: 'auto', 'aria-hidden': 'true' });
+      video = h('video', { class: 'sa-trend-live', src, muted: true, loop: true, playsinline: true, autoplay: true, preload: 'metadata', 'aria-hidden': 'true' });
       frame.append(video);
       video.play?.().catch(() => {});
-    }, 220);
+    }, 500);
   });
   tile.addEventListener('pointerleave', () => {
     clearTimeout(timer);
@@ -143,7 +143,7 @@ export function trendTile(t, { onpick = null, selected = null, small = false } =
 export function trendSheet(ctx, t) {
   const s = sheet({ title: `${t.emoji || '✨'} ${t.name}`, sub: 'A trend video: your influencer, put into this clip in place of its person.', size: 'md' });
   const video = h('video', {
-    class: 'sa-trend-video', src: infVideo(t.job), playsinline: true, muted: true, loop: true, autoplay: true, controls: true, preload: 'auto',
+    class: 'sa-trend-video', src: infVideo(t.job), playsinline: true, muted: true, loop: true, autoplay: true, controls: true, preload: 'metadata',
     ...(t.poster ? { poster: infPoster('trends', t.job) } : {}), 'aria-label': `${t.name}: the trend clip, with a made-up person`,
   });
   const about = trendOf(t.id);
@@ -290,7 +290,7 @@ export function videoSheet(ctx, v, { name, inf, mine = false, priv = false, onCa
   const animated = v.kind === 'video' && v.template === true;
   const memeWords = animated && v.caption ? String(v.caption).split('\n').join(' / ') : null;
   const video = h('video', {
-    class: `sa-player is-${shape}`, src: infVideo(v.id), controls: true, playsinline: true, autoplay: true, preload: 'auto',
+    class: `sa-player is-${shape}`, src: infVideo(v.id), controls: true, playsinline: true, autoplay: true, preload: 'metadata',
     ...(v.poster ? { poster: infPoster(inf, v.id) } : {}),
     'aria-label': `${name}: ${animated ? `an animated meme${memeWords ? ` that says “${memeWords}”` : ''}` : 'an AI-made video'}${v.agi1 === true ? ', with AGI-1' : ''}`,
   });

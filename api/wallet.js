@@ -114,8 +114,8 @@ const votesMissing = (err) => {
 };
 export const _resetVoteNotes = () => { toldVotesMissing = false; };       // (for the tests)
 
-// (the CDN shares the votes 15 seconds, so the owner's changes show soon)
-const VOTES_SHARED = { 'Cache-Control': 'public, max-age=10, s-maxage=15, stale-while-revalidate=30' };
+// (the CDN shares the votes 60 seconds, matching src/vote/page.js REFRESH_MS)
+const VOTES_SHARED = { 'Cache-Control': 'public, max-age=30, s-maxage=60, stale-while-revalidate=120' };
 async function votesGet(cfg) {
   if (!cfg.supabaseUrl || !cfg.supabaseKey || cfg.passSecret.length < 32) return json(200, { ready: false }, VOTES_SHARED);
   try {

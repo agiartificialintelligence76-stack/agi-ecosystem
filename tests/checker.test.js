@@ -1108,7 +1108,7 @@ test('?latest: the 12 newest coins and clank.trade\'s trending list in one reque
   ];
   const r = await get('?latest');
   assert.equal(r.status, 200);
-  assert.equal(r.headers.get('cache-control'), 'public, max-age=5, s-maxage=10');
+  assert.equal(r.headers.get('cache-control'), 'public, max-age=15, s-maxage=30, stale-while-revalidate=30');
   const data = await r.json();
   assert.equal(calls.length, 1, 'one request, never the other pages');
   assert.match(calls[0], /\/v1\/trpc\/coins\.list,coins\.trending,exchangeRates\.tokenUsdg,exchangeRates\.tokenUsdg\?batch=1/);

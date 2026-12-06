@@ -145,9 +145,9 @@ test('its CSP: the site\'s own, plus WebAssembly for its page and its 3D city\'s
     const csp = cspOf(rule);
     if (csp && csp.includes('wasm-unsafe-eval')) assert.ok(rule === page || rule === worker, `${rule.source}: no WebAssembly`);
   }
-  // its 3D files kept a day; its page never (Vercel's default for HTML)
+  // its 3D files kept 30 days; its page never (Vercel's default for HTML)
   const files = v.headers.find((h) => h.source === '/games/skybreak/(characters|environment|motions)/(.*)');
-  assert.deepEqual(files.headers, [{ key: 'Cache-Control', value: 'public, max-age=86400' }]);
+  assert.deepEqual(files.headers, [{ key: 'Cache-Control', value: 'public, max-age=2592000, stale-while-revalidate=86400' }]);
   // the address the engine names its decoder by, as the build writes it (Vite: <name>-<hash>.js)
   const engineManifest = new URL(import.meta.resolve('@viggle/splat-engine/package.json'));
   const engine = readFileSync(engineManifest, 'utf8');

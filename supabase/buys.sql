@@ -91,13 +91,13 @@ revoke all on function public.buy_take(text[]) from public, anon, authenticated;
 grant execute on function public.buy_key() to service_role;
 grant execute on function public.buy_take(text[]) to service_role;
 
--- The clock: every minute, Supabase Cron calls our site's buy check with the key (pg_net, an HTTPS request; nothing else
+-- The clock: every 3 minutes, Supabase Cron calls our site's buy check with the key (pg_net, an HTTPS request; nothing else
 -- is sent). Its run history is tidied once a day (Supabase keeps a row per run otherwise). Only when both switches above
 -- are on; otherwise a note says what to switch on.
 do $do$
 begin
   if exists (select 1 from pg_extension where extname = 'pg_cron') and exists (select 1 from pg_extension where extname = 'pg_net') then
-    perform cron.schedule('agi1-buys', '* * * * *', $cmd$
+    perform cron.schedule('agi1-buys', '*/3 * * * *', $cmd$
       select net.http_get(
         url := 'https://www.agi1.app/api/feed?buys',
         headers := jsonb_build_object('Authorization', 'Bearer ' || (select key from public.agi1_buy_state where id = 1)),
