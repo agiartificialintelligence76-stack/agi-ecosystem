@@ -153,11 +153,21 @@ beforeEach(() => {
       if (method === 'getWebhookInfo') return Response.json({ ok: true, result: { ...fake.webhook } });
       if (fake.failing.has(method)) return Response.json({ ok: false, error_code: 400, description: 'Bad Request: try later' }, { status: 400 });
       if (method === 'setWebhook') { fake.webhook = { url: body.url }; return Response.json({ ok: true, result: true }); }
-      // (her commands: the usual ones, and since 2026-10-03 her group ones, for the scope "all group chats")
-      const groupScope = body?.scope?.type === 'all_group_chats';
-      if (method === 'getMyCommands') return Response.json({ ok: true, result: groupScope ? fake.groupCommands : fake.commands });
-      if (method === 'setMyCommands') { if (groupScope) fake.groupCommands = body.commands; else fake.commands = body.commands; return Response.json({ ok: true, result: true }); }
-      if (method === 'deleteMyCommands') { if (groupScope) fake.groupCommands = []; else fake.commands = []; return Response.json({ ok: true, result: true }); }
+      // (her commands: default, all_group_chats, and all_chat_administrators)
+      const scopeType = body?.scope?.type || 'default';
+      if (method === 'getMyCommands') return Response.json({ ok: true, result: scopeType === 'all_group_chats' ? fake.groupCommands : scopeType === 'all_chat_administrators' ? (fake.adminCommands || []) : fake.commands });
+      if (method === 'setMyCommands') {
+        if (scopeType === 'all_group_chats') fake.groupCommands = body.commands;
+        else if (scopeType === 'all_chat_administrators') fake.adminCommands = body.commands;
+        else fake.commands = body.commands;
+        return Response.json({ ok: true, result: true });
+      }
+      if (method === 'deleteMyCommands') {
+        if (scopeType === 'all_group_chats') fake.groupCommands = [];
+        else if (scopeType === 'all_chat_administrators') fake.adminCommands = [];
+        else fake.commands = [];
+        return Response.json({ ok: true, result: true });
+      }
       if (method === 'getMe') return fake.me ? Response.json({ ok: true, result: fake.me }) : Response.json({ ok: false, error_code: 500, description: 'Internal' }, { status: 500 });
       if (method === 'sendMessage') {
         if (fake.blocked.has(body.chat_id)) return Response.json({ ok: false, error_code: 403, description: 'Forbidden: bot was blocked by the user' }, { status: 403 });
@@ -1362,17 +1372,20 @@ test('/ca and /website in her group: the official contract (a tap copies it) and
   const flood = [];
   for (let i = 0; i < 5; i += 1) flood.push((await answer(gmsg('/ca', { from: { id: 950, is_bot: false } }), t + i * 1000))[0]);
   assert.deepEqual(flood, ['group_ca', 'group_recent', 'group_recent', 'group_recent', 'too_many']);
-  // not for her: another bot's /ca, a bot, the group posting as itself
+  // not for her: another bot's /ca, a bot, an external channel posting
   for (const u of [gmsg('/ca@other_bot'), gmsg('/website@modbot'), gmsg('/ca', { from: { id: 5, is_bot: true, first_name: 'Bot' } }),
-    gmsg('/website', { sender_chat: { id: GROUP, type: 'supergroup' } })]) {
+    gmsg('/website', { sender_chat: { id: -1009999999, type: 'channel' } })]) {
     assert.deepEqual(await answer(u, t += 61_000), ['ignored', null]);
     assert.equal(calls.length, 0);
   }
+  // anonymous admin of THIS group CAN use pre-written commands like /website and /ca
+  assert.equal((await answer(gmsg('/website', { sender_chat: { id: GROUP, type: 'supergroup' }, from: { id: 1087968824, is_bot: true } }), t += 61_000))[0], 'group_website');
   // group mode off: as before, nothing
   delete process.env.TELEGRAM_GROUPS;
   assert.deepEqual(await answer(gmsg('/ca'), t += 61_000), ['ignored', null]);
-  // her private chat is as it was (the owner asked for the group): her help
-  assert.equal(await handleUpdate(cfg(), TOKEN, msg('/ca'), t += 61_000), 'help');
+  // her private chat also answers /ca, /website, and /mc directly (no AI, no 18+ gate)
+  assert.equal(await handleUpdate(cfg(), TOKEN, msg('/ca'), t += 61_000), 'ca');
+  assert.equal(await handleUpdate(cfg(), TOKEN, msg('/website'), t += 61_000), 'website');
 });
 
 // 2026-10-05, the owner: "can you also add to the tg bot /mc then it will reply its current market cap , 24h, liq just that"
@@ -1448,7 +1461,7 @@ test('connecting the bot: /ask and /help in groups while group mode is on, her u
   delete process.env.TELEGRAM_GROUPS;
   calls.length = 0;
   assert.equal((await connectBot(cfg())).groups, true);
-  assert.deepEqual(tg('deleteMyCommands').map((c) => c.body), [{ scope: { type: 'all_group_chats' } }]);
+  assert.deepEqual(tg('deleteMyCommands').map((c) => c.body), [{ scope: { type: 'all_group_chats' } }, { scope: { type: 'all_chat_administrators' } }]);
   calls.length = 0;
   assert.equal((await connectBot(cfg())).groups, false);
   assert.equal(tg('deleteMyCommands').length, 0);

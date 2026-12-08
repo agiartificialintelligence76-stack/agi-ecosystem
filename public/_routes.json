@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "include": [
+    "/api/*",
+    "/mcp/v1",
+    "/mcp/v1/",
+    "/discord/interactions",
+    "/discord/interactions/",
+    "/share/meme/*",
+    "/ainews/rss",
+    "/ainews/rss/"
+  ],
+  "exclude": []
+}

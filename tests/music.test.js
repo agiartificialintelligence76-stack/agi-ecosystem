@@ -156,7 +156,7 @@ beforeEach(() => {
   calls = [];
   fake = {
     ids: new Map(), next: 100, urlRefused: false, siteDown: false, sitePage: false, slow: false, slowUpload: false, refuse: null,
-    webhook: { url: '' }, commands: [], groupCommands: [], me: { id: 123456789, is_bot: true, first_name: 'AGI-1', username: 'agi1_appbot' },
+    webhook: { url: '' }, commands: [], groupCommands: [], adminCommands: [], me: { id: 123456789, is_bot: true, first_name: 'AGI-1', username: 'agi1_appbot' },
   };
   const ok = (result) => Response.json({ ok: true, result });
   const no = (status, description) => Response.json({ ok: false, error_code: status, description }, { status });
@@ -172,10 +172,11 @@ beforeEach(() => {
       calls.push({ to: 'telegram', method, body });
       if (method === 'getWebhookInfo') return ok({ ...fake.webhook });
       if (method === 'setWebhook') { fake.webhook = { url: body.url }; return ok(true); }
-      const groupScope = body.scope?.type === 'all_group_chats';
-      if (method === 'getMyCommands') return ok(groupScope ? fake.groupCommands : fake.commands);
-      if (method === 'setMyCommands') { if (groupScope) fake.groupCommands = body.commands; else fake.commands = body.commands; return ok(true); }
-      if (method === 'deleteMyCommands') { if (groupScope) fake.groupCommands = []; else fake.commands = []; return ok(true); }
+      const scope = body.scope?.type;
+      const slot = scope === 'all_group_chats' ? 'groupCommands' : scope === 'all_chat_administrators' ? 'adminCommands' : 'commands';
+      if (method === 'getMyCommands') return ok(fake[slot]);
+      if (method === 'setMyCommands') { fake[slot] = body.commands; return ok(true); }
+      if (method === 'deleteMyCommands') { fake[slot] = []; return ok(true); }
       if (method === 'getMe') return ok(fake.me);
       if (method === 'sendMessage') return ok({ message_id: (fake.next += 1) });
       if (method === 'sendAudio') {

@@ -1,0 +1,63 @@
+# Render Blueprint for $0/month AGI-1 API backend (pairs with Cloudflare Pages for unlimited free static hosting).
+# Deploy: Render Dashboard -> New -> Blueprint -> connect this repo (branch: main), then paste your env vars.
+services:
+  - type: web
+    name: agi1-api
+    runtime: node
+    plan: free
+    region: singapore
+    branch: main
+    buildCommand: npm ci --omit=dev
+    startCommand: node server/standalone.mjs
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: SITE_URL
+        value: https://www.agi1.app
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SECRET_KEY
+        sync: false
+      - key: PASS_SECRET
+        sync: false
+      - key: CRON_SECRET
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: TURNSTILE_SECRET_KEY
+        sync: false
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: VITE_TELEGRAM_BOT
+        sync: false
+      - key: TELEGRAM_GROUPS
+        sync: false
+      - key: DISCORD_PUBLIC_KEY
+        sync: false
+      - key: DISCORD_GUILDS
+        sync: false
+      - key: DISCORD_BOT_TOKEN
+        sync: false
+      - key: DISCORD_FEED_WEBHOOK
+        sync: false
+      - key: PINATA_JWT
+        sync: false
+      - key: LAUNCH_GAS_KEY
+        sync: false
+      - key: PRIZE_WALLET_KEY
+        sync: false
+      - key: LIVE_SECRET
+        sync: false
+      - key: STUDIO_OWNER
+        sync: false
+      - key: STUDIO_PAY_TO
+        sync: false
+      - key: STUDIO_ONLY_FOR
+        sync: false
+      - key: FRAMEHUSH_API_KEY
+        sync: false
+      - key: MESHY_API_KEY
+        sync: false
+      - key: FAL_KEY
+        sync: false

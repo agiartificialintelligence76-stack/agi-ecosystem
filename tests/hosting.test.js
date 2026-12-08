@@ -1,0 +1,156 @@
+// Tests for $0/month Cloudflare Pages + Render Free hosting stack (server/standalone.mjs, functions/[[path]].js,
+// public/_headers, public/_redirects, public/_routes.json, render.yaml, and Cloudflare's 25 MiB single-file cap).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { resolveRoute, createApiHandler } from '../server/standalone.mjs';
+import { onRequest } from '../functions/[[path]].js';
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
+const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+
+test('resolveRoute maps every API, MCP, Discord, RSS, and meme-share route cleanly', () => {
+  assert.equal(resolveRoute('https://www.agi1.app/api/health')?.name, 'health');
+  assert.equal(resolveRoute('https://www.agi1.app/healthz')?.name, 'health');
+  const mcp = resolveRoute('https://www.agi1.app/mcp/v1?x=1');
+  assert.equal(mcp?.name, 'launch');
+  assert.equal(mcp?.url.searchParams.get('mcp'), '1');
+  assert.equal(mcp?.url.searchParams.get('x'), '1');
+  const dc = resolveRoute('https://www.agi1.app/discord/interactions');
+  assert.equal(dc?.name, 'telegram');
+  assert.equal(dc?.url.search, '?discord');
+  const rss = resolveRoute('https://www.agi1.app/ainews/rss');
+  assert.equal(rss?.name, 'health');
+  assert.equal(rss?.url.search, '?ainews=1&format=rss');
+  const share = resolveRoute('https://www.agi1.app/share/meme/vlad');
+  assert.equal(share?.name, 'wallet');
+  assert.equal(share?.url.search, '?meme-share=vlad');
+  assert.equal(resolveRoute('https://www.agi1.app/api/unknown'), null);
+  assert.equal(resolveRoute('https://www.agi1.app/memes'), null);
+});
+
+test('standalone Node API server serves Web Fetch handlers, forwards real IP, and handles 404/405/HEAD', async () => {
+  let seenIp = '';
+  const handler = createApiHandler({
+    loaders: {
+      health: async () => ({
+        GET: (req) => {
+          seenIp = req.headers.get('x-real-ip') || '';
+          return Response.json({ ok: true, ip: seenIp }, { headers: { 'Cache-Control': 'no-store' } });
+        },
+      }),
+      telegram: async () => ({
+        POST: async (req) => Response.json({ echo: await req.json() }),
+      }),
+    },
+  });
+  const server = http.createServer(handler);
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const { port } = server.address();
+  const base = `http://127.0.0.1:${port}`;
+  try {
+    const r1 = await fetch(`${base}/api/health`, { headers: { 'cf-connecting-ip': '203.0.113.7' } });
+    assert.equal(r1.status, 200);
+    assert.deepEqual(await r1.json(), { ok: true, ip: '203.0.113.7' });
+    assert.equal(seenIp, '203.0.113.7');
+
+    const rHead = await fetch(`${base}/healthz`, { method: 'HEAD' });
+    assert.equal(rHead.status, 200);
+    assert.equal(await rHead.text(), '');
+
+    const rPost = await fetch(`${base}/discord/interactions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ping: 1 }),
+    });
+    assert.equal(rPost.status, 200);
+    assert.deepEqual(await rPost.json(), { echo: { ping: 1 } });
+
+    const r405 = await fetch(`${base}/api/telegram`, { method: 'GET' });
+    assert.equal(r405.status, 405);
+    assert.match(r405.headers.get('allow') || '', /POST/);
+
+    const r404 = await fetch(`${base}/not-an-api`);
+    assert.equal(r404.status, 404);
+  } finally {
+    await new Promise((r) => server.close(r));
+  }
+});
+
+test('Cloudflare Pages Function proxies API & aliases to API_ORIGIN with CF-Connecting-IP and handles missing config', async () => {
+  const missing = await onRequest({
+    request: new Request('https://www.agi1.app/api/health'),
+    env: {},
+    waitUntil() {},
+    next: () => new Response('static'),
+  });
+  assert.equal(missing.status, 503);
+
+  const realFetch = globalThis.fetch;
+  const seen = [];
+  globalThis.fetch = async (url, init) => {
+    seen.push({ url: String(url), method: init.method, ip: init.headers.get('x-real-ip') });
+    return Response.json({ ok: true }, { headers: { 'Cache-Control': 'public, max-age=30, s-maxage=60' } });
+  };
+  try {
+    const res = await onRequest({
+      request: new Request('https://www.agi1.app/discord/interactions', {
+        method: 'POST',
+        headers: { 'cf-connecting-ip': '198.51.100.4', 'content-type': 'application/json' },
+        body: '{}',
+      }),
+      env: { API_ORIGIN: 'https://agi1-api.onrender.com/' },
+      waitUntil() {},
+      next: () => new Response('static'),
+    });
+    assert.equal(res.status, 200);
+    assert.deepEqual(seen[0], { url: 'https://agi1-api.onrender.com/api/telegram?discord', method: 'POST', ip: '198.51.100.4' });
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+test('Cloudflare Pages config files (_routes.json, _headers, _redirects, render.yaml) and 25 MiB per-file limit', () => {
+  const routes = JSON.parse(read('public/_routes.json'));
+  assert.equal(routes.version, 1);
+  for (const inc of ['/api/*', '/mcp/v1', '/discord/interactions', '/share/meme/*', '/ainews/rss']) {
+    assert.ok(routes.include.includes(inc), `missing ${inc} in public/_routes.json`);
+  }
+  const headers = read('public/_headers');
+  assert.match(headers, /Content-Security-Policy:/);
+  assert.match(headers, /! Content-Security-Policy/);
+  assert.match(headers, /\/memes\/\*[\s\S]*max-age=2592000/);
+  const redirects = read('public/_redirects');
+  assert.match(redirects, /^\/games\/skybreak \/skybreak\.html 200$/m);
+  assert.match(redirects, /^\/discord\/verify \/verify\.html 200$/m);
+  for (const raw of redirects.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || line.startsWith('#')) continue;
+    const [from, to, code] = line.split(/\s+/);
+    assert.ok(from.startsWith('/'), `_redirects source must be relative: ${line}`);
+    if (code === '200') {
+      assert.ok(to.endsWith('.html'), `_redirects 200 rewrite should target an HTML file: ${line}`);
+      assert.ok(statSync(join(ROOT, to.slice(1))).isFile(), `_redirects target missing: ${to}`);
+    }
+  }
+  const render = read('render.yaml');
+  assert.match(render, /startCommand: node server\/standalone\.mjs/);
+  assert.match(render, /plan: free/);
+
+  // Every single file in public/ must stay under Cloudflare Pages' 25 MiB (26,214,400 bytes) per-file limit.
+  const MAX_CF_FILE = 25 * 1024 * 1024;
+  const walk = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else {
+        const size = statSync(full).size;
+        assert.ok(size < MAX_CF_FILE, `${full} is ${(size / 1048576).toFixed(2)} MiB (exceeds Cloudflare Pages 25 MiB limit)`);
+      }
+    }
+  };
+  walk(join(ROOT, 'public'));
+});

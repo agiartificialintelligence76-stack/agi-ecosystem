@@ -184,9 +184,11 @@ export async function onGroup(cfg, token, m, now = Date.now()) {
   }
   if (joined.length) return cfg.tgGroupWelcome && joined.some((u) => u && !u.is_bot) ? welcome(cfg, token, chat, m, now) : 'ignored';
 
-  // only people talk to her: not other bots, not the group or a channel posting as itself (anonymous admins included:
-  // there's no person to count their messages for)
-  if (m.sender_chat || !m.from || m.from.is_bot || !Number.isSafeInteger(m.from.id) || m.from.id <= 0) return 'ignored';
+  // only people talk to her (plus an anonymous admin of THIS group for pre-written /ca, /mc, /website, /music, /ainews, /help):
+  // never other bots, external channels, or anonymous admins using AI chat (/ask)
+  const anonAdmin = Boolean(m.sender_chat && m.sender_chat.id === chat.id);
+  if (!anonAdmin && (m.sender_chat || !m.from || m.from.is_bot || !Number.isSafeInteger(m.from.id) || m.from.id <= 0)) return 'ignored';
+  const actorId = anonAdmin ? chat.id : m.from.id;
   const text = typeof m.text === 'string' ? m.text : '';
   const body = text || (typeof m.caption === 'string' ? m.caption : '');
   const raw = text ? m.entities : m.caption_entities;
@@ -201,17 +203,17 @@ export async function onGroup(cfg, token, m, now = Date.now()) {
   if (cmd) {
     if (cmd[2] && me.username && cmd[2].toLowerCase() !== me.username) return 'ignored';   // another bot's command
     const name = cmd[1].toLowerCase();
-    if (name === 'ask') ask = withoutHer(cmd[3] || '', [], me);
+    if (name === 'ask') { if (anonAdmin) return 'ignored'; ask = withoutHer(cmd[3] || '', [], me); }
     else if (name === 'ainews' && ainewsOn(cfg)) ainewsArg = (cmd[3] || '').trim();
     else if (fixedOn(cfg, name)) fixed = name;                  // /ca, /website, /mc, /music, /claim (plain, or with her name)
     else if (name === 'help' || cmd[2]) help = true;            // /help, or another of her commands sent to her by name
     else return 'ignored';                                       // someone else's plain command (/start, /warn…)
-  } else if (toHer || mentionsHer(body, ents, me)) {
+  } else if (!anonAdmin && (toHer || mentionsHer(body, ents, me))) {
     ask = withoutHer(body, ents, me);
   } else return 'ignored';
 
   // speed bumps, only for messages meant for her: 4 a minute per person, 15 a minute per group (per server copy)
-  if (!groupPersonBurst(chatCode(cfg.passSecret, m.from.id, 'gburst'), now) || !groupBurst(chatCode(cfg.passSecret, chat.id, 'gburst'), now)) return 'too_many';
+  if (!groupPersonBurst(chatCode(cfg.passSecret, actorId, 'gburst'), now) || !groupBurst(chatCode(cfg.passSecret, chat.id, 'gburst'), now)) return 'too_many';
 
   // (2026-11-23) /ainews [weights|tools|alerts|off|<topic>]: live global AI news & open weights (server/tg-ainews.js)
   if (ainewsArg !== null) {
@@ -242,7 +244,7 @@ export async function onGroup(cfg, token, m, now = Date.now()) {
 
   const E = tgLinesFor('en');
   const day = new Date(now).toISOString().slice(0, 10);
-  const person = chatCode(cfg.passSecret, m.from.id, day);      // the same code as their private chat's: one day for both
+  const person = chatCode(cfg.passSecret, actorId, day);      // the same code as their private chat's: one day for both
   const send = (line) => say(token, chat.id, line, replyTo(m), { timeoutMs: 4000 })
     .then(() => true, (err) => { console.warn(`[telegram] couldn't answer in a group: ${err.message}`); return false; });
   if (!text) {                                                   // a picture or a sticker for her: she only reads text

@@ -22,7 +22,9 @@ import { recallGroup } from './tg-memory.js';
 import { recallAiNews } from './ainews-recall.js';
 import { levelInfo } from '../src/lib/levels.js';
 import { telegramBurst } from './burst.js';
-import { tgLinesFor, TEXTS_A_DAY } from './tg-lines.js';
+import { tgLinesFor, TEXTS_A_DAY, GROUP_CA, GROUP_WEBSITE, groupMarket, GROUP_MARKET_DOWN } from './tg-lines.js';
+import { OFFICIAL_CA } from './agi1-prompt.js';
+import { agiNumbers } from './market.js';
 import { fromTelegram } from '../src/i18n/langs.js';
 import { parseLaunch, checkIdea, bestPhoto, newDraftId, drafts, draftUrl, launchOpen, launchAllowed, gasOn } from './launch.js';
 import * as LAUNCH from './launch-lines.js';
@@ -114,17 +116,22 @@ export async function connectBot(cfg, env = process.env) {
       if (failed) break;
       try { await tgCall(token, method, params, { timeoutMs: 4000 }); } catch (err) { failed = true; console.warn(`[telegram] ${err.message} (tried again next run)`); }
     }
+    if (!failed) {
+      await tgCall(token, 'setChatMenuButton', { menu_button: { type: 'commands' } }, { timeoutMs: 4000 }).catch(() => {});
+    }
   }
   // her commands in groups (2026-10-03, server/tg-groups.js): only /ask and /help there (and /ca, /mc and /website since
   // 2026-10-05, /music since 2026-10-14 while it's on), while group mode is on (TELEGRAM_GROUPS); none of her own otherwise
-  // (then Telegram shows her usual menu, as before). A change to the list is set by the next run
+  // (then Telegram shows her usual menu, as before). Also synced for all_chat_administrators so group admins always see the / menu.
   let groups = false;
   try {
     const scope = { type: 'all_group_chats' };
+    const adminScope = { type: 'all_chat_administrators' };
     const want = cfg.tgGroups ? groupCommandsFor(cfg) : [];
     const inGroups = await tgCall(token, 'getMyCommands', { scope }, { timeoutMs: 4000 });
     if (!Array.isArray(inGroups) || inGroups.map((c) => c?.command).join() !== want.map((c) => c.command).join()) {
       await tgCall(token, want.length ? 'setMyCommands' : 'deleteMyCommands', want.length ? { commands: want, scope } : { scope }, { timeoutMs: 4000 });
+      await tgCall(token, want.length ? 'setMyCommands' : 'deleteMyCommands', want.length ? { commands: want, scope: adminScope } : { scope: adminScope }, { timeoutMs: 4000 }).catch(() => {});
       groups = true;
     }
   } catch (err) { console.warn(`[telegram] her commands for groups: ${err.message} (tried again next run)`); }
@@ -253,6 +260,20 @@ async function onCommand(cfg, token, chat, name, arg, now, L, from) {
   if (name === 'music' && musicOn(cfg)) {
     await say(token, chat, MUSIC_MENU, buttons(musicButtons()));
     return 'music';
+  }
+  // /ca, /website, /mc in private chat too (pre-written, PG-13, no AI, no 18+ gate)
+  if (name === 'ca') {
+    await say(token, chat, GROUP_CA, { entities: [{ type: 'code', offset: GROUP_CA.indexOf(OFFICIAL_CA), length: OFFICIAL_CA.length }] });
+    return 'ca';
+  }
+  if (name === 'website') {
+    await say(token, chat, GROUP_WEBSITE);
+    return 'website';
+  }
+  if (name === 'mc') {
+    const n = await agiNumbers(now);
+    await say(token, chat, n ? groupMarket(n) : GROUP_MARKET_DOWN);
+    return 'mc';
   }
   // (2026-11-23) AI News World: live global AI dispatches, open weights & @theAIsearch tools (server/tg-ainews.js)
   if ((name === 'ainews' || name === 'news') && ainewsOn(cfg)) {

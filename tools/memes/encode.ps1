@@ -57,10 +57,11 @@ foreach ($k in $videos.Keys) {
     if (-not (Test-Path $poster) -or (Get-Item $poster).Length -eq 0) { & $ff -v error -y -i $in -frames:v 1 -vf "scale='min(720,iw)':-2" -c:v libwebp -quality 78 $poster }
   }
   if (Test-Path $mp4) { "skip $name"; continue }
-  # web-optimized 720p H.264/AAC to keep Vercel Hobby bandwidth low while staying sharp
-  $cap = @('-maxrate', '1100k', '-bufsize', '2200k')
-  & $ff -v error -y -i $in -vf "scale='min(1280,iw)':-2" -c:v libx264 -preset medium -crf 27 @cap -pix_fmt yuv420p `
-    -c:a aac -b:a 128k -ac 2 -movflags +faststart "$mp4.part.mp4"
+  # web-optimized 720p H.264/AAC to stay well under Cloudflare Pages' 25 MiB per-file limit
+  $dur = [double](& (Join-Path (Split-Path $ff) 'ffprobe.exe') -v error -show_entries format=duration -of csv=p=0 $in 2>$null)
+  $cap = if ($dur -gt 150) { @('-crf', '29', '-maxrate', '650k', '-bufsize', '1300k', '-b:a', '96k') } else { @('-crf', '27', '-maxrate', '1100k', '-bufsize', '2200k', '-b:a', '128k') }
+  & $ff -v error -y -i $in -vf "scale='min(1280,iw)':-2" -c:v libx264 -preset medium @cap -pix_fmt yuv420p `
+    -c:a aac -ac 2 -movflags +faststart "$mp4.part.mp4"
   if ($LASTEXITCODE -eq 0) { Move-Item -Force "$mp4.part.mp4" $mp4; "done $name {0:N1}MB" -f ((Get-Item $mp4).Length / 1MB) } else { "FAILED $name" }
 }
 
