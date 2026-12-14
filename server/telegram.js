@@ -97,15 +97,15 @@ export async function connectBot(cfg, env = process.env) {
   const token = tgToken(env);
   const url = webhookUrl(env);
   if (!token || !url) return { skipped: !token ? 'no_token' : 'no_address' };
-  const before = await tgCall(token, 'getWebhookInfo', {}, { timeoutMs: 4000 });
+  const before = await tgCall(token, 'getWebhookInfo', {}, { timeoutMs: 8000 });
   await tgCall(token, 'setWebhook', {
     // (poll, poll_answer: 2026-10-09, her quizzes' answers and their closing, server/games.js)
     url, secret_token: webhookSecret(cfg.passSecret), allowed_updates: UPDATE_TYPES, max_connections: 20,
-  }, { timeoutMs: 4000 });
+  }, { timeoutMs: 8000 });
   const changed = before?.url !== url;
   if (changed) console.log(`[telegram] connected the bot to ${url}`);
   let current = null;
-  try { current = await tgCall(token, 'getMyCommands', {}, { timeoutMs: 4000 }); } catch { /* set them below */ }
+  try { current = await tgCall(token, 'getMyCommands', {}, { timeoutMs: 8000 }); } catch { /* set them below */ }
   const commands = commandsFor(cfg);
   const setup = !Array.isArray(current) || current.map((c) => c?.command).join() !== commands.map((c) => c.command).join();
   if (setup) {
@@ -114,10 +114,10 @@ export async function connectBot(cfg, env = process.env) {
     for (const [method, params] of [['setMyShortDescription', { short_description: SHORT_DESCRIPTION }], ['setMyDescription', { description: DESCRIPTION }],
       ['setMyCommands', { commands }]]) {
       if (failed) break;
-      try { await tgCall(token, method, params, { timeoutMs: 4000 }); } catch (err) { failed = true; console.warn(`[telegram] ${err.message} (tried again next run)`); }
+      try { await tgCall(token, method, params, { timeoutMs: 8000 }); } catch (err) { failed = true; console.warn(`[telegram] ${err.message} (tried again next run)`); }
     }
     if (!failed) {
-      await tgCall(token, 'setChatMenuButton', { menu_button: { type: 'commands' } }, { timeoutMs: 4000 }).catch(() => {});
+      await tgCall(token, 'setChatMenuButton', { menu_button: { type: 'commands' } }, { timeoutMs: 8000 }).catch(() => {});
     }
   }
   // her commands in groups (2026-10-03, server/tg-groups.js): only /ask and /help there (and /ca, /mc and /website since
@@ -128,10 +128,10 @@ export async function connectBot(cfg, env = process.env) {
     const scope = { type: 'all_group_chats' };
     const adminScope = { type: 'all_chat_administrators' };
     const want = cfg.tgGroups ? groupCommandsFor(cfg) : [];
-    const inGroups = await tgCall(token, 'getMyCommands', { scope }, { timeoutMs: 4000 });
+    const inGroups = await tgCall(token, 'getMyCommands', { scope }, { timeoutMs: 8000 });
     if (!Array.isArray(inGroups) || inGroups.map((c) => c?.command).join() !== want.map((c) => c.command).join()) {
-      await tgCall(token, want.length ? 'setMyCommands' : 'deleteMyCommands', want.length ? { commands: want, scope } : { scope }, { timeoutMs: 4000 });
-      await tgCall(token, want.length ? 'setMyCommands' : 'deleteMyCommands', want.length ? { commands: want, scope: adminScope } : { scope: adminScope }, { timeoutMs: 4000 }).catch(() => {});
+      await tgCall(token, want.length ? 'setMyCommands' : 'deleteMyCommands', want.length ? { commands: want, scope } : { scope }, { timeoutMs: 8000 });
+      await tgCall(token, want.length ? 'setMyCommands' : 'deleteMyCommands', want.length ? { commands: want, scope: adminScope } : { scope: adminScope }, { timeoutMs: 8000 }).catch(() => {});
       groups = true;
     }
   } catch (err) { console.warn(`[telegram] her commands for groups: ${err.message} (tried again next run)`); }

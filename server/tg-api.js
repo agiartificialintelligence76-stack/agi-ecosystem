@@ -3,6 +3,13 @@
 // a daily code of a chat or a person, and the site's address. Every call to Telegram comes from our server; the token
 // never reaches a browser.
 import { createHmac } from 'node:crypto';
+import dns from 'node:dns';
+import https from 'node:https';
+import net from 'node:net';
+
+dns.setDefaultResultOrder?.('ipv4first');
+net.setDefaultAutoSelectFamily?.(false);
+net.setDefaultAutoSelectFamilyAttemptTimeout?.(2000);
 
 const API = 'https://api.telegram.org/bot';
 const TOKEN = /^\d{5,15}:[A-Za-z0-9_-]{30,60}$/;
@@ -37,10 +44,63 @@ export const scrub = (text, token) => {
   return s.replace(/\d{5,15}:[A-Za-z0-9_-]{30,60}/g, '[token]').replace(/\s+/g, ' ').trim().slice(0, 200);
 };
 
+function causeDetail(err) {
+  const c = err?.cause;
+  if (!c) return '';
+  if (Array.isArray(c.errors) && c.errors.length) {
+    const parts = c.errors.map((e) => e?.code || e?.message).filter(Boolean);
+    if (parts.length) return parts.join(', ');
+  }
+  return c.code || c.message || '';
+}
+
+async function httpsPostIpv4(urlStr, headers, body, timeoutMs) {
+  let payload;
+  const reqHeaders = { ...headers };
+  if (body instanceof FormData) {
+    const formRes = new Response(body);
+    const ct = formRes.headers.get('content-type');
+    if (ct) reqHeaders['Content-Type'] = ct;
+    payload = Buffer.from(await formRes.arrayBuffer());
+  } else {
+    payload = Buffer.from(String(body), 'utf8');
+  }
+  reqHeaders['Content-Length'] = String(payload.length);
+
+  return new Promise((resolve, reject) => {
+    const u = new URL(urlStr);
+    const req = https.request({
+      protocol: u.protocol,
+      hostname: u.hostname,
+      port: u.port || 443,
+      path: `${u.pathname}${u.search}`,
+      method: 'POST',
+      family: 4,
+      headers: reqHeaders,
+      timeout: timeoutMs,
+    }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => {
+        resolve(new Response(Buffer.concat(chunks), {
+          status: res.statusCode || 502,
+          headers: { 'content-type': String(res.headers['content-type'] || 'application/json') },
+        }));
+      });
+      res.on('error', reject);
+    });
+    req.on('timeout', () => {
+      req.destroy(Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' }));
+    });
+    req.on('error', reject);
+    req.end(payload);
+  });
+}
+
 // One Bot API call. → its result · throws an error with .status, .description (Telegram's own words, without the token),
 // .retryAfter (seconds, when Telegram says "too many") and .gone (the person blocked the bot or deleted their account, or the
 // chat doesn't exist: forget them)
-export async function tgCall(token, method, params = {}, { timeoutMs = 5000, files = null } = {}) {
+export async function tgCall(token, method, params = {}, { timeoutMs = 8000, files = null } = {}) {
   // (files: { name: { bytes, filename, type } } → sent as a form, for a file Telegram doesn't have yet: her buy GIF, and a
   // song Telegram couldn't fetch from our address, server/tg-music.js)
   let body = JSON.stringify(params), headers = { 'Content-Type': 'application/json' };
@@ -50,7 +110,22 @@ export async function tgCall(token, method, params = {}, { timeoutMs = 5000, fil
     for (const [k, f] of Object.entries(files)) body.append(k, new Blob([f.bytes], { type: f.type }), f.filename);
     headers = {};
   }
-  const res = await fetch(`${API}${token}/${method}`, { method: 'POST', headers, body, signal: AbortSignal.timeout(timeoutMs) });
+  const url = `${API}${token}/${method}`;
+  let res;
+  try {
+    res = await fetch(url, { method: 'POST', headers, body, signal: AbortSignal.timeout(timeoutMs) });
+  } catch (err) {
+    if (err instanceof TypeError && err.cause) {
+      try {
+        res = await httpsPostIpv4(url, headers, body, timeoutMs);
+      } catch (v4Err) {
+        const detail = [causeDetail(err), v4Err?.code || v4Err?.message].filter(Boolean).join(' | ');
+        throw new Error(scrub(`telegram ${method}: ${err.message}${detail ? ` (${detail})` : ''}`, token));
+      }
+    } else {
+      throw err;
+    }
+  }
   return answerOf(res, method, token);
 }
 async function answerOf(res, method, token) {

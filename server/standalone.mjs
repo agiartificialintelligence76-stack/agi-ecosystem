@@ -1,9 +1,17 @@
 // Standalone Node.js API server for hosting /api/* off Vercel (Render Free, Railway, Fly.io, or any VPS).
 // Serves the exact same 12 Web-Fetch API modules (api/*.js) with lazy loading, streaming Request/Response
 // bodies, real visitor IP forwarding, and a built-in UTC cron scheduler (replacing Vercel Legacy Crons).
+import dns from 'node:dns';
 import http from 'node:http';
+import net from 'node:net';
 import { Readable } from 'node:stream';
 import { pathToFileURL } from 'node:url';
+
+// Render Free (AWS Singapore) containers have no working IPv6 outbound route, and Node 22's
+// 250 ms Happy Eyeballs timer drops Singapore-to-EU handshakes (notably api.telegram.org).
+dns.setDefaultResultOrder?.('ipv4first');
+net.setDefaultAutoSelectFamily?.(false);
+net.setDefaultAutoSelectFamilyAttemptTimeout?.(2000);
 
 const API_LOADERS = {
   chat: () => import('../api/chat.js'),

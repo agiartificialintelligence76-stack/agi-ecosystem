@@ -33,7 +33,7 @@ export async function GET(request) {
     const now = Date.now();
     if (token && (!tgInfoCache.data || now - tgInfoCache.at >= 60_000)) {
       try {
-        const info = await tgCall(token, 'getWebhookInfo', {}, { timeoutMs: 5000 });
+        const info = await tgCall(token, 'getWebhookInfo', {}, { timeoutMs: 8000 });
         tgInfoCache = {
           at: now,
           data: {
