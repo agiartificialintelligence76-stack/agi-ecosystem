@@ -9,6 +9,33 @@
 import { getConfig } from '../server/config.js';
 
 const MAX_BODY = 65_536;
+const KNOWN_CMDS = new Set(['ask', 'ca', 'mc', 'website', 'music', 'ainews', 'news', 'help', 'start', 'stop', 'time', 'live', 'launch', 'claim']);
+const RECENT_MAX = 15;
+const recentUpdates = [];
+
+export const recentTgUpdates = () => recentUpdates.slice();
+
+function recordUpdate(update, outcome, sendErr = null) {
+  const m = update?.message || update?.edited_message || update?.channel_post || null;
+  const text = typeof m?.text === 'string' ? m.text.trim() : '';
+  const cm = /^\/([A-Za-z0-9_]{1,32})(?:@([A-Za-z0-9_]{3,64}))?/.exec(text);
+  const rawCmd = cm ? cm[1].toLowerCase() : null;
+  recentUpdates.push({
+    at: new Date().toISOString(),
+    kind: update?.message ? 'message' : update?.callback_query ? 'callback_query' : update?.edited_message ? 'edited_message' : update?.channel_post ? 'channel_post' : 'other',
+    chatType: m?.chat?.type ?? update?.callback_query?.message?.chat?.type ?? null,
+    cmd: rawCmd ? (KNOWN_CMDS.has(rawCmd) ? rawCmd : 'other') : null,
+    hasMention: Boolean(cm?.[2]),
+    hasSenderChat: Boolean(m?.sender_chat),
+    senderChatType: m?.sender_chat?.type || null,
+    senderMatchesChat: Boolean(m?.sender_chat && m?.chat && m.sender_chat.id === m.chat.id),
+    fromIsBot: Boolean(m?.from?.is_bot),
+    outcome,
+    ...(sendErr ? { sendErr } : {}),
+  });
+  if (recentUpdates.length > RECENT_MAX) recentUpdates.shift();
+}
+
 const json = (status, body = {}) => Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
 
 export async function POST(request) {
@@ -31,9 +58,11 @@ export async function POST(request) {
 
   try {
     const what = await handleUpdate(cfg, token, update);
+    recordUpdate(update, what);
     return json(200, { ok: true, what });
   } catch (err) {
     console.error(`[telegram] couldn't answer: ${err.message}`);
+    recordUpdate(update, 'error', String(err.message || 'error').slice(0, 120));
     const chat = update.message?.chat?.id ?? update.callback_query?.message?.chat?.id;
     const privateChat = (update.message?.chat?.type ?? update.callback_query?.message?.chat?.type) === 'private';
     if (privateChat && Number.isSafeInteger(chat) && chat > 0) await say(token, chat, BUSY).catch(() => {});

@@ -110,10 +110,12 @@ let known = null;                            // her username, from Telegram's ge
 let askedAt = -Infinity;
 const warned = new Set();
 const warnOnce = (key, line) => { if (!warned.has(key)) { warned.add(key); console.warn(line); } };
+let lastSendErr = null;
+export const lastGroupSendError = () => lastSendErr;
 // (for the tests: a fresh server copy)
 export function forgetGroups() {
   notes.clear(); left.clear(); warned.clear();
-  known = null; askedAt = -Infinity;
+  known = null; askedAt = -Infinity; lastSendErr = null;
   groupPersonBurst.reset(); groupBurst.reset();
   forgetTgAiNews();
 }
@@ -238,7 +240,10 @@ export async function onGroup(cfg, token, m, now = Date.now()) {
     await say(token, chat.id, line, {
       reply_parameters: { message_id: m.message_id, allow_sending_without_reply: true }, ...topicOf(m), ...(entities ? { entities } : {}),
       ...(markup ? { reply_markup: markup } : {}),
-    }, { timeoutMs: 4000 }).catch((err) => console.warn(`[telegram] couldn't answer /${fixed} in a group: ${err.message}`));
+    }, { timeoutMs: 8000 }).catch((err) => {
+      lastSendErr = { at: new Date(now).toISOString(), cmd: fixed, message: scrub(err.message, token) };
+      console.error(`[telegram] couldn't answer /${fixed} in a group: ${err.message}`);
+    });
     return `group_${fixed}`;
   }
 
