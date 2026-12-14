@@ -125,8 +125,8 @@ export const GROUP_WEBSITE = `the official website 💜 https://${SITE}`;
 // numbers as the site's ticker shows them (DexScreener's biggest Robinhood Chain pool, at most a minute old: server/market.js),
 // in the site's formats ("$393K", "-39.94%"; "—" for a number DexScreener left out). The numbers only: never a word about
 // where they're going.
-export const groupMarket = ({ mcap, h24, liq }) =>
-  `$AGI right now 💜\n\nmarket cap: ${fmtCompact(mcap)}\n24h: ${fmtPct(h24)}\nliquidity: ${fmtCompact(liq)}\n\nfrom DexScreener · not financial advice`;
+export const groupMarket = ({ mcap, h24, liq, source } = {}) =>
+  `$AGI right now 💜\n\nmarket cap: ${fmtCompact(mcap)}\n24h: ${fmtPct(h24)}\nliquidity: ${fmtCompact(liq)}\n\nfrom ${source || 'DexScreener'} · not financial advice`;
 // DexScreener didn't answer (or had no market cap): no numbers at all, never old or made-up ones
 export const GROUP_MARKET_DOWN = "couldn't read the market numbers just now 🙈 try again in a minute";
 // Her live show just went live on X (2026-10-07, the owner's choice: "Telegram 'I'm live' post"): once a day at most, in

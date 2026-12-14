@@ -215,3 +215,112 @@ test('the page: nothing before the 18+ check, a silent first look, then one mome
   assert.equal(got.length, 1, 'broken memory = a new first look (silent)');
   assert.equal(JSON.parse(b.store.get('agi_market')).top, 2_000_000);
 });
+
+test('server/market.js falls back cleanly when DexScreener blocks shared host IPs (GeckoTerminal -> Cloudflare Edge -> clank.trade)', async () => {
+  const { agiNumbers, agiMarket, pickGeckoPool, forgetMarket } = await import('../server/market.js');
+  const { groupMarket } = await import('../server/tg-lines.js');
+  const { GET: healthGet } = await import('../api/health.js');
+  const { TOKENS } = await import('../src/prices/parse.js');
+  const ca = TOKENS[0].ca;
+
+  // pickGeckoPool picks the highest-liquidity pool where $AGI is the base token
+  const picked = pickGeckoPool({
+    data: [
+      {
+        attributes: { base_token_price_usd: '0.00003', market_cap_usd: '30000', reserve_in_usd: '1000', price_change_percentage: { h24: '-2.0' } },
+        relationships: { base_token: { data: { id: `robinhood_${ca}` } } },
+      },
+      {
+        attributes: { base_token_price_usd: '0.99', market_cap_usd: '9999999', reserve_in_usd: '500000', price_change_percentage: { h24: '99.0' } },
+        relationships: { base_token: { data: { id: 'robinhood_0xdeadbeef00000000000000000000000000000000' } } },
+      },
+      {
+        attributes: { base_token_price_usd: '0.0000367', market_cap_usd: '36695.08', reserve_in_usd: '14222.83', price_change_percentage: { h24: '12.09' }, volume_usd: { h24: '1421.70' } },
+        relationships: { base_token: { data: { id: `robinhood_${ca}` } } },
+      },
+    ],
+  }, ca);
+  assert.deepEqual(picked, { mcap: 36695.08, h24: 12.09, liq: 14222.83, vol24: 1421.7 });
+
+  const realFetch = globalThis.fetch;
+  const realWarn = console.warn;
+  const realErr = console.error;
+  const prevSite = process.env.SITE_URL;
+  console.warn = () => {};
+  console.error = () => {};
+  let dexCalls = 0;
+  try {
+    // 1. DexScreener 403 -> GeckoTerminal fallback + 5-min DexScreener backoff
+    forgetMarket();
+    delete process.env.SITE_URL;
+    globalThis.fetch = async (url) => {
+      const u = String(url);
+      if (u.startsWith('https://api.dexscreener.com/')) { dexCalls += 1; return new Response('blocked', { status: 403 }); }
+      if (u.startsWith('https://api.geckoterminal.com/')) {
+        return Response.json({
+          data: [{
+            attributes: { base_token_price_usd: '0.0000367', market_cap_usd: '36695', reserve_in_usd: '14222', price_change_percentage: { h24: '12.09' } },
+            relationships: { base_token: { data: { id: `robinhood_${ca}` } } },
+          }],
+        });
+      }
+      throw new Error(`unexpected ${u}`);
+    };
+    const t0 = 1_800_000_000_000;
+    const g = await agiNumbers(t0);
+    assert.deepEqual(g, { mcap: 36695, h24: 12.09, liq: 14222, source: 'GeckoTerminal' });
+    assert.equal(groupMarket(g), '$AGI right now 💜\n\nmarket cap: $36.7K\n24h: +12.09%\nliquidity: $14.2K\n\nfrom GeckoTerminal · not financial advice');
+    assert.equal(dexCalls, 1);
+    // Next minute (still inside 5-min backoff): skips blocked DexScreener directly to GeckoTerminal
+    await agiNumbers(t0 + 61_000);
+    assert.equal(dexCalls, 1, 'blocked DexScreener stays backed off for 5 minutes');
+    // After 5-min backoff expires: retries DexScreener
+    await agiNumbers(t0 + 6 * 60_000);
+    assert.equal(dexCalls, 2, 'retries DexScreener after backoff');
+
+    // 2. DexScreener 403 + GeckoTerminal 429 -> Cloudflare Pages Edge /api/market
+    forgetMarket();
+    process.env.SITE_URL = 'https://www.agi1.app';
+    globalThis.fetch = async (url) => {
+      const u = String(url);
+      if (u.startsWith('https://api.dexscreener.com/')) return new Response('blocked', { status: 403 });
+      if (u.startsWith('https://api.geckoterminal.com/')) return new Response('rate limited', { status: 429 });
+      if (u === 'https://www.agi1.app/api/market') {
+        return Response.json({ mcap: 36200, h24: 8.52, liq: 14070, source: 'DexScreener' });
+      }
+      throw new Error(`unexpected ${u}`);
+    };
+    const e = await agiNumbers(t0);
+    assert.deepEqual(e, { mcap: 36200, h24: 8.52, liq: 14070, source: 'DexScreener' });
+    assert.deepEqual(await agiMarket(t0), { mcap: 36200, h24: 8.52 });
+    const hRes = await healthGet(new Request('https://www.agi1.app/api/health?market=1'));
+    assert.equal(hRes.status, 200);
+    assert.deepEqual((await hRes.json()).market, { mcap: 36200, h24: 8.52, liq: 14070, source: 'DexScreener' });
+
+    // 3. DexScreener + GeckoTerminal + Edge all fail -> clank.trade live mcap (h24/liq as null)
+    forgetMarket();
+    globalThis.fetch = async (url) => {
+      const u = String(url);
+      if (u.startsWith('https://api.dexscreener.com/')) return new Response('blocked', { status: 403 });
+      if (u.startsWith('https://api.geckoterminal.com/')) return new Response('rate limited', { status: 429 });
+      if (u === 'https://www.agi1.app/api/market') return new Response('down', { status: 503 });
+      if (u.startsWith('https://clank.trade/v1/trpc/coins.detail,exchangeRates.tokenUsdg')) {
+        return Response.json([
+          { result: { data: { address: ca, quoteCurrency: '0x0000000000000000000000000000000000000000', marketCap: 25 } } },
+          { result: { data: { price: '1500' } } },
+        ]);
+      }
+      throw new Error(`unexpected ${u}`);
+    };
+    const c = await agiNumbers(t0);
+    assert.deepEqual(c, { mcap: 37500, h24: null, liq: null, source: 'clank.trade' });
+    assert.equal(groupMarket(c), '$AGI right now 💜\n\nmarket cap: $37.5K\n24h: —\nliquidity: —\n\nfrom clank.trade · not financial advice');
+  } finally {
+    forgetMarket();
+    globalThis.fetch = realFetch;
+    console.warn = realWarn;
+    console.error = realErr;
+    if (prevSite === undefined) delete process.env.SITE_URL;
+    else process.env.SITE_URL = prevSite;
+  }
+});

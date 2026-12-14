@@ -5,6 +5,121 @@
 
 const SKIP_REQ_HEADERS = new Set(['host', 'connection', 'keep-alive', 'transfer-encoding', 'upgrade', 'cf-ray', 'cf-visitor', 'cf-ipcountry']);
 const SKIP_RES_HEADERS = new Set(['connection', 'keep-alive', 'transfer-encoding', 'upgrade']);
+const AGI_CA = '0xfa31d04462746aaa24bc7e5626403e09e4b106ec';
+const EDGE_UA = 'Mozilla/5.0 (compatible; AGI1/1.0; +https://www.agi1.app)';
+
+const finiteNum = (v) => {
+  const n = typeof v === 'string' && v.trim() !== '' ? Number(v) : v;
+  return typeof n === 'number' && Number.isFinite(n) ? n : null;
+};
+
+function parseDexScreener(data) {
+  const pairs = Array.isArray(data) ? data : Array.isArray(data?.pairs) ? data.pairs : [];
+  let best = null;
+  let bestLiq = -1;
+  for (const p of pairs) {
+    if (!p || p.chainId !== 'robinhood') continue;
+    if (String(p.baseToken?.address || '').toLowerCase() !== AGI_CA) continue;
+    const price = finiteNum(p.priceUsd);
+    if (price === null || price <= 0) continue;
+    const liq = finiteNum(p.liquidity?.usd) ?? 0;
+    if (liq > bestLiq) { best = p; bestLiq = liq; }
+  }
+  if (!best) return null;
+  const mcap = finiteNum(best.marketCap) ?? finiteNum(best.fdv);
+  if (!(mcap > 0)) return null;
+  const liq = finiteNum(best.liquidity?.usd);
+  return {
+    mcap,
+    h24: finiteNum(best.priceChange?.h24),
+    liq: liq !== null && liq >= 0 ? liq : null,
+    source: 'DexScreener',
+  };
+}
+
+function parseGeckoTerminal(data) {
+  const pools = Array.isArray(data?.data) ? data.data : [];
+  const wantId = `robinhood_${AGI_CA}`;
+  let best = null;
+  let bestLiq = -1;
+  for (const p of pools) {
+    const a = p?.attributes;
+    if (!a || typeof a !== 'object') continue;
+    const baseId = p?.relationships?.base_token?.data?.id;
+    if (typeof baseId === 'string' && baseId.toLowerCase() !== wantId) continue;
+    const price = finiteNum(a.base_token_price_usd) ?? finiteNum(a.token_price_usd);
+    if (price === null || price <= 0) continue;
+    const liq = finiteNum(a.reserve_in_usd) ?? 0;
+    if (liq > bestLiq) { best = a; bestLiq = liq; }
+  }
+  if (!best) return null;
+  const mcap = finiteNum(best.market_cap_usd) ?? finiteNum(best.fdv_usd);
+  if (!(mcap > 0)) return null;
+  const liq = finiteNum(best.reserve_in_usd);
+  return {
+    mcap,
+    h24: finiteNum(best.price_change_percentage?.h24),
+    liq: liq !== null && liq >= 0 ? liq : null,
+    source: 'GeckoTerminal',
+  };
+}
+
+async function handleEdgeMarket(request, reqUrl, waitUntil) {
+  const method = request.method.toUpperCase();
+  if (method !== 'GET' && method !== 'HEAD') {
+    return Response.json(
+      { error: 'method_not_allowed' },
+      { status: 405, headers: { Allow: 'GET, HEAD', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } },
+    );
+  }
+  const cache = typeof caches !== 'undefined' ? caches.default : null;
+  const cacheKey = cache ? new Request(new URL('/api/market', reqUrl.origin).href, { method: 'GET' }) : null;
+  if (cacheKey) {
+    const hit = await cache.match(cacheKey);
+    if (hit) {
+      return method === 'HEAD' ? new Response(null, { status: hit.status, headers: hit.headers }) : hit;
+    }
+  }
+
+  let market = null;
+  try {
+    const r = await fetch(`https://api.dexscreener.com/tokens/v1/robinhood/${AGI_CA}`, {
+      headers: { Accept: 'application/json', 'User-Agent': EDGE_UA },
+      signal: AbortSignal.timeout(4000),
+    });
+    if (r.ok) market = parseDexScreener(await r.json());
+  } catch { /* fall back to GeckoTerminal */ }
+
+  if (!market) {
+    try {
+      const r = await fetch(`https://api.geckoterminal.com/api/v2/networks/robinhood/tokens/${AGI_CA}/pools?page=1`, {
+        headers: { Accept: 'application/json;version=20230302', 'User-Agent': EDGE_UA },
+        signal: AbortSignal.timeout(4000),
+      });
+      if (r.ok) market = parseGeckoTerminal(await r.json());
+    } catch { /* unavailable */ }
+  }
+
+  if (!market) {
+    return Response.json(
+      { error: 'market_unavailable' },
+      { status: 503, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } },
+    );
+  }
+
+  const headers = {
+    'Content-Type': 'application/json',
+    'Cache-Control': 'public, max-age=30, s-maxage=30',
+    'X-Content-Type-Options': 'nosniff',
+  };
+  const body = JSON.stringify({ ...market, updatedAt: Date.now() });
+  const response = new Response(method === 'HEAD' ? null : body, { status: 200, headers });
+  if (cacheKey) {
+    const stored = new Response(body, { status: 200, headers });
+    waitUntil(cache.put(cacheKey, stored));
+  }
+  return response;
+}
 
 function mapTarget(url, origin) {
   const p = url.pathname;
@@ -40,6 +155,10 @@ function edgeTtl(cacheControl) {
 
 export async function onRequest(context) {
   const { request, env, waitUntil } = context;
+  const reqUrl = new URL(request.url);
+  if (reqUrl.pathname === '/api/market' || reqUrl.pathname === '/api/market/') {
+    return handleEdgeMarket(request, reqUrl, waitUntil);
+  }
   const origin = String(env.API_ORIGIN || '').trim().replace(/\/+$/, '');
   if (!/^https?:\/\/[^/\s]+$/i.test(origin)) {
     return Response.json(
@@ -48,7 +167,6 @@ export async function onRequest(context) {
     );
   }
 
-  const reqUrl = new URL(request.url);
   const target = mapTarget(reqUrl, origin);
   if (!target) return context.next();
 

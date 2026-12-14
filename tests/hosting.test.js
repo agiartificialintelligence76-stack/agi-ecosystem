@@ -113,6 +113,75 @@ test('Cloudflare Pages Function proxies API & aliases to API_ORIGIN with CF-Conn
   }
 });
 
+test('Cloudflare Pages Function serves /api/market directly at the edge with DexScreener -> GeckoTerminal fallback', async () => {
+  const ca = '0xfa31d04462746aaa24bc7e5626403e09e4b106ec';
+  const realFetch = globalThis.fetch;
+  try {
+    // 1. DexScreener succeeds at the edge (does not even require API_ORIGIN)
+    globalThis.fetch = async (url) => {
+      if (String(url).startsWith('https://api.dexscreener.com/')) {
+        return Response.json([{
+          chainId: 'robinhood',
+          baseToken: { address: ca },
+          priceUsd: '0.00003619',
+          marketCap: 36198,
+          liquidity: { usd: 14069.73 },
+          priceChange: { h24: 8.52 },
+        }]);
+      }
+      throw new Error(`unexpected ${url}`);
+    };
+    const r1 = await onRequest({
+      request: new Request('https://www.agi1.app/api/market'),
+      env: {},
+      waitUntil() {},
+      next: () => new Response('static'),
+    });
+    assert.equal(r1.status, 200);
+    const j1 = await r1.json();
+    assert.equal(j1.source, 'DexScreener');
+    assert.equal(j1.mcap, 36198);
+    assert.equal(j1.h24, 8.52);
+    assert.equal(j1.liq, 14069.73);
+
+    // 2. DexScreener 403 at edge -> falls back to GeckoTerminal
+    globalThis.fetch = async (url) => {
+      if (String(url).startsWith('https://api.dexscreener.com/')) return new Response('blocked', { status: 403 });
+      if (String(url).startsWith('https://api.geckoterminal.com/')) {
+        return Response.json({
+          data: [{
+            attributes: { base_token_price_usd: '0.0000367', market_cap_usd: '36695', reserve_in_usd: '14222', price_change_percentage: { h24: '12.09' } },
+            relationships: { base_token: { data: { id: `robinhood_${ca}` } } },
+          }],
+        });
+      }
+      throw new Error(`unexpected ${url}`);
+    };
+    const r2 = await onRequest({
+      request: new Request('https://www.agi1.app/api/market'),
+      env: {},
+      waitUntil() {},
+      next: () => new Response('static'),
+    });
+    assert.equal(r2.status, 200);
+    const j2 = await r2.json();
+    assert.equal(j2.source, 'GeckoTerminal');
+    assert.equal(j2.mcap, 36695);
+    assert.equal(j2.liq, 14222);
+
+    // 3. POST -> 405
+    const r405 = await onRequest({
+      request: new Request('https://www.agi1.app/api/market', { method: 'POST' }),
+      env: {},
+      waitUntil() {},
+      next: () => new Response('static'),
+    });
+    assert.equal(r405.status, 405);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
 test('Cloudflare Pages config files (_routes.json, _headers, _redirects, render.yaml) and 25 MiB per-file limit', () => {
   const routes = JSON.parse(read('public/_routes.json'));
   assert.equal(routes.version, 1);

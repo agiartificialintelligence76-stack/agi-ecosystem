@@ -30,11 +30,13 @@
 import { TOKENS, bestPair } from '../src/prices/parse.js';
 import { tickerKey, markCopycats } from '../src/checker/copycat.js';
 import { UA, cleanName, isCrude, readLimited, clankApi } from './coins.js';
+import { pickGeckoPool } from './market.js';
 import { STAGE, FACTORY, FORWARDER, ETH_PAIR, SPCX, PAIR_NAMES, readCoinOnChain, shareOf } from './clank-chain.js';
 
 export { tickerKey, markCopycats, clankApi };
 
 const DEX_API = 'https://api.dexscreener.com/tokens/v1/robinhood/';
+const GECKO_API = 'https://api.geckoterminal.com/api/v2/networks/robinhood/tokens/';
 const EXPLORER_API = 'https://robinhoodchain.blockscout.com/api/v2/tokens/';
 const ETH = ETH_PAIR;                                                  // a coin paired with ETH names the zero address
 // Uniswap v4's PoolManager on Robinhood Chain: every clank.trade pool keeps its coins there, so it's not a wallet
@@ -315,14 +317,31 @@ export async function coinPictureId(address) {
   return pic;
 }
 // ---------- one coin ----------
-// DexScreener: a graduated coin's biggest pool. → { liquidity, change, volume } | { missing: true } | { failed: true }
+// DexScreener (with GeckoTerminal fallback when shared host IPs are blocked): a graduated coin's biggest pool.
+// → { liquidity, change, volume } | { missing: true } | { failed: true }
 async function readDex(address) {
   try {
-    const res = await fetch(`${DEX_API}${address}`, { signal: AbortSignal.timeout(6000) });
+    const res = await fetch(`${DEX_API}${address}`, {
+      headers: { Accept: 'application/json', 'User-Agent': UA },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (res.ok) {
+      const pair = bestPair(await res.json(), address);
+      if (!pair) return { missing: true };
+      return { liquidity: num(pair.liquidity?.usd), change: num(pair.priceChange?.h24), volume: num(pair.volume?.h24) };
+    }
+  } catch {
+    // fall through to GeckoTerminal
+  }
+  try {
+    const res = await fetch(`${GECKO_API}${address}/pools?page=1`, {
+      headers: { Accept: 'application/json;version=20230302', 'User-Agent': UA },
+      signal: AbortSignal.timeout(5000),
+    });
     if (!res.ok) return { failed: true };
-    const pair = bestPair(await res.json(), address);
-    if (!pair) return { missing: true };
-    return { liquidity: num(pair.liquidity?.usd), change: num(pair.priceChange?.h24), volume: num(pair.volume?.h24) };
+    const pool = pickGeckoPool(await res.json(), address);
+    if (!pool) return { missing: true };
+    return { liquidity: pool.liq, change: pool.h24, volume: pool.vol24 };
   } catch {
     return { failed: true };
   }
