@@ -4,6 +4,8 @@
 // layout (a tall phone sees the map turned on its side), touch, mouse and keys, the sim (./sim.js), the picture
 // (./render.js), the page's own buttons (./ui.js) and sound (./sound.js). ?demo plays a mid-game wave by itself.
 import './style.css';
+import { REWORK } from '../kit/env.js';
+import { order, autoOrder } from './owl.js';
 import { award } from '../trophies.js';
 import { createShell, el } from '../kit/shell.js';
 import { fitCanvas } from '../kit/canvas.js';
@@ -24,7 +26,17 @@ import { SAY, endLine } from './lines.js';
 const GROUND = ['filter', 'classifier', 'redteam', 'limiter', 'sysprompt'];
 const shell = createShell({
   game: 'guardrails', name: 'GUARDRAILS', root: document.getElementById('ak-root'),
-  howTo: {
+  howTo: REWORK ? {
+    intro: 'The night shift belongs to you and a little owl named Kernel.',
+    steps: [
+      ['Tap the path', 'Swoop through as many foes as possible. Only Kernel can strip the purple rings that hide them from your towers. A gold ring under Kernel means ready.'],
+      ['Hoot', 'Tap the perch under Kernel to slow everyone nearby. Connect five hits without a miss for a powered flight.'],
+      ['Build', 'Tap land for the build menu. Drag a honeypot from the tray onto a path. Link towers side by side or across a path for faster fire. Three linked towers electrify bridges.'],
+      ['Upgrade', 'Tap a tower for upgrades and aim. Classifiers reveal disguised foes. Red Team breaks shields. Protect the core for 30 waves.'],
+    ],
+    touch: [['Tap path','Swoop or hoot'], ['Tap ground','Build'], ['Tap tower','Upgrade']],
+    keys: [['Arrows + Space','Swoop or build'],['1 through 6','Pick tower'],['U / T','Upgrade / Aim'],['N / F','Send / Speed']],
+  } : {
     intro: "Trick prompts are marching on AGI-1's core. Build guardrails beside their path and keep every one of them out.",
     steps: [
       ['Build', 'Tap an empty tile for the build menu, or drag a guardrail from the tray onto the map. Mint lines mark the path in range. Gold shows extra reach on upgrade.'],
@@ -199,7 +211,7 @@ function newRun(id = mapId) {
   mapId = id;
   store.update((d) => { d.last = id; });
   runN++;
-  sim = createSim({ circuits: true, map: id, seed: SEED || ((Math.random() * 1e9) >>> 0) });
+  sim = createSim({ night: REWORK, circuits: true, map: id, seed: SEED || ((Math.random() * 1e9) >>> 0) });
   ai = null;
   resetRun();
   mode = 'run';
@@ -210,7 +222,7 @@ function newRun(id = mapId) {
   shell.started();
   shell.audio.music(music);
   hud(true);
-  sayLine(SAY.start, { force: true, life: 4 });
+  sayLine(REWORK ? 'tap the path. my owl breaks purple rings.' : SAY.start, { force: true, life: 4 });
   bestWave = store.best(`best_${id}`) || 0;
 }
 function resetRun() {
@@ -298,7 +310,7 @@ function toTitle() {
   mapId = isUnlocked(last) ? last : 'chat';
   shell.title({
     logo: ['GUARD', { text: 'RAILS', tone: 'mint' }],
-    tagline: 'Hold the line. Nothing gets to her core.',
+    tagline: REWORK ? 'Tap the path to swoop. Break purple rings so towers can hit.' : 'Hold the line. Nothing gets to her core.',
     play: `Play`,
     onPlay: () => newRun(mapId),
     extra: mapPicker(),
@@ -311,7 +323,7 @@ function attract({ demo = false } = {}) {
   runN++;
   const seed = demo ? (SEED || 7) * 101 + runN : 3000 + runN;
   // (the demo plays THE SERVER ROOM: its spiral wraps around her core, so a small frame sees the whole fight)
-  sim = createSim({ circuits: true, map: demo ? 'server' : 'chat', seed, wave: demo ? 7 : 5, compute: 0 });
+  sim = createSim({ night: REWORK, circuits: true, map: demo ? 'server' : 'chat', seed, wave: demo ? 7 : 5, compute: 0 });
   ai = createAI(sim, { sendEarly: demo ? 8 : 5 });
   sim.compute = demo ? 1180 : 760;
   ai.prebuild();
@@ -491,6 +503,18 @@ function onEvents() {
   for (const e of evs) {
     R.onEvent(e, sim);
     switch (e.type) {
+      case 'swoop':
+        if(e.hoot) sound.pulse(); else sound.blink();
+        if(live) shell.haptic(8);
+        break;
+      case 'moon':
+        sound.upgrade();
+        if(live) shell.toast('Moonrise! Next flight hits twice as hard','good',1600);
+        break;
+      case 'unveil':
+        sound.reveal();
+        if(live) shell.haptic(12);
+        break;
       case 'fire': if (e.tower === 'filter') sound.filter(); else if (e.tower === 'redteam') sound.lob(); break;
       case 'splat': sound.splat(); break;
       case 'pulse': sound.pulse(); break;
@@ -523,7 +547,8 @@ function onEvents() {
         for (const x of list) seen.add(x.kind);
         if (!e.boss) bannerOf(`WAVE ${e.wave}`, e.early ? `sent early +${e.bonus}` : list.map((x) => `${x.n} ${CREATURES[x.kind].name.toLowerCase()}`).slice(0, 2).join(' · '), { life: 1.6 });
         const tip = fresh.find((x) => SAY.tip[x.kind]);
-        if (tip && (live || mode === 'demo')) sayLine(SAY.tip[tip.kind], { force: true, life: 4.6 });
+        if (REWORK && live && e.wave===1) sayLine('tap a purple ring to fly. tap my perch to hoot.',{force:true,life:5});
+        else if (tip && (live || mode === 'demo')) sayLine(SAY.tip[tip.kind], { force: true, life: 4.6 });
         else if (live && e.wave > 1 && Math.random() < 0.3) sayLine(SAY.wave);
         break;
       }
@@ -576,6 +601,14 @@ function onEvents() {
 }
 
 // ---------- input on the map ----------
+function nightOrder(tx,ty) {
+  if(!sim.owl || sim.tileAt(tx,ty)!==TILE.PATH) return false;
+  cancelAll();
+  if(!order(sim,tx+.5,ty+.5)){
+    shell.toast('Ready in '+sim.owl.cd.toFixed(1)+'s','',800);
+  } else if(!sim.started) sendWave();
+  return true;
+}
 pointer(canvas, {
   tap(p) {
     if (mode !== 'run' || shell.state !== 'play') return;
@@ -598,7 +631,7 @@ pointer(canvas, {
       // a tap away closes what's open (and opens the new tile's menu at once: one tap, not two)
       cancelAll();
     }
-    openRadial(tile.tx, tile.ty);
+    if(!nightOrder(tile.tx,tile.ty)) openRadial(tile.tx, tile.ty);
   },
   hover(p) {
     if (mode !== 'run' || p.type !== 'mouse') return;
@@ -651,7 +684,7 @@ addEventListener('keydown', (e) => {
     if (!c) { ui.cursor = { tx: 7, ty: 4 }; return; }
     if (ui.armed) { tryBuild(ui.armed, c.tx, c.ty); return; }
     const t = sim.towerAt(c.tx, c.ty);
-    if (t) select(t); else openRadial(c.tx, c.ty, { keyboard: true });
+    if (t) select(t); else if(!nightOrder(c.tx,c.ty)) openRadial(c.tx, c.ty, { keyboard: true });
     return;
   }
   if (low === 'u') { e.preventDefault(); if (ui.selected) { if (ui.selected.broken) UI.card.querySelector('.gr-btn-up')?.click(); else if (ui.selected.tier === 1) upgrade(0); else if (ui.selected.tier === 2) shell.toast('Pick one: press 1 or 2', '', 1400); } return; }
@@ -822,6 +855,7 @@ createLoop({
     const live = mode === 'run';
     if (live && overT >= 0) { overT -= dt; if (overT <= 0) { overT = -1; saveBest(); endRun(); } return; }
     if (mode === 'over') return;
+    if(ai && sim.owl) autoOrder(sim);
     sim.update(dt);
     if (ai) ai.update(dt);
     if (mode === 'demo') demoStep();

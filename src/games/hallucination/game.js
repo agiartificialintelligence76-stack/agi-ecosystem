@@ -5,6 +5,8 @@
 // and the four ways it runs: an endless run, the daily scene (timed: lower is better), the title's two pictures
 // circling themselves, and `?demo` (the arcade's preview: its own player, seeded, silent, forever).
 import './style.css';
+import { REWORK } from '../kit/env.js';
+import { pinAt, pinScreen, stick } from './case.js';
 import { award } from '../trophies.js';
 import { createShell, el } from '../kit/shell.js';
 import { fitCanvas } from '../kit/canvas.js';
@@ -34,7 +36,16 @@ else start();
 function start() {
   const shell = createShell({
     game: 'hallucination', name: 'HALLUCINATION', root,
-    howTo: {
+    howTo: REWORK ? {
+      intro: 'These five prints survived. Put each back where the scene has changed.',
+      steps: [
+        ['Select a print','Pick a photo from the corkboard. The gold one is live.'],
+        ['Restore the scene', 'Tap its location in the big drawing, or drag the print over to line up the edges. The middle of the print is the anchor. A mistake costs three seconds.'],
+        ['Recover a memory','Three in a row refill a Blink. Blink shows the whole original briefly. Ask her to mark the spot if you get stuck. Later prints show less scenery.'],
+      ],
+      touch: [['Tap print, then scene','Place'], ['Drag print','Line it up']],
+      keys: [['1 through 5','Select print'], ['Arrows + Space','Aim and place'], ['H / B','Hint / Blink']],
+    } : {
       intro: 'AGI-1 redrew a scene from memory, and made up five things. Find all five before the clock runs out.',
       steps: [
         ['Compare the two', 'One picture is the memory, the other is her redraw. Five little things are different.'],
@@ -147,6 +158,7 @@ function start() {
   // ---------- scenes ----------
   function setScene(sc, { intro = true } = {}) {
     G.sc = sc;
+    if (REWORK) G.file = { chosen:0, chain:0, drag:null };
     G.trail = { count: 0, target: traceSector(sc, []) };
     G.found = []; G.marks = []; G.hint = null; G.missed = null; G.sweep = 0; G.clearFade = 1; G.blink = null; G.lastWrong = null;
     shell.stage.classList.remove('hl-blinking');
@@ -185,8 +197,8 @@ function start() {
     nextScene();
     sfx.start();
     audio.music(music);
-    if (runs === 1) setTimeout(() => { if (G.run && G.run.found === 0 && G.mode === 'play') speak(pick(LINES.start), 3); }, 900);
-    if (firstEver) setTimeout(() => { if (G.run && G.run.found === 0 && G.mode === 'play') shell.toast(TOUCH ? 'Tap to mark. Drag to compare at 2×.' : 'Click to mark. Drag to compare at 2×.', '', 3200); }, 1300);
+    if (runs === 1) setTimeout(() => { if (G.run && G.run.found === 0 && G.mode === 'play') speak(REWORK ? 'my alibi is in five pieces.' : pick(LINES.start), 3); }, 900);
+    if (firstEver && !REWORK) setTimeout(() => { if (G.run && G.run.found === 0 && G.mode === 'play') shell.toast(TOUCH ? 'Tap to mark. Drag to compare at 2×.' : 'Click to mark. Drag to compare at 2×.', '', 3200); }, 1300);
     announce(`Scene ${G.run.level}. Find the five things she made up.`);
   }
   // ---------- the daily scene ----------
@@ -225,7 +237,7 @@ function start() {
     if (!canTap()) return;
     const lw = G.lastWrong;
     if (lw && G.now - lw.t < 0.32 && Math.hypot(lw.x - x, lw.y - y) < 24) return;
-    const res = tap(G.run, G.sc, x, y, RULES.tapRadiusPx / k);
+    const res = tap(G.run, G.sc, x, y, RULES.tapRadiusPx / k, G.file?.chosen);
     if (!res) return;
     if (res.type === 'find') onFind(res, x, y, pic);
     else if (res.type === 'wrong') onWrong(x, y, pic);
@@ -237,10 +249,11 @@ function start() {
   }
   function onFind(res, x, y, pic) {
     const d = G.sc.diffs[res.i];
-    if (G.mode === 'play' && advanceTrace(G.trail, G.sc, res.i, G.run.sceneFound)) {
+    const prize = REWORK ? stick(G.file,G.run.sceneFound,3) : G.mode==='play' && advanceTrace(G.trail, G.sc, res.i, G.run.sceneFound);
+    if (G.mode === 'play' && prize) {
       G.run.blinks++;
       award('hallucination');
-      shell.toast('Trail complete · +1 Blink', 'good');
+      shell.toast(REWORK ? 'Clean streak! +1 Blink' : 'Trail complete · +1 Blink', 'good');
       shell.haptic([8, 30, 15]);
     }
     G.found.push({ i: res.i, t0: G.now, sc: makeScribble() });
@@ -263,6 +276,7 @@ function start() {
   }
   function onWrong(x, y, pic) {
     G.trail.count = 0;
+    if (REWORK) G.file.chain=0;
     G.marks.push({ pic: pic === 2 ? 1 : pic, x, y, t0: G.now });
     if (G.marks.length > 6) G.marks.shift();
     G.lastWrong = { t: G.now, x, y };
@@ -279,8 +293,8 @@ function start() {
   function askHint() {
     if (!canTap() || G.mode !== 'play') return;
     if (G.run.hints <= 0) { audio.sfx('error'); shell.toast('No hints left', 'warn'); return; }
-    if (G.hint) { speak(confess(G.sc.diffs[G.hint.i])); return; }
-    const i = useHint(G.run, (open) => open[Math.floor(Math.random() * open.length)]);
+    if (G.hint) { if (REWORK) G.file.chosen=G.hint.i; speak(confess(G.sc.diffs[G.hint.i])); return; }
+    const i = useHint(G.run, (open) => REWORK ? G.file.chosen : open[Math.floor(Math.random() * open.length)]);
     if (i < 0) return;
     G.hint = { i, t0: G.now };
     sfx.hint();
@@ -369,7 +383,7 @@ function start() {
     const daily = dailyInfo();
     shell.title({
       logo: ['HALLUCI', { text: 'NATION', tone: 'pink' }],
-      tagline: TAGLINE,
+      tagline: REWORK ? 'Five torn photos. Restore the scene before it fades.' : TAGLINE,
       play: 'Endless',
       modes: [{ label: 'Daily scene', sub: daily.best != null ? `Today's best ${fmtSecs(daily.best)}` : 'One scene a day, timed', onClick: () => startDaily() }],
       best: shell.store.best(),
@@ -493,8 +507,12 @@ function start() {
     if (F.press > 0) F.press = Math.max(0, F.press - dt / 0.2);
     if (F.ring > 0) F.ring += dt / 0.4; if (F.ring >= 1) F.ring = 0;
     if (!next || !canTapDemo()) { F.x += (F.from[0] - F.x) * Math.min(1, dt * 6); F.y += (F.from[1] - F.y) * Math.min(1, dt * 6); return; }
+    if (REWORK) {
+      next.pic = 1;
+      if (next.i >= 0) G.file.chosen=next.i;
+    }
     const tgt = screenOf(next.pic, next.x, next.y);
-    const look = next.look ? screenOf(next.pic, next.look[0], next.look[1]) : null;
+    const look = REWORK && next.i>=0 ? pinScreen(L.pics[0],next.i) : next.look ? screenOf(next.pic, next.look[0], next.look[1]) : null;
     const t0 = Math.max(F.fromT + 0.12, next.at - 1.05), t2 = next.at - 0.06, t1 = look ? t0 + (t2 - t0) * 0.48 : t0;
     const now = G.demoT;
     let x, y;
@@ -503,7 +521,9 @@ function start() {
     else { const s = look ? look : F.from, a = look ? t1 : t0; const u = ease.inOutCubic(clamp((now - a) / Math.max(0.05, t2 - a), 0, 1)); x = s[0] + (tgt[0] - s[0]) * u; y = s[1] + (tgt[1] - s[1]) * u; }
     const wob = now < t2 ? Math.sin(now * 9.3) * 2.2 : 0;
     F.x = x + wob; F.y = y + Math.cos(now * 7.1) * 1.6 * (now < t2 ? 1 : 0);
+    if(REWORK) G.file.drag=now>t1 && next.i>=0 ? F : null;
     if (now >= next.at) {
+      if (REWORK) G.file.drag=null;
       G.plan.shift();
       F.press = 1; F.ring = 0.01; F.rx = tgt[0]; F.ry = tgt[1];
       F.from = tgt; F.fromT = now;
@@ -519,6 +539,7 @@ function start() {
   function stopComparing() {
     if (compare) G.reticle.on = false;
     compare = null;
+    if(G.file) G.file.drag=null;
   }
   pointer(canvas, {
     down(p) {
@@ -530,12 +551,18 @@ function start() {
         return;
       }
       const h = pickPicture(L, p.x, p.y, 10);
+      if (REWORK && h.pic===0) {
+        const i=pinAt(h.x,h.y);
+        if (i<0 || G.run.sceneFound[i]) return;
+        G.file.chosen=i; audio.sfx('tap');shell.haptic(5);
+      }
       if (h.pic >= 0) compare = { ...h, id: p.id, dragging: false };
     },
     move(p) {
       if (!compare || compare.id !== p.id || !canTap()) return;
       if (!compare.dragging && Math.hypot(p.dx, p.dy) < 10) return;
       compare.dragging = true;
+      if (REWORK) { G.file.drag = {x:p.x,y:p.y}; return; }
       const card = L.pics[compare.pic];
       G.reticle.on = true;
       G.reticle.x = clamp((p.x - card.x) / L.k, 0, 400);
@@ -545,6 +572,13 @@ function start() {
       if (!compare || compare.id !== p.id) return;
       const start = compare;
       stopComparing();
+      if (REWORK) {
+        if (p.event.type==='pointerup' && !G.blink) {
+          const h=pickPicture(L,p.x,p.y,6);
+          if(h.pic===1) handleTap(h.x,h.y,h.pic,L.k);
+        }
+        return;
+      }
       if (p.event.type === 'pointerup' && !start.dragging && !G.blink && Math.hypot(p.dx, p.dy) < 10) {
         handleTap(start.x, start.y, start.pic, L.k);
       }
@@ -558,6 +592,10 @@ function start() {
     if (e.ctrlKey || e.metaKey || e.altKey || G.mode !== 'play' || shell.state !== 'play') return;
     if (e.target?.closest?.('input, textarea, select')) return;
     const k = e.key;
+    if (REWORK && /^[1-5]$/.test(k) && canTap()) {
+      if (!G.run.sceneFound[k-1]) { G.file.chosen=k-1; audio.sfx('tap'); }
+      return;
+    }
     if (k === 'h' || k === 'H') { e.preventDefault(); if (!e.repeat) askHint(); return; }
     if (k === 'b' || k === 'B') { e.preventDefault(); if (!e.repeat) doBlink(); return; }
     if ((k === ' ' || k === 'Enter') && !e.target?.closest?.('button, a')) {

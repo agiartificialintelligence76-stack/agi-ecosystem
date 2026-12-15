@@ -574,8 +574,7 @@ test('its entry: the AGI GAMES intro first, then the game', () => {
   const page = code('page.js');
   const imports = [...page.matchAll(/^\s*import\s+(?:[^'"]*from\s+)?['"]([^'"]+)['"]/gm)].map((m) => m[1]);
   assert.equal(imports[0], '../intro.js');
-  assert.ok(imports.includes('../kit/launch.js'));
-  assert.ok(page.includes("() => import('./game.js')"));
+  assert.ok(imports.includes('./game.js'));
 });
 
 test('its code keeps the site\'s rules: no inline styles, no eval, no network, the rules seeded', () => {

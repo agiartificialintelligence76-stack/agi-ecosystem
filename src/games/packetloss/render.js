@@ -10,6 +10,7 @@ import { REDUCED } from '../kit/env.js';
 
 const DISPLAY = "'AK Display', 'Arial Black', system-ui, sans-serif";
 const MONO = "'AK Mono', ui-monospace, monospace";
+import { railArt, wheels } from './rail-art.js';
 export const font = (weight, size, fam = DISPLAY) => `${weight} ${Math.round(size)}px ${fam}`;
 
 // ---------- the background: a faint hex mesh, drawn once per size ----------
@@ -417,6 +418,7 @@ function drawActors(ctx, S, X, Y, s, F, now) {
       ctx.restore();
     });
   }
+  if (S.express) railArt(ctx,S,X,Y,s,REDUCED);
   // gremlins in or flying back to the box
   for (const g of S.gremlins) {
     if (g.state === 'box' || g.state === 'exit') drawGremlin(ctx, g, X(g.x), Y(g.y + Math.sin(now * 3 + g.i) * 0.06), s * (g.state === 'box' ? 0.78 : 0.88), F, now, S);
@@ -430,7 +432,8 @@ function drawActors(ctx, S, X, Y, s, F, now) {
     each(g.x, (gx) => drawGremlin(ctx, g, X(gx), Y(g.y), s, F, now, S));
   }
   // the letter
-  if (F.showPlayer !== false) each(p.x, (px) => drawPlayer(ctx, S, X(px) + (F.px || 0), Y(p.y) + (F.py || 0), s, F, now));
+  if (S.express && F.showPlayer !== false) each(p.x, px=>wheels(ctx,S,X(px),Y(p.y),s,REDUCED));
+  else if (F.showPlayer !== false) each(p.x, (px) => drawPlayer(ctx, S, X(px) + (F.px || 0), Y(p.y) + (F.py || 0), s, F, now));
 }
 // draw at x and, near a tunnel mouth, at its twin on the other side
 function each(x, fn) {

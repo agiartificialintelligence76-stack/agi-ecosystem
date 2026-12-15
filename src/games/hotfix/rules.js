@@ -201,10 +201,10 @@ export function circuit(run, path = []) {
 }
 
 // one turn, resolved in full → a timeline for the page to play: drag, match, fall (repeated), hits, bites, end
-export function turn(run, path) {
+export function turn(run, path, tape = null) {
   if (run.over || run.offer) return [];
   const T = [];
-  const wiring = circuit(run,path);
+  const wiring = tape || circuit(run,path);
   run.turns++;
   applyPath(run.cells, path);
   T.push({ kind: 'drag', path: [...path], cells: snap(run.cells) });

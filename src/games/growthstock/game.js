@@ -15,7 +15,8 @@ import { award } from '../trophies.js';
 import { createShell } from '../kit/shell.js';
 import { createLoop } from '../kit/loop.js';
 import { pointer, keyboard } from '../kit/input.js';
-import { DEMO, SEED, QUERY } from '../kit/env.js';
+import { startHive, routeBee, demoRoute, fly, drawHive } from './apiary.js';
+import { REWORK, REDUCED, DEMO, SEED, QUERY } from '../kit/env.js';
 import { fmt, clamp } from '../kit/fx.js';
 import { CROPS } from './crops.js';
 import { SEASONS, seasonOf, makeConfig, clockOf, clockLabel, dateKey, dailySeason, dailySeed, DAYS, WEATHER, END_H, HOUR } from './seasons.js';
@@ -32,9 +33,12 @@ const root = document.getElementById('ak-root');
 const shell = createShell({
   game: 'growthstock', name: 'GROWTH STOCK', root,
   howTo: {
-    intro: 'AGI-1 has a farm now, and the crops are stocks: each grows as a little candle chart until its shares bloom. Grow them, sell when the rate is up, and make the most gold by Sunday’s closing bell. Real names, made-up rates and news: it’s a game.',
+    intro: REWORK ? 'Run a flying farm. Your bee automatically plants, waters and harvests along its loop. Mix varieties to make it rain. Sell the harvest before the closing bell.' : 'AGI-1 has a farm now, and the crops are stocks: each grows as a little candle chart until its shares bloom. Grow them, sell when the rate is up, and make the most gold by Sunday’s closing bell. Real names, made-up rates and news: it’s a game.',
     steps: [
-      ['Drag across the field', 'Empty soil gets the chosen stock. A drop means dry: drag over it to water. Ripe stocks glow: drag over them to harvest their shares.'],
+      ...(REWORK ? [
+        ['Draw a route', 'Drag through plots to set a new flight loop. Tap to add a stop with the selected crop. Tap the same flower to remove it. Change crop to switch the seed at the next planting.'],
+        ['Pollen rain', 'Visit three varieties while growing or ripe and water the entire route with a growth burst. Shorter routes harvest sooner.'],
+      ] : [['Drag across the field', 'Empty soil gets the chosen stock. A drop means dry: drag over it to water. Ripe stocks glow: drag over them to harvest their shares.']]),
       ['Invite the bees', 'Plant three different crops in an L or a row. Harvest the middle crop first for an extra share. Both neighbours must still be growing or ripe. Every third bee harvest adds two compost charges.'],
       ['Never let it go dry', 'A stock that never went dry gives one more share when you harvest it.'],
       ['Sell when it’s up', 'Hold Sell. Each share sold pushes that stock’s rate down a little, so spread your sales out.'],
@@ -42,8 +46,8 @@ const shell = createShell({
       ['Harvest in time', 'A ripe stock left too long wilts. Shares keep in the barn, but the barn only holds so many, and the bell sells what’s left.'],
       ['Grow the farm', 'Tap a sign to get more land. Sprinklers water for you. A bigger barn holds more. Shoo the bear: three taps.'],
     ],
-    touch: [['Drag', 'Plant, water, harvest'], ['Hold Sell', 'Sell the chosen stock'], ['Tap the order', 'Select its crop. Tap Deliver when the barn has enough.'], ['Tap a sign', 'Get that plot']],
-    keys: [['Mouse', 'Drag across the field'], ['Arrows / WASD', 'Move round the field'], ['Space', 'Plant, water or harvest'], ['1–5', 'Choose a stock'], ['O', 'Select the crop in the order'], ['X (hold)', 'Sell'], ['B', 'Shoo the bear'], ['Esc / P', 'Pause']],
+    touch: [['Drag', REWORK ? 'Route the bee' : 'Plant, water, harvest'], ['Hold Sell', 'Sell the chosen stock'], ['Tap the order', 'Select its crop. Tap Deliver when the barn has enough.'], ['Tap a sign', 'Get that plot']],
+    keys: [['Mouse', 'Drag across the field'], ['Arrows / WASD', 'Move round the field'], ['Space', REWORK ? 'Toggle a stop' : 'Plant, water or harvest'], ['1–5', 'Choose a stock'], ['O', 'Select the crop in the order'], ['X (hold)', 'Sell'], ['B', 'Shoo the bear'], ['Esc / P', 'Pause']],
   },
   onPause() { endStroke(); keys.clear(); if (run) run.keySell = 0; ui.stopHold(); },
   onRestart() { if (run?.opts) startRun(run.opts); },
@@ -75,6 +79,7 @@ const persist = () => QA || shell.store.update((d) => Object.assign(d, {
 }));
 
 let S = null, bot = null, auto = null, run = null, L = null, fast = false, quality = 1, slow = 0;
+let hive;
 let stroke = null, hover = null, keySel = null, confirm = null, cardOpen = false;
 
 const ui = createUI(shell.stage, {
@@ -126,6 +131,15 @@ function touchPlot(i) {
   stroke.done.add(i);
   const p = S.plots[i];
   if (!p.open) return;
+  if(hive) {
+    if(!stroke.mode){stroke.mode='bee';stroke.origin=i;return;}
+    if(stroke.anchor==null){
+      stroke.anchor=stroke.origin;
+      routeBee(hive,S,stroke.origin,S.sel,'replace');
+    }
+    routeBee(hive,S,i,S.sel);
+    sfx.tap();return;
+  }
   if (!stroke.mode) stroke.mode = !p.crop && !p.rot ? 'plant' : 'work';
   act(S, i, { plant: stroke.mode === 'plant' });
 }
@@ -162,7 +176,12 @@ pointer(canvas, {
     else strokeTo(p.x, p.y);
     flush();
   },
-  up(p) { if (stroke && p.id === stroke.id) endStroke(); },
+  up(p) { if (stroke && p.id === stroke.id) {
+    if(hive && stroke.anchor==null && stroke.origin!=null){
+      routeBee(hive,S,stroke.origin,S.sel,'toggle');sfx.tap();
+    }
+    endStroke();
+  } },
   hover(p) { if (p.type !== 'mouse' || !L) return; keySel = null; hover = plotAt(L, p.x, p.y); },
 });
 canvas.addEventListener('pointerleave', () => { hover = null; });
@@ -209,6 +228,7 @@ const keys = keyboard({
       const q = plotXY(keySel);
       if (bearAt(S, q.x, q.y)) shoo(S);
       else if (!S.plots[keySel].open) tapLocked(keySel);
+      else if(hive) {routeBee(hive,S,keySel,S.sel,'toggle');sfx.tap();}
       else act(S, keySel);
       flush();
     } else if (name === 'order') pickOrder();
@@ -230,6 +250,7 @@ function speak(text, { force = false, ms = 3400 } = {}) {
   ui.say(text, ms);
 }
 function coach(kind) {
+  if (hive && ['water','harvest'].includes(kind))return;
   if (!run || bot || run.mode === 'title' || save.tips[kind] || run.coached?.[kind]) return;
   (run.coached ||= {})[kind] = true;
   save.tips[kind] = true; persist();
@@ -342,10 +363,11 @@ const seedNow = () => (QA && Number(QUERY.get('seed'))) || ((Math.random() * 2 *
 function begin(opts, seed, asBot) {
   const cfg = makeConfig(opts);
   S = createSim(cfg, seed);
+  hive = REWORK && opts.mode!=='title' ? startHive(S) : null;
   bot = asBot ? createBot('demo', seed + 11) : null;
   auto = !asBot && QA_AUTO ? createBot(QA_AUTO, seed + 5) : null;
   // the farm behind the title and in the preview has been going since Monday: Tuesday late morning, stocks ripe
-  if (asBot) { const n = Math.round(29 * HOUR / STEP); for (let k = 0; k < n && !S.over; k++) { drive(bot, S, STEP); step(S, STEP); } drain(S); }
+  if (asBot && !hive) { const n = Math.round(29 * HOUR / STEP); for (let k = 0; k < n && !S.over; k++) { drive(bot, S, STEP); step(S, STEP); } drain(S); }
   run = { opts, mode: opts.mode, season: cfg.season.id, key: opts.key || null, ended: false, endT: 0, lastSay: -1e9, sale: 0, keySell: 0, flooded: {}, watched: {}, hintStep: save.tips.plant ? 3 : 0, startDay: 1 };
   stroke = null; confirm = null; keySel = null;
   R.flies.length = 0; R.parts.clear(); R.floats.clear(); R.bull = null; R.flash.clear();
@@ -366,7 +388,8 @@ function startRun(opts) {
   begin(opts, seed, false);
   shell.started({ count: !QA });
   music.start();
-  if (!save.tips.plant) { ui.tip(TIPS.plant, 7000); save.tips.plant = true; persist(); }
+  if(hive) {ui.tip('Drag a bee loop. Tap to add a stop or change its seed. Three crops make rain!',8500);save.tips.plant=true;persist();}
+  else if (!save.tips.plant) { ui.tip(TIPS.plant, 7000); save.tips.plant = true; persist(); }
 }
 function endRun() {
   run.ended = true; run.endT = 0;
@@ -425,7 +448,7 @@ function toTitle() {
   const today = dateKey(new Date()), ds = dailySeason(today);
   shell.title({
     logo: ['GROWTH', { text: 'STOCK', tone: 'accent' }],
-    tagline: 'AGI-1’s farm, where the crops are stocks. Grow them, sell the spike, shoo the bear.',
+    tagline: REWORK ? 'Draw a flight loop for your bee. Mix three crops to call the rain. Sell the harvest.' : 'AGI-1’s farm, where the crops are stocks. Grow them, sell the spike, shoo the bear.',
     play: first ? 'Play' : `${nxt.q} ${nxt.name}`,
     onPlay: () => startRun({ mode: 'season', season: nxt.id }),
     modes: [
@@ -443,7 +466,15 @@ function toTitle() {
 // ---------- the loop ----------
 function tick(dt) {
   if (!S || !L) return;
-  if (bot && !S.over) drive(bot, S, dt);
+  if(hive&&!S.over){
+    if(bot)demoRoute(hive,S);
+    const ev=fly(hive,S,dt);
+    if(!bot && ev?.type==='bloom'){
+      shell.audio.chord([659,830,988],{dur:.22,type:'triangle',vol:.038,strum:.062});
+      if(hive.blooms===1)shell.toast('Pollen rain! The whole loop grew.','good',1550);
+    }
+  }
+  if (bot && !S.over && !hive) drive(bot, S, dt);
   else if (auto && !S.over && playing()) drive(auto, S, dt);
   if (run.keySell > 0 && playing()) { run.keySell -= dt; if (run.keySell <= 0 && keys.held('sell')) { const r = sell(S, S.sel, 1); if (r.n) run.sale += r.gold; run.keySell = 0.09; } }
   if (!S.over) step(S, dt);
@@ -464,13 +495,14 @@ function frame(alpha, dt) {
   const cost = nextCost(S, 'plot');
   const signs = new Set();
   if (cost != null && !bot) for (const p of S.plots) if (!p.open && S.plots.some((q) => q.open && Math.abs((q.i % COLS) - (p.i % COLS)) + Math.abs(Math.floor(q.i / COLS) - Math.floor(p.i / COLS)) === 1)) signs.add(p.i);
-  const hint = bot || !run || run.mode === 'title' ? null : run.hintStep === 0 ? 12 : run.hintStep === 1 ? (S.plots.find((p) => ripe(p))?.i ?? null) : null;
+  const hint = hive || bot || !run || run.mode === 'title' ? null : run.hintStep === 0 ? 12 : run.hintStep === 1 ? (S.plots.find((p) => ripe(p))?.i ?? null) : null;
   draw(R, S, {
     hover: playing() ? hover : null, keySel: playing() ? keySel : null, hint,
-    cursor: bot && DEMO ? { ...bot.cur, tap: Boolean(bot.last) } : null,
+    cursor: bot && DEMO && !hive ? { ...bot.cur, tap: Boolean(bot.last) } : null,
     signs: S.gold >= (cost ?? Infinity) * 0.85 ? signs : null, plotCost: cost, confirm: confirm ? { i: confirm.i } : null,
     dim: run?.mode === 'title' ? 0.35 : 0,
   });
+  if(hive)drawHive(R.c,L,hive,REDUCED);
   drawTop(R);
   if (run.mode !== 'title') {
     goldChip.set(Math.floor(S.gold));

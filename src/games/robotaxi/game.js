@@ -1,3 +1,6 @@
+import { REWORK } from '../kit/env.js';
+import { dispatch, driveShift } from './dispatch.js';
+import { dispatchPanel } from './express.js';
 import { award } from '../trophies.js';
 // ROBOTAXI RUSH (agi1.app/games/robotaxi, 2026-11-08): AGI-1 takes her robotaxi down an endless neon highway. Curves and
 // hills, traffic to weave through, near misses that charge the boost, a checkpoint every 2 km into a new part of the city.
@@ -28,7 +31,16 @@ const shell = createShell({
   game: 'robotaxi',
   name: 'ROBOTAXI RUSH',
   root: document.getElementById('ak-root'),
-  howTo: {
+  howTo: REWORK ? {
+    intro:'Three passengers. One last train. Pull over on the glowing strips, then sprint to the station.',
+    steps:[
+      ['Pick a side','Yellow is a short ride, pink a longer express with bigger tips. Hold BRAKE in the colored lane until your passenger boards.'],
+      ['Sling away','Let go to launch. Slipstream traffic to charge your next launch. You have three shields and deliveries restore one.'],
+      ['Race the clock','Cross the mint exit at any speed. A smooth trip earns extra. Missing a stop sends you to the next one. Deliver all three before the train leaves.'],
+    ],
+    touch:[['Drag or hold a side','Steer'],['Hold brake','Board a rider'],['Release','Launch']],
+    keys:[['A / D or arrows','Steer'],['Space or down','Hold to brake']],
+  } : {
     intro: 'AGI-1 takes her robotaxi for a joyride. No brakes: you just steer, and the road gets faster.',
     steps: [
       ['Weave', 'Steer through the traffic. Watch for blinkers: those cars are changing lanes.'],
@@ -79,13 +91,19 @@ addEventListener('orientationchange', () => setTimeout(() => resize(), 150));
 resize(true);
 
 // ---------- the top bar's numbers, and the BOOST button ----------
-const kmChip = shell.chip('Km', '0.00', { fmtFn: (v) => String(v) });
+const kmChip = shell.chip(REWORK?'Rides':'Km', '0.00', { fmtFn: (v) => String(v) });
 // (a narrow phone shows a big score short, 123.4K, so the bar never overflows; the end card has it in full)
 const scoreChip = shell.chip('Score', 0, { fmtFn: (v) => fmt(v, { compact: innerWidth < 430 }) });
 const boostBtn = el('button', { class: 'rt-boost', type: 'button', 'aria-label': 'Boost: charging', hidden: true },
   el('span', { class: 'rt-boost-ring', 'aria-hidden': 'true' }),
   el('span', { class: 'rt-boost-face', 'aria-hidden': 'true' }, el('b', null, 'BOOST'), el('small', null, TOUCH ? 'charging' : 'space')));
 shell.stage.append(boostBtn);
+let brakeHeld = false;
+if(REWORK){
+  boostBtn.querySelector('b').textContent='BRAKE';
+  boostBtn.addEventListener('pointerdown',e=>{boostBtn.setPointerCapture?.(e.pointerId);brakeHeld=true;});
+  for(const name of ['lostpointercapture','pointerup','pointercancel'])boostBtn.addEventListener(name,()=>{brakeHeld=false;});
+}
 let boostPressed = false;
 boostBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); boostPressed = true; });
 // A pointer fires on contact. Click is also emitted on release, sometimes
@@ -97,6 +115,15 @@ function drawBoostButton() {
   const show = mode === 'play' && shell.state === 'play';
   if (boostBtn.hidden === show) boostBtn.hidden = !show;
   if (!show || !run) return;
+  if(run.shift){
+    const q=run.shift;
+    const state=q.brake?'active':!q.drop&&q.stop-run.dist<60?'ready':'charging';
+    if(state!==btnState){btnState=state;boostBtn.dataset.state=state;
+      boostBtn.setAttribute('aria-label','Hold brake to pick up passengers, release to launch');
+      boostDetail.textContent=q.brake?'release':state==='ready'?'hold now':TOUCH?'hold':'space';}
+    boostBtn.style.setProperty('--p', String(q.brake?q.charge:run.boost));
+    return;
+  }
   const s = run.boostT > 0 ? 'active' : run.boost >= 1 ? 'ready' : 'charging';
   const percent = Math.floor(run.boost * 100);
   if (s !== btnState || percent !== btnP) {
@@ -114,6 +141,7 @@ function drawBoostButton() {
 // ---------- steering: keys, a finger or the mouse ----------
 const input = { steer: 0, target: null, boost: false };
 const keys = keyboard({
+  ...(REWORK ? { ArrowDown:'brake', KeyS:'brake' } : {}),
   ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'boost', KeyW: 'boost', Space: 'boost',
 }, {
   down(name) { if (name === 'boost') boostPressed = true; if (name === 'left' || name === 'right') steerPtr = null; },
@@ -148,6 +176,7 @@ pointer(canvas, {
   },
 });
 function readInput() {
+  if(REWORK) input.brake = brakeHeld || keys.held('boost') || keys.held('brake');
   input.boost = boostPressed;
   if (boostPressed && taught) hud.hintDone();
   boostPressed = false;
@@ -186,6 +215,7 @@ function resetFx() {
   releaseControls();
 }
 function releaseControls() {
+  brakeHeld=false; input.brake=false;
   ptrs.clear(); steerPtr = null; boostPressed = false; keys.clear();
   input.steer = 0; input.target = null; input.boost = false;
 }
@@ -198,21 +228,23 @@ function newRun() {
   // for looking at the other zones)
   const startM = DEMO ? clamp(Number(QUERY.get('km')) * 1000 || 2230, 0, 60000) : 0;
   run = createRun({ seed, demo: DEMO, startM, boost: DEMO ? 0.74 : 0, lane: DEMO ? 2 : 1 });
+  if(REWORK) dispatch(run);
   ai.reset();
   resetFx();
   mode = DEMO ? 'demo' : 'play';
   if (!DEMO) {
     shell.started();
     sound.music(run.zone);
-    hud.say(pick(RIDE.start), 2.2);
+    if (!REWORK) hud.say(pick(RIDE.start), 2.2);
     lastQuip = fx.time;
     // the first few rides: how to steer (it goes as soon as they do), and the boost once it's ready
     teach = (shell.store.read().runs || 0) < 3;
     bestDist = shell.store.best('dist') || 0;
     bestDone = bestDist < 300;              // (nothing worth celebrating yet)
-    if (teach) hud.hint(TOUCH ? 'HOLD A SIDE OR DRAG TO STEER' : 'STEER WITH ← → OR A D', 6);
-  } else hud.say(pick(RIDE.start), 2.4);
-  kmChip.set('0.00'); scoreChip.set(0);
+    if(REWORK)hud.hint(TOUCH?'STEER TO A CURB. HOLD BRAKE.':'STEER TO A CURB. HOLD SPACE.',4);
+    else if (teach) hud.hint(TOUCH ? 'HOLD A SIDE OR DRAG TO STEER' : 'STEER WITH ← → OR A D', 6);
+  } else if(!REWORK) hud.say(pick(RIDE.start), 2.4);
+  kmChip.set(REWORK ? '0/3' : '0.00'); scoreChip.set(0);
 }
 
 function toTitle() {
@@ -225,7 +257,7 @@ function toTitle() {
   const best = shell.store.best(), far = shell.store.best('dist');
   shell.title({
     logo: ['ROBOTAXI', { text: 'RUSH', tone: 'pink' }],
-    tagline: 'Neon highway. No brakes. Chain the near misses.',
+    tagline: REWORK?'Three fares. Last train. Don’t miss it.':'Neon highway. No brakes. Chain the near misses.',
     onPlay: () => newRun(),
     best: best == null ? null : `${best.toLocaleString('en-US')}${far ? ` · ${(far / 1000).toFixed(2)} km` : ''}`,
     bestLabel: 'Best',
@@ -243,15 +275,16 @@ function endRun() {
   shell.over({
     score: sum.score,
     label: 'Score',
-    title: 'Ride over',
+    title: REWORK ? run.shift.won?'All aboard!':run.shields?'Train departed':'Taxi offline' : 'Ride over',
     stats: [
+      ...(REWORK ? [['Delivered',run.shift.deliveries+'/3'],['Express',run.shift.express]] : []),
       ['Distance', `${sum.km.toFixed(2)} km`],
       ['Near misses', sum.nearMisses.toLocaleString('en-US')],
       ['Best combo', sum.bestCombo ? `×${sum.bestCombo}` : '—'],
       ['Top speed', `${sum.topKmh} km/h`],
     ],
-    line: endLine(sum, { isBest, pick }),
-    share: `I drove ${sum.km.toFixed(1)} km of neon highway in ROBOTAXI RUSH on agi1.app 💜 ${sum.nearMisses} near misses`,
+    line: REWORK ? (run.shift.won?'i thought the last train was a figure of speech.':'i should probably let them know about the next train.') : endLine(sum, { isBest, pick }),
+    share: REWORK ? 'Last Train • '+run.shift.deliveries+'/3 deliveries in ROBOTAXI RUSH • '+sum.score+' pts': `I drove ${sum.km.toFixed(1)} km of neon highway in ROBOTAXI RUSH on agi1.app 💜 ${sum.nearMisses} near misses`,
     onAgain: () => newRun(),
   });
 }
@@ -270,6 +303,15 @@ function onEvents() {
     hud.event(e, run);
     const pb = playerBox;
     switch (e.type) {
+      case 'board':
+        S.fare();shell.haptic(25);
+        hud.callout(e.fast?'EXPRESS':'LOCAL',HONEY,.86,'RELEASE BRAKE');break;
+      case 'dropoff':
+        S.checkpoint();hud.callout('DELIVERED',MINT,1,'+'+e.pts);
+        if(run.shift.won && mode==='play')award('robotaxi');
+        break;
+      case 'missed':
+        S.barrier();hud.callout('NEXT STOP',HONEY,.88,'150 m');break;
       case 'neon':
         if (e.passed === 3 && mode === 'play') award('robotaxi');
         hud.callout('GATE ' + e.passed, MINT, .88, run.boostT > 0 ? 'EXTENDED' : '+BOOST');
@@ -291,6 +333,7 @@ function onEvents() {
         break;
       }
       case 'ready':
+        if(REWORK) break;
         if (teach && !taught && mode === 'play') { taught = true; hud.hint(TOUCH ? 'BOOST IS READY: TAP IT!' : 'BOOST IS READY: PRESS SPACE', 4); }
         S.ready();
         hud.callout('BOOST READY', MINT, 0.9);
@@ -301,7 +344,7 @@ function onEvents() {
         shake.kick(0.32);
         fx.squash = 0.84;
         shell.haptic(24);
-        quip(RIDE.boost, 0.7, true);
+        if(!REWORK) quip(RIDE.boost, 0.7, true);
         break;
       case 'boostEnd': S.boostEnd(); break;
       case 'ram': {
@@ -400,6 +443,7 @@ function update(dt) {
     if (run.over || run.shields < 2) toAttract();
   } else if (mode === 'play' || mode === 'demo') {
     if (mode === 'demo') ai.drive(run, input, dt); else readInput();
+    if(REWORK && mode==='demo') driveShift(run,input);
     stepRun(run, run.over ? dt * 0.6 : dt, input);
     input.boost = false;
     onEvents();
@@ -493,7 +537,9 @@ function renderFrame(alpha, frameDt) {
   if (mode !== 'title') {
     const h = hudInfo;
     h.view = view.layout; h.safe = view.safe; h.top = view.top; h.time = fx.time; h.player = playerBox;
+    h.meter=DEMO&&!REWORK;
     hud.draw(g, run, h);
+    if(REWORK)dispatchPanel(g,run,h,REDUCED);
   }
   drawBoostButton();
 
@@ -502,7 +548,7 @@ function renderFrame(alpha, frameDt) {
   chipT -= dt;
   if (chipT <= 0 && mode === 'play') {
     chipT = 0.1;
-    kmChip.set((run.z * MPU / 1000).toFixed(2));
+    kmChip.set(REWORK ? run.shift.deliveries+'/3' : (run.z * MPU / 1000).toFixed(2));
     scoreChip.set(run.score);
   }
 }

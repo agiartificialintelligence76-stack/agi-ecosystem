@@ -175,7 +175,7 @@ export const gradeClass = (g) => (g === 'S+' ? 'splus' : g.toLowerCase());
 
 // ---------- settings ----------
 
-export function settingsCard({ get, set, onSync, onClose }) {
+export function settingsCard({ remix = false, get, set, onSync, onClose }) {
   const s = get();
   const speedOut = el('output', 'hb-val', `×${s.speed.toFixed(1)}`);
   const speed = el('input', { type: 'range', min: SPEED.min, max: SPEED.max, step: SPEED.step, value: s.speed, 'aria-label': 'Note speed' });
@@ -187,6 +187,11 @@ export function settingsCard({ get, set, onSync, onClose }) {
   const nudge = (d) => { const b = el('button', { class: 'hb-nudge', type: 'button', 'aria-label': `${d > 0 ? 'Later' : 'Earlier'} by 5 ms` }, d > 0 ? '+5' : '−5'); b.addEventListener('click', () => setSync(get().offset + d)); return b; };
   const test = el('button', { class: 'ak-btn ak-btn-sm hb-sync-test', type: 'button' }, 'Tap-along test');
   test.addEventListener('click', () => onSync());
+  const mixSw = el('button', { class:'ak-switch', type:'button', role:'switch', 'aria-checked':String(Boolean(s.mix)) },
+    el('span',null,'DJ fills'), el('span',{class:'ak-switch-ui','aria-hidden':'true'}));
+  mixSw.addEventListener('click',()=>{
+    const mix=!get().mix; set({mix}); mixSw.setAttribute('aria-checked',String(mix));
+  });
   const tapSw = el('button', { class: 'ak-switch', type: 'button', role: 'switch', 'aria-checked': String(s.taps) }, el('span', null, 'Tap sounds'), el('span', { class: 'ak-switch-ui', 'aria-hidden': 'true' }));
   tapSw.addEventListener('click', () => { const v = !get().taps; set({ taps: v }); tapSw.setAttribute('aria-checked', String(v)); });
   const done = el('button', { class: 'ak-btn ak-btn-primary', type: 'button', 'data-ak-first': true }, 'Done');
@@ -202,7 +207,7 @@ export function settingsCard({ get, set, onSync, onClose }) {
     el('div', 'hb-field', el('div', 'hb-field-head', el('label', null, 'Sync'), syncOut),
       el('div', 'hb-sync-row', nudge(-5), sync, nudge(5)),
       el('p', 'hb-hint', 'If your taps land late, move it up (+); early, down (−). Wireless headphones usually need +.'), test),
-    el('div', 'ak-switches', tapSw),
+    el('div', 'ak-switches', tapSw, remix ? mixSw : null),
     el('p', 'hb-hint hb-keys', TOUCH ? 'Tap the lanes with your thumbs. On a keyboard: D F J K, ← ↓ ↑ → or 1 2 3 4.' : 'Keys: D F J K, ← ↓ ↑ → or 1 2 3 4. Or click the lanes.'),
     el('div', 'ak-card-actions', done));
 }

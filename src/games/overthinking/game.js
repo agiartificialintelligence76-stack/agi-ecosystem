@@ -6,6 +6,8 @@
 // the rules' events looks and sounds like. The rules are ./sim.js (pure), the nights ./nights.js, the demo's player
 // ./ai.js, the picture ./render.js and ./art.js, the sound ./sound.js, her words ./lines.js, what's kept ./progress.js.
 import './style.css';
+import { REWORK } from '../kit/env.js';
+import { moonrise, point, shoot, lullaby } from './moon.js';
 import { award } from '../trophies.js';
 import { createShell, el } from '../kit/shell.js';
 import { createLoop } from '../kit/loop.js';
@@ -25,7 +27,17 @@ import { load, applyRun, nextNight, totalStars, ribbonOf } from './progress.js';
 const root = document.getElementById('ak-root');
 const shell = createShell({
   game: 'overthinking', name: 'OVERTHINKING', root,
-  howTo: {
+  howTo: REWORK ? {
+    intro: 'Play billiards with a sleeping moon. Clear her thoughts before the night fills up.',
+    steps: [
+      ['Take a shot', 'Tap a thought. Hold and drag for the dotted aim line, then lift. Your first hit gathers nearby thoughts of the same kind.'],
+      ['Bank it', 'The moon keeps catching that kind until a wall bounce clears its color. It bounces twice. Miss everything and your train breaks.'],
+      ['One redirect', 'Tap again mid-flight to turn and clear the color. Hold while aiming to slow the moon.'],
+      ['Split the moon', 'Hit all three diamond lamps within 16 seconds. A wish quiets the room and launches three moons next time. Stay below the context limit until sunrise.'],
+    ],
+    touch: [['Tap','Shoot or redirect'],['Hold and drag','Aim']],
+    keys: [['Arrows or WASD','Aim'],['Space or Enter','Hold to line up. Release to shoot.']],
+  } : {
     intro: 'It’s midnight and AGI-1 can’t stop thinking. Sort her thoughts before her context fills up.',
     steps: [
       ['Draw a loop', 'Drag a ribbon of light around thoughts of one kind, then lift. Crossing your own line closes it too.'],
@@ -44,7 +56,7 @@ const shell = createShell({
   onQuit() { if (run?.mode === 'zen' && !run.ended) zenOver(); queueMicrotask(toTitle); },
 });
 
-const canvas = el('canvas', { class: 'ot-canvas', role: 'img', 'aria-label': 'AGI-1’s thoughts drifting in her mind. Draw loops around thoughts of one kind.' });
+const canvas = el('canvas', { class: 'ot-canvas', role: 'img', 'aria-label': REWORK ? 'Tap a thought to launch a moon. Bank to switch colors.' : 'AGI-1’s thoughts drifting in her mind. Draw loops around thoughts of one kind.' });
 const safe = el('div', { class: 'ot-safe', 'aria-hidden': 'true' });
 shell.stage.append(canvas, safe);
 const R = createRenderer(canvas);
@@ -98,19 +110,20 @@ new ResizeObserver(() => layout()).observe(shell.stage);
 // ---------- the pen ----------
 const playing = () => shell.state === 'play' && S && !S.over && !bot;
 const toWorld = (x, y) => ({ x: (x - L.fx) / L.sc, y: (y - L.fy) / L.sc });
-function dropPen() { pointerId = null; if (S && !bot) { penCancel(S); flush(); } }
+function dropPen() { if(S?.moon) S.moon.aim=null; pointerId = null; if (S && !bot) { penCancel(S); flush(); } }
 
 pointer(canvas, {
   down(p) {
     if (!playing() || pointerId != null) return;
     pointerId = p.id; keyPen = null;
     const q = toWorld(p.x, p.y);
-    penDown(S, q.x, q.y);
+    if (REWORK) { banner.hide(); tip.hide(); point(S,q.x,q.y); } else penDown(S, q.x, q.y);
     sfx.pen();
     flush();
   },
   move(p) {
     if (p.id !== pointerId || !playing()) return;
+    if(REWORK) {const q=toWorld(p.x,p.y); point(S,q.x,q.y);return;}
     // every point the finger went through since the last frame (a fast loop stays round)
     const many = p.event.getCoalescedEvents?.();
     if (many && many.length > 1) {
@@ -123,7 +136,8 @@ pointer(canvas, {
     if (p.id !== pointerId) return;
     pointerId = null;
     if (!S || bot) return;
-    penUp(S);
+    if(REWORK){ if(p.event.type==='pointerup') shoot(S); else S.moon.aim=null; }
+    else penUp(S);
     flush();
   },
   hover(p) {
@@ -140,9 +154,10 @@ const keys = keyboard({ ArrowLeft: 'left', a: 'left', ArrowRight: 'right', d: 'r
   down(name) {
     if (!playing()) return;
     if (!keyPen) keyPen = { x: hover?.x ?? S.W / 2, y: hover?.y ?? S.H / 2, v: 0 };
-    if (name === 'draw' && !S.pen.down && pointerId == null) { penDown(S, keyPen.x, keyPen.y); sfx.pen(); flush(); }
+    if (name === 'draw' && !S.pen.down && pointerId == null) { if(REWORK) {banner.hide();tip.hide();point(S,keyPen.x,keyPen.y);} else penDown(S, keyPen.x, keyPen.y); sfx.pen(); flush(); }
   },
   up(name) {
+    if(REWORK && name==='draw' && S?.moon && pointerId==null && !bot && playing()) {shoot(S);return;}
     if (name === 'draw' && keyPen && S?.pen.down && pointerId == null && !bot) { penUp(S); flush(); }
   },
 });
@@ -154,6 +169,7 @@ function keyboardPen(dt) {
   const d = Math.hypot(dx, dy);
   keyPen.x = clamp(keyPen.x + (dx / d) * keyPen.v * dt, 0, S.W);
   keyPen.y = clamp(keyPen.y + (dy / d) * keyPen.v * dt, 0, S.H);
+  if(REWORK && keys.held('draw')) point(S,keyPen.x,keyPen.y);
   if (S.pen.down && pointerId == null) penMove(S, keyPen.x, keyPen.y);
 }
 
@@ -166,10 +182,11 @@ function speak(text, { force = false, ms } = {}) {
   panel.say(text, ms);
 }
 function coach(id) {
+  if (REWORK && id !== 'fill') return;
   if (bot || DEMO || save.tips[id] || !TIPS[id]) return;
   save.tips[id] = true;
   persist();
-  tip.show(TIPS[id]);
+  tip.show(REWORK && id==='fill' ? 'Hit a crowded group. Your first hit gathers nearby thoughts of the same kind.' : TIPS[id]);
 }
 const EVENTS = { ping: 'Her phone lit up', snack: 'Snack attack', song: 'Earworm', zoomies: 'Zoomies', clarity: 'A moment of clarity', cringes: 'Cringe compilation', whatifs: 'What if…' };
 
@@ -178,6 +195,11 @@ function flush() { if (S) for (const e of drain(S)) handle(e); }
 function handle(e) {
   const mine = !bot;
   switch (e.type) {
+    case 'bank':
+      fx.ring(R,e.x,e.y,'#fff2af',1.6,.25);
+      sfx.pen();
+      if(mine) shell.haptic(5);
+      break;
     case 'capture': {
       const color = lightOf(e.kind);
       const quiet = run.mode === 'title';
@@ -278,6 +300,7 @@ const seedNow = () => SEED || ((Math.random() * 0x7fffffff) | 0) + 1;
 function begin(opts, seed, withBot) {
   const cfg = makeConfig(opts);
   S = createSim({ ...cfg, constellations: true }, seed, L ? L.aspect : 0.7);
+  if(REWORK) moonrise(S);
   bot = withBot ? createBot('demo', seed) : null;
   auto = !withBot && QA_AUTO ? createBot(QA_AUTO, seed) : null;
   run = { opts, mode: cfg.mode, night: cfg.night || 0, key: cfg.key || '', cfg, lines: [], ended: false, endT: 0, won: false, hint: null, hintT: 0, dawn: 0 };
@@ -299,7 +322,8 @@ function startRun(opts) {
   else if (run.mode === 'zen') { banner.show({ kicker: 'Zen', title: 'No pressure', blurb: say('zen') }); }
   else banner.show({ kicker: 'Insomnia', title: 'No bedtime', blurb: say('insomnia') });
   // a first run: once the night's banner has had its moment, a ring round a bunch and the one-line how-to
-  if (!save.tips.loop) { run.hint = {}; run.hintT = 2; setTimeout(() => { if (run?.hint) coach('loop'); }, 2000); }
+  if (REWORK) tip.show('Tap a thought to shoot the moon. Bank to switch kinds.');
+  else if (!save.tips.loop) { run.hint = {}; run.hintT = 2; setTimeout(() => { if (run?.hint) coach('loop'); }, 2000); }
 }
 
 function endRun(won) {
@@ -333,7 +357,7 @@ function showOver() {
     stats: [
       [run.mode === 'night' ? 'Got to' : 'Awake for', run.mode === 'night' ? (run.won ? 'Sunrise' : time) : awake],
       ['Thoughts sorted', fmt(st.sorted)],
-      ['Biggest loop', String(st.biggest)],
+      [REWORK ? 'Biggest catch' : 'Biggest loop', String(st.biggest)],
       ['Longest train', `×${Math.min(TUNE.trainMax, 1 + Math.floor(st.train / TUNE.trainStep))}`],
     ],
     line: endLine(facts), share: shareText(facts),
@@ -367,7 +391,7 @@ function toTitle() {
   const today = dateKey(new Date()), twist = dailyTwist(today);
   shell.title({
     logo: ['OVER', { text: 'THINKING', tone: 'accent' }],
-    tagline: 'It’s midnight. She can’t sleep. Circle her thoughts before they spiral.',
+    tagline: REWORK ? 'Tap to shoot the moon. Bounce to change colors.' : 'It’s midnight. She can’t sleep. Circle her thoughts before they spiral.',
     play: first ? 'Play' : next ? `${nightOf(next).day} night` : 'Insomnia',
     onPlay: () => startRun(next ? { mode: 'night', night: next } : { mode: 'insomnia' }),
     modes: [
@@ -390,7 +414,8 @@ function toTitle() {
 function tick(dt) {
   if (!S || !L) return;
   if (freeze > 0) { freeze -= dt; return; }
-  if (bot && !S.over) drive(bot, S, dt);
+  if (REWORK && (bot||auto) && !S.over) lullaby(S,dt);
+  else if (bot && !S.over) drive(bot, S, dt);
   else if (auto && !S.over) drive(auto, S, dt);
   keyboardPen(dt);
   step(S, dt);

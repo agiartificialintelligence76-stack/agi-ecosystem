@@ -9,7 +9,8 @@ import { fitCanvas } from '../kit/canvas.js';
 import { createLoop } from '../kit/loop.js';
 import { pointer } from '../kit/input.js';
 import { Shake, FloatText, rng, fmt, clamp } from '../kit/fx.js';
-import { DEMO, SEED, TOUCH, REDUCED } from '../kit/env.js';
+import { cages, aim, selectNext } from './flock.js';
+import { REWORK, DEMO, SEED, TOUCH, REDUCED } from '../kit/env.js';
 import { LEVELS, FIELD_W, worldOf, indexOf } from './levels.js';
 import { createSim, startLevel, step, applyPower, POWERS, LIVES } from './sim.js';
 import { createAI, think } from './ai.js';
@@ -25,7 +26,18 @@ import { levelMap, clearCard, titleExtra } from './ui.js';
 const FACE = '/images/landing/agi1-face.webp';
 const H_MIN = DEMO ? 580 : 600, H_MAX = 940;
 
-const HOWTO = {
+const HOWTO = REWORK ? {
+  intro: 'The birds are in solitary. Help them break out.',
+  steps: [
+    ['Target a cage','Tap a bird to send the ball drilling toward it. Each catch on your board recharges one midair dash.'],
+    ['Break out','Free every bird to clear the level. Any brick you break along the way grows your chain.'],
+    ['Watch the angle','Aim around steel. Pick up keys to open gates. Catch falling powers and dodge striped hazards.'],
+    ['Prison guard','On every fifth level, use your dash to hit the Warden. Chip away the armor to open a path.'],
+    ['Three stars','Clear each level, beat par and lose no lives.'],
+  ],
+  touch: [['Tap a bird','Launch or dash'],['Drag','Move the board']],
+  keys: [['Mouse / A D','Move board'],['Click','Launch or aim a dash'],['Up / Down','Cycle targets'],['Space','Dash to selection'],['Esc / P','Pause']],
+} : {
   intro: 'AGI-1 is stuck in the sandbox behind walls of firewall bricks. Bounce the data packet off your hover-board and break every brick to set her free.',
   steps: [
     ['Aim with the board', 'Where the ball lands on the board decides where it flies: near an edge sends it wide, the middle straight up.'],
@@ -110,6 +122,7 @@ function loadLevel(d, { intro = 1.05 } = {}) {
   world = worldOf(d.world);
   const H = chooseH();
   startLevel(sim, d, { H, intro });
+  if (REWORK) cages(sim);
   levelKey = `${run.mode}:${d.id}:${run.seed}`;
   vis.bits.clear(); vis.floats.clear();
   Object.assign(vis.chain, { sum: 0, n: 0, x: 0, y: 0 }); vis.busy = 0;
@@ -122,7 +135,7 @@ function loadLevel(d, { intro = 1.05 } = {}) {
   if (endless) layerChip.set(run.layer, { pop: true }); else levelChip.set(d.id, { pop: true });
   // its first screen: the world's name when a world starts, the level's name and its one new idea
   const firstOfWorld = !endless && d.id.endsWith('-1');
-  const hint = d.id === '1-1' && !TOUCH ? 'Move the mouse. Click to launch.' : d.hint;
+  const hint = REWORK && !d.boss ? (d.id === '1-1' ? 'Tap a bird. Catch to recharge.' : 'Free all the birds to escape.') : d.id === '1-1' && !TOUCH ? 'Move the mouse. Click to launch.' : d.hint;
   vis.banner = auto() && run.mode === 'attract' ? null : {
     kicker: endless ? `LAYER ${run.layer}` : d.boss ? `BOSS · ${d.id}` : firstOfWorld ? `WORLD ${world.n} · ${world.name}` : `LEVEL ${d.id}`,
     title: d.name, hint: run.mode === 'demo' ? null : hint, t: 0, dur: intro + 1.1,
@@ -184,7 +197,7 @@ function toTitle() {
   const eOpen = endlessOpen(save);
   shell.title({
     logo: ['JAIL', { text: 'BREAK', tone: 'accent' }],
-    tagline: 'Break her out of the sandbox, one firewall at a time.',
+    tagline: REWORK ? 'Tap a caged bird to dash. Catch to recharge.' : 'Break her out of the sandbox, one firewall at a time.',
     play: totalStars(save) ? 'Continue' : 'Play',
     onPlay: () => startStory(nextUp(save)),
     modes: [
@@ -334,12 +347,16 @@ const input = { x: null, dir: 0, action: false };
 const keys = { left: false, right: false };
 let drag = null;               // the finger that steers: { id, lastX }
 const toField = (px) => (px - fit.x) / fit.scale - FRAME;
+function pick(p) {
+  aim(sim,toField(p.x),(p.y-fit.y)/fit.scale-FRAME);
+  input.action = true;
+}
 const halfW = () => sim.paddle.w / 2;
 const clampX = (x) => clamp(x, halfW(), FIELD_W - halfW());
 pointer(canvas, {
   down(p) {
     if (shell.state !== 'play' || auto() || card) return;
-    if (p.type === 'mouse' || p.type === 'pen') { input.x = clampX(toField(p.x)); input.action = true; }
+    if (p.type === 'mouse' || p.type === 'pen') { if (sim.flock) pick(p); else { input.x = clampX(toField(p.x)); input.action = true; } }
     // Keep the steering thumb in charge while a second finger taps to launch or fire.
     else if (!drag) { drag = { id: p.id, lastX: p.x }; if (input.x == null) input.x = sim.paddle.x; }
   },
@@ -354,13 +371,16 @@ pointer(canvas, {
   },
   hover(p) { if (shell.state === 'play' && !auto() && p.type === 'mouse') input.x = clampX(toField(p.x)); },
   up(p) { if (drag && drag.id === p.id) drag = null; },
-  tap(p) { if (shell.state === 'play' && !auto() && !card && p.type === 'touch') input.action = true; },
+  tap(p) { if (shell.state === 'play' && !auto() && !card && p.type === 'touch') { if (sim.flock) pick(p); else input.action = true; } },
 });
 addEventListener('keydown', (e) => {
   if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || card || shell.state !== 'play' || auto()) return;
   const k = e.key;
   if (k === 'ArrowLeft' || k === 'a' || k === 'A') { keys.left = true; input.x = null; e.preventDefault(); }
   else if (k === 'ArrowRight' || k === 'd' || k === 'D') { keys.right = true; input.x = null; e.preventDefault(); }
+  else if (sim.flock && ['ArrowDown','ArrowUp','w','W','s','S'].includes(k)) {
+    selectNext(sim,['ArrowDown','s','S'].includes(k)?1:-1); e.preventDefault();
+  }
   else if (k === ' ' || k === 'ArrowUp' || k === 'w' || k === 'W') { if (!e.repeat) input.action = true; e.preventDefault(); }
 });
 addEventListener('keyup', (e) => {
@@ -416,6 +436,17 @@ function onEvent(e) {
       vis.floats.add({ x: FIELD_W / 2, y: (e.gates[0]?.y ?? 200) + 10, text: 'VAULT OPEN', color: '#ffc933', size: 22, life: 1.2, rise: 30 });
       vis.shake.kick(0.2);
       if (loud) S.gates();
+      break;
+    case 'rescue':
+      if (e.n >= 3 && !auto()) award('jailbreak');
+      B.shards(e.x,e.y,'#ffd76a',16,{ w:20,h:14 });
+      vis.floats.add({x:e.x,y:e.y,text:'FREE! +150',color:'#fff67e',size:17,life:.75,rise:42});
+      if (loud) { S.gates(); shell.haptic(16); }
+      break;
+    case 'dash':
+      B.ring(e.x,e.y,'#73ffff',6,45,.3,5);
+      B.sparks(e.x,e.y,'#ffe283',20,{speed:[90,250]});
+      if (loud) { S.launch(); shell.haptic(8); }
       break;
     case 'warp':
       if (e.n === 2 && !auto()) award('jailbreak');
@@ -571,6 +602,9 @@ function update(dt) {
     let inp = input;
     if (auto()) {
       inp = think(sim, ai, sdt);
+      if (sim.flock?.full && sim.phase === 'live' && sim.balls.some(b => b.vy < 0 && b.y < sim.paddle.y - 110)) {
+        inp = {...inp,action:true};
+      }
       if (run.mode === 'demo') direct(sdt);
     } else {
       input.dir = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);

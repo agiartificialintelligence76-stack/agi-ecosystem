@@ -18,8 +18,11 @@ const GRAVITY = 96;                    // rows per second², so a stone falls th
 const END_DELAY = 1.35;                // from the four to the result card
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
+import { shift } from './belt.js';
 export class Match {
   constructor(o = {}) {
+    this.belt = !!o.belt;
+    this.wind = 1;
     this.mode = o.mode || 'ladder';                 // ladder · pp (pass & play) · demo · attract (the title's)
     this.level = o.level ?? 0;                      // AGI-1's level (mint)
     this.pinkLevel = o.pinkLevel ?? 3;              // demo / attract: the level playing pink for "you"
@@ -84,10 +87,11 @@ export class Match {
   // ---------- turns ----------
   nextTurn() {
     this.phaseT = 0;
+    if (this.belt) this.wind = 1;
     if (this.isHuman(this.turn)) {
       this.phase = 'input';
       this.herThreats = this.mode === 'ladder' ? threatsNow(this.cells, MINT) : threatsNow(this.cells, other(this.turn));
-      this.hint = this.mode === 'ladder' && LEVELS[this.level].hints ? this.herThreats : [];
+      this.hint = !this.belt && this.mode === 'ladder' && LEVELS[this.level].hints ? this.herThreats : [];
       if (this.hint.length && !this.hintToasted) { this.hintToasted = true; this.hooks.toast?.('She has a threat!', 'warn'); this.hooks.sfx?.('threat'); }
       if (this.buffer && this.t - this.buffer.t < 0.35) { const c = this.buffer.col; this.buffer = null; this.tryDrop(c); }
       this.buffer = null;
@@ -119,8 +123,8 @@ export class Match {
     const lv = this.pinkLevel;
     this.aimCol = -1;
     this.hooks.think?.({
-      cells: this.cells, color: PINK, level: lv, seed: this.seed * 7 + this.plies * 131 + 17, sync: true,
-      onDone: (r) => { this.aimCol = r.move; },
+      belt: this.belt, cells: this.cells, color: PINK, level: lv, seed: this.seed * 7 + this.plies * 131 + 17, sync: true,
+      onDone: (r) => { this.aimCol = r.move; if (this.belt) this.wind = r.dir; },
     });
     if (this.aimCol < 0) this.aimCol = 3;
     this.aimDur = (0.3 + Math.min(0.12, Math.abs(this.aimCol - this.gx) * 0.03)) * this.pace.aim;
@@ -145,7 +149,7 @@ export class Match {
     this.think = th;
     this.mood = 'think'; this.moodT = 0; this.thinkMood = 'think';
     th.id = this.hooks.think?.({
-      cells: this.cells, color: MINT, level: this.level, seed: this.seed * 31 + this.plies * 977 + 5,
+      belt: this.belt, cells: this.cells, color: MINT, level: this.level, seed: this.seed * 31 + this.plies * 977 + 5,
       sync: demoish,
       onDepth: (s) => { if (this.think === th) th.snaps.push(s); },
       onDone: (r) => { if (this.think === th) th.result = r; },
@@ -175,7 +179,14 @@ export class Match {
     if (this.phase === 'aim' && this.phaseT >= this.aimDur) { this.gx = this.aimCol; this.startFall(this.aimCol, PINK); }
     if (this.phase === 'think') this.updateThink(dt);
     if (this.phase === 'commit' && this.phaseT >= 0.24) { const c = this.think.choice; this.think = null; this.startFall(c, MINT); }
-    if (this.fall && (this.phase === 'fall' || this.phase === 'end')) this.updateFall(dt);
+    if (this.fall?.spin) {
+      this.fall.spin.t += dt;
+      if (this.fall.spin.t >= .36) {
+        const {winner,line} = this.fall.spin;
+        if (winner || isFull(this.cells)) { this.fall = null; this.finish(winner || 3,line); }
+        else this.afterLanding();
+      }
+    } else if (this.fall && (this.phase === 'fall' || this.phase === 'end')) this.updateFall(dt);
     if (this.phase === 'end') this.updateEnd(dt);
 
     // her attention bars
@@ -240,6 +251,7 @@ export class Match {
 
   commit(r) {
     const th = this.think;
+    if (this.belt) this.wind = r.dir;
     const col = r.move;
     th.choice = col;
     this.phase = 'commit';
@@ -256,10 +268,11 @@ export class Match {
   startFall(col, who) {
     const row = landing(this.cells, col);
     if (row < 0) { this.nextTurn(); return; }
+    const before = this.belt ? this.cells.slice() : null;
     this.cells[at(col, row)] = who;
     this.hidden = at(col, row);
     this.fall = { col, row, who, y: DROP_ROW, vy: 0, bounces: 0, landed: false, squash: 0, settle: 0, pop: who === MINT && !this.isHuman(MINT) ? 0 : 1 };
-    this.history.push({ col, row, who });
+    this.history.push({ col, row, who, ...(before && { before }) });
     this.plies++;
     this.phase = 'fall';
     this.phaseT = 0;
@@ -297,6 +310,12 @@ export class Match {
     this.hooks.sfx?.('clack', rows, f.who);
     this.hooks.shake?.(0.08 + Math.min(0.14, rows * 0.02));
     this.hooks.haptic?.(f.who === PINK ? 14 : 9);
+    if (this.belt) {
+      f.spin = { ...shift(this.cells,f.row,this.wind,f.who,true), t:0 };
+      this.hidden = -1;
+      this.hooks.sfx?.('commit', this.level);
+      return;
+    }
     const line = lineThrough(this.cells, f.col, f.row);
     if (line) this.finish(f.who, line);
     else if (isFull(this.cells)) this.finish(3, null);
@@ -367,7 +386,8 @@ export class Match {
   undo() {
     if (this.mode !== 'pp' || this.phase !== 'input' || !this.history.length) return false;
     const last = this.history.pop();
-    this.cells[at(last.col, last.row)] = 0;
+    if (last.before) this.cells = last.before;
+    else this.cells[at(last.col, last.row)] = 0;
     this.turn = last.who;
     this.plies--;
     this.hooks.sfx?.('undo');
@@ -398,6 +418,7 @@ export class Match {
   }
 
   reactToChoice(col, r) {
+    if (this.belt) return;
     if (this.mode !== 'ladder' && this.mode !== 'demo') return;
     if (this.level <= 1) {
       // the small ones don't really know how it's going: they're just happy to be here
@@ -419,6 +440,7 @@ export class Match {
   }
 
   reactToMove(f) {
+    if (this.belt) return;
     if (this.phase === 'end') return;
     // pass & play: she points out a new threat for either side
     if (this.mode === 'pp') {

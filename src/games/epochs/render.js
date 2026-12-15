@@ -3,6 +3,7 @@
 // her echoes (./sprite.js). A Scene keeps what's on the screen (where everyone is drawn, doors half open, sparks…) and
 // eases it toward the rules' world (./engine.js) after each tick.
 import { Particles, FloatText, Shake, ease, clamp, lerp, roundRect } from '../kit/fx.js';
+import { paradoxArt } from './rift.js';
 import { REDUCED } from '../kit/env.js';
 import { WALL, EXIT, PLATE, TOGGLE, TIMER, DOOR, EMIT, ARROW, VOID, neighbor } from './engine.js';
 import { createSprites, TINTS, BOX } from './sprite.js';
@@ -416,6 +417,7 @@ export class Scene {
       for (const b of order) this.drawBody(g2, b, s);
     }
 
+    if (L.def.rift) paradoxArt(g2, geo, L, W, REDUCED ? 0 : t);
     this.parts.draw(g2);
     if (!quiet) this.floats.draw(g2);
     g2.restore();

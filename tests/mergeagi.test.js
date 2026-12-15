@@ -405,14 +405,11 @@ test('its code: pure rules (no DOM, clock or Math.random), the site\'s CSP (no i
     assert.doesNotMatch(c, /\beval\s*\(|new\s+Function\b|innerHTML|outerHTML|insertAdjacentHTML|document\.write/, `${f}: no eval, no HTML from strings`);
     assert.doesNotMatch(c, /setAttribute\(\s*['"]style|style\s*=\s*["']/, `${f}: no style attribute`);
     assert.doesNotMatch(c, /\bfetch\s*\(|XMLHttpRequest|WebSocket|sendBeacon|https?:\/\//, `${f}: asks nothing of anyone (the kit counts plays)`);
-    // The launcher can load exactly the two local editions. The simulations cannot import at runtime.
-    const checked = f === 'page.js' ? c.replace(/import\('\.\/(?:game|rework)\.js'\)/g, '') : c;
-    assert.doesNotMatch(checked, /\bWebAssembly\b|\bimport\s*\(/, `${f}: no WebAssembly, no import on the way`);
+    assert.doesNotMatch(c, /\bWebAssembly\b|\bimport\s*\(/, `${f}: no WebAssembly, no import on the way`);
   }
   // its entry: the intro first, then the game
   const entry = read(`${dir}/page.js`).match(/^import\s+['"][^'"]+['"]/gm);
-  assert.deepEqual(entry, ["import '../intro.js'"]);
-  assert.ok(read(`${dir}/page.js`).includes("launch('mergeagi', () => import('./rework.js'), () => import('./game.js'))"));
+  assert.deepEqual(entry, ["import '../intro.js'", "import './game.js'"]);
   // its pictures are its own: AGI-1's 2D art from the site, nothing from elsewhere
   assert.match(code('art.js'), /'\/images\/agi1-live-2d\.webp'/);
 });

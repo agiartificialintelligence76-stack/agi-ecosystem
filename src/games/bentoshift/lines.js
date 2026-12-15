@@ -16,6 +16,7 @@ export function say(event, index = 0) {
 }
 
 export function shareText(run) {
+  if (run.domino) return 'BENTO SHIFT · Sushi Dominoes ' + run.day + '\n' + run.score + ' points · ' + run.served + ' bentos · ' + run.triples + ' full tables';
   const shift = run.mode === 'daily' ? 'Daily Run · ' + run.day : 'Endless';
   return 'BENTO SHIFT 🍱 ' + shift + '\n' + run.score.toLocaleString('en-US') +
     ' points · ' + run.served + ' bentos\n' + run.triples + ' triple serves · ' + run.bestStreak + ' in a row';

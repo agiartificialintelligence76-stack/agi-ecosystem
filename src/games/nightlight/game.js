@@ -1,7 +1,8 @@
 import { award } from '../trophies.js';
 import { createShell, el } from '../kit/shell.js';
 import { createLoop } from '../kit/loop.js';
-import { DEMO, SEED, REDUCED } from '../kit/env.js';
+import { back, flight, guide as guideFly, nextBed, uproot, weave } from './firefly.js';
+import { REWORK, DEMO, SEED, REDUCED } from '../kit/env.js';
 import { LEVELS, createRun, flip, reset, advance, nearest, neighbor, shareText } from './rules.js';
 import { createRenderer } from './render.js';
 import { say } from './lines.js';
@@ -9,7 +10,17 @@ import './style.css';
 
 const shell = createShell({
   game: 'nightlight', name: 'NIGHTLIGHT', root: document.getElementById('ak-root'),
-  howTo: {
+  howTo: REWORK ? {
+    intro: 'Draw a single trail from the sun to the moon through every flower.',
+    steps: [
+      ['Wake the garden','Tap the next bud or drag along a row. Fly up, down, left or right. Leave no bud sleeping and never cross your trail.'],
+      ['Moth tunnels','Step on a moth to ride straight to its twin. Look for matching wings.'],
+      ['Backtrack','Tap the previous bud to undo, or Reset to clear the thread. Extra steps cost 25 points. A hint returns to a safe route and flies one step for 150.'],
+      ['Daily Run','Finish ten gardens in as few steps as possible. The daily arrangement changes at midnight UTC.'],
+    ],
+    touch: [['Tap or drag','Guide the firefly'],['Tap previous bud','Undo']],
+    keys: [['Arrows or click','Fly one cell'],['Backspace','Undo'],['R','Reset'],['H','Hint'],['Esc / P','Pause']],
+  } : {
     intro: 'A sunrise in ten little greenhouses. No clock. Take your time.',
     steps: [
       ['Bend light', 'Tap any silver mirror to turn it a quarter turn. A gold sun shows where the light starts.'],
@@ -54,7 +65,7 @@ function title() {
   const best = shell.store.best('daily:' + today());
   shell.title({
     logo: ['NIGHT', { text: 'LIGHT', tone: 'accent' }],
-    tagline: 'Bend light. Wake the flowers.',
+    tagline: REWORK ? 'One firefly. One unbroken trail.' : 'Bend light. Wake the flowers.',
     play: 'Play', onPlay: () => begin(false), best: shell.store.best(),
     modes: [{ label: 'Daily Run', sub: best ? 'Today’s best · ' + best : '10 gardens · Same worldwide', onClick: () => begin(true) }],
     fine: '✦   6.3 ASTRA ULTRA   ✦', keysHint: false,
@@ -73,6 +84,10 @@ function hud(text) {
 }
 
 function describeMirror() {
+  if (REWORK) {
+    canvas.setAttribute('aria-label',garden.textContent+', '+blooms.textContent+'. Arrows to fly. Backspace to undo.');
+    return;
+  }
   const { mirrors, n } = run.board;
   const cell = mirrors[cursor];
   const angle = run.mask & (1 << cursor) ? 'backslash' : 'slash';
@@ -85,6 +100,11 @@ function enter() {
   cursor = 0;
   hover = -1;
   timer = 0;
+  if (REWORK) {
+    cursor=run.board.start;
+    hud(run.board.gates.length ? 'ride a moth to its twin. finish at the moon.' : 'drag from the sun through every bud to the moon.');
+    return;
+  }
   const guide = [
     'tap the mirror. the moths carry light to the bud.',
     'wake both at once. light goes through flowers!',
@@ -96,7 +116,7 @@ function enter() {
 }
 
 function begin(daily) {
-  run = createRun({ day: daily ? today() : '', seed: SEED || (DEMO ? 7 : crypto.getRandomValues(new Uint32Array(1))[0]), level: DEMO ? 4 : 0 });
+  run = (REWORK ? flight : createRun)({ day: daily ? today() : '', seed: SEED || (DEMO ? 7 : crypto.getRandomValues(new Uint32Array(1))[0]), level: DEMO ? 4 : 0 });
   panel.hidden = false;
   shell.started();
   enter();
@@ -111,13 +131,26 @@ function end() {
     label: run.day ? 'Daily Run · ' + run.day : 'Garden points',
     stats: [['Gardens', LEVELS], ['Perfect gardens', run.perfect], ['Turns', run.total]],
     line: say('finish', run.seed + run.total),
-    share: shareText(run), onAgain: () => begin(Boolean(run.day)), onMenu: title,
+    share: REWORK ? 'NIGHTLIGHT · Firefly Thread ' + run.day + '\n' + run.score + ' points · ' + run.perfect + ' perfect gardens' : shareText(run), onAgain: () => begin(Boolean(run.day)), onMenu: title,
   });
 }
 
 function turn(index, assist = false) {
   const previous = run.light.lit;
-  if (!flip(run, index, assist)) return;
+  if (REWORK) {
+    if (index===run.light.segments.at(-1)?.from) {
+      if (back(run)) {
+        cursor=run.thread.at(-1);
+        hud('let’s try the other way round.');
+        if (!DEMO) shell.audio.sfx('back');
+      }
+      return;
+    }
+    if (!weave(run,index,assist)) {
+      if (index===run.board.end) speech.textContent='a few flowers are still asleep!';
+      return;
+    }
+  } else if (!flip(run, index, assist)) return;
   cursor = index;
   timer = 0;
   if (run.earned && run.perfect === 3) award('nightlight');
@@ -128,6 +161,13 @@ function turn(index, assist = false) {
     const notes = run.earned ? [523, 659, 784, 988, 1175] : opened ? [659, 988] : [];
     notes.forEach((freq, i) => shell.audio.tone({ freq, dur: .48, vol: .15, at: .04 + i * .075 }));
   }
+  if (REWORK) {
+    cursor=run.thread.at(-1);
+    hud(run.earned ? say('bloom',run.seed+run.level) :
+      run.thread.length===run.board.order.length-1 ? 'all awake! fly to the moon.' :
+      'visit every bud. tap the last step to undo.');
+    return;
+  }
   const dark = !run.light.segments.some(segment => segment.to === run.board.mirrors[index]);
   const key = run.earned ? 'bloom' : assist ? 'hint' : dark ? 'dark' : 'turn';
   hud(say(key, run.seed + run.level + run.moves));
@@ -136,13 +176,13 @@ function turn(index, assist = false) {
 function help() {
   if (!ready()) return;
   hover = -1;
-  turn(nearest(run.board, run.mask).flip, true);
+  turn(REWORK ? guideFly(run) : nearest(run.board, run.mask).flip, true);
   canvas.focus({ preventScroll: true });
 }
 
 function rewind() {
   if (!ready()) return;
-  reset(run);
+  if (REWORK) uproot(run); else reset(run);
   hover = -1;
   cursor = 0;
   canvas.focus({ preventScroll: true });
@@ -154,9 +194,22 @@ canvas.addEventListener('pointerdown', e => {
   if (!ready() || !e.isPrimary || e.button !== 0) return;
   canvas.focus({ preventScroll: true });
   hover = -1;
+  if (REWORK) canvas.setPointerCapture(e.pointerId);
   turn(art.pick(run, e));
 });
 canvas.addEventListener('pointermove', e => {
+  if (ready() && REWORK && e.isPrimary && canvas.hasPointerCapture(e.pointerId)) {
+    const next=art.pick(run,e), last=run.thread.at(-1), n=run.board.n;
+    const d=next-last;
+    const dir=d%n===0 ? Math.sign(d)*n : Math.sign(d);
+    if (next>=0 && d && (d%n===0 || Math.floor(next/n)===Math.floor(last/n))) {
+      for (let i=last+dir; i!==next+dir && ready(); i+=dir) {
+        turn(i);
+        if (run.thread.at(-1)!==i) break;
+      }
+    }
+    return;
+  }
   if (ready() && e.pointerType === 'mouse') {
     hover = art.pick(run, e);
     canvas.classList.toggle('nl-point', hover >= 0);
@@ -168,6 +221,11 @@ window.addEventListener('keydown', e => {
   const key = e.key.toLowerCase();
   if (key === 'h') help();
   else if (key === 'r') rewind();
+  else if (REWORK && key==='backspace') turn(run.light.segments.at(-1)?.from);
+  else if (REWORK && key.startsWith('arrow')) {
+    turn(run.thread.at(-1) + ({arrowdown:run.board.n,arrowup:-run.board.n,arrowleft:-1,arrowright:1})[key]);
+  }
+  else if (REWORK) return;
   else if (key.startsWith('arrow')) {
     cursor = neighbor(run.board, cursor, key);
     describeMirror();
@@ -189,11 +247,15 @@ createLoop({
     timer += dt;
     if (run.light.solved) {
       if (timer < 1.35) return;
-      advance(run);
+      if (REWORK) nextBed(run); else advance(run);
       if (!run.done) enter();
       else if (DEMO) begin(false);
       else end();
     } else if (DEMO) {
+      if (REWORK) {
+        if (timer>=.29) turn(guideFly(run));
+        return;
+      }
       cursor = nearest(run.board, run.mask).flip;
       if (timer >= .76) turn(cursor);
     }

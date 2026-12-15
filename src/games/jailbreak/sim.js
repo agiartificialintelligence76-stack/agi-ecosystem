@@ -7,6 +7,7 @@ import { newHit, sweepBox, sweepWalls, reflect, minClimb, paddleOffset, launchVe
 import { CELL_W, CELL_H, GRID_TOP, FIELD_W, BREAKABLE, parseLevel, moveOffset } from './levels.js';
 import { WARDEN, BOMB_R, PLATE, makeWarden, platesOf, stepWarden, hurtWarden } from './boss.js';
 
+import { slingshot } from './flock.js';
 import { warp } from './warp.js';
 export const BALL_R = 7;
 // the paddle: its width, height, how far above the field's bottom its top is, its keys (acceleration), and how much
@@ -62,6 +63,7 @@ const ev = (s, type, data = {}) => { data.type = type; s.events.push(data); retu
 
 // ---------- a level ----------
 export function startLevel(s, def, { H = s.H, intro = TIMING.intro } = {}) {
+  s.flock = null;
   s.H = H;
   s.def = def;
   s.world = def.world || 1;
@@ -157,6 +159,12 @@ export function step(s, dt, input = NO_INPUT) {
     else { s.phase = 'over'; ev(s, 'over', {}); return; }
   }
   if (s.phase !== 'clear') {
+    if (s.flock) {
+      const f = s.flock;
+      if (s.phase === 'serve') f.full = true;
+      if (s.phase === 'live' && input.action && f.full) slingshot(s);
+      f.jets = f.jets.filter(j => (j.age += dt) < 1.65);
+    }
     stepBalls(s, dt, input);
     stepCapsules(s, dt);
     stepLasers(s, dt, input);
@@ -276,7 +284,7 @@ function stepBalls(s, dt, input) {
     if (b.vy < 0 && homing(s)) home(s, b, dt);
     pushOut(s, b);
     sweepBall(s, b, dt);
-    const through = warp(s, b);
+    const through = !s.flock && warp(s, b);
     if (through) { s.warpOrigin = through; ev(s, 'warp', through); }
     b.portalCd = Math.max(0, b.portalCd - dt);
     if (s.portals.length && b.portalCd <= 0) portal(s, b);
@@ -421,6 +429,7 @@ function paddleHit(s, b, nx, ny) {
     const off = paddleOffset(b.x, P.x, P.w / 2 + b.r * 0.6);
     s.combo = 0;
     P.squash = 1;
+    if (s.flock) s.flock.full = true;
     if (s.fx.sticky > 0) {
       b.stuck = true; b.off = clamp((b.x - P.x) / (P.w / 2), -0.95, 0.95); b.stuckT = 0; b.vx = 0; b.vy = 0;
       b.y = P.y - b.r - 0.5;
@@ -478,6 +487,13 @@ export function hitBrick(s, k, how, ball = null) {
 
 function breakBrick(s, k, how) {
   k.alive = false;
+  if (k.captive) {
+    const f = s.flock;
+    const bird = { x:k.x+k.w/2, y:k.y+k.h/2, age:0, id:k.captive };
+    f.jets.push(bird); f.rescued++;
+    ev(s,'rescue',{x:bird.x,y:bird.y,n:f.rescued});
+    s.score += 150;
+  }
   s.combo++;
   s.bestCombo = Math.max(s.bestCombo, s.combo);
   const mult = Math.min(POINTS.multMax, s.combo);

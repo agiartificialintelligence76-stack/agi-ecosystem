@@ -133,16 +133,17 @@ export function surpriseOf(word, pick) {
 // a path for typed letters (lower case): every tile's letters in turn, the last tile maybe only begun (a token typed
 // half way). → { path, partial (letters of the last tile still to type), complete } or null. Prefers a path that
 // keeps the one before (`prev`), then whole tiles, then fewer tiles (tokens are worth more).
-export function typedPath(tiles, letters, prev = [], route = null) {
+export function typedPath(tiles, letters, prev = [], route = null, leap = false) {
   if (!letters) return null;
   const found = [];
   const path = [];
   let used = 0;
-  function visit(i, at) {
+  function visit(i, at, usedLeap = false) {
     // tile i was matched; `at` letters typed so far
     if (at >= letters.length) { found.push({ path: path.slice(), partial: 0 }); return; }
     if (found.length > 400) return;
-    for (const j of NEIGHBORS[i]) {
+    const candidates = leap && !usedLeap ? tiles.keys() : NEIGHBORS[i];
+    for (const j of candidates) {
       if (used & (1 << j)) continue;
       const t = tiles[j];
       if (!t) continue;
@@ -150,7 +151,7 @@ export function typedPath(tiles, letters, prev = [], route = null) {
       if (m < 0) continue;
       used |= 1 << j; path.push(j);
       if (m > 0) found.push({ path: path.slice(), partial: m });
-      else visit(j, at + t.s.length);
+      else visit(j, at + t.s.length, usedLeap || !adjacent(i,j));
       used &= ~(1 << j); path.pop();
     }
   }

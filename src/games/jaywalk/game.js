@@ -12,7 +12,8 @@ import { createLoop } from '../kit/loop.js';
 import { fitCanvas } from '../kit/canvas.js';
 import { pointer } from '../kit/input.js';
 import { Shake, FloatText, rng, fmt } from '../kit/fx.js';
-import { DEMO, SEED, REDUCED, TOUCH } from '../kit/env.js';
+import { escort, whistle } from './flock.js';
+import { REWORK, DEMO, SEED, REDUCED, TOUCH } from '../kit/env.js';
 import { createWorld, T, isSafe, trainWarning, trainEta } from './world.js';
 import { createRun, step, press, scoreOf, swipeDirection, IDLE_GRAB, IDLE_WARN, BACK_WARN } from './rules.js';
 import { think } from './pilot.js';
@@ -26,7 +27,17 @@ import { thumbOf } from './thumb.js';
 const root = document.getElementById('ak-root');
 const shell = createShell({
   game: 'jaywalk', name: 'JAYWALK', root,
-  howTo: {
+  howTo: REWORK ? {
+    intro: 'Take three ducklings to the next striped crossing. They copy every hop a beat late.',
+    steps: [
+      ['Lead the flock','Tap forward and swipe to turn. Allow extra room for the duck at the back.'],
+      ['Blow the whistle','Protect everyone from traffic and trains for 1.5 seconds. It refills over time and instantly with a heart.'],
+      ['Find shelter','A striped gate banks two hearts per duck and gives you a new flock. Lose all three before the gate and the run ends.'],
+      ['Keep moving','Hop on rafts to cross rivers. Stay ahead of the drone.'],
+    ],
+    touch:[['Tap','Hop'],['Swipe','Turn or go back'],['Whistle','Cross safely']],
+    keys:[['WASD / arrows','Hop'],['Space','Hop forward'],['Shift / F','Whistle']],
+  } : {
     intro: 'Get AGI-1 across the busiest streets of 2049. Every new row is a point.',
     steps: [
       ['Hop', 'Tap to hop forward. Swipe left, right or back to sidestep.'],
@@ -56,6 +67,15 @@ const veil = document.createElement('div');
 veil.className = 'jw-veil';
 veil.setAttribute('aria-hidden', 'true');
 shell.stage.append(glCanvas, veil, fxCanvas, hud.node);
+const call = document.createElement('button');
+call.type='button'; call.className='jw-whistle'; call.hidden=true;
+const route=document.createElement('div');
+route.className='jw-route'; route.hidden=true;
+if (REWORK) {
+  shell.stage.append(route,call);
+  call.addEventListener('pointerdown',e=>{ e.preventDefault(); if (playing()) whistle(run); });
+  call.addEventListener('click',e=>{ if (!e.detail && playing()) whistle(run); });
+}
 const heartsChip = shell.chip('', 0);
 heartsChip.node.classList.add('jw-chip');
 heartsChip.node.prepend(heartIcon());
@@ -116,6 +136,7 @@ function bestNow() { return shell.store.best() || 0; }
 function prepare(seed) {
   world = createWorld(seed, DEMO ? { base: 0.3 } : {});
   run = createRun(world, { best: bestNow() });
+  if (REWORK) escort(run);
   hud.best(bestNow());
   hud.set(0);
   hud.hearts(0);
@@ -147,14 +168,14 @@ function toTitle() {
   dock.update(save);
   shell.title({
     logo: ['JAY', { text: 'WALK', tone: 'accent' }],
-    tagline: 'Hop. Dodge. Don\'t look back.',
+    tagline: REWORK ? 'Lead the ducklings. Whistle to shield them.' : 'Hop. Dodge. Don\'t look back.',
     onPlay: () => newRun(),
     best: bestNow(),
     extra: dock.node,
   });
 }
 
-const DEATH_TITLE = { car: 'Flattened!', splash: 'Splash!', edge: 'Carried away!', train: 'Zapped!', drone: 'Escorted out!' };
+const DEATH_TITLE = { flock:'Flock scattered!', car: 'Flattened!', splash: 'Splash!', edge: 'Carried away!', train: 'Zapped!', drone: 'Escorted out!' };
 function endRun() {
   mode = 'over';
   const rows = scoreOf(run);
@@ -170,13 +191,13 @@ function endRun() {
     score: rows, label: rows === 1 ? 'Row' : 'Rows', title: DEATH_TITLE[run.death?.kind] || 'Game over',
     stats: [
       ['Hearts', `+${run.hearts}`],
-      ['Total hearts', fmt(s.hearts)], ['Parcels', run.delivered.size],
+      ['Total hearts', fmt(s.hearts)], REWORK ? ['Ducks saved',run.flock.saved] : ['Parcels', run.delivered.size],
       ['Close calls', String(run.near)],
       ['Hops', fmt(run.hops)],
       ['Character', charOf(s.look).name, { wide: true }],
     ],
     line: lineFor({ kind: run.death?.kind || 'car', rows, isBest }),
-    share: shareText(rows),
+    share: REWORK ? 'I led '+run.flock.saved+' ducks to safety in '+rows+' rows of JAYWALK on agi1.app' : shareText(rows),
     extra,
     onAgain: () => newRun(),
     onMenu: () => toTitle(),
@@ -245,6 +266,7 @@ pointer(fxCanvas, {
 const KEYS = { ArrowUp: 'up', KeyW: 'up', Space: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right' };
 addEventListener('keydown', (e) => {
   if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (REWORK && playing() && !e.repeat && ['KeyF','ShiftLeft','ShiftRight'].includes(e.code)) { e.preventDefault(); whistle(run); return; }
   const dir = KEYS[e.code];
   if (!dir || shell.state !== 'play' || DEMO) return;
   if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName || '')) return;
@@ -264,6 +286,21 @@ function onEvents() {
   const w = world;
   for (const e of run.events) {
     switch (e.type) {
+      case 'lost':
+        sound.bump(); shell.haptic(26);
+        view?.burst({x:e.x,y:.8,z:-e.row,n:14,speed:[.4,1.6],up:[1,2],colors:['#fff1b4','#ffb719'],size:[.05,.14],life:[.3,.6],gravity:5});
+        float('SCATTER!',e.x,1,-e.row,{color:'#ffe386',size:18});
+        break;
+      case 'whistle':
+        sound.heart(true,2); shell.haptic(12);
+        view?.ring(run.x,.13,-run.lane,{size:2.2,life:.6});
+        break;
+      case 'shelter':
+        if (!DEMO) award('jaywalk');
+        sound.milestone(); shell.haptic([12,24,12]);
+        heartsChip.set(run.hearts,{pop:true}); hud.hearts(run.hearts);
+        float(e.n+' SAFE!',run.x,1.4,-run.row,{color:'#55ffd1',size:27});
+        break;
       case 'hop': {
         sound.hop(e.dir);
         const from = w.row(e.from);
@@ -408,7 +445,7 @@ createLoop({
   update(dt) {
     if (!run || mode !== 'play') return;
     if (freeze > 0) { freeze -= dt; return; }
-    if (DEMO) pilot(dt);
+    if (DEMO) { pilot(dt); if (REWORK && run.row>0 && !isSafe(world.row(run.row+1).type)) whistle(run); }
     step(run, dt);
     if (run.events.length) onEvents();
     ambience();
@@ -442,6 +479,17 @@ createLoop({
       hud.warn(warning && run.maxRow - run.row >= BACK_WARN, seconds);
     }
     // floating words
+    if (REWORK) {
+      const f=run.flock, visible=mode==='play' && run.alive;
+      call.hidden=!visible||DEMO;
+      route.hidden=!visible;
+      const label=f.shield>0?'CROSS!':f.power>=1?'WHISTLE':Math.ceil((1-f.power)/.105)+'s';
+      const remaining=f.ducks.filter(d=>d.alive).length;
+      const title=remaining+' DUCK'+(remaining===1?'':'S')+'   /   GATE IN '+(f.gate-run.row);
+      if (route.textContent!==title) route.textContent=title;
+      if (call.textContent!==label) call.textContent=label;
+      call.classList.toggle('ready',f.power>=1 || f.shield>0);
+    }
     const ctx = fx.begin();
     pops.update(dt);
     if (ctx) pops.draw(ctx);

@@ -2,6 +2,7 @@
 // sticker classes: AGI-1's panel under her thoughts (her face, "thinking…", her context meter, her train of thought,
 // what she says), the night's banner, the tips a new player gets, and the cards (the week, her journal, the stickers
 // and ribbons, a run's stars). Styles are in style.css (`ot-` classes); nothing is set with a style attribute.
+import { REWORK } from '../kit/env.js';
 import { el, icon } from '../kit/shell.js';
 import { fmt } from '../kit/fx.js';
 import { portrait } from './art.js';
@@ -175,7 +176,13 @@ export function stickersCard({ save, onRibbon, onClose }) {
   card.classList.add('is-tall');
   card.append(el('p', 'ot-card-sub', 'Little wins. They unlock new ribbons. ', el('b', null, `${have.size}/${STICKERS.length}`)));
   card.append(el('ul', 'ot-stickers', STICKERS.map((s) => el('li', { class: have.has(s.id) ? 'is-on' : null },
-    portrait(s.art, 44), el('b', null, s.name), el('small', null, s.how)))));
+    portrait(s.art, 44), el('b', null, s.name), el('small', null, REWORK ? ({
+      first: 'Catch your first thought',
+      flourish: 'Two catches in one shot',
+      calligrapher: 'Four catches in one shot',
+      deep: 'Gather 8 thoughts in one hit',
+      galaxy: 'Gather 12 thoughts in one hit',
+    })[s.id] || s.how : s.how)))));
   const row = el('div', { class: 'ot-ribbons', role: 'radiogroup', 'aria-label': 'Your ribbon' });
   const draw = () => {
     row.replaceChildren(...RIBBONS.map((r) => {

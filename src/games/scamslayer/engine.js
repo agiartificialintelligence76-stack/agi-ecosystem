@@ -100,6 +100,10 @@ export function resizeWorld(w, W, H, top = w.top) {
   if (sx !== 1 || sy !== 1) {
     for (const o of w.objs) { o.x *= sx; o.vx *= sx; o.y *= sy; o.vy *= sy; o.g *= sy; }
     for (const q of w.queue) { q.x0 *= sx; q.vx *= sx; q.y0 *= sy; q.vy *= sy; q.g *= sy; }
+    if (w.fox) {
+      const f = w.fox;
+      for (const p of [f, f.cursor, ...f.queue, ...f.route, ...f.tail]) { p.x *= sx; p.y *= sy; }
+    }
     for (const b of w.blades.values()) { b.x *= sx; b.y *= sy; }
   }
   w.W = W; w.H = H; w.top = top;
@@ -115,7 +119,7 @@ function launch(w, l) {
   w.objs.push(o);
   if (isScam(o.kind)) {
     const index = w.stats.spawned++;
-    if (o.role === 'scam' && index % 2 === 0) o.arrow = ((index / 2 + w.seed) % 2) ? 1 : -1;
+    if (!w.fox && o.role === 'scam' && index % 2 === 0) o.arrow = ((index / 2 + w.seed) % 2) ? 1 : -1;
   }
   if (o.role === 'heart') w.stats.hearts++;
   w.events.push({ type: 'launch', o });
@@ -216,6 +220,7 @@ function slash(w, b, ax, ay, bx, by, speed) {
   hitsScratch.length = 0;
   for (const o of w.objs) {
     if (o.dead) continue;
+    if (w.fox?.spirit && (o.role === 'heart' || o.role === 'rug')) continue;
     const h = segCircle(ax, ay, bx, by, o.x, o.y, hitRadius(o.kind));
     if (h) hitsScratch.push({ t: h.t, d: h.d, o });
     // a blade that skims right past a rug without cutting it: a close call (once per rug)
@@ -356,7 +361,7 @@ export function stepWorld(w, dt) {
     }
   }
   // ease into and out of Freeze (a quick slide, not a jump)
-  const target = timeScaleTarget(w);
+  const target = w.fox?.aim && w.fox.focus > 0 ? .16 : timeScaleTarget(w);
   w.ts = target + (w.ts - target) * Math.exp(-9 * dt);
   if (Math.abs(w.ts - target) < 0.002) w.ts = target;
   const sdt = dt * w.ts;

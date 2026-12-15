@@ -19,6 +19,7 @@ const COLORS = Object.fromEntries(ZONES.map((z) => [z, roadColors(LOOKS[z])]));
 const ZI = Object.fromEntries(ZONES.map((z, i) => [z, i]));
 
 import { drawGate, aurora } from './prism.js';
+import { asphalt, viaduct } from './express.js';
 export function createRenderer(g, sprites) {
   const P = {
     sx: new Float32Array(N), sy: new Float32Array(N), sw: new Float32Array(N), z: new Float32Array(N), cw: new Float32Array(N),
@@ -353,6 +354,7 @@ export function createRenderer(g, sprites) {
       scenery.draw(g, zone, V, { pan: f.pan, lift, time: f.time, alpha: f.zoneFade, flash: f.flash });
     } else scenery.draw(g, zone, V, { pan: f.pan, lift, time: f.time, alpha: 1, flash: f.flash });
     aurora(g, V, REDUCED ? 0 : f.time, f.pan);
+    if (run.shift) viaduct(g,V,run,REDUCED);
     // the far ground under the horizon, then the road
     const C = COLORS[zone];
     const reach = Math.max(V.horizon, lastMaxy) + 2;
@@ -360,6 +362,7 @@ export function createRenderer(g, sprites) {
     g.fillRect(-20, V.horizon - 1, V.w + 40, reach - V.horizon + 1);
     if (C.farGroundR) { const mid = P.sx[N - 1]; g.fillStyle = C.farGroundR; g.fillRect(mid, V.horizon - 1, V.w - mid + 20, reach - V.horizon + 1); }
     drawRoad();
+    if(run.shift)asphalt(g,run,toScreen);
 
     // what stands on the road, far to near
     used = 0;
@@ -371,9 +374,9 @@ export function createRenderer(g, sprites) {
       bucket[nn].push(t);
     };
     for (const c of traffic.cars) put(1, c, c.prevZ + (c.z - c.prevZ) * a, c.prevX + (c.x - c.prevX) * a);
-    for (const it of traffic.items) if (!it.taken) put(2, it, it.z, it.x);
+    for (const it of traffic.items) if (!it.taken && (!run.shift || it.kind!=='fare')) put(2, it, it.z, it.x);
     put(3, run, pz, px);
-    if (!run.attract) put(4, run.neonGate, run.neonGate.z, run.neonGate.x);
+    if (!run.attract && !run.shift) put(4, run.neonGate, run.neonGate.z, run.neonGate.x);
 
     const look = LOOKS[zone];
     const lights = look.lights;

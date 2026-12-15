@@ -354,3 +354,18 @@ html.ak-page body { -webkit-tap-highlight-color: transparent; }
 @media (max-width: 390px), (max-height: 520px) {
   .ak-score-actions .ak-btn svg { display: none; }
 }
+
+/* Keep edition changes away from the primary controls. On narrow phones
+   the back button is icon-only, leaving room for a text link here. */
+.ak-edition {
+  font: 780 13px var(--ak-sans); color: var(--ak-paper);
+  background: #0d0a23bd; padding: 0 14px; border-radius: 30px;
+  min-height: 40px; display: inline-flex; align-items: center;
+  text-decoration: none; border: 1px solid #fff6; white-space: nowrap;
+}
+.ak-edition:hover { background: var(--ak-ink); border-color: var(--ak-paper); }
+.ak:not([data-ak-state='title']) .ak-edition { display: none; }
+@media (max-width: 510px) {
+  .ak-edition { padding-inline: 10px; font-size: 12px; }
+  .ak[data-ak-state='title'] .ak-back-label { display: none; }
+}

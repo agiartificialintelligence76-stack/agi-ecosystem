@@ -3,6 +3,7 @@
 // title's little ladder. Built with DOM methods and textContent only (the site's CSP).
 import { el, icon } from '../kit/shell.js';
 import { shareUrl } from '../kit/share.js';
+import { REWORK } from '../kit/env.js';
 import { LEVELS, TOP } from './levels.js';
 import { record } from './rules.js';
 
@@ -58,7 +59,8 @@ export function ladderCard(save, { onPick, onStarter, onClose }) {
   const list = el('ol', 'bt-levels');
   // the top of the ladder first: AGI at the top, 1B at the bottom
   for (let i = LEVELS.length - 1; i >= 0; i--) {
-    const L = LEVELS[i];
+    const brief = ['Plays by ear','Looks for a block','Checks both rolls','Thinks three ahead','Plans four ahead','Five moves deep'][i];
+    const L = REWORK ? { ...LEVELS[i], blurb: brief, short: brief } : LEVELS[i];
     const st = save.stats[L.id];
     const locked = i > save.unlocked;
     const played = st.w + st.d + st.l;
@@ -94,7 +96,7 @@ export function ladderCard(save, { onPick, onStarter, onClose }) {
     el('p', 'bt-lede', 'Beat each AGI-1 once to unlock the next one up.'),
     list,
     el('div', 'bt-starter', el('span', 'bt-starter-label', 'Who starts'), seg),
-    el('p', 'bt-note', 'Whoever starts can always force a win with perfect play. She knows it. Do you?'));
+    el('p', 'bt-note', REWORK ? 'Even a winning line can slip away. Count it only after the roll.' : 'Whoever starts can always force a win with perfect play. She knows it. Do you?'));
   return card;
 }
 

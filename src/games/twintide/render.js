@@ -226,6 +226,7 @@ function shrine(c, y, t) {
   c.restore();
 }
 
+import { arc, bloom, phase, margin } from './duet.js';
 export function createRenderer(canvas) {
   const c = canvas.getContext('2d', { alpha: false });
   let w, h, ratio, bed, wasTitle, scale, t = 0, tilt = 0, lastX = 0;
@@ -316,6 +317,11 @@ export function createRenderer(canvas) {
         return;
       }
       c.save();
+      if (run.duet) {
+        waltz(c,run,w,h,t);
+        c.restore();
+        return;
+      }
       c.translate(w / 2, h * .695);
       c.scale(scale, scale);
       const x = separation(run), pace = speed(run);
@@ -403,4 +409,68 @@ export function createRenderer(canvas) {
       c.restore();
     },
   };
+}
+
+function waltz(c,s,w,h,t) {
+  const scale = Math.min(w,h)/468, f = phase(s), a = bloom(s);
+  const locked = Math.abs(arc(s.angle - a)) < margin(s);
+  c.translate(w / 2,h / 2);
+  c.scale(scale,scale);
+  dot(c,0,0,204,'#06193966');
+  for (let i=0; i<24; i++) {
+    const u = i*TAU/24;
+    dot(c,Math.cos(u)*207,Math.sin(u)*207,i%3 ? 1.4 : 3,'#fff5c478');
+  }
+  ring(c,0,0,135,'#b7f5e8a1',1.6);
+  ring(c,0,0,135+65*f,locked?'#fff2a3bb':'#b1efe967',2);
+  ring(c,0,0,45,'#d6e0eb3d',1.5);
+  ring(c,0,0,45,'#ffefad',3,45,-PI/2,TAU*(1-f)-PI/2);
+  dot(c,0,0,35,'#fff4be');
+  dot(c,8,-5,29,'#283960');
+  if (s.ward) lantern(c,0,0,.72,t);
+  else shine(c,10,0,12,'#ffcd80');
+  for (let i=0; i<2; i++) {
+    const b = a+i*PI, k = s.angle+i*PI, col = i?'#c6f8ff':'#ff7746';
+    const x = Math.cos(k)*135, y = Math.sin(k)*135;
+    for (let j=s.trail.length-1; j>0; j--) {
+      const z = s.trail[j]+i*PI;
+      c.globalAlpha = (26-j)*.006;
+      dot(c,135*Math.cos(z),135*Math.sin(z),20-j*.65,col);
+    }
+    c.globalAlpha = 1;
+    ring(c,0,0,135,col,10,135,b-margin(s),b+margin(s));
+    ring(c,0,0,135,'#ffffe9',12,135,b-.042,b+.042);
+    c.save();
+    c.rotate(b);
+    c.translate(135+65*f,0);
+    dot(c,0,0,23,'#101c49cc');
+    for (let j=0;j<8;j++) {
+      c.rotate(PI/4);
+      dot(c,0,15,5,col,8);
+    }
+    dot(c,0,0,15,col);
+    if (s.row.gold) pearl(c,0,0,true,t);
+    else if (i) dot(c,4,-3,11,'#22538c');
+    else dot(c,0,0,9,'#ffda67');
+    if (locked) ring(c,0,0,25,'#fffec8',2.4);
+    c.restore();
+    koi(c,x,y,1.07,k+PI*.5,!i,t*3+i*PI);
+    ring(c,x,y,21,locked?'#ffeb8a':'#fffdedab',2);
+  }
+  if (s.splash && s.tick-s.splash.row.tick < 77) {
+    const e=s.splash, age=(s.tick-e.row.tick)/77;
+    c.globalAlpha=Math.min(1,(1-age)*3);
+    for (const d of [-1,1]) {
+      const x=Math.cos(e.row.angle)*135*d, y=Math.sin(e.row.angle)*135*d;
+      if (!REDUCED) {
+        ring(c,x,y,25+age*48,e.caught?'#ffefbc':'#ff786c',2);
+        for (let j=0;j<10;j++) dot(c,x+Math.cos(j*3.77)*age*64,y+Math.sin(j*3.77)*age*64,3,'#ffa7ba',5);
+      }
+    }
+    c.font='bold 17px system-ui';
+    c.textAlign='center';
+    c.lineWidth=5; c.strokeStyle='#151842'; c.fillStyle=cream;
+    const line=e.hit?'−1 heart':e.saved?'Saved!':(e.perfect?'Perfect  ':'')+'+'+e.points;
+    c.strokeText(line,0,72); c.fillText(line,0,72);
+  }
 }

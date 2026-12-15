@@ -2,7 +2,8 @@ import { award } from '../trophies.js';
 import { createShell, el } from '../kit/shell.js';
 import { createLoop } from '../kit/loop.js';
 import { pointer } from '../kit/input.js';
-import { DEMO, SEED, REDUCED } from '../kit/env.js';
+import { nova, project, fuse, undo } from './nova.js';
+import { REWORK, DEMO, SEED, REDUCED } from '../kit/env.js';
 import { fmt } from '../kit/fx.js';
 import { createRun, dailySeed, makeSky, fold, preview, forecast, neighbor, arm, liftsWing, x, y, SIZE, DAILY_SKIES } from './rules.js';
 import { createRenderer } from './render.js';
@@ -13,7 +14,18 @@ import './style.css';
 const root = document.getElementById('ak-root');
 const shell = createShell({
   game: 'starfold', name: 'STARFOLD', root,
-  howTo: {
+  howTo: REWORK ? {
+    intro: 'Fold equal stars together until a single sun fills the brass crown.',
+    steps: [
+      ['Grow a star','Drag a star to its twin. The two become a larger star. Every other pair across the same crease grows too.'],
+      ['Read the paper','Loose stars on your side travel with the paper. Dotted paths show where they will land. Fold in the other direction to change what moves.'],
+      ['Protect the crown','Keep the crowned star on the table. The paper cannot carry a star off the chart or combine two different shapes.'],
+      ['Try another crease','Stuck? Undo as many moves as you like. Spent folds still count. Reach par to make a perfect sky.'],
+      ['Daily Run','Nurture eight suns in the same skies as everyone else. Each fold scores 100 times the number of pairs squared.'],
+    ],
+    touch: [['Drag or tap twice','Fold equal stars together'],['Undo','Back up one fold']],
+    keys: [['Mouse','Drag or click two stars'],['Arrows','Select a star'],['Space / Enter','Lift or fold'],['U','Undo'],['Backspace','Let go'],['Esc / P','Pause']],
+  } : {
     intro: 'Every sky is a sheet of paper. Clear it before you run out of folds.',
     steps: [
       ['Fold', 'Drag a star onto another of the same shape, or tap them both. Hold over a twin to see the score. Release over empty sky to cancel.'],
@@ -50,6 +62,16 @@ caption.append(quote, keyHint, double);
 double.addEventListener('click', toggleDouble);
 
 function toggleDouble() {
+  if (REWORK) {
+    if (!playing() || press || !undo(run)) return;
+    cancel();
+    cursor=-1;
+    sound.pick(0);
+    hud();
+    hint.textContent='paper remembers. try folding from the other side.';
+    canvas.focus({preventScroll:true});
+    return;
+  }
   if (!playing() || press || !arm(run)) return;
   cancel();
   hud();
@@ -78,7 +100,7 @@ function title() {
   const logo = el('h1', { class: 'ak-logo', 'aria-label': 'STARFOLD' },
     el('span', 'ak-logo-line', 'STAR'), el('span', 'ak-logo-line is-accent', 'FOLD'));
   shell.title({
-    logo, tagline: 'Fold the sky. Pair the stars.',
+    logo, tagline: REWORK ? 'Fold a sky full of stars into one sun.' : 'Fold the sky. Pair the stars.',
     play: 'Play endless', onPlay: () => start('run'), best: shell.store.best(),
     modes: [{ label: 'Daily Run', sub: best ? 'Today’s best  ·  ' + fmt(best) : '8 skies  ·  Same puzzle worldwide', onClick: () => start('daily') }],
     fine: '✦   6.3 ASTRA ULTRA   ✦', keysHint: false,
@@ -94,9 +116,16 @@ function hud() {
   skyLabel.textContent = run.mode === 'daily' ? 'Daily ' + run.sky + '/' + DAILY_SKIES : 'Sky ' + String(run.sky).padStart(2, '0');
   par.textContent = 'Par ' + run.par;
   folds.textContent = run.folds + (run.folds === 1 ? ' fold' : ' folds');
-  folds.classList.toggle('sf-low', run.folds <= 1);
+  folds.classList.toggle('sf-low', !REWORK && run.folds <= 1);
+  if (REWORK) {
+    folds.textContent=run.used+(run.used===1?' fold':' folds');
+    double.hidden=DEMO;
+    double.disabled=!run.history.length;
+    double.textContent='Undo';
+    double.removeAttribute('aria-pressed');
+  }
   score.set(run.score, { pop: run.score > 0 && !REDUCED && !DEMO });
-  canvas.setAttribute('aria-label', skyLabel.textContent + ', ' + folds.textContent + ' left. Use arrows to pick a star and Space to select it.');
+  canvas.setAttribute('aria-label', skyLabel.textContent + ', ' + folds.textContent + (REWORK ? '. Keep the crown still' : ' left') + '. Use arrows to pick a star and Space to select it.');
 }
 
 function cancel() {
@@ -115,7 +144,7 @@ function cancel() {
 
 function start(mode) {
   const options = mode === 'daily' ? dailySeed() : { seed: SEED || (DEMO ? 7 : crypto.getRandomValues(new Uint32Array(1))[0]) };
-  run = createRun({ mode, ...options });
+  run = (REWORK ? nova : createRun)({ mode, ...options });
   cursor = -1;
   turn = null;
   cancel();
@@ -125,12 +154,12 @@ function start(mode) {
   hud();
   layout();
   if (DEMO) {
-    botMoves = makeSky(run.seed, 1).moves;
+    botMoves = REWORK ? run.moves.slice() : makeSky(run.seed, 1).moves;
     botTime = 0;
   } else {
     canvas.focus({ preventScroll: true });
     sound.start();
-    hint.textContent = 'drag the winged star to its twin to free a crane.';
+    hint.textContent = REWORK ? 'drag twins together. keep the brass crown still.' : 'drag the winged star to its twin to free a crane.';
   }
 }
 
@@ -140,9 +169,9 @@ function end() {
     title: run.won ? 'All eight skies!' : 'Out of folds',
     score: run.score, bestKey: run.mode === 'daily' ? 'daily:' + run.day : 'best',
     label: run.mode === 'daily' ? 'Daily Run · ' + run.day : 'Endless points',
-    stats: [['Skies cleared', run.cleared], ['Cranes freed', run.rescued], ['Perfect skies', run.perfect], ['Pairs', run.pairs], ['Best fold', run.bestFold + (run.bestFold === 1 ? ' pair' : ' pairs')]],
+    stats: [['Skies cleared', run.cleared], REWORK ? ['Rewinds',run.rewinds] : ['Cranes freed', run.rescued], ['Perfect skies', run.perfect], ['Pairs', run.pairs], ['Best fold', run.bestFold + (run.bestFold === 1 ? ' pair' : ' pairs')]],
     line: say(run.won ? 'won' : 'over', run.pairs),
-    share: shareText(run), onAgain: () => start(run.mode), onMenu: title,
+    share: REWORK ? 'STARFOLD · Supernova ' + run.day + '\n' + run.score + ' points · ' + run.cleared + ' suns · ' + run.perfect + ' perfect' : shareText(run), onAgain: () => start(run.mode), onMenu: title,
   });
 }
 
@@ -162,6 +191,17 @@ function aim(i) {
   if (i === focus || run.board[i] !== run.board[focus]) i = -1;
   if (i === target) return;
   target = i;
+  if (REWORK) {
+    const p=project(run.board,run.nest,focus,i);
+    hits=p?.pairs || [];
+    quote.hidden=DEMO || i<0;
+    hint.hidden=!quote.hidden;
+    if (p) {
+      if (!DEMO) sound.preview(hits.length);
+      quote.textContent=p.clear?'A new sun!':hits.length+' fusion'+(hits.length===1?'':'s')+(p.drift.length?' · '+p.drift.length+' drifting':'');
+    } else quote.textContent='Blocked · Try the other side';
+    return;
+  }
   hits = preview(run.board, focus, i);
   quote.hidden = DEMO || !hits.length;
   hint.hidden = !quote.hidden;
@@ -178,10 +218,12 @@ function aim(i) {
 }
 
 function drop(i) {
-  const event = fold(run, focus, i);
+  const event = (REWORK ? fuse : fold)(run, focus, i);
   if (!event) {
     cancel();
-    if (i >= 0) { speak('miss'); sound.miss(); }
+    if (i >= 0) {
+      if (REWORK) hint.textContent='match shapes. keep the crown down and all stars on paper.';
+      else speak('miss'); sound.miss(); }
     return;
   }
   turn = event;
@@ -194,7 +236,9 @@ function drop(i) {
     if (event.perfect && run.perfect === 3) award('starfold');
     sound.release(n);
     shell.haptic(n > 1 ? [12, 28, 16] : 9);
-    if (event.first) hint.textContent = 'one more crease. still the same fold!';
+    if (REWORK) {
+      hint.textContent=event.clear?'one small sun. a whole new sky.':'fold the twins into one. undo to try another angle.';
+    } else if (event.first) hint.textContent = 'one more crease. still the same fold!';
     else if (event.rescued) hint.textContent = 'one crane freed. tap double for two creases.';
     else speak(event.perfect ? 'perfect' : event.clear ? 'clear' : run.folds <= 1 ? 'low' : n > 2 ? 'multi' : n === 2 ? 'double' : 'single');
   }
@@ -216,7 +260,12 @@ function resolveTurn(dt) {
   if (run.over) {
     if (DEMO) start('run'); else end();
   } else if (DEMO && !botMoves.length) {
-    botMoves = makeSky(run.seed, run.sky).moves;
+    botMoves = REWORK ? run.moves.slice() : makeSky(run.seed, run.sky).moves;
+  } else if (REWORK) {
+    if (!run.over && !DEMO) {
+      const stars=run.board.flatMap((v,i)=>v==null?[]:[i]);
+      if (!stars.some(a=>stars.some(b=>project(run.board,run.nest,a,b)))) hint.textContent='no creases left. undo to change the fold.';
+    }
   } else if (run.sky === 2 && !run.used && !run.echo) {
     hint.textContent = run.cranes ? 'double lets you make two creases for one fold.' : 'start with the winged star to free a crane.';
   }
@@ -264,7 +313,7 @@ pointer(canvas, {
 addEventListener('keydown', e => {
   if (e.defaultPrevented || !playing() || press || e.altKey || e.metaKey || e.ctrlKey ||
       e.target.closest?.('a, button, input, select')) return;
-  if (e.key.toLowerCase()==='d' && !e.repeat) {
+  if (e.key.toLowerCase()===(REWORK?'u':'d') && !e.repeat) {
     e.preventDefault();
     toggleDouble();
     return;
@@ -316,11 +365,11 @@ createLoop({
   },
   render() {
     // On the first sky, silently demonstrate the crease until the first press.
-    const guide = run && run.sky === 1 && !DEMO && !turn && cursor < 0 && focus < 0 &&
+    const guide = run && (!REWORK || !run.history.length) && run.sky === 1 && !DEMO && !turn && cursor < 0 && focus < 0 &&
       idle > 1.35 && (REDUCED || idle % 4 < 3);
-    const a = guide ? run.wing : focus;
-    const b = guide ? run.board.lastIndexOf(run.board[a]) : target;
-    art.draw({ t, run, board: turn?.clear ? empty : run?.board, turn, elapsed, entering,
-      focus: a, target: b, cursor, hits: guide ? preview(run.board, a, b) : hits, drag, reduced: REDUCED });
+    const a = guide ? (REWORK ? run.moves[0][0] : run.wing) : focus;
+    const b = guide ? (REWORK ? run.moves[0][1] : run.board.lastIndexOf(run.board[a])) : target;
+    art.draw({ t, run, board: turn?.clear ? (REWORK ? turn.after : empty) : run?.board, turn, elapsed, entering,
+      focus: a, target: b, cursor, hits: guide ? (REWORK ? project(run.board,run.nest,a,b).pairs : preview(run.board, a, b)) : hits, drag, reduced: REDUCED });
   },
 }).start();

@@ -11,6 +11,7 @@ import {
 } from './art.js';
 import { roundRect, ease, clamp, lerp, fmt } from '../kit/fx.js';
 import { REDUCED } from '../kit/env.js';
+import { crystal, quarry, shaftArt } from './mine.js';
 import { backplane, sockets } from './circuit.js';
 import { T } from './session.js';
 
@@ -121,7 +122,8 @@ export function createRenderer() {
 
   function draw(g, se, { title = false, bot = null, keys = false, hover = -1 } = {}) {
     const W = L.W, H = L.H, now = se.time;
-    backplane(g, L, REDUCED ? 0 : now);
+    if (se.s.mine) quarry(g, L, REDUCED ? 0 : now, se.s.mine.depth);
+    else backplane(g, L, REDUCED ? 0 : now);
     g.save();
     if (title) {
       // the title screen: the little board plays behind the logo, tilted (and veiled below), the board and its tray
@@ -137,6 +139,7 @@ export function createRenderer() {
     }
     se.shake.apply(g, W / 2, H / 2);
     drawBoard(g, se, now);
+    if (se.s.mine) shaftArt(g, L, se.s.mine);
     drawTray(g, se, now, keys, hover);
     drawTag(g, se, now);
     drawParts(g, se.parts.items);
@@ -264,6 +267,7 @@ export function createRenderer() {
       else if (pa < 0 && land >= 0) k = 1.04;
       const inPreview = preview && gh.cells.has(i);
       blit(g, spr.normal[inPreview ? gh.t.color : v - 1], spr, x, y, k);
+      if (se.s.mine?.ore.includes(i)) crystal(g, x, y, C * k, REDUCED ? 0 : now, se.s.mine.depth);
       if (inPreview) {
         g.globalAlpha = 0.12 + 0.2 * pulse;
         blit(g, spr.white, spr, x, y, k);

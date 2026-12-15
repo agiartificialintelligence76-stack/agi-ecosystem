@@ -24,11 +24,22 @@ import { say, rushLine, rushShare, dailyShare } from './lines.js';
 import { COLORS } from './art.js';
 import { BRIDGE, GATE, DEAD } from './puzzle.js';
 
-const TAGLINE = 'Connect the neurons. Fill the brain.';
+import { REWORK } from '../kit/env.js';
+import { Organ } from './organ.js';
+const TAGLINE = REWORK ? 'Turn the gears. Send a song through every pipe.' : 'Connect the neurons. Fill the brain.';
 const root = document.getElementById('ak-root');
 const shell = createShell({
   game: 'synapse', name: 'SYNAPSE', root,
-  howTo: {
+  howTo: REWORK ? {
+    intro: 'Build a clockwork organ. Every bright note needs an unbroken pipe to its twin.',
+    steps: [
+      ['Tune', 'Tap a cog to turn its pipe clockwise. Notes and crossings are fixed. Colors flow when a route has power.'],
+      ['Find the duet', 'Numbered gears move in pairs. Turn either and its partner rotates backwards. Every pipe must carry a note.'],
+      ['Perfect pitch', 'Solve at par or better with no undo or hint to earn the star.']
+    ],
+    touch: [['Tap', 'Rotate a gear']],
+    keys: [['Arrows','Move cursor'], ['Space', 'Rotate'], ['Z','Undo'], ['H','Hint'], ['R','Reset']],
+  } : {
     intro: 'Connect every pair of matching neurons. Paths never cross, and every cell has to be filled.',
     steps: [
       ['Draw', 'Drag from a neuron to its twin: same color, same shape. Let go and the path stays.'],
@@ -71,7 +82,7 @@ const announce = (t) => { live.textContent = t; };
 class Scene {
   constructor(pz, { quiet = false, label = '' } = {}) {
     this.pz = pz;
-    this.board = new Board(pz);
+    this.board = REWORK ? new Organ(pz) : new Board(pz);
     this.quiet = quiet;
     this.label = label;
     this.t = 0;
@@ -179,7 +190,8 @@ function startScene(pz, info) {
   if (!wasPlaying) shell.started();
   shell.audio.music(music);
   tools.setMode(info.kind);
-  if (info.kind === 'camp' && !wasPlaying) shell.toast('Optional · follow gold petals to earn a hint', '', 3500);
+  if (REWORK && !wasPlaying) shell.toast('Tap gears to pipe each note to its twin', '', 3400);
+  else if (info.kind === 'camp' && !wasPlaying) shell.toast('Optional · follow gold petals to earn a hint', '', 3500);
   tools.unsolved();
   tools.setHints(hintsLeft());
   updateChips(true);
@@ -211,6 +223,10 @@ function continueCampaign() {
 }
 // a first board ever, or a twist's first board: AGI-1 says what's new (and the very first board shows how)
 function lesson() {
+  if (REWORK) {
+    if (sc.board.label.some(Boolean)) bubble.show('matching gears turn in opposite directions', 4500);
+    return;
+  }
   const d = shell.store.read(), pz = sc.pz;
   const seen = d.seen || {};
   let kind = null;
@@ -269,7 +285,7 @@ function updateChips(force = false) {
   } else {
     const label = run.kind === 'daily' ? `${sc.pz.n}×${sc.pz.n} ${['S', 'M', 'L'][run.slot]}` : `${sc.pz.n}×${sc.pz.n} #${run.i + 1}`;
     chipBoard.set(label);
-    chipMoves.set(sc.board.moves);
+    chipMoves.set(REWORK ? sc.board.moves + '/' + sc.board.par : sc.board.moves);
   }
   // Undo and Reset only when there's something to take back
   const b = sc.board;
@@ -344,7 +360,7 @@ function solved(s) {
   if (s === sc && mode === 'play') {
     bubble.hide();
     commitDrag();
-    if (s.board.moves === s.board.K && s.board.perfect) award('synapse');
+    if ((REWORK || s.board.moves === s.board.K) && s.board.perfect) award('synapse');
     record(s);
     announce(`Solved! The network fires.`);
   }
@@ -609,6 +625,7 @@ function startAttract() {
   const [p, i] = picks[attractK++ % picks.length];
   const s = new Scene(boardAt(p, i), { quiet: true });
   // half of it drawn already (every other color), the rest drawn as it plays
+  if (REWORK) { playOrgan(s); show(s); return; }
   prefill(s.board, s.pz.sol.map((_, c) => c).filter((c) => c % 2 === attractK % 2));
   s.ap = new Autoplayer(s.board, { pace: 0.14, travel: 0.4, wait: 0.6, hooks: hooksFor(s) });
   show(s);
@@ -620,6 +637,7 @@ function demoScene(k) {
   const n7 = (seed * 3 + k) % 10, n8 = 8 + ((seed * 5 + k) % 16);
   const [p, i] = k % 2 === 0 ? [2, n7] : [3, n8];
   const s = new Scene(boardAt(p, i), { quiet: true, label: `${PACKS[p].name} ${i + 1}` });
+  if (REWORK) { playOrgan(s); return s; }
   // the first board: some paths already drawn, the rest drawn so the network fires between 5.7 and 11.7 s after load
   const now = performance.now() / 1000;
   let wait = 0.5;
@@ -638,6 +656,37 @@ function demoScene(k) {
   }
   s.ap = new Autoplayer(s.board, { pace: 0.12, wait, hooks: hooksFor(s) });
   return s;
+}
+function tune(s,i) {
+  const b = s.board;
+  const res = b.turn(i);
+  if (!res) { if (!s.quiet) sfx.blocked(); return; }
+  if (!REDUCED) b.click = {t:s.t,i};
+  if (!s.quiet) {
+    s.started = true;
+    sfx.cell(b.n,i,res.c,b.moves);
+    shell.haptic(res.connected ? 20 : 7);
+  }
+  if (res.connected) {
+    const end = renderer.center(b.paths[res.c].at(-1));
+    s.parts.burst({ ...end, count: 16, speed: [35,120], life:[.3,.7], size:[3,5], colors:[COLORS[res.c].hex,'#ffffff'] });
+  }
+  onRelease(s,res);
+}
+function playOrgan(s) {
+  let clock = .5;
+  const pace = Math.min(.47,7.8 / s.board.par);
+  s.ap = {
+    finished:false,
+    update(dt) {
+      clock -= dt;
+      if (clock > 0) return;
+      const i = s.board.next();
+      if (i>=0) tune(s,i);
+      this.finished = i<0 || s.board.solved();
+      clock = pace;
+    },
+  };
 }
 function nextDemo() {
   demo.k++;
@@ -675,6 +724,7 @@ pointer(canvas, {
     if (!playing() || dragId != null) return;
     const h = cellAt(L, p.x, p.y);
     if (h.cell < 0) return;
+    if (REWORK) { tune(sc,h.cell); return; }
     const got = sc.board.pick(h.cell, Math.abs(h.fx) > Math.abs(h.fy) ? 1 : 0);
     if (!got) return;
     sc.started = true;
@@ -715,7 +765,7 @@ pointer(canvas, {
   hover(p) {
     if (!playing() || p.type !== 'mouse' || !L) return;
     const h = cellAt(L, p.x, p.y);
-    canvas.style.cursor = h.cell >= 0 && sc.board.pick(h.cell) ? 'grab' : '';
+    canvas.style.cursor = h.cell >= 0 && (REWORK ? sc.board.turnable(h.cell) : sc.board.pick(h.cell)) ? (REWORK ? 'pointer' : 'grab') : '';
   },
 });
 
@@ -757,6 +807,7 @@ addEventListener('keydown', (e) => {
     keyUser = true;
     sc.started = true;
     if (cursor < 0) { cursor = b.pz.pairs[0].s; return; }
+    if (REWORK) { tune(sc,cursor); return; }
     if (b.drag) { const res = b.end(); onRelease(sc, res); return; }
     const got = b.pick(cursor);
     if (got) { b.begin(got); hooksFor(sc).press(got.c); if (got.k >= 0) cursor = b.head; } else sfx.blocked();

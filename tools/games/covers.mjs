@@ -95,7 +95,7 @@ p.line { margin-top: 26px; width: 540px; font-family: S; font-style: italic; fon
 .her { position: absolute; right: -18px; bottom: -150px; height: 560px; filter: drop-shadow(-8px 0 0 #170a36) drop-shadow(8px 0 0 #170a36) drop-shadow(0 -8px 0 #170a36); }
 </style></head><body>
 <div class="rays"></div><div class="dots"></div>
-<div class="left"><p class="kicker">AGI GAMES <b>NEW</b></p><h1>${c.lines.map((l) => `<span>${esc(l)}</span>`).join('')}</h1><p class="line">${esc(c.line)}</p></div>
+<div class="left"><p class="kicker">AGI GAMES <b>${esc(c.edition.toUpperCase())}</b></p><h1>${c.lines.map((l) => `<span>${esc(l)}</span>`).join('')}</h1><p class="line">${esc(c.line)}</p></div>
 <div class="pills"><span class="pill accent">${esc(c.tag)}</span><span class="pill">Free</span><span class="pill">No wallet needed</span></div>
 <p class="url">agi1.app/games/${id}</p>
 <div class="shot"><img src="${url(`public/images/games/${id}.webp`)}"></div>
@@ -112,7 +112,7 @@ mkdirSync('public/cards/games', { recursive: true });
 for (const id of ids) {
   const game = SHELF.find(g => g.id === id);
   if (!COVERS[id] || !game) { console.log(`✗ ${id}: no cover`); continue; }
-  const c = { ...COVERS[id], line: game.line, tag: game.genre };
+  const c = { ...COVERS[id], line: game.line, tag: game.genre, edition: game.edition };
   const file = join(tmp, `${id}.html`);
   writeFileSync(file, page(id, c));
   const p = await ctx.newPage();
@@ -129,7 +129,11 @@ for (const id of ids) {
   const png = await p.screenshot({ type: 'png' });
   await p.close();
   const out = `public/cards/games/${id}.jpg`;
-  await sharp(png).jpeg({ quality: 84, mozjpeg: true }).toFile(out);
+  for (let quality = 84; quality >= 60; quality -= 4) {
+    const jpeg = await sharp(png).jpeg({ quality, mozjpeg: true }).toBuffer();
+    if (jpeg.length < 160_000) { writeFileSync(out, jpeg); break; }
+    if (quality === 60) throw new Error(id + ' exceeds the social card budget');
+  }
   console.log(`✓ ${out} (${Math.round(readFileSync(out).length / 1024)} KB)`);
 }
 await browser.close();

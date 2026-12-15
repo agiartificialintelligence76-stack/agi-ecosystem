@@ -105,6 +105,7 @@ export function createAuto(seed, fill = DEMO_FILL, { lucky = false } = {}) {
   return { g, r, aim: JAR.W / 2, aimV: 0, target: null, wait: 0, overT: 0 };
 }
 // its decision this tick: aim at the best column, then drop once it's there (a beat later); → the dropped orb, or null
+import { pin } from './binary.js';
 export function autoTick(a) {
   const g = a.g;
   let dropped = null;
@@ -112,7 +113,8 @@ export function autoTick(a) {
     if (a.target == null) { a.target = chooseX(g, a.r); a.wait = 0.06 + a.r.next() * 0.1; }
     a.wait -= TICK;
     if (Math.abs(a.aim - a.target) < 1.5 && a.wait <= 0) {
-      dropped = drop(g, a.target);
+      if (g.binary && !g.binary.pin) pin(g,a.target);
+      else dropped = drop(g, a.target);
       a.target = null;
     }
   }

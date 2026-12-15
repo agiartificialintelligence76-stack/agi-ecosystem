@@ -20,21 +20,23 @@ import { demoOpening, chooseMove } from './ai.js';
 import { endLine, shareText } from './lines.js';
 import { PIECE } from './rules.js';
 
-const TAGLINE = 'Place blocks. Clear lines. Keep the chain alive.';
+import { REWORK } from '../kit/env.js';
+import { shaft, rotate } from './mine.js';
+const TAGLINE = REWORK ? 'Tap to rotate. Clear lines to unearth crystals.' : 'Place blocks. Clear lines. Keep the chain alive.';
 const root = document.getElementById('ak-root');
 const shell = createShell({
   game: 'blockchain', name: 'BLOCKCHAIN', root,
   howTo: {
-    intro: 'Fill whole rows and columns on the 8 × 8 board to clear them. Clear again and again to grow your chain.',
+    intro: REWORK ? 'Excavate every crystal to reach the next shaft. Tap a tray piece to turn it, then drag to place.' : 'Fill whole rows and columns on the 8 × 8 board to clear them. Clear again and again to grow your chain.',
     steps: [
       ['Drag a piece', 'Pick any of your three pieces and drop it on the board. Watch its empty slot for the points you would earn. Red warns of a broken chain.'],
       ['Clear lines', 'A full row or column clears. Clear several in one drop for a much bigger score.'],
-      ['Complete the circuit', 'Cover both lightning sockets before the tray runs out. The last piece splits off a single block you can tuck into any gap. New tray, new circuit.'],
+      REWORK ? ['Break the rock', 'A full line drops everything above it. Clear crystals directly or let them fall to the floor. Stack the board for cascading clears.'] : ['Complete the circuit', 'Cover both lightning sockets before the tray runs out. The last piece splits off a single block you can tuck into any gap. New tray, new circuit.'],
       ['Keep the chain alive', 'Every clear adds a link and multiplies your points. Three drops in a row without a clear break it.'],
       ['Mind the room', 'When none of your pieces fits anywhere, the run is over. A new tray comes once all three are placed.'],
     ],
     touch: [['Drag', 'Lift a piece and drop it'], ['Let go off the board', 'It goes back to the tray']],
-    keys: [['Drag', 'Move a piece with the mouse'], ['1 2 3', 'Pick a piece'], ['Arrows', 'Move it'], ['Space', 'Drop it'], ['Esc', 'Put it back'], ['P', 'Pause']],
+    keys: [...(REWORK ? [['R', 'Rotate piece']] : []), ['Drag', 'Move a piece with the mouse'], ['1 2 3', 'Pick a piece'], ['Arrows', 'Move it'], ['Space', 'Drop it'], ['Esc', 'Put it back'], ['P', 'Pause']],
   },
   onPause: () => { se?.cancelDrag(true); dragId = null; },
   onRestart: () => newRun(),
@@ -107,12 +109,13 @@ function newRun() {
   const kept = shell.store.read();
   se = new Session({ seed, best: shell.store.best(), ticker: Number(kept.confirmed) || 0, hooks });
   se.L = L;
-  se.s.sockets = wire(se.s);
+  if (REWORK) shaft(se.s);
+  else se.s.sockets = wire(se.s);
   runs++;
   mode = 'play';
   shell.started();
   shell.audio.music(music);
-  shell.toast('Cover both bolts this tray for a bonus block', '', 3600);
+  shell.toast(REWORK ? 'Tap to rotate • Clear lines to free crystals' : 'Cover both bolts this tray for a bonus block', '', 3600);
   bestChip.set(shell.store.best() ?? 0);
   if (runs === 1) setTimeout(() => { if (se && se.time < 3 && !se.cleared) se.speak('start', 0, { force: true }); }, 700);
   // a first run ever: a ghost finger shows the first drop, until the player makes one
@@ -153,6 +156,7 @@ function startAttract() {
   const o = demoOpening(((Math.random() * 1e6) | 0) + 1, { tries: 6, drops: 4 });
   attract = new Session({ seed: o.seed, board: o.board, quiet: true, hooks: { over: () => startAttract() } });
   attract.L = L;
+  if (REWORK) shaft(attract.s);
   attractBot = new Bot(attract, { pace: 0.85, firstWait: 0.6 });
 }
 function stopAttract() { attract = null; attractBot = null; }
@@ -186,6 +190,7 @@ function newDemoRun() {
   const o = demoOpening(seed);
   se = new Session({ seed: o.seed, board: o.board, ticker: 1284 + demoRuns * 37, hooks: { over: () => newDemoRun(), pick } });
   se.L = L;
+  if (REWORK) shaft(se.s);
   bot = new Bot(se, { firstWait: demoRuns === 1 ? 0.25 : 0.5 });
   mode = 'demo';
 }
@@ -217,7 +222,15 @@ pointer(canvas, {
     // the system took the touch away (a call, a gesture, the window losing focus): back it goes, nothing dropped
     if (type === 'pointercancel' || type === 'lostpointercapture') { se.cancelDrag(); return; }
     // a quick tap on a piece just lifts and settles it again, quietly
-    if (p.t < 0.22 && Math.hypot(p.dx, p.dy) < 10) { se.cancelDrag(true); return; }
+    if (p.t < 0.22 && Math.hypot(p.dx, p.dy) < 10) {
+      const slot = se.drag.slot;
+      se.cancelDrag(true);
+      if (REWORK) {
+        se.tray[slot].back = null;
+        se.sfx(rotate(se.s, slot) ? 'chainUp' : 'pick', 2);
+      }
+      return;
+    }
     se.endDrag();
   },
   hover(p) {
@@ -234,6 +247,12 @@ addEventListener('keydown', (e) => {
   if (e.target?.closest?.('input, textarea, select')) return;
   const k = e.key;
   const first = () => [0, 1, 2].find((s) => se.s.tray[s] >= 0);
+  if (REWORK && k.toLowerCase() === 'r' && !se.busy && !se.drag) {
+    e.preventDefault();
+    const slot = se.kb?.slot ?? first();
+    if (slot != null && !e.repeat) { rotate(se.s, slot); se.pickKey(slot); }
+    return;
+  }
   if (k === '1' || k === '2' || k === '3') { e.preventDefault(); if (!e.repeat) se.pickKey(Number(k) - 1); return; }
   const arrows = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
   if (arrows[k]) {

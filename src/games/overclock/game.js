@@ -21,7 +21,21 @@ import { missionProgress, HEAT_MAX, socket as socketRule } from './rules.js';
 import { makeBall } from './physics.js';
 import { SIZE as SPR, PALETTE as SPAL, FRAMES as SFR } from '../intro-sprite.js';
 
-const HOWTO = {
+import { REWORK } from '../kit/env.js';
+import { BUGS, invade } from './swarm.js';
+import { insects } from './junkbug.js';
+
+const HOWTO = REWORK ? {
+  intro: 'Three bugs have invaded the pinball machine. Knock them out before you lose your last ball.',
+  steps: [
+    ['Launch','Hold the plunger and release. Hit the moving bug with the ball.'],
+    ['Pulse','Press both flippers with a ball in the lower playfield. A pulse fires it back at the boss for double damage. Recharge takes four seconds.'],
+    ['Parry','Flip as a falling spark crosses a striped pad to send it back. A missed spark slows your recharge.'],
+    ['Run hot','Every hit warms the board. Full heat doubles points. Lock two balls at the socket to start multiball.'],
+  ],
+  touch:[['Hold then release','Plunge'],['Left or right','Flip'],['Both halves','Pulse'],['Swipe up with two fingers','Nudge']],
+  keys:[['Space','Plunge / pulse'],['Left and right arrows','Flip'],['Up','Nudge'],['Click left or right half','Flip']],
+} : {
   intro: 'Keep the ball on AGI-1’s motherboard with your flippers, and hit everything that lights up.',
   steps: [
     ['Plunge', 'Hold, then let go: the meter’s R, A and M bands drop the ball in that lane. The blinking one is a skill shot.'],
@@ -78,6 +92,7 @@ function begin(kind) {
   mode = kind;
   runSeed = kind === 'demo' ? (SEED || 7) : kind === 'attract' ? 4242 : newSeed();
   S = createSim({ seed: runSeed, demo: kind !== 'play' });
+  if (REWORK && kind!=='attract') invade(S);
   ai = kind === 'play' ? null : createAI(runSeed, { skill: 0.94 });
   D.reset(dmd);
   parts.clear(); floats.clear();
@@ -98,7 +113,7 @@ function demoOpening(S) {
   b.mode = 'socket'; b.live = false; b.cx = SOCKET.x; b.cy = SOCKET.y; b.id = 1;
   S.balls.push(b);
   S.socket.ball = b; S.socket.t = 0; S.socket.outcome = 'wait'; S.socket.hold = 1e9;
-  S.demoCatch = mode === 'demo' ? 5.35 : 1.4;
+  S.demoCatch = S.swarm ? 1.1 : mode === 'demo' ? 5.35 : 1.4;
   S.phase = 'play';
 }
 function demoCatch(S) {
@@ -113,7 +128,7 @@ function newRun() {
   begin('play');
   shell.started();
   snd.serve();
-  say(line('start', Math.random), 2.6);
+  say(REWORK ? 'three bugs. one very expensive pinball machine.' : line('start', Math.random), 2.6);
   setMusic('normal');
 }
 function toTitle() {
@@ -122,7 +137,7 @@ function toTitle() {
   setMusic('');
   shell.title({
     logo: ['OVER', { text: 'CLOCK', tone: 'accent' }],
-    tagline: 'Flip fast. Run hot. Don’t drop the ball.',
+    tagline: REWORK ? 'Beat three bosses. Both flippers fire a pulse.' : 'Flip fast. Run hot. Don’t drop the ball.',
     onPlay: () => newRun(),
     best: shell.store.best() || null,
   });
@@ -245,7 +260,15 @@ const kb = keyboard({
 function applyInput(dt) {
   if (!S) return;
   const inp = S.input;
-  if (mode !== 'play') { think(ai, S, dt); return; }
+  if (mode !== 'play') {
+    think(ai,S,dt);
+    if (S.swarm) {
+      S.input.pulse=S.balls.some(b=>b.live && b.y>760 && b.vy>0);
+      for(const s of S.swarm.slots) if (!s.back && s.y>898 && s.y<958) S.input[s.side<0?'left':'right']=true;
+    }
+    return;
+  }
+  if (S.swarm) S.input.pulse = !waiting(S) && keys.plunge;
   flickT.L = Math.max(0, flickT.L - dt); flickT.R = Math.max(0, flickT.R - dt);
   inp.left = keys.left || ptr.left || flickT.L > 0;
   inp.right = keys.right || ptr.right || flickT.R > 0;
@@ -262,12 +285,37 @@ function events() {
   for (const e of S.ev) {
     const sound = mode === 'play';
     switch (e.type) {
+      case 'surge':
+        if (sound) { snd.kick(); shell.haptic(17); }
+        burst(e.x,e.y,[C.mint,'#fff'],17,'spark');
+        break;
+      case 'short':
+        if (sound) snd.sling();
+        burst(e.x,e.y,[C.orange,C.pink],8,'square');
+        break;
+      case 'parry':
+        if (sound) snd.lane(2);
+        burst(e.x,e.y,[C.mint,C.honey],18,'spark');
+        break;
+      case 'wound':
+      case 'clear': {
+        const down=e.type==='clear';
+        if (sound) {
+          if (down) { snd.missionDone(); award('overclock'); }
+          else snd.target();
+          shell.haptic(down?32:12);
+        }
+        burst(e.x,e.y,[C.orange,C.honey,C.mint,'#fff'],down?46:19,'square',410);
+        shake.kick(down?.33:.12); fx.hitstop=down?.075:.03;
+        if (down) { flash(C.mint,.34); fx.chase=1.24; }
+        break;
+      }
       case 'flip': if (sound) snd.flip(); break;
       case 'unflip': if (sound) snd.unflip(); break;
       case 'flipHit': if (sound && e.fired) snd.flipHit(e.speed); break;
       case 'magnet':
         if (sound) {
-          award('overclock');
+          if (!REWORK) award('overclock');
           shell.toast('Magnet ready!', 'good');
           shell.haptic([12, 30, 12]);
         }
@@ -399,8 +447,9 @@ function endRun() {
   shell.store.update((d) => { d.games = (d.games || 0) + 1; d.jackpots = (d.jackpots || 0) + Rs.jackpots; });
   shell.over({
     score: Rs.score,
+    ...(S.swarm?.perfect ? {title:'All bugs cleared!'} : {}),
     label: 'points',
-    stats: [['Jackpots', fmt(Rs.jackpots)], ['Missions', fmt(Rs.missionsDone)], ['Longest ball', fmtTime(Rs.longest)], ['Multiplier', `${Math.max(1, S.maxX || 1)}×`]],
+    stats: [...(S.swarm?[['Bosses',S.swarm.stage+Number(!S.swarm.hp)+'/3'],['Parries',S.swarm.parries]]:[]),['Jackpots', fmt(Rs.jackpots)], ['Missions', fmt(Rs.missionsDone)], ['Longest ball', fmtTime(Rs.longest)], ['Multiplier', `${Math.max(1, S.maxX || 1)}×`]],
     line: endLine(Rs.score, { best: isBest }),
     share: `I overclocked AGI-1's motherboard for ${fmt(Rs.score)} points in OVERCLOCK on agi1.app 🔥💜`,
     onAgain: () => newRun(),
@@ -516,6 +565,7 @@ function render(alpha, frameDt) {
   ctx.scale(s, s);
   const v = { t: S.t, heat: fx.heat, overclock: S.R.overclock > 0, multiball: S.R.multiball, rampLit: S.balls.some((b) => b.mode === 'ramp') };
   R.draw(ctx, S, v);
+  if (S.swarm) insects(ctx,S,REDUCED);
   if (fx.chase > 0) chaseLights(ctx, S.t);
   parts.draw(ctx);
   floats.draw(ctx);
@@ -602,7 +652,10 @@ function drawPanels(ctx, st) {
   drawDMDBox(ctx, dx + 4, dy + 4, dw - 8, dh - 8);
   let y = dy + dh + (compact ? 14 : 26);
   const Rs = S.R;
-  if (Rs.mission && mode !== 'attract') {
+  if (S.swarm) {
+    const g=S.swarm, bug=BUGS[g.stage];
+    y=card(ctx,dx,y,dw,'BOSS '+(g.stage+1)+' / 3',bug.name,g.hp/bug.hp,g.hp+' HP',compact,bug.tone);
+  } else if (Rs.mission && mode !== 'attract') {
     const prog = Math.min(missionProgress(Rs), Rs.mission.goal);
     y = card(ctx, dx, y, dw, 'MISSION', Rs.mission.name, prog / Rs.mission.goal, `${prog} / ${Rs.mission.goal}`, compact);
   }
@@ -633,6 +686,7 @@ function drawPanels(ctx, st) {
   if (mode !== 'attract') {
     row('BALL', `${st.ball} / ${st.balls}`);
     row('BONUS', `${Rs.bonusX}×`, Rs.bonusX > 1 ? C.honey : C.paper);
+    if (S.swarm) row('PARRIES',String(S.swarm.parries),C.mint);
     row('LOCKS', `${Rs.locked} / 2`, Rs.lockLit ? C.honey : C.paper);
   }
   // the heat: a thermometer bar
@@ -651,12 +705,18 @@ function drawPanels(ctx, st) {
   yy += bh + 18;
   if (!compact && !TOUCH && mode === 'play') {
     ctx.font = "600 13px 'AK Mono', monospace"; ctx.fillStyle = 'rgba(228,217,255,.55)'; ctx.textAlign = 'center';
-    const hint = ['← → or Z M  flippers', 'SPACE  hold, let go: plunge', '↑  nudge (gently)'];
+    const hint = REWORK ? ['Z / M   flip to parry','SPACE   hold to plunge','BOTH    fire a pulse'] : ['← → or Z M  flippers', 'SPACE  hold, let go: plunge', '↑  nudge (gently)'];
     hint.forEach((h, i) => ctx.fillText(h, cx, ry + rh - 60 + i * 20));
   }
 }
 // the table's shots and what they do (tall side panels)
-const GUIDE = [
+const GUIDE = REWORK ? [
+  ['PULSE', 'both flippers with a low ball', C.mint],
+  ['PARRY', 'flip as a spark hits the pad', C.honey],
+  ['HIT', 'bounce off the moving boss', C.pink],
+  ['LOCK', 'two balls light multiball', C.lav2],
+  ['HEAT', 'full meter doubles points', C.honey],
+] : [
   ['PCIe RAMP', 'jackpot in multiball', C.mint], ['G-P-U', 'drop all three: lights the lock', C.honey],
   ['SOCKET', 'locks · missions · AGI MODE', C.honey], ['R-A-M', 'light all three: bonus ×+1', C.mint], ['FAN', 'spin it from the right orbit', C.lav2],
 ];
@@ -718,7 +778,7 @@ function drawHints(ctx) {
   if (!pull && S.stats.balls > 1) return;
   const target = 'RAM'[S.R.skillLane];
   const aligned = laneAtPull(pull) === S.R.skillLane;
-  const p = toScreen(MID, 560);
+  const p = toScreen(MID, REWORK ? 695 : 560);
   const txt = pull > 0
     ? (aligned ? `RELEASE FOR ${target}!` : `AIM FOR ${target}   ${Math.round(pull * 100)}%`)
     : TOUCH ? 'HOLD ANYWHERE · LET GO' : 'HOLD SPACE · LET GO';

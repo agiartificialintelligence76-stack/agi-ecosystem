@@ -12,6 +12,8 @@ const FACE_SRC = '/images/landing/agi1-face.webp';
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ!?#{}=01';
 const TAU = Math.PI * 2;
 
+import { watchman, moonlight } from './night.js';
+
 export function createRenderer() {
   const face = new Image();
   face.decoding = 'async';
@@ -307,6 +309,7 @@ export function createRenderer() {
     if (ui.shake) ui.shake.apply(ctx, V.w / 2, V.h / 2);
     ctx.drawImage(layer.c, V.ox - layer.pad, V.oy - layer.pad, layer.c.width / V.dpr, layer.c.height / V.dpr);
     ctx.translate(V.ox, V.oy);
+    if (sim.owl) moonlight(ctx,sim,V,bx,by,time);
     flow(ctx, sim);
     carets(ctx, sim);
     splats(ctx);
@@ -319,6 +322,7 @@ export function createRenderer() {
     shots(ctx, sim);
     effects(ctx);
     core(ctx, sim);
+    if(sim.owl) watchman(ctx,sim,V,bx,by,time,ui);
     parts.draw(ctx);
     letters(ctx);
     stamps(ctx);

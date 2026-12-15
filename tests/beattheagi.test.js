@@ -448,7 +448,7 @@ test('its files: the kit\'s shell with its id, a module worker, nothing from els
   assert.doesNotMatch(code, /fetch\(|XMLHttpRequest|sendBeacon|WebSocket|eval\(|new Function|innerHTML|setAttribute\(\s*['"]style/);
   assert.doesNotMatch(code, /https?:\/\/(?!www\.w3\.org)/);
   assert.doesNotMatch(code, BRAND, 'never the board game\'s brand: "four in a row"');
-  assert.match(read('src/games/beattheagi/page.js').replace(/\/\/.*$/gm, ''), /^\s*import '\.\.\/intro\.js';\s*import \{ launch \} from '\.\.\/kit\/launch\.js';\s*launch\('beattheagi', \(\) => import\('\.\/rework\.js'\), \(\) => import\('\.\/game\.js'\)\);/);
+  assert.match(read('src/games/beattheagi/page.js').replace(/\/\/.*$/gm, ''), /^\s*import '\.\.\/intro\.js';\s*import '\.\/game\.js';/);
 });
 
 test('all 18 Encore puzzles allow precisely one winning first move against perfect defence', async () => {

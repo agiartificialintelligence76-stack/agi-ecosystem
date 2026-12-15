@@ -268,7 +268,7 @@ function lanterns(R, S) {
     ctx.restore();
   }
   if (!S.pen.down && !S.over) {
-    const label = c.left > 0 ? pts.filter(p => p.lit).length + '/3 LIT   ' + Math.ceil(c.left) + 's' : 'LOOP A THOUGHT + ◇';
+    const label = S.moon ? S.moon.ready ? 'TRIPLE MOON READY' : c.left>0 ? pts.filter(p=>p.lit).length+'/3  FOR MULTIBALL   '+Math.ceil(c.left)+'s' : S.moon.balls.length ? S.moon.steer ? 'TAP TO REDIRECT' : 'BANK TO CHANGE COLOR' : 'TAP TO AIM THE MOON' : c.left > 0 ? pts.filter(p => p.lit).length + '/3 LIT   ' + Math.ceil(c.left) + 's' : 'LOOP A THOUGHT + ◇';
     const x = L.fx + L.fw / 2, y = L.fy + L.fh - 20;
     ctx.font = '900 12px ' + DISPLAY; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     const w = ctx.measureText(label).width + 20;
@@ -602,6 +602,8 @@ function drawOverlays(R, S, o) {
 
 // a frame. `o`: { alpha, hf (the hour of the day, as a number), colors (the ribbon's), pv (what lifting would close),
 // hover ({x, y} in the field: a mouse or the keyboard's pen), keyPen, sunrise (0..1: the night is over) }
+import { billiards } from './bedtime.js';
+
 export function draw(R, S, o) {
   const { ctx, L } = R;
   if (!L) return;
@@ -619,6 +621,7 @@ export function draw(R, S, o) {
   if (o.hint) drawHint(R, o.hint);
   drawRibbon(R, S, o);
   drawThoughts(R, S, o);
+  if(S.moon) billiards(R,S,o);
   drawCaptures(R);
   drawOverlays(R, S, o);
   ctx.restore();

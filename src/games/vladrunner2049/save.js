@@ -1,5 +1,6 @@
 // Personal records stay on this device. No account, service or global ranking.
-export const SAVE_KEY = 'vlad_runner_2049_v1';
+import { REWORK } from '../kit/env.js';
+export const SAVE_KEY = REWORK ? 'vlad_runner_2049_mixtape' : 'vlad_runner_2049_v1';
 export const DEFAULT_SETTINGS = Object.freeze({ music: .35, sfx: .65, shake: true, reducedMotion: false, touch: false });
 const number = (v, min, max, fallback) => typeof v === 'number' && Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : fallback;
 export const ACHIEVEMENTS = Object.freeze([

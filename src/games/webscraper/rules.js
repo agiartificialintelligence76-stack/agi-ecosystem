@@ -5,6 +5,7 @@
 // Three rival scrapers do the same; a portal clearly bigger than another can swallow it whole (the swallowed one comes
 // back small a moment later). Two minutes a round; the most data wins. Scrape-it-all mode has no rivals: swallow as much
 // of the city as you can.
+import { trail } from './spindle.js';
 import { rng, clamp } from '../kit/fx.js';
 
 export const TUNE = Object.freeze({
@@ -150,6 +151,7 @@ export function update(S, dt, steerOf) {
       emit(S, 'courier', { x: d.x, y: d.y });
     }
   }
+  if(S.silk && S.me.dead) trail(S,S.me,dt);
   for (const h of S.holes) {
     if (h.dead > 0) {
       h.dead -= dt;
@@ -169,7 +171,8 @@ export function update(S, dt, steerOf) {
     }
     const want = steerOf(h) || { x: 0, y: 0 };
     const m = Math.min(1, Math.hypot(want.x, want.y));
-    const sp = speedOf(h) * m * (h.you ? 1 : TUNE.rival);
+    if (S.silk) h.webbed = Math.max(0,(h.webbed||0)-dt);
+    const sp = S.silk && h.you ? m*(S.silk.charge?11:8) : speedOf(h)*m*(h.webbed?0:h.you?1:TUNE.rival);
     const a = Math.atan2(want.y, want.x);
     const tvx = m > 0.02 ? Math.cos(a) * sp : 0, tvy = m > 0.02 ? Math.sin(a) * sp : 0;
     const k = 1 - Math.exp(-dt * 9);
@@ -177,11 +180,14 @@ export function update(S, dt, steerOf) {
     h.x = clamp(h.x + h.vx * dt, h.r * 0.5, N - h.r * 0.5);
     h.y = clamp(h.y + h.vy * dt, h.r * 0.5, N - h.r * 0.5);
     // what falls in: small enough, and over the portal
-    for (const it of near(S, h.x, h.y, h.r + 4)) {
-      if (!canEat(h, it.r)) continue;
+    const caught = S.silk && h.you ? trail(S,h,dt) : [];
+    const local = near(S, h.x, h.y, h.r + 4);
+    for (const it of caught.length ? [...caught,...local] : local) {
+      const net = caught.includes(it);
+      if (it.gone || (!net && !canEat(h, it.r))) continue;
       const d = Math.hypot(it.x - h.x, it.y - h.y);
       const reach = h.you && S.magnet > 0 ? 2.4 : 0;
-      if (d < h.r + reach - it.r * 0.35) {
+      if (net || d < h.r + reach - it.r * 0.35) {
         it.gone = true;
         h.score += it.value; h.eaten++;
         if (h.you) { S.scraped += it.value; }
@@ -205,7 +211,7 @@ export function update(S, dt, steerOf) {
     }
   }
   for (let i = S.falling.length - 1; i >= 0; i--) { const f = S.falling[i]; f.t += dt; if (f.t > 0.5) S.falling.splice(i, 1); }
-  if (S.left <= 0) { S.over = true; emit(S, 'over', { rank: rankOf(S, S.me), score: S.me.score }); }
+  if (S.left <= 0 || (S.mode !== 'solo' && S.silk?.gems >= 5)) { S.over = true; emit(S, 'over', { rank: rankOf(S, S.me), score: S.me.score }); }
 }
 
 export function ranking(S) { return [...S.holes].sort((a, b) => b.score - a.score); }

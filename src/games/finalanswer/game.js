@@ -6,7 +6,8 @@ import { award } from '../trophies.js';
 import { createShell, el } from '../kit/shell.js';
 import { createLoop } from '../kit/loop.js';
 import { keyboard } from '../kit/input.js';
-import { DEMO, SEED, REDUCED } from '../kit/env.js';
+import { hands, seat } from './panel.js';
+import { REWORK, DEMO, SEED, REDUCED } from '../kit/env.js';
 import { fmt, rng } from '../kit/fx.js';
 import {
   LADDER, LETTERS, SPOT_CLOCK, enterSpotlight,
@@ -26,17 +27,17 @@ const shell = createShell({
   name: 'FINAL ANSWER',
   root,
   howTo: {
-    intro: 'Climb fifteen trivia rungs from 100 to 1,000,000 with AGI-1 hosting from the hot seat.',
+    intro: REWORK ? 'A bluffing panel game. Two guests hold the right option, one has two duds. Find the liar.' : 'Climb fifteen trivia rungs from 100 to 1,000,000 with AGI-1 hosting from the hot seat.',
     steps: [
-      ['Lock your Final Answer', 'Tap an option once to highlight it, then tap it again (or press Final Answer) to lock it in.'],
+      REWORK ? ['Call the bluff', 'Tap the guest whose pair is wrong. The other two guests agree on your Final Answer. Check it, then tap again to commit. Dimmed options have no witnesses.'] : ['Lock your Final Answer', 'Tap an option once to highlight it, then tap it again (or press Final Answer) to lock it in.'],
       ['Plant your 2nd Safety Net', 'Rung 5 (1,000) is your built-in floor. From Rung 7 to 14, plant your custom shield anywhere on the ladder — clear that rung to lock it forever.'],
       ['Use 4+ Lifelines', '50:50 slices two decoys, Ask Chat polls AGI-1’s live audience, Ask AGI-1 gives her personal clue, and Double Dip gives you two shots. Clear Rung 10 to unlock Switch!'],
       ['Take the Spotlight', 'Press S or tap Spotlight within the first 4 seconds. Lock in by 8 seconds from the start, without lifelines or walking away. A win banks an extra quarter of the rung. Time out and the show ends.'],
       ['Beat the Clock for Stage Fever', 'Quick answers fill your Speed Bonus Pot (kept even if you walk away). Nail 3 in a row to ignite Stage Fever (×1.5 speed bonus).'],
       ['Walk Away or Go All-In', 'Press Walk to compare your bank with a miss. Press it again to leave. Unavailable in Double Dip or High Voltage.'],
     ],
-    touch: [['Tap once', 'Highlight option'], ['Tap again', 'Lock Final Answer'], ['Ladder button', 'Peek ladder & plant floor']],
-    keys: [['A–D or 1–4', 'Highlight / lock option'], ['Enter · Space', 'Lock in / Next rung'], ['5 · 6 · 7 · 8 · 9', 'Use lifelines'], ['F · W · L', 'Set floor · Walk · Ladder'], ['Esc · P', 'Pause']],
+    touch: [['Tap once', REWORK ? 'Accuse a guest' : 'Highlight option'], ['Tap again', 'Lock Final Answer'], ['Ladder button', 'Peek ladder & plant floor']],
+    keys: [[REWORK ? '1-3' : 'A–D or 1–4', REWORK ? 'Accuse / lock' : 'Highlight / lock option'], ['Enter · Space', 'Lock in / Next rung'], ['5 · 6 · 7 · 8 · 9', 'Use lifelines'], ['F · W · L', 'Set floor · Walk · Ladder'], ['Esc · P', 'Pause']],
   },
   onPause: () => { sound.stopMusic(); },
   onResume: () => { if (phase === 'ask' || phase === 'lock') sound.startMusic(currentRung(run)?.tier || 1); },
@@ -83,6 +84,16 @@ const ui = createUI(shell.stage, {
   onNext: () => handleNext(),
 });
 
+function accuse(i){
+  if(phase!=='ask'||!run.panel?.[i])return;
+  handleOptionTap(run.panel[i].answer);
+}
+if(REWORK){
+  const update=seat(shell.stage,accuse);
+  const render=ui.renderRun;
+  ui.renderRun=(...args)=>{render(...args);update(run,phase)};
+}
+
 // ---------- HUD ----------
 function syncChips() {
   if (!run) return;
@@ -113,11 +124,11 @@ function toTitle() {
 
   shell.title({
     logo: ['FINAL', { text: 'ANSWER', tone: 'accent' }],
-    tagline: 'Fifteen rungs to a million. Plant your safety net, trust AGI-1, and lock it in.',
+    tagline: REWORK ? 'Two guests hold the answer. One is bluffing. Find the liar across fifteen rounds.' : 'Fifteen rungs to a million. Plant your safety net, trust AGI-1, and lock it in.',
     hidePlay: true,
     modes: [
       {
-        label: 'Classic Show',
+        label: REWORK ? 'Bluff Show' : 'Classic Show',
         sub: best ? `15 rungs · best ${fmt(best)}` : '15 rungs · 4 lifelines · custom floor',
         onClick: () => startShow('classic'),
       },
@@ -196,12 +207,17 @@ function beginQuestion({ intro = false } = {}) {
     ui.setHost(`rung ${rung.rung} for ${fmt(rung.value)} points — take your time 💜`, 'idle');
   }
 
+  if(REWORK) {
+    run.panel=hands(currentQuestion(run));
+    ui.setHost('two guests have the right letter. tap the liar!', 'idle');
+  }
   ui.setClock(1, run.cfg.clock, false, !run.cfg.hardClock);
   ui.renderRun(run, phase);
   syncChips();
 
   if (DEMO && demoBot) {
     demoPlan = demoBot.plan(run);
+    if(REWORK){demoPlan.pick=currentQuestion(run).correct;demoPlan.wiggleAt=0;demoPlan.lifeline=null}
   }
 }
 
@@ -222,7 +238,8 @@ function handleOptionTap(idx) {
   if (armOption(run, idx)) {
     sound.arm(idx);
     shell.haptic(8);
-    ui.setHost(say(LINES.arm), 'idle');
+    const who=run.panel?.find(g=>g.answer===idx);
+    ui.setHost(who ? 'calling '+who.name.toLowerCase()+'? the other two agree on '+LETTERS[idx].toLowerCase()+'. tap again to lock.' : say(LINES.arm), 'idle');
     ui.renderRun(run, phase);
   }
 }
@@ -346,6 +363,7 @@ function handleLifeline(id) {
     shell.toast('DOUBLE DIP ACTIVE · 2 SHOTS', 'good', 1700);
     ui.setHost(say(LINES.doubleOn), 'suspense');
   } else if (id === 'swap') {
+    if(REWORK)run.panel=hands(currentQuestion(run));
     sound.swap();
     studio.pulseRing('#8b66ff');
     elapsed = 0;
@@ -470,7 +488,7 @@ keyboard({
     if (act === 'ladder') { ui.toggleDrawer(!ui.isDrawerOpen()); return; }
     if (ui.isDrawerOpen()) return;
     if (act === 'spot') { spotlight(); return; }
-    if (act.startsWith('o')) { handleOptionTap(Number(act[1])); return; }
+    if (act.startsWith('o')) { if(REWORK)accuse(Number(act[1]));else handleOptionTap(Number(act[1])); return; }
     if (act === 'go') {
       if (phase === 'ask' && run?.armed != null) handleConfirmLock();
       else if (phase === 'reveal' && revealTimer > 0.25) handleNext();

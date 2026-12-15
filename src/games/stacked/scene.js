@@ -2,6 +2,7 @@
 // (shaders.js) so the outline and the light are the same everywhere. The tower stands on a small city block (a
 // floating diorama); the sky behind it is a full-screen shader that changes by zone. One shared unit box for every
 // mesh; each floor has its own small material (its colour, its windows' seed), disposed with it.
+import { carrier } from './freighter.js';
 import { createSkyline } from './skyline.js';
 import * as THREE from 'three';
 import { SLAB_VERT, SLAB_FRAG, RING_VERT, RING_FRAG, SKY_VERT, SKY_FRAG } from './shaders.js';
@@ -198,7 +199,15 @@ export function createScene(canvas, { reduced = false } = {}) {
     if (pat) moving.mesh.material.uniforms.uPat.value.set(pat.x, pat.y);
     setRect(moving.mesh, rect, n);
   }
-  function hideMoving() { if (moving) { disposeMesh(moving.mesh); moving = null; } }
+  let crane = null;
+  function lift(c) {
+    if (!moving) return;
+    if (!crane) crane=carrier(tower);
+    moving.mesh.position.y += c.height;
+    const mesh = moving.mesh;
+    crane.fly({x:mesh.position.x,z:mesh.position.z,w:mesh.scale.x,d:mesh.scale.z},mesh.position.y+1.03+FLOOR_H/2,reduced?0:time,c.fall>0);
+  }
+  function hideMoving() { crane?.hide(); if (moving) { disposeMesh(moving.mesh); moving = null; } }
   const patOf = (n) => { const f = floors[floors.length - 1]; return f ? f.mesh.material.uniforms.uPat.value : null; };
 
   // the moving floor lands: it becomes the top floor (its mesh kept), the overhang falls
@@ -231,7 +240,15 @@ export function createScene(canvas, { reduced = false } = {}) {
   function miss(ev) {
     if (!moving) return;
     const pat = moving.mesh.material.uniforms.uPat.value;
-    fall(ev.fallen, moving.n, ev.axis, Math.sign(ev.delta) || 1, ev.speed, { x: pat.x, y: pat.y }, true);
+    if (ev.supportAt) {
+      const s = ev.supportAt;
+      while (floors.length-1>s.joint) {
+        const f=floors.pop(), p=f.mesh.material.uniforms.uPat.value;
+        fall(f.rect,f.n,s.axis,s.sign||1,ev.speed,{x:p.x,y:p.y},true);
+        disposeMesh(f.mesh);
+      }
+    }
+    fall(ev.fallen || ev.moving, moving.n, ev.axis, Math.sign(ev.delta) || 1, ev.speed, { x: pat.x, y: pat.y }, true);
     hideMoving();
   }
   function fall(rect, n, axis, sign, speed, pat, whole) {
@@ -459,7 +476,7 @@ export function createScene(canvas, { reduced = false } = {}) {
 
   return {
     renderer, camera, resize, update, render, project, setTheme, framePlay, frameAll, setJourney,
-    buildTower, clearTower, setMoving, hideMoving, land, miss, ring, patOf,
+    buildTower, clearTower, setMoving, lift, hideMoving, land, miss, ring, patOf,
     setShake(x, y) { shakeX = x; shakeY = y; },
     kick(v = 1) { if (!reduced) bumpV -= v * 18; },
     setLightning(v) { S.uFlashL.value = v; },

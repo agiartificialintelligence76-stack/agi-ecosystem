@@ -9,7 +9,8 @@ import { fitCanvas } from '../kit/canvas.js';
 import { createLoop } from '../kit/loop.js';
 import { pointer, keyboard } from '../kit/input.js';
 import { rng, fmt, clamp, approach } from '../kit/fx.js';
-import { DEMO, SEED, REDUCED } from '../kit/env.js';
+import { summon, mark, dash, hunt, stalk } from './fox.js';
+import { REWORK, DEMO, SEED, REDUCED } from '../kit/env.js';
 import { UNIT, KINDS } from './kinds.js';
 import { createWorld, stepWorld, bladeDown, bladeMove, bladeUp, releaseBlades, resizeWorld, summary } from './engine.js';
 import { createBot } from './demo.js';
@@ -26,7 +27,17 @@ const shell = createShell({
   game: 'scamslayer',
   name: 'SCAM SLAYER',
   root,
-  howTo: {
+  howTo: REWORK ? {
+    intro: 'Your blade is a fox. Every dash starts where you landed.',
+    steps: [
+      ['Tap to pounce', 'Tap a scam to dash through it. Take care where you land. A purple heart costs a shield, a rug ends the hunt!'],
+      ['Draw a route', 'Hold to slow time while your focus lasts. Drag through several scams to lock on, bend around traps and release to dash.'],
+      ['Foxfire', 'Hit three in a single dash for four seconds of double points and safe passage through traps.'],
+      ['Blitz', 'Sixty seconds on the clock. Hearts cost five, rugs ten. No penalty for missed scams.'],
+    ],
+    touch: [['Tap', 'Dash'], ['Hold and draw', 'Chain dash']],
+    keys: [['Arrows / WASD', 'Move cursor'], ['Hold Space', 'Plan route'], ['Release', 'Dash'], ['Esc / P', 'Pause']],
+  } : {
     intro: 'Scams are flying into AGI-1’s chat. Swipe through them before they land.',
     steps: [
       ['Swipe to slice', 'Slash through the flying scams. Three or more in one swipe make a combo.'],
@@ -46,7 +57,7 @@ const shell = createShell({
 
 const canvas = document.createElement('canvas');
 canvas.setAttribute('role', 'img');
-canvas.setAttribute('aria-label', 'SCAM SLAYER: swipe to slice the flying scams, spare the hearts, never cut a rug');
+canvas.setAttribute('aria-label', REWORK ? 'SCAM SLAYER: tap to dash, drag to chain, avoid rugs and hearts' : 'SCAM SLAYER: swipe to slice the flying scams, spare the hearts, never cut a rug');
 shell.stage.append(canvas);
 const safeProbe = el('div', { class: 'ss-safe', 'aria-hidden': 'true' });
 root.append(safeProbe);
@@ -106,6 +117,7 @@ function say(key, { force = false, chance = 1 } = {}) {
 
 // ---------- runs ----------
 function releaseAll() {
+  if (world?.fox) { world.fox.aim = null; world.fox.route.length = 0; world.fox.queue.length = 0; }
   if (world) releaseBlades(world);
   blades.clear();
   botDown = false;
@@ -119,9 +131,11 @@ function newRun(m = mode) {
   releaseAll();
   world = createWorld({
     mode, seed, W, H, top,
+    ...(REWORK ? { firstAt: .35, opening: true } : {}),
     // the demo starts mid-game: a row to slice at once, the golden scam and a Frenzy within seconds
     ...(DEMO ? { start: 40, opening: true, firstAt: 0.1, timers: { golden: 4.6, power: 6.6, powerKind: 'frenzy', rush: 16 } } : {}),
   });
+  if (REWORK) summon(world);
   bot = DEMO ? createBot(seed * 31 + 1) : null;
   fx.reset();
   shownScore = 0; beatBest = false; freezeA = 0; lastSecond = 99; lastLine = -99; kindsSeen = new Set();
@@ -143,16 +157,17 @@ function toTitle() {
   shell.audio.stopMusic();
   releaseAll();
   world = createWorld({ mode: 'attract', seed: 4242 + titleRuns * 17, W, H, top, start: 26, firstAt: 0.25 });
+  if (REWORK) summon(world);
   bot = createBot(99 + titleRuns, { relaxed: true });
   titleRuns++;
   fx.reset();
   const s = shell.store;
   shell.title({
     logo: logo(),
-    tagline: 'Slice the scams. Spare the hearts.',
+    tagline: REWORK ? 'Tap to dash. Draw through three for foxfire.' : 'Slice the scams. Spare the hearts.',
     hidePlay: true,
     modes: [
-      { label: 'Classic', sub: '3 shields', onClick: () => newRun('classic') },
+      { label: REWORK ? 'Hunt' : 'Classic', sub: '3 shields', onClick: () => newRun('classic') },
       { label: 'Blitz', sub: '60 seconds', onClick: () => newRun('blitz') },
     ],
     onPlay: () => newRun(mode),
@@ -171,13 +186,13 @@ function finish() {
   const titles = { rug: 'Rugged!', heart: 'Heartbroken', miss: 'Out of shields', time: 'Time!' };
   shell.over({
     score: s.score,
-    label: mode === 'blitz' ? 'Blitz score' : 'Classic score',
+    label: mode === 'blitz' ? 'Blitz score' : REWORK ? 'Hunt score' : 'Classic score',
     bestKey,
     title: titles[s.reason] || 'Game over',
     stats: [
       ['Scams slain', fmt(s.slain)],
       ['Best combo', s.bestCombo ? `×${s.bestCombo}` : '—'],
-      ['Double streaks', world.festivals],
+      [REWORK ? 'Foxfires' : 'Double streaks', world.festivals],
       ['Hearts saved', fmt(s.heartsSaved)],
       ['Accuracy', `${s.accuracy}%`],
     ],
@@ -197,7 +212,7 @@ const POWER_BANNER = {
 
 // the first time a player meets each kind of thing, a label rides on it (kept on this device: shown once)
 const FIRST = {
-  scam: ['SWIPE!', '#ffc933'], heart: ['SPARE IT!', '#cdb8ff'], rug: ['DON’T CUT!', '#ff7a7e'],
+  scam: [REWORK ? 'TAP!' : 'SWIPE!', '#ffc933'], heart: ['SPARE IT!', '#cdb8ff'], rug: ['DON’T CUT!', '#ff7a7e'],
   golden: ['×5 GOLDEN', '#ffc933'], freeze: ['SLOW-MO', '#59c8ff'], frenzy: ['FRENZY', '#ffc933'], double: ['DOUBLE', '#3ff0c3'],
 };
 let seenTips = null;
@@ -214,6 +229,13 @@ function firstTime(o) {
 function handle(e) {
   const live = phase === 'run';
   switch (e.type) {
+    case 'foxfire':
+      if (live) {
+        award('scamslayer');
+        fx.banner('FOXFIRE', 'safe passage + double points', '#54ffeb', 1.1);
+        sounds.power('double'); fx.say('did you see the tails?!'); shell.haptic(24);
+      }
+      break;
     case 'launch':
       if (live) { sounds.launch(); firstTime(e.o); }
       break;
@@ -366,11 +388,13 @@ pointer(canvas, {
   down(p) {
     if (phase !== 'run' || shell.state !== 'play' || !world || world.over) return;
     const x = p.x / scale, y = p.y / scale;
+    if (world.fox) { world.fox.cursor.show = false; mark(world, p.id, x, y); return; }
     bladeDown(world, p.id, x, y, p.event.timeStamp);
     blades.down(p.id, x, y, vt);
   },
   move(p) {
     if (phase !== 'run' || shell.state !== 'play' || !world || world.over) return;
+    if (world.fox) { if (world.fox.aim === p.id) mark(world, p.id, p.x/scale, p.y/scale); return; }
     const list = typeof p.event.getCoalescedEvents === 'function' ? p.event.getCoalescedEvents() : null;
     if (list && list.length > 1) {
       const r = canvas.getBoundingClientRect();
@@ -378,6 +402,15 @@ pointer(canvas, {
     } else feed(p.id, p.x / scale, p.y / scale, p.event.timeStamp);
   },
   up(p) {
+    if (world?.fox) {
+      if (p.id === world.fox.aim) {
+        if (p.event.type === 'pointerup' && shell.state === 'play') {
+          mark(world, p.id, p.x/scale, p.y/scale, true);
+          dash(world);
+        } else { world.fox.aim = null; world.fox.route.length = 0; }
+      }
+      return;
+    }
     if (world && p.event.type === 'pointerup' && phase === 'run' && shell.state === 'play') {
       const x = p.x / scale, y = p.y / scale;
       bladeUp(world, p.id, x, y, p.event.timeStamp);
@@ -387,8 +420,20 @@ pointer(canvas, {
   },
 });
 // Space pauses a run (Esc and P too: the kit's)
-keyboard({ ' ': 'pause', Space: 'pause' }, {
-  down: () => { if (phase === 'run') shell.pause(); },
+const keys = keyboard(REWORK ? {
+  Space: 'pounce', ArrowUp:'up',ArrowLeft:'left',ArrowDown:'down',ArrowRight:'right',
+  w:'up',a:'left',s:'down',d:'right',
+} : { ' ': 'pause', Space: 'pause' }, {
+  down: key => {
+    if (phase !== 'run') return;
+    if (!REWORK) { shell.pause(); return; }
+    const c = world.fox.cursor;
+    c.show = true;
+    if (key === 'pounce') mark(world, 'keys', c.x, c.y);
+  },
+  up: key => {
+    if (key === 'pounce' && world?.fox?.aim === 'keys') dash(world);
+  },
   blocked: () => shell.state !== 'play' || DEMO,
 });
 
@@ -421,7 +466,7 @@ function titleExtra(bestClassic, bestBlitz, slain) {
     key(['rug'], 'Never', 'cut a rug', 'never'));
   const any = bestClassic || bestBlitz;
   const bests = any ? el('p', 'ak-best ss-bests', 'Best',
-    el('span', null, 'Classic ', el('b', null, bestClassic ? fmt(bestClassic) : '—')),
+    el('span', null, REWORK ? 'Hunt ' : 'Classic ', el('b', null, bestClassic ? fmt(bestClassic) : '—')),
     el('span', null, 'Blitz ', el('b', null, bestBlitz ? fmt(bestBlitz) : '—'))) : null;
   const total = slain > 0 ? el('p', 'ss-total', `${fmt(slain)} scam${slain === 1 ? '' : 's'} slain on this device so far`) : null;
   return el('div', 'ss-extra', legend, bests, total);
@@ -431,7 +476,21 @@ function titleExtra(bestClassic, bestBlitz, slain) {
 const fuseTip = { x: 0, y: 0 };
 function step(dt) {
   if (!world) return;
-  if (bot) {
+  if (world.fox && !world.over) {
+    const f = world.fox, c = f.cursor;
+    if (bot) hunt(world);
+    else if (c.show) {
+      const speed = (f.aim ? 675 : 500) * dt;
+      c.x = clamp(c.x + speed * (Number(keys.held('right')) - Number(keys.held('left'))), 0, W);
+      c.y = clamp(c.y + speed * (Number(keys.held('down')) - Number(keys.held('up'))), 0, H);
+      if (f.aim === 'keys') mark(world, 'keys', c.x, c.y);
+    }
+    const running = world.blades.has('fox');
+    if (f.queue.length && !running) { blades.down('fox',f.x,f.y,vt); if (phase === 'run') sounds.swish(.9); }
+    stalk(world,dt);
+    if (running || world.blades.has('fox')) blades.move('fox',f.x,f.y,vt);
+    if (!world.blades.has('fox') && running) blades.up('fox');
+  } else if (bot && !REWORK) {
     bot.update(world, dt);
     const b = world.blades.get(bot.id);
     if (b && b.down) {

@@ -57,6 +57,6 @@ export function say(key, n) {
 
 export function shareText(run) {
   const mode = run.mode === 'daily' ? 'Daily Run ' + run.day : 'Endless';
-  return 'CAT BURGLAR / ' + mode + '\n' + run.score + ' pts  ·  ' + run.cleared +
+  return 'CAT BURGLAR / ' + (run.duo ? 'Inside Job / ' : '') + mode + '\n' + run.score + ' pts  ·  ' + run.cleared +
     ' fish  ·  ' + run.gems + (run.gems === 1 ? ' jewel' : ' jewels') + '  ·  ' + run.perfect + ' at par';
 }

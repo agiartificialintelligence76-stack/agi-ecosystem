@@ -14,6 +14,8 @@ const MONO = "'AK Mono', ui-monospace, monospace";
 const font = (w, px, fam = DISPLAY) => `${w} ${Math.max(6, Math.round(px))}px ${fam}`;
 
 // st: { t, game, guide, aim, cancel, mode, def, panel, sheet, face, bust, faceHop, nervous, best, label }
+import { squid, hatchling } from './nursery.js';
+import { REDUCED as STILL } from '../kit/env.js';
 export function draw(g, L, sc, st) {
   const s = L.s, P = L.panel;
   drawPage(g, L, st.t);
@@ -32,6 +34,7 @@ export function draw(g, L, sc, st) {
   if (sc.ready) pearlGate(g, L, st);
   drawBubbles(g, L, sc, st);
   if (st.guide && !st.cancel) drawGuide(g, L, st);
+  if (st.game?.nest) squid(g,L,st,STILL ? 0 : st.t);
   drawFalling(g, L, sc, st);
   g.restore();
   drawLauncher(g, L, sc, st);
@@ -116,6 +119,7 @@ function drawBubbles(g, L, sc, st) {
       if (h) { const k = ease.inOutCubic(clamp(h.t / h.dur, 0, 1)); ux += h.dx * (1 - k); yy -= h.arc * Math.sin(Math.PI * k); sc2 = 1 + 0.12 * Math.sin(Math.PI * k); }
       if (x.k === MEMORY) sc2 *= 1 + 0.045 * Math.sin(st.t * 3.2 + c);
       stamp(g, sheet, x.k, L.ux(ux), L.uy(yy), sc2, x.hits);
+      if (st.game?.nest?.eggs.includes(x.id)) hatchling(g,L.ux(ux),L.uy(yy),s*sc2,STILL ? 0 : st.t);
     }
   }
   for (const p of sc.popping) {
@@ -362,6 +366,7 @@ function drawBust(g, L, st) {
 function goalText(game) {
   if (!game) return '';
   if (game.mode === 'endless') return 'Infinite context';
+  if (game.nest) return game.goal === 'memories' ? 'Babies + hearts' : 'Free the babies';
   return game.goal === 'memories' ? 'Free 3 memories' : 'Clear the board';
 }
 function drawHearts(g, x, y, size, freed, total) {
@@ -407,9 +412,9 @@ function drawHeader(g, L, sc, st) {
   g.textAlign = 'right';
   if (game.mode === 'level' && game.goal === 'memories') drawHearts(g, right - hd.h * 0.42 * 1.25 * 2 - hd.h * 0.21, by, hd.h * 0.42, game.freed, game.memTotal);
   else {
-    const n = game.mode === 'endless' ? game.rows : sc.mirror.count();
+    const n = game.mode === 'endless' ? game.rows : game.nest?.eggs.length ?? sc.mirror.count();
     g.fillStyle = INK; g.font = font(800, hd.h * 0.34, MONO); g.fillText(fmt(n), right, by - hd.h * 0.06);
-    g.fillStyle = C.ink2; g.font = font(850, hd.h * 0.15); g.fillText(game.mode === 'endless' ? 'ROWS IN' : 'BUBBLES LEFT', right, by + hd.h * 0.25);
+    g.fillStyle = C.ink2; g.font = font(850, hd.h * 0.15); g.fillText(game.mode === 'endless' ? 'ROWS IN' : game.nest ? 'BABIES' : 'BUBBLES LEFT', right, by + hd.h * 0.25);
   }
 }
 function fitText(g, text, x, y, maxW, size, fam = DISPLAY, weight = 900) {
@@ -445,7 +450,8 @@ function drawSide(g, L, sc, st) {
     y += 44;
   };
   if (game.mode === 'level') {
-    row(game.goal === 'memories' ? 'MEMORIES' : 'BUBBLES LEFT', fmt(sc.mirror.count()), game.goal === 'memories' ? (x, yy) => drawHearts(g, x - 16 * 1.25 * 2 - 8, yy, 16, game.freed, game.memTotal) : null);
+    if (game.nest) row('HATCHLINGS', game.nest.eggs.length + ' LEFT');
+    else row(game.goal === 'memories' ? 'MEMORIES' : 'BUBBLES LEFT', fmt(sc.mirror.count()), game.goal === 'memories' ? (x, yy) => drawHearts(g, x - 16 * 1.25 * 2 - 8, yy, 16, game.freed, game.memTotal) : null);
     row('SHOTS LEFT', fmt(game.shotsLeft));
     row('★★★ AT', `${st.def.stars[1]} left`);
     row('SCORE', fmt(game.score));

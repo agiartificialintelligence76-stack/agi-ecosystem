@@ -132,6 +132,15 @@ export function createMusic(kit) {
         } else { s.stop(); s.disconnect(); }
       } catch { /* already stopped */ }
     },
+    // Optional DJ fills play on the SFX bus. No processing of the song itself.
+    crossfade(bass) {
+      if (!settings.get().sound || !src) return;
+      const fill=bass ? [196,147,98,73.42] : [587.33,783.99,880,1174.66];
+      for (const [i,freq] of fill.entries()) {
+        kit.tone({ freq, type: 'sine', dur:.15, vol:bass?.049:.028,
+          at:.0375*i, attack:.009, release:.12 });
+      }
+    },
     get playing() { return Boolean(src); },
 
     // the audio clock’s time of what’s being heard at performance.now() = perfMs

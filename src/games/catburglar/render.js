@@ -1,3 +1,4 @@
+import { mirror } from './inside.js';
 import { hot, x, y, legal, canLeap, SIZE } from './rules.js';
 import { rng } from '../kit/fx.js';
 
@@ -222,6 +223,33 @@ function door(c, open) {
   }
 }
 
+function ginger(c,u,v,t) {
+  c.save();
+  c.translate(u,v);
+  oval(c,ink,0,21,39,12);
+  for (const d of [-1,1]) {
+    shape(c,ink,9*d,-15,35*d,-41,32*d,-2);
+    shape(c,'#f18a42',12*d,-14,32*d,-35,29*d,-3);
+    shape(c,'#ad4538',19*d,-15,29*d,-29,28*d,-12);
+  }
+  oval(c,ink,0,1,38,29);
+  oval(c,'#fc953d',0,0,35,26);
+  for(const x of [-9,0,9]) oval(c,'#ba4938',x,-20,3,7);
+  for(const d of [-1,1]) {
+    oval(c,cream,d*9,11,14,10);
+    oval(c,cream,d*16,-3,10,10);
+    oval(c,ink,d*16,-3,5,(t+.4)%4<.14?1:8);
+    oval(c,'#fff',d*16-2,-6,1.6);
+    stripe(c,cream,2,d*20,10,d*41,7);
+    stripe(c,cream,2,d*20,12,d*39,15);
+  }
+  shape(c,'#d65363',-5,6,5,6,0,11);
+  stripe(c,ink,2,-5,14,0,11,5,14);
+  rect(c,'#29ccbf',-18,21,36,6,3);
+  oval(c,gold,0,27,5);
+  c.restore();
+}
+
 function board(c, run, event, age, t, hint, hover, reduced) {
   const duration = event?.leap ? .26 : .13;
   const moving = event && age < duration && !reduced;
@@ -263,6 +291,12 @@ function board(c, run, event, age, t, hint, hover, reduced) {
       shape(c,'#ffffff10',-34,0,0,-34,34,0,0,34);
       shape(c,'#06153224',-25,0,0,-25,25,0,0,25);
       if (room.walls.includes(i) && i!==room.camera) exhibit(c,i);
+      if (room.key === i) {
+        rect(c,'#004951',-39,-39,78,78,16);
+        rect(c,'#239688',-36,-36,72,68,14);
+        oval(c,cream,0,9,19,13);
+        for (let j=-1;j<2;j++) oval(c,cream,17*j,-14+5*Math.abs(j),6.7,9);
+      }
       if (room.exit === i) door(c,stolen);
       if (room.fish === i && !stolen) {
         oval(c,'#34172f66',0,19,33,11);
@@ -290,7 +324,8 @@ function board(c, run, event, age, t, hint, hover, reduced) {
       for(const j of [-9,7]) stripe(c,'#8af8ff',5,j-5,dy-8,j+4,dy,j-5,dy+8);
       c.restore();
     }
-    if (!event && i !== catPos && legal(room, catPos, i) && !lit) {
+    const other = run.duo ? mirror(room,catPos,run.pal,i) : null;
+    if (!event && i !== catPos && legal(room, catPos, i) && !lit && (!run.duo || (other!=null && !hot(room,other,turn)))) {
       c.lineWidth = hover === i ? 6 : 3;
       c.strokeStyle = hover === i ? '#fff4c5' : '#b2ffdfb0';
       c.beginPath(); c.roundRect(-42,-42,84,81,8); c.stroke();
@@ -332,6 +367,19 @@ function board(c, run, event, age, t, hint, hover, reduced) {
       const f = k*i/9;
       spark(c,coord(x(event.from)*(1-f)+x(catPos)*f),coord(y(event.from)*(1-f)+y(catPos)*f)-Math.sin(f*Math.PI)*53,6+i,'#87eaff');
     }
+  }
+  if (run.duo) {
+    const before=event?.pal ?? run.pal, after=event?.next ?? run.pal;
+    const gx=coord(x(before)*(1-k)+x(after)*k), gy=coord(y(before)*(1-k)+y(after)*k);
+    if (!event && (hint!=null || hover!=null)) {
+      const landing = mirror(room,catPos,after,hint ?? hover);
+      if (landing!=null) {
+        c.strokeStyle=hot(room,landing,turn)?coral:'#ffb762'; c.lineWidth=6;
+        c.beginPath(); c.roundRect(coord(x(landing))-42,coord(y(landing))-42,84,84,10); c.stroke();
+      }
+    }
+    ginger(c,gx,gy+1-jump,t);
+    if (catPos===room.key || after===room.key) spark(c,coord(x(room.key))+32,coord(y(room.key))-31,16,'#99ffe6');
   }
   oval(c,run.leap?'#87f6ff':cream,u,v+1-jump,44,41);
   cat(c,u,v+5-jump,.34,t,stolen);

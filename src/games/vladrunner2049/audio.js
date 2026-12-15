@@ -345,6 +345,18 @@ export function createAudio(initial = {}) {
         sample('body', .56, { at: t, rate: .68, cutoff: 1300, pan }); sample('cloth', .18, { at: t + .06, rate: .8, cutoff: 2000, pan }); break;
       case 'dodge':
         sample('swing', .17, { at: t, rate: .76, cutoff: 2500, duration: .23, pan }); sample('cloth', .13, { at: t, rate: 1.05, cutoff: 2000, pan }); break;
+      case 'throwTape':
+        tone(850,t,.24,.065,{type:'triangle',end:134,pan,wet:.15}); break;
+      case 'scratch':
+        tone(1290,t,.16,.04,{type:'sawtooth',end:146,pan,wet:.35});
+        tone(68,t+.04,.34,.095,{end:34,pan}); break;
+      case 'reel':
+        tone(660,t,.12,.06,{end:880,pan});break;
+      case 'subDrop':
+        tone(155,t,.33,.11,{type:'triangle',end:36,pan});break;
+      case 'volley':
+        for (const [i,n] of [64,68,71,76].entries()) tone(note(n+ev.amount),t+i*.045,.35,.055,{type:'triangle',attack:.01,cutoff:2150,pan,wet:.33});
+        break;
       case 'echoCast':
         tone(145,t,.24,.055,{end:672,attack:.02,cutoff:1600,pan,wet:.35});
         tone(296,t+.06,.16,.045,{end:1005,cutoff:1900,pan,wet:.28}); break;

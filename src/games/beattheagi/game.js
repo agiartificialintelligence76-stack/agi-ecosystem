@@ -27,18 +27,21 @@ import { DEMO_OPENINGS, DEMO_LEVELS, ATTRACT_OPENINGS, demoClock } from './demo.
 import { C as COL } from './art.js';
 
 const root = document.getElementById('ak-root');
+import { REWORK } from '../kit/env.js';
 const shell = createShell({
   game: 'beattheagi', name: 'BEAT THE AGI', root,
   howTo: {
     intro: 'Drop stones into the board. Four of yours in a row, across, up or on a diagonal, wins.',
     steps: [
+      ...(REWORK ? [['Roll the row', 'Every landing turns the whole row one slot. Tap to roll right. Swipe from your column to roll left or right. Q and E set direction on keyboard.'],
+        ['Watch the gaps', 'Pieces wrap around and fall if unsupported. Only final positions count. In a tie the mover wins. Encore puzzles use a fixed board.']] : []),
       ['Drop a stone', 'Tap or click a column: your pink stone falls to the lowest free hole.'],
-      ['Make four, stop hers', 'On the first three rungs, aim at a warning to see her line. Block it before she gets four.'],
+      REWORK ? ['Spot the belt','Yellow rails show the row that will move.'] : ['Make four, stop hers', 'On the first three rungs, aim at a warning to see her line. Block it before she gets four.'],
       ['Watch her think', 'The bars over the columns show where she is looking. Taller means she likes it more.'],
       ['Encore', 'In the 18 stage puzzles, play pink and make four with a limited number of drops. Every starting position has one winning first move. AGI-1 tries every possible reply.'],
       ['Climb the ladder', 'Beat each AGI-1 once to unlock the next: 1B, 7B, 13B, 70B, 400B, then AGI.'],
     ],
-    touch: [['Tap a column', 'Drop a stone'], ['Drag sideways', 'Aim, then let go to drop']],
+    touch: REWORK ? [['Tap','Drop and roll right'],['Swipe','Drop where your swipe begins, then roll']] : [['Tap a column', 'Drop a stone'], ['Drag sideways', 'Aim, then let go to drop']],
     keys: [['← →', 'Choose a column'], ['1 – 7', 'Jump to a column'], ['↓ Space Enter', 'Drop'], ['U', 'Undo (pass & play)'], ['Esc P', 'Pause']],
   },
   onRestart: () => restart(),
@@ -181,8 +184,9 @@ function playLevel(level, { rematch = false } = {}) {
   brain.newGame();
   parts.clear(); floats.clear(); glitchT = 0;
   const fresh = !LEVELS.some((x) => { const st = save.stats[x.id]; return st.w + st.d + st.l > 0; });
-  M = new Match({ mode: 'ladder', level: save.level, turn: first === 'you' ? PINK : MINT, seed: newSeed(), hooks: hooksFor('play'), coach: fresh });
+  M = new Match({ belt: REWORK, mode: 'ladder', level: save.level, turn: first === 'you' ? PINK : MINT, seed: newSeed(), hooks: hooksFor('play'), coach: fresh });
   mode = 'ladder';
+  if (REWORK) shell.toast('Tap rolls right • Swipe left to reverse', '', 3400);
   startedAt = performance.now();
   shell.started();
   shell.audio.music(music);
@@ -289,7 +293,7 @@ function playPP({ swap = false } = {}) {
   stopAttract();
   if (swap) ppFirst = other(ppFirst);
   parts.clear(); floats.clear(); glitchT = 0;
-  M = new Match({ mode: 'pp', turn: ppFirst, seed: newSeed(), hooks: hooksFor('play') });
+  M = new Match({ belt: REWORK, mode: 'pp', turn: ppFirst, seed: newSeed(), hooks: hooksFor('play') });
   mode = 'pp';
   startedAt = performance.now();
   shell.started();
@@ -336,7 +340,7 @@ function toTitle() {
   const beaten = LEVELS.filter((x) => save.stats[x.id].w > 0).length;
   shell.title({
     logo: ['BEAT', { text: 'THE AGI', tone: 'mint' }],
-    tagline: 'Four in a row. From 1B to AGI.',
+    tagline: REWORK ? 'Drop a disc. Spin its row. Make four.' : 'Four in a row. From 1B to AGI.',
     play: `Play ${LEVELS[save.level].id}`,
     onPlay: () => playLevel(save.level),
     modes: [
@@ -352,7 +356,7 @@ function startAttract() {
   const o = pick(ATTRACT_OPENINGS);
   attract = new Match({
     // (a cheap pair: their searches run on the main thread while the title animates)
-    mode: 'attract', level: 2, pinkLevel: 1, cells: fromPicture(o.pic), turn: o.turn === 'x' ? PINK : MINT,
+    belt: REWORK, mode: 'attract', level: 2, pinkLevel: 1, cells: fromPicture(o.pic), turn: o.turn === 'x' ? PINK : MINT,
     seed: newSeed(), hooks: hooksFor('attract'), pace: { think: 1.7, aim: 2.2 },
   });
   attract.start();
@@ -384,7 +388,7 @@ function startDemo() {
   demoIndex++;
   parts.clear(); floats.clear(); glitchT = 0;
   M = new Match({
-    mode: 'demo', level: DEMO_LEVELS.her, pinkLevel: DEMO_LEVELS.you, cells: fromPicture(op.pic), turn: op.turn === 'x' ? PINK : MINT, seed: op.seed,
+    belt: REWORK, mode: 'demo', level: DEMO_LEVELS.her, pinkLevel: DEMO_LEVELS.you, cells: fromPicture(op.pic), turn: op.turn === 'x' ? PINK : MINT, seed: op.seed,
     hooks: hooksFor('demo'),
   });
   mode = 'demo';
@@ -413,11 +417,16 @@ function aimAt(c, sound = true) {
   M.hover = c;
   if (c >= 0 && sound && M.canInput) sfx.hover(c);
 }
+let beltStart = -1;
 pointer(canvas, {
   down(p) {
     if (!playing() || dragId != null) return;
     const c = columnAt(L, p.x, p.y);
     if (c < 0) return;
+    if (M.belt) {
+      if (!M.canInput) return;
+      beltStart = c; M.wind = 1;
+    }
     dragId = p.id;
     keyCol = -1;
     aimAt(c);
@@ -425,6 +434,7 @@ pointer(canvas, {
   move(p) {
     if (p.id !== dragId || !playing()) return;
     const c = columnAt(L, p.x, p.y);
+    if (M.belt) { M.wind = p.dx < -L.C*.3 ? -1 : 1; return; }
     if (c >= 0) aimAt(c);
   },
   up(p) {
@@ -434,8 +444,11 @@ pointer(canvas, {
     const type = p.event?.type;
     if (type === 'pointercancel' || type === 'lostpointercapture') return;
     const c = columnAt(L, p.x, p.y);
-    if (c < 0) { if (p.type !== 'mouse') M.hover = -1; return; }
-    M.tryDrop(c);
+    if (c < 0 && !M.belt) { if (p.type !== 'mouse') M.hover = -1; return; }
+    if (M.belt) {
+      M.wind = p.dx < -L.C*.3 ? -1 : 1;
+      M.tryDrop(beltStart);
+    } else M.tryDrop(c);
     if (p.type !== 'mouse') setTimeout(() => { if (M && M.phase !== 'input' && dragId == null) M.hover = -1; }, 0);
   },
   hover(p) {
@@ -450,12 +463,18 @@ canvas.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse' &
 
 // ---------- the keyboard ----------
 keyboard({
+  ...(REWORK ? { q: 'rollLeft', e: 'rollRight' } : {}),
   ArrowLeft: 'left', a: 'left', ArrowRight: 'right', d: 'right', ArrowDown: 'drop', s: 'drop', ' ': 'drop', Enter: 'drop',
   1: 'c0', 2: 'c1', 3: 'c2', 4: 'c3', 5: 'c4', 6: 'c5', 7: 'c6', u: 'undo',
 }, {
   blocked: () => !playing(),
   down(name, e) {
     if (e.target?.closest?.('button, a') || performance.now() - startedAt < 160) return;
+    if (M.belt && M.canInput && name.startsWith('roll')) {
+      M.wind = name === 'rollLeft' ? -1 : 1;
+      if (M.hover<0) aimAt(3);
+      return;
+    }
     if (name === 'undo') { doUndo(); return; }
     if (name === 'left' || name === 'right') {
       const c = nextColumn(M.cells, M.hover, name === 'left' ? -1 : 1);

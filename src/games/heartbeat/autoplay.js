@@ -10,7 +10,7 @@ export function createAutoplay(notes, { seed = 1, greatRate = 0.035 } = {}) {
     const great = r.chance(greatRate);
     const err = great ? r.sign() * r.range(0.05, 0.08) : r.range(-0.022, 0.022);
     actions.push({ t: n.t + err, lane: n.lane, down: true });
-    actions.push({ t: (n.hold > 0 ? n.t + n.hold + 0.02 : n.t + err + 0.07), lane: n.lane, down: false });
+    actions.push({ t: (n.hold > 0 ? n.t + n.hold + 0.02 : (n.cross ?? (n.t + err)) + 0.07), lane: n.lane, down: false });
   }
   actions.sort((a, b) => a.t - b.t || (a.down === b.down ? 0 : a.down ? 1 : -1));
   let i = 0;

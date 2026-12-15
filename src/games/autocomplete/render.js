@@ -36,6 +36,7 @@ function fitFont(g, text, weight, family, size, min, maxW) {
   return s;
 }
 
+import { printInk } from './ink.js';
 export function createRenderer() {
   let L = null, dpr = 1;
   const sprites = new Map();
@@ -184,6 +185,7 @@ export function createRenderer() {
       const spr = capSprite(tile, variant);
       const pad = (spr.width / dpr - cap) / 2;
       g.drawImage(spr, x - half - pad, y - half + d * press * 0.7 - pad, spr.width / dpr, spr.height / dpr);
+      if (st.front && variant==='n') printInk(g,x,y+d*press*.7,cap,i,st.front,REDUCED ? 0 : st.t);
       if (i === st.route?.from || i === st.route?.to) {
         postal(g, x, y + d * press * .7, cap, i === st.route.from, REDUCED ? 0 : st.t, !st.sel.length || st.sel[0] === st.route.from);
       }

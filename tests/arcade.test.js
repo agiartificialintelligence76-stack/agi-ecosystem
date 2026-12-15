@@ -458,7 +458,7 @@ test("the AI's look: one request with its rules, the review and the name in quot
   assert.equal(lookSystem('rideemagi'), LOOK_SYSTEM, 'Ride \'Em, AGI!\'s as it was');
   for (const g of [undefined, null, '', 'nope', '__proto__', 'toString', 'constructor']) assert.equal(lookSystem(g), LOOK_SYSTEM, String(g));
   assert.deepEqual(Object.keys(LOOK_GAMES), Object.keys(GAMES), 'words for every game');
-  assert.ok(lookSystem('starfold').includes('matching stars') && lookSystem('starfold').includes('Fly the crane'));
+  assert.ok(lookSystem('starfold').includes('matching stars') && lookSystem('starfold').includes('Fold paper stars'));
   assert.ok(!ts.includes('either edition'), 'the simulator only has its original version');
 });
 

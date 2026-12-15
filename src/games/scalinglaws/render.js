@@ -2,6 +2,7 @@
 // a city of server towers, the road's stripes rushing past, gates of glass with their maths on them, saws, walls, holes,
 // rival crowds, crystals, the benchmark staircase at the end, and her crowd of little parameters running in a sunflower.
 import { Particles, FloatText, Shake, roundRect, clamp, lerp, rgba, TAU } from '../kit/fx.js';
+import { armor, meter } from './armor.js';
 import { DEMO, REDUCED } from '../kit/env.js';
 import { formation, unitAt, sawX, gateSide, opText, isGood, MULTS, TUNE, params } from './rules.js';
 
@@ -285,6 +286,10 @@ export function draw(R, S, dt, { time = 0, attract = false } = {}) {
   }
   // what's on the track, far to near
   const vis = S.items.filter((it) => it.z > R.camZ + 0.4 && it.z < R.camZ + 60).sort((a, b) => b.z - a.z);
+  if (S.titan && S.titan.next < S.length && S.titan.next < S.z + 24) {
+    vis.push({ kind: 'sentry', z: S.titan.next });
+    vis.sort((a,b) => b.z - a.z);
+  }
   const guide = !attract && !DEMO && S.phase === 'run' && !S.over;
   let next = null;
   if (guide) {
@@ -309,6 +314,10 @@ export function draw(R, S, dt, { time = 0, attract = false } = {}) {
   let drewCrowd = false;
   const crowd = () => {
     drewCrowd = true;
+    if (S.phase === 'run' && S.titan?.fused) {
+      armor(ctx, project(R, S.x, lead), time, false, REDUCED);
+      return;
+    }
     if (fork?.hits && S.phase === 'run') {
       const p = project(R, S.x, lead), r = p.s * (f.r + .13);
       ctx.fillStyle = fork.guard ? '#3ab9ff39' : '#ffcc3333';
@@ -341,6 +350,7 @@ export function draw(R, S, dt, { time = 0, attract = false } = {}) {
   for (const it of vis) {
     if (!drewCrowd && it.z < lead - 0.2) crowd();
     switch (it.kind) {
+      case 'sentry': armor(ctx, project(R, 0, it.z), time, true, REDUCED); break;
       case 'gates': drawGates(R, it, it === next ? gateSide(S.x) : -1); break;
       case 'saw': drawSaw(R, it, time); break;
       case 'wall': drawWall(R, it); break;
@@ -353,6 +363,7 @@ export function draw(R, S, dt, { time = 0, attract = false } = {}) {
   if (!drewCrowd) crowd();
   R.parts.draw(ctx);
   R.floats.draw(ctx);
+  if (S.titan && !attract && S.phase === 'run') meter(ctx,L,S,pill);
   if (fork && S.phase === 'run' && !DEMO) {
     const label = !fork.hits ? '◀ GUARD     ×3 CRYSTALS ▶' : fork.guard ? 'GUARD' : '×3 CRYSTALS';
     pill(ctx, L.cx, L.top + 17, label, fork.guard ? SKY : HONEY, 13);

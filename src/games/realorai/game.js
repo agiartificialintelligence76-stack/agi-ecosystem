@@ -10,7 +10,8 @@ import { createLoop } from '../kit/loop.js';
 import { pointer, keyboard } from '../kit/input.js';
 import { createLoopMusic } from '../kit/audio.js';
 import { Particles, Shake, FloatText, rng, fmt } from '../kit/fx.js';
-import { DEMO, SEED, REDUCED, TOUCH } from '../kit/env.js';
+import { splice, slide, negative, nextCut } from './film.js';
+import { REWORK, DEMO, SEED, REDUCED, TOUCH } from '../kit/env.js';
 import { PICTURES } from './pictures.js';
 import * as R from './rules.js';
 import { LINES, revealLine, endLine } from './lines.js';
@@ -39,8 +40,9 @@ const shell = createShell({
   name: 'REAL OR AI?',
   root,
   howTo: {
-    intro: 'Every photo here is either a real photo or a picture made by an AI. Your eyes decide which.',
+    intro: REWORK ? 'Salvage the torn film. Swap pairs of frames to restore the shot, then decide who made it.' : 'Every photo here is either a real photo or a picture made by an AI. Your eyes decide which.',
     steps: [
+      ...(REWORK ? [['Splice the print', 'Tap two pieces or type their numbers to swap them. The clock starts once the image fits. Each excess cut costs one second, up to four. Burn your speed bonus to develop frame numbers with F.']] : []),
       ['Look closely', 'Press and hold the photo for a loupe. AI hides its mistakes in the details: hands, text, edges, reflections.'],
       ['Swipe or tap', 'Swipe right or tap REAL for a real photo. Swipe left or tap AI for an AI-made picture.'],
       ['Read the stamp', 'The stamp shows the truth, and the clues get circled. Tap Why? to read at your own pace. Check Always show clues to keep every explanation open.'],
@@ -91,6 +93,11 @@ const sounds = createSounds(shell.audio);
 let study = !DEMO && shell.store.read().study === true;
 function scan() {
   if (!card || card.imgA < 1 || phase !== 'ask' || shell.state !== 'play' || DEMO) return;
+  if(cutting()) {
+    card.film.hint=true;
+    card.scanned=true;
+    sounds.bleep();refreshFilm();return;
+  }
   card.scanning = !card.scanning;
   card.scanned = true;
   dock.scanMode(card.scanning, true);
@@ -226,7 +233,44 @@ function hud() {
   dock.score(run.score);
   if (run.mode === 'daily') dock.pips(run.answers, run.i, run.deck.length);
 }
+const filmCanvas = document.createElement('canvas');
+const cutting = () => card?.film && !card.film.done;
+function refreshFilm() {
+  if(!card?.film)return;
+  const f=card.film;
+  card.negative=negative(f,card.img,filmCanvas);
+  const q=dock.node.querySelector('.rai-q-text');
+  const label=dock.node.querySelector('.rai-scan');
+  dock.btnAI.disabled=dock.btnReal.disabled=!f.done;
+  dock.hint(f.done?'Hold to zoom. Swipe or choose below.':'Tap two frames to swap, or use 1-'+f.order.length);
+  if(!f.done) {
+    q.textContent=f.hint?'Match each frame to its slot':'Swap two pieces to fix the photo';
+    label.textContent=f.hint?'Frame numbers exposed':'Show numbers [F] - lose speed bonus';
+    dock.question('Splice room / '+f.moves+' cuts / par '+f.swaps);
+  } else {
+    dock.question('Restored / '+f.moves+' cuts / par '+f.swaps);
+    q.textContent='Real photo, or made by AI?';
+    dock.scanMode(false,card.scanned);
+  }
+  dirty=true;
+}
+function cut(k){
+  const f=card.film;
+  const paired=slide(f,k);
+  if(paired){
+    if(f.moves>f.swaps)askT=Math.min(4,askT+1);
+    if(!REDUCED)pose.vy-=85;
+    shell.haptic(f.done?[8,18,12]:8);
+    if(f.done) {
+      sounds.shutter();
+      shell.audio.chord([392,493.88,587,784],{dur:.21,vol:.036,strum:.038,type:'triangle'});
+    }
+    else sounds.flip();
+  } else sounds.tick(false);
+  refreshFilm();
+}
 function hintFor() {
+  if(REWORK)return 'Tap two frames to swap';
   if (DEMO) return '';
   const n = (shell.store.read().stats?.seen || 0) + (run ? run.answers.length : 0);
   if (n >= 4) return '';
@@ -290,7 +334,7 @@ function deal({ instant = false } = {}) {
   IMG.prefetch([pic, run.deck[run.i + 1], run.deck[run.i + 2]]);
   const d = rng(R.hashString(`${pic.id}:${run.i}:look`));
   card = {
-    pic, picId: pic.id, frame: run.i + 1, flip: instant ? 1 : 0, flipT: instant ? 1 : -1, img: IMG.imageOf(pic), imgA: IMG.isReady(pic) ? 1 : 0,
+    pic, film:REWORK ? splice(pic.id,run.i) : null, picId: pic.id, frame: run.i + 1, flip: instant ? 1 : 0, flipT: instant ? 1 : -1, img: IMG.imageOf(pic), imgA: IMG.isReady(pic) ? 1 : 0,
     stamp: null, badge: null, clues: null, clueT: 0, caption: '', captionA: 0, label: { kind: 'real', a: 0 },
     baseRot: (d.next() - 0.5) * 0.028, t: 0, flash: 0, slammed: false, badged: false, finished: false,
   };
@@ -326,7 +370,7 @@ function skipBroken() {
 }
 
 function choose(guess, how = 'button', btn = null) {
-  if (phase !== 'ask' || !card || card.imgA < 1) return;
+  if (phase !== 'ask' || !card || card.imgA < 1 || cutting()) return;
   const res = R.answer(run, guess, askT, card.scanned);
   if (card.scanned && res?.correct && !res.her.right) award('realorai');
   if (!res) return;
@@ -571,7 +615,7 @@ function toTitle() {
   const best = shell.store.best('best');
   shell.title({
     logo: logo.node,
-    tagline: 'One photo. Real or AI? Trust your eyes.',
+    tagline: REWORK ? 'Swap the cut negatives. Restore each photo, then call it real or AI.' : 'One photo. Real or AI? Trust your eyes.',
     hidePlay: true,
     modes: [
       { label: 'Daily 10', sub: done ? `Done · ${done.r}/${done.n || 10} · practice` : prog ? `Continue · ${prog.i} of 10` : `${R.shortDate(today)} · ten photos`, onClick: () => newRun('daily', { practice: Boolean(done) }) },
@@ -619,6 +663,11 @@ pointer(table, {
   down(p) {
     lastPointer = { x: p.x, y: p.y };
     if (press || !canAct()) return;
+    if(cutting()){
+      const r=picRect(),x=(p.x-r.x)/r.s,y=(p.y-r.y)/r.s;
+      if(x>=0&&x<1&&y>=0&&y<1)cut(Math.floor(x*card.film.cols)+Math.floor(y*2)*card.film.cols);
+      return;
+    }
     press = { id: p.id, x0: p.x, y0: p.y, x: p.x, y: p.y, t0: vt, mode: null, on: onCard(p.x, p.y), type: p.type, hist: [[performance.now(), p.x]] };
   },
   move(p) {
@@ -682,11 +731,16 @@ function endDrag(pr) {
 
 const keys = keyboard({
   ArrowLeft: 'left', a: 'left', ArrowRight: 'right', d: 'right', ArrowUp: 'up', ArrowDown: 'down',
+  1:'film1',2:'film2',3:'film3',4:'film4',5:'film5',6:'film6',
   f: 'scan', z: 'loupe', Shift: 'loupe', ' ': 'next', Enter: 'next',
 }, {
   blocked: () => shell.state !== 'play' || DEMO || Boolean(viewer),
   down(name) {
     if (name === 'scan') { scan(); return; }
+    if(cutting()){
+      if(phase==='ask'&&name.startsWith('film'))cut(Number(name[4])-1);
+      return;
+    }
     if (name === 'loupe') {
       if ((phase === 'ask' || phase === 'reveal') && card?.imgA >= 1 && !loupe.on) {
         const r = picRect();
@@ -708,6 +762,11 @@ function demoStep(dt) {
   const st = demoState;
   if (!st || !card) return;
   if (phase === 'ask') {
+    if(cutting()){
+      st.splicing=(st.splicing||0)+dt;
+      if(st.splicing>.70){cut(nextCut(card.film));st.splicing=0}
+      return;
+    }
     st.t += dt;
     const p = st.plan;
     // the first photo: the action lines up with the preview's recording (about 5.7 to 11.7 s after the page opens)
@@ -765,6 +824,7 @@ function step(dt) {
   if (hitStop > 0) { hitStop -= dt; cdt = 0; }
   // the photo arrives (decoded first)
   if (!card.img && IMG.isReady(card.pic)) card.img = IMG.imageOf(card.pic);
+  if(cutting()&&card.img&&!card.negative)refreshFilm();
   if (IMG.failed(card.pic) && phase !== 'reveal') { skipBroken(); return; }
   if (card.img && card.imgA < 1) card.imgA = Math.min(1, card.imgA + dt / 0.15);
   card.t += cdt;
@@ -780,11 +840,11 @@ function step(dt) {
       broken = 0;
       phase = 'ask';
       askT = 0;
-      dock.btnAI.disabled = false; dock.btnReal.disabled = false;
+      dock.btnAI.disabled = dock.btnReal.disabled = Boolean(cutting());
     }
   }
   if (phase === 'ask') {
-    askT += cdt;
+    if(!cutting())askT += cdt;
     const left = 1 - askT / R.CLOCK;
     if (mode === 'streak') {
       const sec = Math.max(0, Math.ceil(R.CLOCK - askT));
@@ -864,7 +924,7 @@ const drawPose = { x: 0, y: 0, rot: 0, scale: 1, lift: 0 };
 function sceneCard(ctx) {
   if (!card) return;
   drawPose.x = pose.x; drawPose.y = pose.y; drawPose.rot = pose.rot; drawPose.scale = 1; drawPose.lift = pose.lift;
-  renderer.drawCard(ctx, card, G.cx, G.cy, G.W, drawPose, vt);
+  renderer.drawCard(ctx, cutting() && card.negative ? {...card,img:card.negative} : card, G.cx, G.cy, G.W, drawPose, vt);
 }
 function draw(frameDt) {
   rt += frameDt;

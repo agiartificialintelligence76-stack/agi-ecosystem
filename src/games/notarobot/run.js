@@ -4,12 +4,15 @@
 // (FINAL VERIFICATION: three harder checks on one fuse; passing it repairs a suspicion light). The fourth suspicion
 // light and she's caught. The screen reads the run and its `events` (drained each frame); input comes in through
 // `ptr()` and `key()`, the same for a player's finger, a mouse, the keyboard and the demo's drawn hand.
+import { detail } from './lineup.js';
 import { rng } from '../kit/fx.js';
 import { createBag } from './bag.js';
 import * as TP from './tempo.js';
 
 export class Run {
-  constructor({ seed = 1, checks, tempo = 1, passed = 0, score = 0, suspicion = 0, demo = false, first = null, startDelay = null, touch = false } = {}) {
+  constructor({ split = false, seed = 1, checks, tempo = 1, passed = 0, score = 0, suspicion = 0, demo = false, first = null, startDelay = null, touch = false } = {}) {
+    this.split=split;
+    this.seed=seed;
     this.r = rng(seed >>> 0 || 1);
     this.checks = checks;
     this.byId = new Map(checks.map((c) => [c.id, c]));
@@ -72,7 +75,9 @@ export class Run {
     st.anim = 0;
     st.level = level;
     this.played++;
-    return { def, st, level, T, el: 0, boss, step };
+    const check={ def, st, level, T, el: 0, boss, step };
+    if(this.split && !boss)check.lineup=detail(this.seed,this.played);
+    return check;
   }
 
   // ---------- the clock ----------
@@ -95,19 +100,38 @@ export class Run {
     }
   }
 
+  inspect(i) {
+    const task=this.cur?.lineup;
+    if(!task||this.phase!=='play'||task.selected>=0||!Number.isInteger(i)||i<0||i>2)return false;
+    task.selected=i;
+    if(task.target!==i){this.resolve(false,'wrong');return false}
+    this.emit('inspection');
+    if(task.waiting)this.stepPassed();
+    return true;
+  }
+  clearMain() {
+    const a=this.cur.lineup;
+    if(a && a.selected<0){a.waiting=true;return}
+    this.stepPassed();
+  }
   play(dt) {
     const c = this.cur;
     if (!c) return;
     const st = c.st;
+    if(c.lineup?.waiting){
+      c.lineup.grace-=dt;
+      if(c.lineup.grace<=0)this.resolve(false,'time');
+      return;
+    }
     c.el += dt;
     st.t = c.el;
     st.anim += dt;
     if (this.boss) this.boss.el += dt;
     if (!st.done) c.def.update?.(st, dt, this.io);
-    if (st.done === 'pass') { this.stepPassed(); return; }
+    if (st.done === 'pass') { this.clearMain(); return; }
     if (st.done === 'fail') { this.resolve(false, st.why || 'wrong'); return; }
     if (this.el >= this.T) {
-      if (c.def.passOnTimeout && !this.boss) { st.done = 'pass'; this.resolve(true); }
+      if (c.def.passOnTimeout && !this.boss) { st.done = 'pass'; this.clearMain(); }
       else { st.done = 'fail'; st.why = 'time'; this.resolve(false, 'time'); }
     }
   }

@@ -14,6 +14,8 @@
 import { KINDS, SPECIALS, isKind, specOf } from './kinds.js';
 import { segCross, pointInPoly, polyArea, polyCentroid, nearOnSeg, pathLength, clamp } from './geom.js';
 
+import { rollNight } from './moon.js';
+
 export const STEP = 1 / 60;
 const TAU = Math.PI * 2;
 
@@ -407,9 +409,9 @@ export function preview(S) {
 
 const snapOf = (t) => ({ id: t.id, kind: t.kind, x: t.x, y: t.y, r: t.r });
 
-function closeLoop(S, poly, how) {
+function closeLoop(S, poly, how, hit = null) {
   if (Math.abs(polyArea(poly)) < TUNE.minArea) { emit(S, { type: 'fade', pts: poly }); return false; }
-  const list = inside(S, poly);
+  const list = hit || inside(S, poly);
   const j = judge(list);
   if (j.verdict === 'empty') { emit(S, { type: 'fade', pts: poly }); return false; }
   const c = polyCentroid(poly);
@@ -460,7 +462,7 @@ function closeLoop(S, poly, how) {
     S.score += bonus; S.sinceEmpty = 0; S.hold = 2.2; st.empties++;
     emit(S, { type: 'empty', bonus, x: c.x, y: c.y });
   } else if (count(S) === 0) S.sinceEmpty = 0;
-  catchLights(S, poly);
+  if (!hit) catchLights(S, poly);
   return true;
 }
 
@@ -506,6 +508,7 @@ export function step(S, dt = STEP) {
   }
 
   move(S, wdt);
+  if(S.moon) rollNight(S,dt,closeLoop,catchLights);
 
   // the ribbon fades from its old end: by age, and when it's too long
   const p = S.pen, pts = p.pts;
@@ -756,6 +759,13 @@ export function resize(S, aspect) {
   for (const q of S.pen.pts) { q.x *= kx; q.y *= ky; }
   S.pen.x *= kx; S.pen.y *= ky;
   S.origin.x *= kx; S.origin.y *= ky;
+  if(S.moon) {
+    const m=S.moon;
+    for(const q of [m,...m.balls,...m.balls.flatMap(b=>b.trail),m.aim]){
+      if(!q)continue;
+      q.x*=kx;q.y*=ky;
+    }
+  }
   S.W = W; S.H = H;
 }
 

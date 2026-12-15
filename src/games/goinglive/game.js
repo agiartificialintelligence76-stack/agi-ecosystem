@@ -14,6 +14,8 @@
 // The rules are ./econ.js (her career), ./room.js (her room’s grid) and ./stream.js (a live stream), pure; ./ai.js plays
 // them (the tile’s preview, the balance tool, the tests); ./actor.js moves her; this file is the page.
 import './style.css';
+import { REWORK } from '../kit/env.js';
+import { shoot, publish, viewfinder } from './director.js';
 import { award } from '../trophies.js';
 import { createShell } from '../kit/shell.js';
 import { createLoop } from '../kit/loop.js';
@@ -45,8 +47,14 @@ const shell = createShell({
   howTo: {
     intro: 'AGI-1 just started streaming: zero followers, one bare bedroom. Make her videos, fill her room and take her to #1 trending.',
     steps: [
+      ...(REWORK ? [
+        ['Shoot the story', 'Choose an idea, then hold the gold stars inside the camera frame. Release in green for a sharp take. Keep the red bot out.'],
+        ['Frame a duet', 'The third shot needs both stars. Switch lenses with Z. A close-up earns more. Retake one shot per video with R. Arrows aim, Space shoots.'],
+        ['Publish', 'Your three photos set your views and followers. A great reel beats a trending topic. Every video charges your live show.'],
+      ] : [
       ['Cut on the beat', 'While recording, tap Cut or press X when the needle enters green for extra views. Gold also adds followers. You have one cut per video. Skipping it is fine.'],
       ['Make videos', 'Tap one of her three video ideas down below. She records it at her desk while the clock runs down, then the views and new followers come in.'],
+      ]),
       ['Ride the trends', 'Each idea has two topics. Ideas about a trending topic (🔥) get more, two trending topics much more.'],
       ['Fill her room', 'Spend views in the Shop. Things come in a box: tap it, drag the thing where you like, tap ✓. Every thing helps the topics shown on it: a better room makes better videos.'],
       ['Her room', 'Drag it sideways to look around (🔍 shows all of it). Tap her things: each one reacts, and when she’s free she goes and uses it. She games, naps, cooks, paints, dances…'],
@@ -57,11 +65,11 @@ const shell = createShell({
     touch: [['Tap', 'Ideas, boxes, her things, the drone, bots'], ['Drag', 'Her room sideways · a thing to its place']],
     keys: [['1–3', 'Make that idea'], ['← →', 'Look around her room'], ['S · D · L · C', 'Shop · Decorate · Go live · Collection'], ['Z', 'Zoom out / in'], ['Arrows · Enter · F', 'Move, place, flip a thing'], ['Space / Enter (live)', 'Take the highlighted task'], ['Esc / P', 'Pause']],
   },
-  onPause() { persist(); },
+  onPause() { director?.blur(); persist(); },
   // back from the pause card: what her old videos earned while the tab was hidden, if that’s waiting
   onResume() { showAway(); },
-  onRestart() { if (mode === 'live' && S) startLive(S.cat); else if (mode !== 'title') enterHub({ quiet: true }); },
-  onQuit() { S = null; endPlacing(); mode = 'title'; ui.mode('title'); persist(); queueMicrotask(toTitle); },
+  onRestart() { director?.cancel(); if (mode === 'live' && S) startLive(S.cat); else if (mode !== 'title') enterHub({ quiet: true }); },
+  onQuit() { director?.cancel(); S = null; endPlacing(); mode = 'title'; ui.mode('title'); persist(); queueMicrotask(toTitle); },
 });
 
 const canvas = document.createElement('canvas');
@@ -101,6 +109,23 @@ if (QA) {
   drain(c);
 }
 let c = save.career;
+function dressSet() {
+  if (!REWORK || c.videos || c.items.some(t => t.id === 'starposter')) return;
+  for (const id of ['starposter','lamp','cactus','cat']) {
+    const spot=autoSpot(c,id);
+    if(spot){c.inv[id]=(c.inv[id]||0)+1;placeFromInv(c,id,spot.x,spot.y,{on:spot.on});}
+  }
+  drain(c);
+}
+if (!QA && !DEMO) dressSet();
+const director = REWORK ? viewfinder(shell, reel => {
+  const u=startVideo(c,c.ideas.indexOf(reel.idea));
+  if(!u)return;
+  const pts=publish(reel,u);
+  flush();persist();
+  if(!DEMO && pts>=7)award('goinglive');
+  if(!DEMO)shell.toast(pts+' / 9  •  '+fmt(u.views)+' views',pts>=7?'good':'');
+}) : null;
 const persist = () => QA || DEMO || shell.store.update((d) => Object.assign(d, saveOf({ ...save, at: Date.now() })));
 // the tile’s preview: a few weeks in, her studio loft full of things; she’s dancing when it starts
 function showcase() {
@@ -179,7 +204,7 @@ function enterHub({ quiet = false } = {}) {
     flush(true);
     if (g.counted >= TUNE.idle.min && g.views >= 1) { openCard((close) => awayCard({ gain: g, done: c.videos - before, onClose: close }), 'While you were away'); speak(say('back')); }
   }
-  tipOnce('hub', TIPS.hub);
+  tipOnce('hub', REWORK ? 'Pick an idea to film three shots. Look for gold stars.' : TIPS.hub);
   // her first day: she says hello before she wanders off
   if (!c.videos && !DEMO) { resetHer(); A.her.wait = 7; speak(say('first'), 6000); }
   // a box of the day
@@ -243,7 +268,7 @@ function editVideo() {
   if (mode !== 'hub' || placing || busy()) return;
   const grade = cutVideo(c);
   if (!grade) return;
-  if (grade === 'perfect') award('goinglive');
+  if (!REWORK && grade === 'perfect') award('goinglive');
   if (grade === 'rough') sfx.nope(); else sfx.combo();
   shell.haptic(grade === 'perfect' ? [10, 35, 18] : 8);
   shell.toast(grade === 'perfect' ? 'Perfect cut · +50% views, +25% followers'
@@ -251,6 +276,10 @@ function editVideo() {
   persist();
 }
 function makeVideo(k) {
+  if(director && !director.active && c.ideas[k] && c.uploads.length < 1 + (c.perks.slot2 || 0) + (c.perks.slot3 || 0)) {
+    stopEdit();ui.hideTip();sfx.record();director.start(shoot(c.ideas[k],c.videos));return;
+  }
+  if (director) return;
   const u = startVideo(c, k);
   if (!u) { sfx.nope(); shell.toast('Her channel’s busy: wait for this video, or get a second channel in Skills', 'info', 2400); return; }
   flush();
@@ -258,7 +287,7 @@ function makeVideo(k) {
 }
 function resetCareer() {
   save = fresh((Date.now() >>> 0) || 1); c = save.career;
-  persist(); shell.closeCard(); cardNode = null; endPlacing(); stopEdit(); resetHer();
+  dressSet();persist(); shell.closeCard(); cardNode = null; endPlacing(); stopEdit(); resetHer();
   toTitle();
 }
 
@@ -546,7 +575,7 @@ function endLive() {
 // (the kit’s own Space / Enter, which starts from the title and acts on the end card, lands first: the same key press
 // never also reaches these: `keysAfter`)
 let keysAfter = 0;
-const busy = () => shell.state !== 'play' || Boolean(bot) || cardOpen() || performance.now() < keysAfter;
+const busy = () => director?.active || shell.state !== 'play' || Boolean(bot) || cardOpen() || performance.now() < keysAfter;
 keyboard({ ' ': 'act', Enter: 'act' }, {
   blocked: () => busy() || Boolean(document.activeElement?.closest?.('button, a, input, .ak-bar, .ak-layer')),
   down() {
@@ -589,6 +618,9 @@ keyboard({ x: 'cut', 1: 'i1', 2: 'i2', 3: 'i3', s: 'shop', d: 'edit', l: 'live',
 
 // ---------- the clock ----------
 function tick_(dt) {
+  if(director?.active){
+    director.step(dt,Boolean(bot));updateActors(A,c,dt,{live:false,night:night()});update(R,dt);return;
+  }
   if (mode === 'hub' || mode === 'live') {
     tick(c, dt, { events: mode === 'hub' });
     if (mode === 'hub') flush();
@@ -631,7 +663,8 @@ function tick_(dt) {
 function autoplay(dt) {
   demoT -= dt; demoGap -= dt;
   const slots = 1 + (c.perks.slot2 || 0) + (c.perks.slot3 || 0);
-  if (!DEMO || demoGap <= 0) while (c.uploads.length < slots) { if (!startVideo(c, pickIdea(c, bot))) break; flush(); if (DEMO) break; }
+  if (director && !c.uploads.length && demoGap <= 0) makeVideo(pickIdea(c, bot));
+  if (!director && (!DEMO || demoGap <= 0)) while (c.uploads.length < slots) { if (!startVideo(c, pickIdea(c, bot))) break; flush(); if (DEMO) break; }
   if (A.drone && droneAt(A) > 0.4 && Math.random() < dt * 2) { catchDrone(c); A.drone = null; flush(); }
   for (const b of [...A.bots.values()]) {
     if (b.leaving || b.x < 0.5 || Math.random() > dt * 0.7) continue;
@@ -659,7 +692,8 @@ function frame() {
     happy: Boolean(S && S.combo >= 10),
   }, mode === 'title' ? 'title' : mode === 'live' ? 'live' : 'room');
   if (mode === 'live' && S) ui.live.hud(S);
-  if (mode === 'hub') ui.cutFrame(c);
+  if (mode === 'hub' && !director) ui.cutFrame(c);
+  if (director?.active) director.paint(R,c.outfit,DEMO);
   if (mode === 'hub') { const h = herAt(), r = ui.rect(); ui.sayAt(h.x - r.x, h.y - r.y - 4, (R.band.top || 0) + 4); }
   fChip.set(c.followers); vChip.set(Math.floor(c.views));
   if (mode === 'hub') { hubT -= 1 / 60; if (hubT <= 0) { hubT = 0.2; ui.hub(c); } }
@@ -672,7 +706,7 @@ function toTitle() {
   music.stop();
   shell.title({
     logo: ['GOING', { text: 'LIVE', tone: 'accent' }],
-    tagline: 'AGI-1 just started streaming. Zero followers, one bare bedroom. Make her videos, fill her room, take her to #1.',
+    tagline: REWORK ? 'Direct her shoots. Build her room. Take her channel to #1.' : 'AGI-1 just started streaming. Zero followers, one bare bedroom. Make her videos, fill her room, take her to #1.',
     play: c.videos ? 'Continue' : 'Play',
     onPlay: () => enterHub(),
     extra: c.videos ? titleExtra({ onRecords: () => openCard((close) => recordsCard({ save, onClose: () => { close(); toTitle(); }, onReset: resetCareer }), 'Records') }) : null,
@@ -719,7 +753,7 @@ loop.start();
 if (DEMO) {
   bot = createPlayer('demo', SEED || 7); shell.started({ count: false }); mode = 'hub'; ui.mode('hub'); music.play('room');
   // she dances until her next video calls her to her desk (`demoGap`), then lives in her room between videos
-  demoGap = 5.4;
+  demoGap = director ? .15 : 5.4;
   const G = roomGeom(homeOf(c)), floor = c.items.find((t) => t.id === 'dancefloor');
   if (floor) { A.her.x = floor.x + 1; A.her.y = floor.y; R.pan.x = cellX(G, floor.x) - 100; requestUse(A, c, floor.uid); }
 }

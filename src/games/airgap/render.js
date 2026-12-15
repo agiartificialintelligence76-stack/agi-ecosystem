@@ -96,6 +96,8 @@ export function kindIcon(ctx, kind, x, y, s, col = C.ink) {
 }
 
 // ---------- the renderer ----------
+import { fortress } from './ice.js';
+
 export function createRenderer() {
   const R = {
     L: null, dpr: 1, w: 0, h: 0, key: '', layer: null, lctx: null, labels: ['YOU', 'AGI-1'],
@@ -331,6 +333,7 @@ function drawFrame(R, ctx, S) {
     }
   }
   drawDigits(R, ctx, S);
+  if (M.ice) fortress(ctx,M,REDUCED);
   if (M.bumpers) {
     for (const side of [0, 1]) {
       ctx.save(); ctx.translate(side * W, MID); if (side) ctx.scale(-1, 1);

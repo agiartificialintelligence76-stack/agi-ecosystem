@@ -387,3 +387,8 @@
 }
 .sg .sg-gen { border-radius: 9px; }
 .sg .sg-hint { color: #161834; background: #9df9f9; }
+
+.sg-orbit .sg-bubble, .sg-orbit .sg-readout {pointer-events:none}
+.sg-orbit.is-demo .sg-bubble {display:none}
+.sg-orbit .sg-hint {font-size:10px;padding:4px 8px}
+@media(max-height:645px) { .sg-orbit .sg-bubble {display:none} }

@@ -3,6 +3,8 @@
 // floors, her bug log, and what everything looks and sounds like. The rules are ./rules.js (pure), the demo's player
 // ./ai.js, the picture ./render.js, the sound ./sound.js, her words ./lines.js.
 import './style.css';
+import { REWORK } from '../kit/env.js';
+import { spool, reel, bestReel, thread } from './deck.js';
 import { award } from '../trophies.js';
 import { createShell, el } from '../kit/shell.js';
 import { createLoop } from '../kit/loop.js';
@@ -19,7 +21,17 @@ import { say, TIPS, shareText } from './lines.js';
 const root = document.getElementById('ak-root');
 const shell = createShell({
   game: 'hotfix', name: 'HOTFIX', root,
-  howTo: {
+  howTo: REWORK ? {
+    intro: 'The bugs live on a tape deck. Slide the whole tape to line up matching chips.',
+    steps: [
+      ['Shift twice', 'Slide any row or column as far as you like. Chips loop around. Locked chips stay put.'],
+      ['Press play', 'The second slide fires every line of 3+. Tap after one slide to fire early. Rings preview the matches.'],
+      ['Light the reels', 'Match over a gold reel for 15 uptime (+50 in lab). Cover both on the same turn for double damage instead.'],
+      ['Patch and climb', 'Tap a bug to aim. Its countdown ends in a bite. Green chips heal you. Clear the floor for an upgrade, then survive each fifth-floor boss.'],
+    ],
+    touch: [['Slide', 'Rotate tape'], ['Tap board', 'Fire early'], ['Tap bug', 'Aim']],
+    keys: [['Arrows', 'Move cursor'], ['Space', 'Grab / release'], ['F', 'Fire early'], ['1 / 2 / 3', 'Aim']],
+  } : {
     intro: 'Bugs are crawling through AGI-1’s code. Squash them with combos.',
     steps: [
       ['Drag a chip', 'Press any chip and drag it around the board (diagonals too). It swaps with every chip it passes over. You have a few seconds.'],
@@ -97,6 +109,21 @@ function pickUp(i, x, y, pointerId = null) {
 // the held chip moves toward cell `c`, one neighbour at a time (a fast finger skips no cells)
 function moveTo(c) {
   if (!drag || c < 0) return;
+  if (REWORK) {
+    if (c===drag.path[0] && !drag.shift) return;
+    const a = xy(drag.path[0]), b = xy(c);
+    const vertical = Math.abs(b.y-a.y) > Math.abs(b.x-a.x);
+    const steps = vertical ? b.y-a.y : b.x-a.x;
+    const next = reel(run.cells, drag.path[0], vertical, steps);
+    if (drag.shift?.steps !== steps || drag.shift?.vertical !== vertical) {
+      snd.swap(Math.abs(steps)+1);
+      if (!bot) shell.haptic(6);
+    }
+    drag.path = [drag.path[0],c];
+    drag.started = !!next.offset;
+    drag.shift = next; drag.cells = next.cells; drag.groups = next.groups;
+    return;
+  }
   for (let guard = 0; guard < 12; guard++) {
     const at = drag.path[drag.path.length - 1];
     if (at === c) return;
@@ -120,6 +147,15 @@ function moveTo(c) {
 }
 function drop() {
   if (!drag) return;
+  if (REWORK) {
+    const move = drag.shift;
+    drag = null;
+    phase = 'idle';
+    if (move && !move.offset) return;
+    if (!move && !run.deck.used) return;
+    play([], move);
+    return;
+  }
   const path = drag.path;
   drag = null;
   if (path.length < 2) { phase = 'idle'; return; }
@@ -140,10 +176,11 @@ pointer(canvas, {
   },
 });
 // keys: arrows move a cursor; Space picks up and drops; arrows move the held chip
-keyboard({ ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', a: 'left', d: 'right', w: 'up', s: 'down', ' ': 'act', Enter: 'act', 1: 't1', 2: 't2', 3: 't3' }, {
+keyboard({ ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', a: 'left', d: 'right', w: 'up', s: 'down', ' ': 'act', Enter: 'act', ...(REWORK ? { f: 'fire' } : {}), 1: 't1', 2: 't2', 3: 't3' }, {
   blocked: () => shell.state !== 'play',
   down(name) {
     if (!playing() || drag?.pointerId != null) return;
+    if (name === 'fire') { if (phase==='idle' && run.deck.used) play([]); return; }
     if (name[0] === 't') { setTarget(run, Number(name[1]) - 1); return; }
     if (name === 'act') {
       if (phase === 'idle') { const p = cellCenter(R, cursor); pickUp(cursor, p.x, p.y); } else if (phase === 'drag') drop();
@@ -157,10 +194,14 @@ keyboard({ ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'do
 });
 
 // ---------- a turn, played back ----------
-function play(path) {
+function play(path, move) {
   for (const b of run.bugs) shownHp.set(b.uid, b.hp);
   shownUp = run.uptime;
-  queue = turn(run, path);
+  queue = REWORK ? thread(run, move) : turn(run, path);
+  if (!queue) {
+    snd.combo(move?.groups.length || 1);
+    return;
+  }
   phase = 'resolve';
   combo = 0;
   step = null;
@@ -251,6 +292,7 @@ function endIn(s) { clearTimeout(endTimer); endTimer = setTimeout(() => { if (at
 // ---------- floors and patches ----------
 function autoPatch() { choose(run, pickPatch(run)); afterFloor(); }
 function afterFloor() {
+  if (REWORK) spool(run);
   phase = 'idle';
   for (const b of run.bugs) shownHp.set(b.uid, b.hp);
   floorChip.set(run.floor, { pop: true });
@@ -264,7 +306,7 @@ function offerCard() {
   const card = el('div', 'ak-card hf-offer');
   const buttons = run.offer.map((id) => {
     const p = PATCHES.find((q) => q.id === id), lv = run.patches[id] || 0;
-    const b = el('button', { class: 'hf-patch', type: 'button', 'data-patch': id }, el('b', null, p.name), el('span', null, p.what), el('small', null, lv ? `Level ${lv} → ${lv + 1}` : 'New'));
+    const b = el('button', { class: 'hf-patch', type: 'button', 'data-patch': id }, el('b', null, p.name), el('span', null, REWORK && id === 'overclock' ? '+1 slide before firing' : p.what), el('small', null, lv ? `Level ${lv} → ${lv + 1}` : 'New'));
     b.addEventListener('click', () => {
       if (phase !== 'offer') return;
       choose(run, id);
@@ -284,7 +326,7 @@ function offerCard() {
 function coach(id) {
   if (DEMO || QA || attract || save.tips[id] || !TIPS[id]) return;
   save.tips[id] = true; persist();
-  tipText.textContent = TIPS[id];
+  tipText.textContent = REWORK && id === 'drag' ? 'Slide any row or column twice. Line up 3+. Tap to fire early.' : TIPS[id];
   tip.hidden = false; tip.classList.remove('is-in'); void tip.offsetWidth; tip.classList.add('is-in');
   clearTimeout(coach.t); coach.t = setTimeout(() => { tip.hidden = true; }, 5600);
 }
@@ -292,6 +334,7 @@ const speak = (kind, opts = {}) => { if (!attract && !DEMO && run) her.say(say(k
 
 // ---------- runs ----------
 function reset() {
+  if (REWORK) spool(run);
   fx.reset(R); queue = []; step = null; show = null; drag = null; combo = 0; popping = null; phase = 'idle'; thinkT = 0.6; botPath = null;
   shownHp = new Map(run.bugs.map((b) => [b.uid, b.hp])); shownUp = run.uptime;
   clearTimeout(endTimer);
@@ -310,7 +353,8 @@ function begin(mode) {
   shell.started({ count: !DEMO && !QA });
   if (!DEMO) {
     snd.start(); snd.music();
-    speak(mode === 'daily' ? 'daily' : mode === 'lab' ? 'lab' : 'start', { force: true });
+    if (REWORK) her.say('two slides. make those bugs dance.',2200);
+    else speak(mode === 'daily' ? 'daily' : mode === 'lab' ? 'lab' : 'start', { force: true });
     her.mood('happy');
     coach('drag');
   }
@@ -365,7 +409,7 @@ function toTitle() {
   log.addEventListener('click', bugLog);
   shell.title({
     logo: ['HOT', { text: 'FIX', tone: 'pink' }],
-    tagline: 'Drag one chip. Chain the combos. Squash her bugs.',
+    tagline: REWORK ? 'Slide rows and columns twice. Match three to squish the bugs.' : 'Drag one chip. Chain the combos. Squash her bugs.',
     onPlay: () => begin('run'),
     best: shell.store.best(), bestLabel: save.bestFloor ? `Deepest floor ${save.bestFloor} · Best` : 'Best',
     modes: [
@@ -385,7 +429,7 @@ createLoop({
     if (!live) return;
     clock += dt;
     if (phase === 'drag' && drag) {
-      if (drag.started) drag.left -= dt;
+      if (drag.started && !REWORK) drag.left -= dt;
       if (drag.left <= 0) drop();
     }
     if (phase === 'resolve') tick(dt);
@@ -393,15 +437,19 @@ createLoop({
     if (bot && phase === 'idle' && !run.over) {
       thinkT -= dt;
       if (thinkT <= 0) {
-        botPath = plan(bot, run);
+        if (REWORK) {
+          const m = bestReel(run);
+          if (!m) { play([]); thinkT = 0.4; return; }
+          botPath = Array.from({ length: 1+Math.abs(m.steps) }, (_, i) => m.start + Math.sign(m.steps)*i*(m.vertical ? W : 1));
+        } else botPath = plan(bot, run);
         const p = cellCenter(R, botPath[0]);
         drag = { path: [botPath[0]], cells: run.cells.slice(), id: run.cells[botPath[0]].id, x: p.x, y: p.y, left: 99, started: true };
         phase = 'drag'; botPath.t = 0; botPath.i = 1;
       }
     } else if (bot && phase === 'drag' && botPath) {
       botPath.t += dt;
-      while (botPath.i < botPath.length && botPath.t >= botPath.i * 0.075) { const c = botPath[botPath.i++]; moveTo(c); const q = cellCenter(R, c); drag.x = q.x; drag.y = q.y; }
-      if (botPath.i >= botPath.length && botPath.t >= botPath.length * 0.075 + 0.12) { botPath = null; thinkT = attract ? 0.9 : 0.45; drop(); }
+      while (botPath.i < botPath.length && botPath.t >= botPath.i * (REWORK ? .17 : .075)) { const c = botPath[botPath.i++]; moveTo(c); const q = cellCenter(R, c); drag.x = q.x; drag.y = q.y; }
+      if (botPath.i >= botPath.length && botPath.t >= botPath.length * (REWORK ? .17 : .075) + .12) { botPath = null; thinkT = attract ? 0.9 : 0.45; drop(); }
     }
     if (!attract && !DEMO && run && phase !== 'over') her.status(run.mode === 'lab' ? `${run.lab} moves left` : `uptime ${Math.ceil(shownUp)}`);
   },
@@ -412,14 +460,14 @@ createLoop({
     const bugsView = run.bugs.map((b) => ({ ...b, hp: shownHp.has(b.uid) ? shownHp.get(b.uid) : b.hp }));
     const cells = drag ? drag.cells : show || run.cells;
     draw(R, { ...run, bugs: bugsView }, cells, shell.state === 'pause' ? 0 : dt, {
-      time: clock, held: drag ? { id: drag.id, x: drag.x, y: drag.y } : null,
-      timer: drag && drag.started && !bot ? clamp(drag.left / dragTime(run), 0, 1) : null,
-      wiring: (phase==='idle' || phase==='drag') ? drag?.wiring || circuit(run) : null,
+      time: clock, shift: drag?.shift, held: !REWORK && drag ? { id: drag.id, x: drag.x, y: drag.y } : null,
+      timer: !REWORK && drag && drag.started && !bot ? clamp(drag.left / dragTime(run), 0, 1) : null,
+      wiring: !REWORK && (phase==='idle' || phase==='drag') ? drag?.wiring || circuit(run) : null,
       trail: drag?.path,
-      combo, popping, attract, uptime: shownUp, matches: drag?.started ? drag.groups : null,
+      combo, popping, attract, uptime: shownUp, matches: drag?.started ? drag.groups : REWORK && phase === 'idle' && run.deck.used ? findGroups(cells) : null,
     });
     // the keyboard's cursor
-    if (!drag && !attract && phase === 'idle' && playing() && document.documentElement.dataset.hfKeys === '1') {
+    if ((!drag || REWORK) && !attract && (phase === 'idle' || REWORK && drag) && playing() && document.documentElement.dataset.hfKeys === '1') {
       const p = cellCenter(R, cursor), ctx = R.ctx;
       ctx.lineWidth = 3; ctx.strokeStyle = '#fffaf0'; ctx.strokeRect(p.x - R.L.cell / 2 + 3, p.y - R.L.cell / 2 + 3, R.L.cell - 6, R.L.cell - 6);
     }

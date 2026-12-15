@@ -134,3 +134,31 @@
 @media (prefers-reduced-motion: reduce) {
   .jw-rows.is-pop, .jw-tile.is-shake { animation: none; }
 }
+
+.jw-whistle, .jw-route {
+  position: absolute;
+  z-index: 5;
+  text-align: center;
+  font: 900 clamp(12px, 1.75vh, 17px) "AK Mono", monospace;
+  color: #29163c;
+  border: 3px solid #2e2044;
+  box-shadow: 0 4px #29163c;
+  border-radius: 999px;
+  background-color: #fff8ed;
+}
+.jw-whistle {
+  cursor: pointer;
+  touch-action: none;
+  right: max(16px,env(safe-area-inset-right));
+  bottom: max(36px,env(safe-area-inset-bottom));
+  height: 74px;
+  width: 98px;
+}
+.jw-whistle.ready { background: repeating-linear-gradient(135deg, #ffca32 0 12px,#ffdf4f 12px 24px); }
+.jw-whistle:active { transform: translateY(3px); box-shadow: 0 1px #29163c; }
+.jw-route {
+  bottom: max(48px,env(safe-area-inset-bottom));
+  left: max(12px,env(safe-area-inset-left));
+  padding: 13px;
+  pointer-events: none;
+}

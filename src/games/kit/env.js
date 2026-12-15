@@ -21,3 +21,7 @@ export const CAN_FULLSCREEN = typeof document !== 'undefined' && Boolean(documen
 export const CAN_VIBRATE = typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function';
 
 export const motion = () => !REDUCED;
+
+// A single engine serves both editions. Pure simulations opt into the new
+// rules explicitly, and Classic links retain their original saves.
+export const REWORK = typeof location !== 'undefined' && !QUERY.has('classic');

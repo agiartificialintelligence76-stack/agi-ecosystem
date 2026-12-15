@@ -12,7 +12,8 @@ import { fitCanvas } from '../kit/canvas.js';
 import { createLoop } from '../kit/loop.js';
 import { keyboard } from '../kit/input.js';
 import { Particles, Shake, FloatText, rng, clamp } from '../kit/fx.js';
-import { DEMO, SEED, TOUCH, REDUCED, QUERY } from '../kit/env.js';
+import { siege } from './siege.js';
+import { REWORK, DEMO, SEED, TOUCH, REDUCED, QUERY } from '../kit/env.js';
 import { W, H, MID, MALLET_MAX, FOLLOW, PUCK_MAX } from './physics.js';
 import { createMatch, stepMatch, LABEL, SERVE_Y } from './match.js';
 import { createBrain, think } from './ai.js';
@@ -24,7 +25,17 @@ import { LINES, fill } from './lines.js';
 import { logo, titleExtra, ladderCard, settingsCard, resultCard } from './ui.js';
 import { createDemo, rigTick, demoSeed } from './demo.js';
 
-const HOWTO = {
+const HOWTO = REWORK ? {
+  intro:'Defend your ice wall. Each shattered block is a point. Slip through the opening for another.',
+  steps:[
+    ['Take a shot','Flick your mallet into the puck. Normal shots chip a block and rebound.'],
+    ['Freeze','Hold near the puck to catch it. Slide sideways to line up the dotted shot.'],
+    ['Drill','Wait for gold and release. A charged puck punches through ice. The ring around your mallet refills in three seconds.'],
+    ['Protect the gap','A goal or breaking the third block rebuilds that wall and starts a fresh serve.'],
+  ],
+  touch:[['Drag','Move and catch'],['Release','Shoot'],['Two players','One finger per side']],
+  keys:[['Mouse / WASD / arrows','Move'],['Click and hold / Shift','Catch'],['Release','Shoot'],['Two players','WASD vs arrows, one Shift key each']],
+} : {
   intro: 'First to seven. Your goal is the mint one; hers is pink. Hit the puck into her slot and keep it out of yours. A gold chevron marks where a direct shot is headed.',
   steps: [
     ['Move your mallet', 'It follows your finger (or mouse) anywhere in your half. It can’t cross the air gap in the middle.'],
@@ -161,6 +172,7 @@ function newPP() {
 }
 function startCommon(kind) {
   mode = kind;
+  if (REWORK) siege(D.M);
   overShown = false;
   hitstop = 0; flash[0] = flash[1] = 0;
   parts.clear(); floats.clear(); banners.length = 0; trails.clear();
@@ -187,7 +199,7 @@ function toTitle() {
   needLayout = true;
   shell.title({
     logo: logo(),
-    tagline: 'Air hockey date night. She won’t let you win.',
+    tagline: REWORK ? 'Break the ice. Hold to catch, release to shoot.' : 'Air hockey date night. She won’t let you win.',
     play: 'Vs AGI-1',
     onPlay: () => newVs(level),
     modes: [
@@ -206,6 +218,7 @@ function startDemo() {
   mode = 'demo';
   const seed = demoIndex === 0 ? demoSeed(SEED) : demoSeed(SEED + demoIndex * 3 + 1) + demoIndex;
   D = createDemo(seed);
+  if (REWORK) { siege(D.M); D.rig=null; }
   if (demoIndex > 0) D.rig = null;
   demoIndex++;
   parts.clear(); floats.clear(); banners.length = 0; trails.clear();
@@ -426,6 +439,17 @@ function events() {
         if (mode === 'vs' && e.side === 0 && !taught) { taught = true; }
         break;
       }
+      case 'freeze':
+        if (loud) snd.clink(910);
+        parts.burst({x:e.x,y:e.y,count:6,speed:[50,130],life:[.2,.36],size:[6,11],colors:[C.mint,C.paper],shape:'ring'});
+        break;
+      case 'shatter':
+        if(loud) { snd.block(); shell.haptic(10); }
+        parts.burst({ x:e.x,y:e.y,count:22,speed:[120,430],life:[.21,.64],size:[5,12],colors:[SIDE_COL[1-e.side],C.paper,C.honey2],shape:'square',spin:9 });
+        shake.kick(.14);
+        toScreen(L,e.x,e.y,sc);
+        floats.add({x:sc.x,y:sc.y,text:e.hot?'DRILL +1':'CRACK +1',color:C.honey2,size:18,life:.65,rise:23});
+        break;
       case 'bumper':
         if (loud) { snd.block(); shell.haptic(9); }
         parts.burst({ x: e.x, y: e.y, count: 18, speed: [100, 370], life: [.15, .42], size: [3, 8], colors: [C.lav, C.honey2, C.paper], shape: 'spark' });
@@ -437,8 +461,12 @@ function events() {
       case 'clink': if (loud) snd.clink(e.speed); break;
       case 'block': if (loud) snd.block(); parts.burst({ x: e.x, y: e.y, count: 12, speed: [100, 320], life: [0.2, 0.45], size: [3, 6], colors: [C.red, C.honey, C.paper], drag: 4, shape: 'square', spin: 8 }); shake.kick(0.1); break;
       case 'goal':
-        if (loud && human(e.side) && e.bank) award('airgap');
-        goalFx(e, loud, she);
+        if (loud && human(e.side) && (REWORK ? e.breach : e.bank)) award('airgap');
+        if (e.chip) {
+          youChip.set(e.score[0], {pop:e.side===0});
+          herChip.set(e.score[1], {pop:e.side===1});
+          live.textContent=who(e.side)+' broke a block. '+e.score.join(' to ')+'.';
+        } else goalFx(e, loud, she);
         break;
       case 'matchPoint':
         pushBanner({ text: 'MATCH POINT', sub: mode === '2p' ? (e.side === 0 ? 'P1' : 'P2') : e.side === 0 ? 'YOU' : 'AGI-1', bg: C.honey, life: 1.6, side: -1, delay: 1.0, tilt: -0.03 });
@@ -493,7 +521,7 @@ function goalFx(e, loud, she) {
   if (loud) shell.haptic(scorer === 0 || mode === '2p' ? [20, 40, 30] : 40);
   const wins = M.score[scorer] >= M.to;
   if (!wins) {
-    const text = e.bank ? who(scorer) + ' · BANK!' : mode === '2p' ? `${scorer === 0 ? 'P1' : 'P2'} SCORES` : scorer === 0 ? 'GOAL!' : 'SHE SCORES';
+    const text = e.breach ? 'BREACH!' : e.bank ? who(scorer) + ' · BANK!' : mode === '2p' ? `${scorer === 0 ? 'P1' : 'P2'} SCORES` : scorer === 0 ? 'GOAL!' : 'SHE SCORES';
     pushBanner({ text, sub: `${M.score[0]} – ${M.score[1]}`, bg: SIDE_COL[scorer], life: e.split ? 0.9 : 1.15, side: -1, tilt: scorer === 0 ? -0.04 : 0.04 });
   }
   if (she && !wins) {
@@ -517,6 +545,12 @@ function tick(dt) {
   const M = D.M;
   if (mode === 'vs' || mode === '2p') { if (shell.state === 'play') applyInput(dt); }
   for (const s of [0, 1]) if (D.brains[s]) think(D.brains[s], M, dt);
+  if (M.ice) {
+    for(const f of M.ice) {
+      if (!D.brains[f.side]) f.catch = keysFor(f.side).dash || [...fingers.values()].includes(f.side);
+      else f.catch = f.held ? f.wind < (mode==='demo'?.9:.55+level*.08) : (mode==='demo' ? M.t%6<2.3 : level>0 && M.t%8<.65*level);
+    }
+  }
   if (D.rig) rigTick(D);
   stepMatch(M, dt);
   events();
@@ -623,7 +657,7 @@ function drawOverlay(ctx, upside) {
 function drawHint(ctx) {
   const m = D.M.mallets[0];
   const p = toScreen(L, m.x, m.y + (L.rot ? 0 : 0), { x: 0, y: 0 });
-  const txt = TOUCH ? 'DRAG IN YOUR HALF' : mouseSeen ? 'MOVE THE MOUSE · HIT THE PUCK' : 'MOVE: MOUSE OR WASD';
+  const txt = REWORK ? (TOUCH ? 'HOLD TO CATCH / LIFT TO FIRE' : 'HOLD CLICK OR SHIFT TO CATCH') : TOUCH ? 'DRAG IN YOUR HALF' : mouseSeen ? 'MOVE THE MOUSE · HIT THE PUCK' : 'MOVE: MOUSE OR WASD';
   const size = clamp(L.s * 26, 12, 17);
   ctx.font = `900 ${size}px 'AK Display', sans-serif`;
   const w = ctx.measureText(txt).width + 22, h = size + 14;

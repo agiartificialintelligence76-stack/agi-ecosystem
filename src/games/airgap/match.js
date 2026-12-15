@@ -9,6 +9,7 @@ import {
   PUCK_MAX, TURBO_MAX, MALLET_MAX, DRAG, TURBO_DRAG,
 } from './physics.js';
 
+import { breakIce, restore, tether } from './siege.js';
 export const SERVE_BREATH = 1.0;     // a served puck waits this long, still, before it's live
 export const GOAL_TIME = 1.2;        // the celebration before the next serve
 export const WIN_TIME = 1.9;         // the last goal's celebration before the match is over
@@ -171,6 +172,7 @@ export function stepMatch(M, dt) {
   refreshWalls(M);
   const live = M.phase === 'play' || M.phase === 'serve';
   const S = { pucks: live ? M.pucks : [], mallets: M.mallets, walls: M.walls, puckMax: M.puckMax, drag: M.drag };
+  if (M.ice && M.phase === 'play') tether(M,dt);
   const evStart = M.ev.length;
   stepPhysics(S, dt, M.ev);
   // who touched it last, the rally, the fastest shots
@@ -183,9 +185,9 @@ export function stepMatch(M, dt) {
       if (p) p.banked = true;
     }
     if (e.type !== 'hit') continue;
-    if (M.bumpers) {
+    if (M.ice || M.bumpers) {
       const puck = M.pucks.find(p => p.id === e.puck);
-      if (puck) { puck.striker = e.side; puck.banked = false; }
+      if (puck) { if (M.ice) puck.hot=false; puck.striker = e.side; puck.banked = false; }
     }
     if (M.phase === 'serve') { M.phase = 'play'; M.phaseT = 0; }
     const s = e.side;
@@ -210,9 +212,16 @@ export function stepMatch(M, dt) {
   for (let i = M.pucks.length - 1; i >= 0; i--) {
     const p = M.pucks[i];
     if (p.lost) { M.pucks.splice(i, 1); continue; }
-    const by = scored(p);
+    if (M.ice) p.chipPoint=-1;
+    const crack = M.ice ? breakIce(M,p) : -1;
+    if (M.ice && crack<0 && p.chipPoint>=0) {
+      goal(M,p.chipPoint,p,true);
+      if (M.phase !== 'play') return;
+    }
+    const by = crack>=0 ? crack : scored(p);
     if (by < 0) continue;
     M.pucks.splice(i, 1);
+    if (M.ice) { restore(M,1-by); p.breach = crack>=0 || p.hot; }
     goal(M, by, p);
     if (M.phase !== 'play') return;
   }
@@ -222,12 +231,12 @@ export function stepMatch(M, dt) {
   chips(M, dt);
 }
 
-function goal(M, by, p) {
+function goal(M, by, p, chip=false) {
   M.score[by]++;
   const speed = len(p.vx, p.vy);
   M.stats.goals.push({ by, t: M.t, speed, rally: M.stats.rally });
   const won = M.score[by] >= M.to;
-  M.ev.push({ type: 'goal', bank: Boolean(p.banked && p.striker === by), side: by, x: p.x, y: p.y, speed, split: M.pucks.length > 0 && !won, score: M.score.slice(), last: M.last });
+  M.ev.push({ type: 'goal', chip, breach:p.breach, bank: Boolean(p.banked && p.striker === by), side: by, x: p.x, y: p.y, speed, split: M.pucks.length > 0 && !won, score: M.score.slice(), last: M.last });
   M.serveTo = 1 - by;
   if (won) {
     M.winner = by;

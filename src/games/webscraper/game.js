@@ -7,7 +7,8 @@ import { award } from '../trophies.js';
 import { createShell, el } from '../kit/shell.js';
 import { createLoop } from '../kit/loop.js';
 import { pointer, keyboard } from '../kit/input.js';
-import { DEMO, SEED, QUERY } from '../kit/env.js';
+import { hunt, spin } from './spindle.js';
+import { DEMO, SEED, QUERY, REWORK } from '../kit/env.js';
 import { fmt, fmtTime, clamp } from '../kit/fx.js';
 import { createHer } from '../kit/her.js';
 import { createRound, update, drain, canSwallow, ranking, rankOf, share, stars, dailySeed, TYPE_IDS, RIMS, TUNE } from './rules.js';
@@ -19,7 +20,14 @@ import { say, TIPS, typeName, shareText } from './lines.js';
 const root = document.getElementById('ak-root');
 const shell = createShell({
   game: 'webscraper', name: 'WEB SCRAPER', root,
-  howTo: {
+  howTo: REWORK ? {
+    intro:'Circle five golden power cells in two minutes. Your silk steals an entire block.',
+    steps:[['Steer','Drag or use arrows. Follow the gold arrow to the next cell.'],
+      ['Spin a web','Cross your own pink trail. Anything inside drops into your portal, even skyscrapers.'],
+      ['Outrun rivals','Cells grant speed. Trap a rival to stop it for three seconds or swallow a smaller one.'],
+      ['Solo','Scrape it all keeps the web and gives you the whole two minutes to clear the city.']],
+    keys:[['Arrows / WASD','Steer']],touch:[['Drag','Steer']]
+  } : {
     intro: 'AGI-1’s web scraper is a portal. Everything smaller than it falls in and makes it bigger.',
     steps: [
       ['Steer', 'Drag anywhere: the portal goes the way you pull (or use the arrows / WASD).'],
@@ -107,7 +115,7 @@ function myWish() {
 
 // ---------- her words, tips, the standings ----------
 function coach(id) {
-  if (DEMO || QA || !run || run.attract || save.tips[id] || !TIPS[id]) return;
+  if (REWORK || DEMO || QA || !run || run.attract || save.tips[id] || !TIPS[id]) return;
   save.tips[id] = true; persist();
   tipText.textContent = TIPS[id];
   tip.hidden = false; tip.classList.remove('is-in'); void tip.offsetWidth; tip.classList.add('is-in');
@@ -126,9 +134,17 @@ function drawBoard() {
 function handle(e) {
   const quiet = run.attract;
   switch (e.type) {
+    case 'silk':
+      if(!quiet){
+        scoreChip.set(S.me.score);
+        if(e.n) { snd.found(); shell.haptic([12,16,28]); shell.toast(S.silk.gems+' / 5 cells  •  speed surge','good'); }
+        else if(e.count){ snd.back();shell.haptic(12); }
+        if(S.silk.gems>=3)award('webscraper');
+      }
+      break;
     case 'courier':
       fx.courier(R, e);
-      if (!quiet && S.catches === 2) award('webscraper');
+      if (!REWORK && !quiet && S.catches === 2) award('webscraper');
       if (!quiet) { snd.found(); shell.haptic([15, 15, 20]); her.mood('wow'); }
       break;
     case 'eat':
@@ -140,7 +156,7 @@ function handle(e) {
       if (e.r >= 1.6) { her.mood('wow'); speak('big'); shell.haptic([10, 20, 14]); } else if (e.r > 0.6) shell.haptic(5);
       if (e.first && !save.book.includes(e.thing)) {
         save.book.push(e.thing); persist();
-        if (clock - lastFound > 4) { lastFound = clock; snd.found(); shell.toast(`Scrapbook: ${typeName(e.thing)} (${save.book.length}/${TYPE_IDS.length})`, 'good'); }
+        if (!REWORK && clock - lastFound > 4) { lastFound = clock; snd.found(); shell.toast(`Scrapbook: ${typeName(e.thing)} (${save.book.length}/${TYPE_IDS.length})`, 'good'); }
         if (Math.random() < 0.5) speak('found');
       }
       if (S.me.eaten === 12) coach('rivals');
@@ -160,6 +176,7 @@ function handle(e) {
 // ---------- rounds ----------
 function newRound(mode, seed, attract) {
   S = createRound({ mode, seed, couriers: true });
+  if(REWORK) spin(S);
   brains = new Map(S.holes.map((h, i) => [h, createBrain(h.you ? 'expert' : attract ? 'steady' : 'steady', seed + i * 31)]));
   R.cam = { x: S.me.x, y: S.me.y, view: 15 };
   fx.reset(R);
@@ -179,7 +196,8 @@ function begin(mode) {
     snd.start(); snd.music();
     speak(mode === 'daily' ? 'daily' : mode === 'solo' ? 'solo' : 'start', { force: true });
     her.mood('happy');
-    coach('move'); setTimeout(() => coach('small'), 5200);
+    if(REWORK) her.say('draw a loop around the gold cell!', 3200, {force:true});
+    else { coach('move'); setTimeout(() => coach('small'), 5200); }
   }
   drawBoard();
   layout();
@@ -188,21 +206,22 @@ function ending() {
   snd.stopMusic();
   const rank = rankOf(S, S.me), st = stars(S);
   const solo = run.mode === 'solo';
-  if (!solo && rank === 1) save.wins++;
-  const before = RIMS.filter((r) => save.wins - (rank === 1 && !solo ? 1 : 0) >= r.need).length;
+  const win = REWORK ? S.silk.gems>=5 : rank===1;
+  if (!solo && win) save.wins++;
+  const before = RIMS.filter((r) => save.wins - (win && !solo ? 1 : 0) >= r.need).length;
   const opened = RIMS.filter((r) => save.wins >= r.need).slice(before);
   persist();
-  snd.end(solo ? st >= 2 : rank === 1);
+  snd.end(solo ? st >= 2 : win);
   const standings = solo ? null : el('ol', 'ws-final', ranking(S).map((h, i) => el('li', `ws-final-row${h.you ? ' is-you' : ''}`, el('span', null, `${i + 1}. ${h.you ? 'You' : h.name}`), el('b', null, fmt(h.score)))));
   const pct = share(S);
   shell.over({
     score: solo ? Math.round(pct) : S.me.score, label: solo ? 'of the city scraped' : 'data scraped',
     format: solo ? (v) => `${v}%` : undefined,
     bestKey: solo ? 'solo' : run.daily ? `daily:${run.daily.key}` : 'best',
-    title: solo ? `${'★'.repeat(st)}${'☆'.repeat(3 - st)}` : rank === 1 ? 'Biggest scraper in town' : `#${rank} of ${S.holes.length}`,
-    stats: [['Biggest', `${(S.me.best * 2).toFixed(1)} m`], ['Things', fmt(S.me.eaten)], ['Couriers', String(S.catches)], ...(solo ? [['Scrapbook', `${save.book.length}/${TYPE_IDS.length}`]] : [['Rivals scraped', String(S.me.kills)], ['Got scraped', String(S.me.deaths)]])],
-    line: say((solo ? st >= 2 : rank === 1) ? 'win' : 'lose'),
-    share: shareText({ mode: run.mode, day: run.daily?.key, rank, score: S.me.score, pct }),
+    title: solo ? `${'★'.repeat(st)}${'☆'.repeat(3 - st)}` : REWORK ? (win ? 'Grid captured' : S.silk.gems+' / 5 cells') : rank === 1 ? 'Biggest scraper in town' : `#${rank} of ${S.holes.length}`,
+    stats: [...(REWORK ? [['Loops', S.silk.loops]] : []), ['Biggest', `${(S.me.best * 2).toFixed(1)} m`], ['Things', fmt(S.me.eaten)], ['Couriers', String(S.catches)], ...(solo ? [['Scrapbook', `${save.book.length}/${TYPE_IDS.length}`]] : [['Rivals scraped', String(S.me.kills)], ['Got scraped', String(S.me.deaths)]])],
+    line: say((solo ? st >= 2 : win) ? 'win' : 'lose'),
+    share: REWORK && !solo ? 'WEB SCRAPER • '+S.silk.gems+' cells in '+S.silk.loops+' loops • '+fmt(S.me.score)+' data' : shareText({ mode: run.mode, day: run.daily?.key, rank, score: S.me.score, pct }),
     extra: el('div', 'ws-over-extra', standings, opened.length ? el('p', 'ws-unlock', '✦ New rim: ', el('b', null, opened.map((r) => r.name).join(', '))) : null),
     onAgain: () => begin(run.daily ? 'daily' : run.mode), onMenu: () => toTitle(),
   });
@@ -233,7 +252,7 @@ function toTitle() {
   const daily = dailySeed();
   shell.title({
     logo: ['WEB', { text: 'SCRAPER', tone: 'mint' }],
-    tagline: 'Swallow the city, one cone at a time. Then the towers.',
+    tagline: REWORK ? 'Circle five power cells. Steal the city.' : 'Swallow the city, one cone at a time. Then the towers.',
     onPlay: () => begin('battle'),
     best: shell.store.best(),
     modes: [
@@ -253,7 +272,7 @@ createLoop({
     if (!live) return;
     clock += dt;
     if (!S.over) {
-      update(S, dt, (h) => (h.you && !run.auto ? myWish() : think(brains.get(h), S, h, dt)));
+      update(S, dt, (h) => (h.you && !run.auto ? myWish() : (h.you && REWORK && hunt(S,dt)) || think(brains.get(h), S, h, dt)));
       for (const e of drain(S)) handle(e);
       if (!run.attract) {
         const t = fmtTime(Math.ceil(S.left));
@@ -263,7 +282,7 @@ createLoop({
         boardT -= dt;
         if (boardT <= 0 && !board.hidden) { boardT = 0.3; drawBoard(); }
         if (!DEMO) {
-          her.status(S.me.dead > 0 ? 'scraped… back soon' : `${(S.me.r * 2).toFixed(1)} m wide`);
+          her.status(REWORK ? S.silk.gems+' / 5 cells  •  '+S.silk.loops+' webs' : S.me.dead > 0 ? 'scraped… back soon' : `${(S.me.r * 2).toFixed(1)} m wide`);
           const danger = S.holes.some((o) => canSwallow(o, S.me) && Math.hypot(o.x - S.me.x, o.y - S.me.y) < o.r + S.me.r + 3);
           if (danger && clock - warned > 6) { warned = clock; speak('danger'); her.mood('worried'); }
         }

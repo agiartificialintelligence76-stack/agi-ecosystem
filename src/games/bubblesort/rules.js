@@ -4,6 +4,7 @@
 import {
   Board, DEADLINE_Y, ROWS, LIMIT, STONE, LOCK, MEMORY, SORT, WILD, BOMB, isColor, isSpecial, SPECIALS, SYMBOL, parseRows,
 } from './grid.js';
+import { jet, hatch } from './nursery.js';
 import { trace } from './path.js';
 import { rng } from '../kit/fx.js';
 
@@ -314,7 +315,7 @@ export class Game {
     [this.queue[0], this.queue[1]] = [this.queue[1], this.queue[0]];
     return true;
   }
-  path(angle) { return trace(this.board, angle); }
+  path(angle) { return this.nest ? jet(this,angle) : trace(this.board, angle); }
 
   // a new bubble for the queue: a level's gift at this point, or a colour still on the board
   draw() {
@@ -354,7 +355,7 @@ export class Game {
   // ---------- a shot ----------
   fire(angle) {
     if (this.status !== 'play' || !this.queue.length) return null;
-    const path = trace(this.board, angle);
+    const path = this.path(angle);
     const glow = pearlHit(this, path);
     const k = glow ? WILD : this.queue[0];
     const res = resolve(this.board, path.cell.r, path.cell.c, k);
@@ -394,6 +395,16 @@ export class Game {
       this.meter++;
       if (this.meter >= METER) { this.meter = 0; res.special = this.specials[this.turn++ % this.specials.length]; }
     }
+    if (this.nest) {
+      const held = this.nest.eggs;
+      const removed = new Set([...res.drops,...res.pops].map(x=>x.id));
+      this.nest.eggs = held.filter(id=>!removed.has(id));
+      res.saved = held.length - this.nest.eggs.length;
+      if (res.saved) {
+        res.special ||= WILD;
+        res.points += res.saved*250;
+      }
+    }
     // Endless: a cleared board, or nearly: fresh rows at once
     res.allClear = this.board.count() === 0;
     res.refill = [];
@@ -401,6 +412,7 @@ export class Game {
       if (res.allClear) { res.points += ENDLESS_ALL_CLEAR; for (let i = 0; i < 3; i++) res.refill.push(this.pushDown('refill')); }
       else if (this.board.count() < ENDLESS.refillUnder) res.refill.push(this.pushDown('refill'));
     }
+    if (this.mode === 'endless' && this.nest && !this.nest.eggs.length) hatch(this);
     this.score += res.points;
     // the queue: the next one moves up; a special earned goes first
     this.queue.shift();
@@ -413,7 +425,8 @@ export class Game {
   }
   // is it over? a level's goal, the deadline, the last shot
   settle(res) {
-    const won = this.mode === 'level' && (this.goal === 'clear' ? this.board.count() === 0 : this.freed >= this.memTotal);
+    const won = this.mode === 'level' && (this.nest ?
+      !this.nest.eggs.length && (this.goal === 'clear' || this.freed >= this.memTotal) : this.goal === 'clear' ? this.board.count() === 0 : this.freed >= this.memTotal);
     if (won) {
       this.status = 'won';
       this.reason = this.goal;

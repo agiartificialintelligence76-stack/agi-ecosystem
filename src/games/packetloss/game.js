@@ -12,7 +12,8 @@ import { fitCanvas } from '../kit/canvas.js';
 import { createLoop } from '../kit/loop.js';
 import { pointer, keyboard } from '../kit/input.js';
 import { Particles, Shake, FloatText, clamp, approach, fmt, rgba, TAU } from '../kit/fx.js';
-import { DEMO, SEED, TOUCH, REDUCED, QUERY } from '../kit/env.js';
+import { whistle } from './express.js';
+import { REWORK, DEMO, SEED, TOUCH, REDUCED, QUERY } from '../kit/env.js';
 import { MAZES, W, H, DX, DY } from './mazes.js';
 import { createSim, step, request, nextMaze, bfs, wrapX, STEP, TUNE, LEFT, UP, RIGHT, DOWN } from './sim.js';
 import { createAI, drive, think } from './ai.js';
@@ -22,10 +23,20 @@ import { createSfx, createMusic } from './sound.js';
 import { LINES, pick, endLine, shareText } from './lines.js';
 import { createComms, signalBars, deliveredCard, mazeStamps } from './ui.js';
 
-const TAGLINE = 'Deliver every bit. Dodge the lag.';
+const TAGLINE = REWORK ? 'Deliver two mail cars to each of the four flags.' : 'Deliver every bit. Dodge the lag.';
 const shell = createShell({
   game: 'packetloss', name: 'PACKET LOSS', root: document.getElementById('ak-root'),
-  howTo: {
+  howTo: REWORK ? {
+    intro: 'Drive the midnight mail train. Deliver to every station to open the next maze.',
+    steps: [
+      ['Build a train','Collect four bits per mail car. You can carry up to six. Turn early to catch a junction.'],
+      ['Make a delivery','Pass through a numbered flag with at least two cars. Each flag takes two cars, turns mint and pays a bonus for extra cars in tow.'],
+      ['Express','Tap or press Space to burn a car. For 1.25 seconds, go faster and run right through gremlins.'],
+      ['Avoid lag','Grab a gold key for safe passage. Getting hit costs a signal bar and a car. Watch out for ECHO following your trail!'],
+    ],
+    touch: [['Swipe or drag','Turn'],['Tap','Spend a car']],
+    keys: [['Arrows / WASD','Turn'],['Space','Spend a car'],['Esc / P','Pause']],
+  } : {
     intro: 'You’re AGI-1’s love letter. Pick up every bit in the maze to deliver it, and dodge the lag.',
     steps: [
       ['Collect every bit', 'The letter keeps moving; you steer. Turn early to take the next junction. The final six bits get golden rings. Arrows point to any off screen.'],
@@ -52,7 +63,7 @@ view = fitCanvas(canvas, { maxDpr: 2, alpha: false, onResize: () => relayout() }
 const sfx = createSfx(shell.audio);
 const comms = createComms(shell.stage);
 const scoreChip = shell.chip('Score', 0, { accent: true });
-const mazeChip = shell.chip('Maze', 1);
+const mazeChip = shell.chip(REWORK ? 'Mail' : 'Maze', 1);
 mazeChip.node.classList.add('pl-chip-maze');
 const sig = signalBars(shell.chip('Signal', ''));
 const store = shell.store;
@@ -182,21 +193,21 @@ function newRun() {
   closeOverlay();
   mode = 'play';
   runSeed = SEED || ((Math.random() * 2 ** 31) | 0) || 1;
-  S = createSim({ relays: true, seed: runSeed, maze: 0 });
+  S = createSim({ train: REWORK, relays: !REWORK, seed: runSeed, maze: 0 });
   ai = null; echoSaid = false;
   resetFx();
   releaseInput();
   shell.started();
-  scoreChip.set(0); mazeChip.set(1); sig.set(S.signal); tintChip();
+  scoreChip.set(0); mazeChip.set(REWORK ? '0/4' : 1); sig.set(S.signal); tintChip();
   comms.clear();
   relayout();
   drain();
   setMusic(false);
   lastLineAt = -9;
-  say(LINES.start, { force: true });
+  say(REWORK ? 'two cars per flag. all aboard!' : LINES.start, { force: true });
   const tips = store.read().tips || {};
   if (!tips.turn) tip = { kind: 'turn', t: 0 };
-  live.textContent = `Maze 1, ${S.maze.name}. Collect every bit.`;
+  live.textContent = REWORK ? 'Deliver two cars to each station.' : `Maze 1, ${S.maze.name}. Collect every bit.`;
 }
 function toTitle() {
   closeOverlay();
@@ -214,7 +225,7 @@ function toTitle() {
   relayout();
 }
 function startAttract() {
-  S = createSim({ relays: true, seed: 4242 + attractN, maze: attractN % MAZES.length });
+  S = createSim({ train: REWORK, relays: !REWORK, seed: 4242 + attractN, maze: attractN % MAZES.length });
   attractN++;
   S.readyT = 0.4;
   ai = createAI();
@@ -228,10 +239,10 @@ function startAttract() {
 function startDemo(first) {
   mode = 'demo';
   demoRuns++;
-  S = createSim({ relays: true, seed: (SEED || 7) + demoRuns - 1, maze: first ? 1 : (demoRuns - 1) % MAZES.length });
+  S = createSim({ train: REWORK, relays: !REWORK, seed: (SEED || 7) + demoRuns - 1, maze: first ? 1 : (demoRuns - 1) % MAZES.length });
   ai = createAI();
   resetFx();
-  if (first) demoOpening(S);
+  if (first && !REWORK) demoOpening(S);
   else S.readyT = 0.8;
   relayout();
   drain();
@@ -310,7 +321,7 @@ function continueNext() {
   relayout();
   drain();
   if (mode === 'play') {
-    mazeChip.set(S.n + 1, { pop: true }); tintChip();
+    mazeChip.set(REWORK ? '0/4' : S.n + 1, { pop: true }); tintChip();
     scoreChip.set(S.score);
     setMusic(false);
     say(LINES.next, { force: true });
@@ -352,6 +363,21 @@ function handle(e) {
     case 'bit':
       if (loud) { sfx.bit(); scoreChip.set(S.score); }
       if (!REDUCED) F.parts.burst({ x: mx(e.x), y: my(e.y), count: 3, speed: [30, 90], life: [0.15, 0.3], size: [2, 3.5], colors: [C.mint, '#d9fff3'], drag: 4 });
+      break;
+    case 'station':
+      if (play) {
+        if (S.express.done === 4) award('packetloss');
+        mazeChip.set(S.express.done+'/4',{pop:true}); scoreChip.set(S.score);
+        sfx.quarantine(2); shell.haptic([12,20,18]); say('special delivery. love, agi-1');
+      }
+      pop(e.x,e.y,'MAIL +'+e.pts,C.honey,.93,1.2);
+      break;
+    case 'wagon':
+      if (loud) { sfx.select(); if (S.express.cars===2) say('next stop, a red flag.'); }
+      break;
+    case 'whistle':
+      if (loud) { sfx.key(); shell.haptic(14); }
+      pop(e.x,e.y,'EXPRESS!',C.honey,.9,.75);
       break;
     case 'relayStart':
       if (loud) { sfx.key(); shell.haptic(12); }
@@ -517,7 +543,11 @@ const js = { on: false, id: -1, ax: 0, ay: 0, x: 0, y: 0, x0: 0, y0: 0, dir: -1 
 const held = [];
 function steering() { return mode === 'play' && shell.state === 'play' && !seq && S && (S.phase === 'play' || S.phase === 'ready'); }
 function releaseInput() { js.on = false; js.dir = -1; held.length = 0; keys?.clear(); }
+function boost() {
+  if (steering() && S.express && !whistle(S) && !S.express.cars) say('need four bits for a mail car.');
+}
 pointer(canvas, {
+  tap() { if (REWORK) boost(); },
   down(p) {
     if (!steering()) return;
     shell.audio.unlock();
@@ -539,8 +569,9 @@ pointer(canvas, {
     if (js.dir >= 0 && steering()) request(S, js.dir);    // remembered a moment more
   },
 });
-const keys = keyboard({ ArrowUp: 'up', ArrowRight: 'right', ArrowDown: 'down', ArrowLeft: 'left', w: 'up', d: 'right', s: 'down', a: 'left' }, {
+const keys = keyboard({ ArrowUp: 'up', ArrowRight: 'right', ArrowDown: 'down', ArrowLeft: 'left', w: 'up', d: 'right', s: 'down', a: 'left', ...(REWORK?{Space:'rush'}:{}) }, {
   down(name) {
+    if (name==='rush') {boost();return;}
     const d = NAME2DIR[name];
     const i = held.indexOf(d); if (i >= 0) held.splice(i, 1);
     held.push(d);
@@ -576,6 +607,9 @@ const loop = createLoop({
       if (seq) { updateSeq(dt); return; }
       if (mode === 'demo' && S.readyT > 50 && performance.now() / 1000 >= demoGoAt) S.readyT = 0.001;
       if (S.phase === 'play' || S.phase === 'ready') drive(ai, S);
+      if (S.express && S.t > S.express.demoAt && S.express.cars>=3) {
+        whistle(S); S.express.demoAt=S.t+4;
+      }
       step(S, dt);
       drain();
     }

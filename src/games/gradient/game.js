@@ -12,7 +12,9 @@ import { createShell, el } from '../kit/shell.js';
 import { createLoop } from '../kit/loop.js';
 import { fitCanvas } from '../kit/canvas.js';
 import { Particles, FloatText, Shake, rng, clamp, approach, TAU } from '../kit/fx.js';
-import { DEMO, SEED, REDUCED, TOUCH, QUERY } from '../kit/env.js';
+import { seedGarden, target, tilt } from './bloom.js';
+import { drawGarden } from './garden.js';
+import { REWORK, DEMO, SEED, REDUCED, TOUCH, QUERY } from '../kit/env.js';
 import { COURSES, HOLES } from './holes.js';
 import { buildHole } from './course.js';
 import { PHYS, placePrism, brake, createBall, shoot, step, simulate, basinOf } from './physics.js';
@@ -23,13 +25,23 @@ import { createScene } from './scene.js';
 import { createSound, courseMusic } from './sound.js';
 import { createHud, holeCard, scorecard } from './ui.js';
 
-const TAGLINE = 'Roll down the loss. Find the lowest point.';
+let garden;
+const TAGLINE = REWORK ? 'Steer the ball. Pollinate both flowers. Sink it.' : 'Roll down the loss. Find the lowest point.';
 const FACE = '/images/landing/agi1-face.webp';
 const root = document.getElementById('ak-root');
 
 const shell = createShell({
   game: 'gradient', name: 'GRADIENT DESCENT', root,
-  howTo: {
+  howTo: REWORK ? {
+    intro: 'Hold anywhere to pull the ball toward your finger. Find both flowers to open the cup.',
+    steps: [
+      ['Follow the arrow', 'Brush both blossoms in any order. Each one tops up your gold ring and becomes a checkpoint.'],
+      ['Save power', 'The gold ring drains as you steer. When empty your next push costs a stroke. Let go to coast downhill for free.'],
+      ['Coast home', 'Slow down and release just before the pin. A black hole costs one stroke. Beat par to score a birdie.'],
+    ],
+    touch: [['Hold or drag', 'Steer'], ['Release', 'Coast']],
+    keys: [['Hold or drag', 'Steer'], ['Arrows / WASD', 'Tilt'], ['Release', 'Coast'], ['Esc / P', 'Pause']],
+  } : {
     intro: 'Mini golf on loss landscapes. The cup is always the lowest point.',
     steps: [
       ['Pull back to putt', 'Drag back from the ball like a slingshot: the arrow shows where it goes and how hard. The white notch marks your last putt’s power. Let go to putt.'],
@@ -42,7 +54,7 @@ const shell = createShell({
     touch: [['Drag from the ball', 'Aim and putt'], ['Drag elsewhere', 'Turn the view'], ['Pinch', 'Zoom'], ['Map', 'The whole landscape']],
     keys: [['Drag from the ball', 'Aim and putt'], ['← →  ↑ ↓', 'Aim · power'], ['B', 'Brake during a roll'], ['Shift + arrows', 'Fine aim and power'], ['Space · Enter', 'Putt'], ['Right-drag · wheel', 'Turn · zoom'], ['M · C', 'Map · recentre'], ['Esc · P', 'Pause']],
   },
-  onPause: () => { cancelAim(); sound.stop(); },
+  onPause: () => { cancelAim(); ptrs.clear(); held.clear(); sound.stop(); },
   onResume: () => { if (cardNode) reopenCard(); },
   onRestart: () => restart(),
   onQuit: () => toTitle(),
@@ -103,6 +115,15 @@ function cupAngle() { return Math.atan2(hole.cup[1] - ball.z, hole.cup[0] - ball
 function setGoal() {
   if (!hole) return;
   const by = groundY(ball.x, ball.z) + PHYS.R;
+  if (REWORK && camMode !== 'title') {
+    const aim = garden ? target(garden,hole,ball) : { x:0,z:0 };
+    const ahead = Math.max(-3.4,Math.min(3.4,aim.x*.4));
+    const d = baseDist() * (portrait() ? 1.72 : 1.52);
+    goal.x = ball.x; goal.y = by; goal.z = ball.z;
+    goal.yaw = 0; goal.pitch = 1.04; goal.dist = d;
+    goal.x += ahead; goal.ax = goal.x; goal.ay = by; goal.az = ball.z + ball.vz*.13;
+    return;
+  }
   if (camMode === 'map') {
     const [hx, hz] = hole.half;
     const fov = scene.camera.fov * Math.PI / 180, asp = scene.size.w / Math.max(1, scene.size.h);
@@ -179,7 +200,7 @@ function stepCam(dt) {
 function loadHole(d, { start = null, intro = true } = {}) {
   def = d;
   hole = buildHole(d);
-  const prism = placePrism(hole);
+  const prism = REWORK ? null : placePrism(hole);
   scene.setHole(hole, prism);
   ball.prism = prism;
   const s = start || hole.start;
@@ -200,10 +221,16 @@ function loadHole(d, { start = null, intro = true } = {}) {
   cam.yaw = aimYaw() + 0.9; cam.pitch = 1.1;
   phase = intro ? 'intro' : 'aim'; phaseT = 0;
   camMode = intro ? 'intro' : 'aim';
-  if (!intro) snapCam();
+  if (REWORK) {
+    garden = seedGarden(hole,s);
+    ball.sealed = true;
+    phase = 'roll'; camMode = 'follow';
+    ptrs.clear(); held.clear();
+    snapCam();
+  } else if (!intro) snapCam();
   const kicker = run.kind === 'daily' ? `Daily hole · ${d.key} · par ${d.par}` : `Hole ${run.idx + 1} · par ${d.par}`;
-  ui.setBanner({ kicker, title: d.name, line: d.pun });
-  bannerT = DEMO ? 9 : 0;
+  ui.setBanner({ kicker, title: d.name, line: REWORK ? 'Pollinate both flowers to unlock the cup' : d.pun });
+  bannerT = DEMO || REWORK ? 9 : 0;
   stampT = 9; sayT = 9;
   if (mode === 'play') sound.hole();
 }
@@ -548,6 +575,7 @@ fxCanvas.addEventListener('pointerdown', (e) => {
   try { fxCanvas.setPointerCapture(e.pointerId); } catch { /* fine */ }
   if (e.cancelable) e.preventDefault();
   shell.audio.unlock();
+  if (REWORK) { ptrs.set(e.pointerId, { x, y, kind: 'steer' }); return; }
   const orbitButton = e.pointerType === 'mouse' && e.button > 0;
   const b = ballScreen();
   let kind = 'orbit';
@@ -640,6 +668,7 @@ addEventListener('keydown', (e) => {
   if (mode !== 'play' || shell.state !== 'play' || cardNode) return;
   if (e.target?.closest?.('input, select, textarea')) return;
   const k = e.key;
+  if (REWORK && ['b','B','m','M','c','C',' ','Enter'].includes(k)) return;
   if ((k === 'b' || k === 'B') && !e.repeat) { e.preventDefault(); brakeNow(); return; }
   if (k === 'Shift') held.add('fine');
   const name = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', a: 'left', d: 'right', w: 'up', s: 'down', A: 'left', D: 'right', W: 'up', S: 'down' }[k];
@@ -745,7 +774,7 @@ function animateDom(dt) {
   put(ui.tools, 'opacity', mode === 'play' && phase !== 'card' ? '1' : '0');
   const active = mode === 'play' && phase === 'roll' && ball.prism?.ready && !ball.prism.spent;
   if (ui.brakeBtn.hidden === Boolean(active)) ui.brakeBtn.hidden = !active;
-  put(ui.tools, 'visibility', mode === 'play' && !DEMO ? 'visible' : 'hidden');
+  put(ui.tools, 'visibility', !REWORK && mode === 'play' && !DEMO ? 'visible' : 'hidden');
 }
 
 // ---------- the effects canvas: the slingshot's band, the power, the grab ring, sparkles, the glitch ----------
@@ -762,6 +791,7 @@ function drawFx(dt) {
     ctx.fillStyle = '#100f38dc'; roundRectPath(ctx, (fxView.w - width) / 2, 78, width, 30, 15); ctx.fill();
     ctx.fillStyle = '#a4f9ff'; ctx.fillText(txt, fxView.w / 2, 94); ctx.restore();
   }
+  if (REWORK && b && garden && phase === 'roll') drawGarden(ctx, fxView, garden, hole, ball, b, projectGround, REDUCED ? 0 : renderT, !strokes && !DEMO);
   // the grab ring: where to start pulling
   if (b && canAim() && !aim) {
     const pulse = REDUCED ? 0.5 : 0.5 + 0.5 * Math.sin(renderT * 3.2);
@@ -834,6 +864,35 @@ function roundRectPath(ctx, x, y, w, h, r) {
 }
 
 // ---------- the loop ----------
+function steer(dt) {
+  const p = ptrs.values().next().value;
+  let dx = +held.has('right') - held.has('left'), dz = +held.has('down') - held.has('up');
+  if (DEMO) {
+    const a = target(garden,hole,ball);
+    dx = (a.x-ball.vx*.18)*.31;
+    dz = (a.z-ball.vz*.18)*.31;
+  } else if (p) {
+    const q = ballScreen();
+    dx = (p.x - q.x)/85; dz = (p.y - q.y)/76;
+  }
+  const { spend, petal } = tilt(garden,ball,hole,dx,dz,dt);
+  if (spend) {
+    if (strokes >= MAX_STROKES) { pickUp(); return false; }
+    strokeChip.set(++strokes,{pop:true});
+    if (!DEMO) { sound.putt(.65); shell.haptic(12); }
+    if (strokes > 1) floatAtBall('+1 STROKE','#fff3af');
+  }
+  if (petal) {
+    lastSpot = [petal.x,petal.z];
+    flashBall = 1;
+    scene.ripple(.6);
+    if (!DEMO) { sound.respawn(); shell.haptic(20); }
+    floatAtBall(ball.sealed ? 'NECTAR +' : 'CUP OPEN', '#f6ffb4',22);
+    burstAtBall({count:30,colors:['#fbff80','#ff709f','#afffa5'],gravity:100});
+  }
+  return ball.moving;
+}
+
 function update(dt) {
   simT += dt;
   if (mode !== 'play' && mode !== 'demo') return;
@@ -852,11 +911,12 @@ function update(dt) {
   if (phase === 'roll') {
     for (let s = 0; s < 2; s++) {
       events.length = 0;
+      if (REWORK && !steer(PHYS.DT)) break;
       const d = step(ball, hole, PHYS.DT, events);
       for (const e of events) onEvent(e);
       if (d === 'sink') { onSink(); break; }
       if (d === 'pit') { onPit(events.find((e) => e.e === 'pit')?.i ?? 0); break; }
-      if (d === 'rest') { onRest(); break; }
+      if (d === 'rest') { if (!REWORK) onRest(); break; }
     }
     if (ball.moving) scene.trailPush(ball.x, ball.z);
     // the pin lifts out of the way as the ball comes close
@@ -870,6 +930,7 @@ function update(dt) {
       pitAt = null;
       if (strokes >= MAX_STROKES) { pickUp(); return; }
       phase = 'aim'; phaseT = 0; camMode = 'aim'; userTurned = false; previewKey = '';
+      if (REWORK) { phase = 'roll'; camMode = 'follow'; }
       if (!DEMO) sound.respawn();
       burstAtBall({ count: 10, colors: ['#3ff0c3', '#fffaf0'], speed: [40, 130] });
       if (mode === 'demo') demoPlan = null;

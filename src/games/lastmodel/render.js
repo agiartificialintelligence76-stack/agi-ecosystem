@@ -4,6 +4,7 @@
 // pickups, shadows, her field, the bots (lower ones in front), damage numbers, AGI-1, shots and bullets, particles; then
 // the HUD in screen pixels (the XP bar, a boss's bar, her loadout, arrows to things off the screen, banners, her
 // bubble, the joystick). Reads the sim and the effects; changes nothing in them.
+import { spiritLayer } from './spirit-art.js';
 import { drawGrid } from './relay.js';
 import { discSprite, CHUNK } from './art.js';
 import { SHOT, BULLET, CRATE } from './sim.js';
@@ -770,6 +771,7 @@ export function createRenderer({ view, art, demo: isDemo = false }) {
     // what the screen shows, in world pixels from its middle (the sim spawns just past it)
     viewHalf() { layout(); return { hw: W / S / 2, hh: H / S / 2 }; },
     // where on the screen (CSS px) a world point is
+    toWorld(x,y) {return { x:(x*dpr-ox)/S,y:(y*dpr-oy)/S };},
     toScreen(wx, wy) { return { x: (wx * S + ox) / dpr, y: (wy * S + oy) / dpr }; },
     snapCamera(sim) { const P = sim.player; camX = P.x; camY = P.y - 14; leadX = 0; leadY = 0; },
     frame({ sim, fx, hud, dt, t, shake, demo, fmtTime }) {
@@ -789,7 +791,7 @@ export function createRenderer({ view, art, demo: isDemo = false }) {
       ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = 'source-over';
       drawFloor();
-      drawGrid(ctx, sim, W, H, ox, oy, S, REDUCED);
+      if (!sim.chorus) drawGrid(ctx, sim, W, H, ox, oy, S, REDUCED);
       drawFloorItems(sim, t);
       drawField(sim, t);
       drawStrikes(sim, t);
@@ -797,6 +799,7 @@ export function createRenderer({ view, art, demo: isDemo = false }) {
       drawBots(sim, t);
       // the numbers under her: in a crowd she must never disappear behind them
       drawNumbers(fx.nums);
+      if (sim.chorus) spiritLayer(ctx,sim,px,ring,REDUCED);
       drawHer(sim, t, demo);
       drawFirewall(sim, t, true);
       drawBeams(sim, t);

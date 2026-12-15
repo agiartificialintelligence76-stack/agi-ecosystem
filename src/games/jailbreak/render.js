@@ -3,6 +3,7 @@
 // the power-ups, the paddle, the balls, the bits that fly, and the field's own numbers (the level, the combo, lives,
 // power-ups, the Warden's health). Everything slow to draw comes from sprites.js, made once per size and world.
 import { roundRect, rgba, mix, ease, clamp, TAU } from '../kit/fx.js';
+import { drawFlock } from './birds.js';
 import { tunnel } from './warp.js';
 import { REDUCED } from '../kit/env.js';
 import { CELL_W, CELL_H, FIELD_W } from './levels.js';
@@ -94,7 +95,7 @@ export function createRenderer(view) {
     roundRect(g, 0, 0, W, H, 6); g.clip();
     background(g, F, world, H, k);
     if (F.shake) F.shake.apply(g, W / 2, H / 2);
-    tunnel(g, F.s, world.accent, REDUCED);
+    if (!F.s.flock) tunnel(g, F.s, world.accent, REDUCED);
     interior(g, F, world, H);
     g.restore();
     if (F.shake) F.shake.apply(g, W / 2, H / 2);
@@ -227,7 +228,7 @@ export function createRenderer(view) {
     bombs(g, s, t);
     capsules(g, s, t);
     lasers(g, s);
-    aimGuide(g, s, t, world);
+    if (s.flock) drawFlock(g, s, REDUCED); else aimGuide(g, s, t, world);
     if (F.mode === 'story' || F.mode === 'endless') releaseClock(g, s, world);
     paddle(g, s, F, world, t);
     balls(g, s, F, world);

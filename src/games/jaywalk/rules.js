@@ -52,6 +52,8 @@ export function hopPlan(world, s, dir, t, dur = HOP) {
 }
 
 // createRun(world, { t, best }) → the run (t: the world's clock to start from; best: the player's best, for its party)
+import { follow, shelter } from './flock.js';
+
 export function createRun(world, { t = 0, best = 0 } = {}) {
   return {
     world, t, t0: t,
@@ -150,12 +152,13 @@ function land(run) {
     run.ride = null;
     run.x = h.toX;
   }
-  visitPost(run, row);
+  if (run.flock) shelter(run); else visitPost(run, row);
   for (const ht of row.hearts) {
     if (Math.abs(ht.x - run.x) > 0.5) continue;
     const key = `${row.i}:${ht.x}`;
     if (run.got.has(key)) continue;
     run.got.add(key);
+    if (run.flock) run.flock.power = 1;
     run.hearts += ht.big ? 5 : 1;
     run.events.push({ type: 'heart', row: row.i, x: ht.x, big: ht.big });
   }
@@ -222,7 +225,8 @@ export function step(run, dt) {
     if (carriedOff(row, run.x)) { die(run, 'edge', { side: Math.sign(run.x) }); return; }
   }
   const hz = hazardAt(w, run.lane, run.x, t);
-  if (hz) {
+  if (run.flock && !follow(run,dt)) { die(run, 'flock'); return; }
+  if (hz && !run.flock?.shield) {
     const lane = w.row(run.lane);
     die(run, lane.type === T.RAIL ? 'train' : 'car', { by: hz, dir: lane.dir, kindOf: hz.kind || 'train' });
     return;

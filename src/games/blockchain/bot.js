@@ -3,6 +3,7 @@
 // eased arc to its spot (its landing spot and the lines it would clear lighting up on the way), and drops. About 0.6 s
 // a drop. Its choices come from ./ai.js (deterministic); its clock is the game loop's.
 import { PIECES } from './rules.js';
+import { rotate } from './mine.js';
 import { chooseMove } from './ai.js';
 import { ease, lerp } from '../kit/fx.js';
 
@@ -27,7 +28,12 @@ export class Bot {
     switch (this.state) {
       case 'think': {
         if (this.t > 0) return;
-        const mv = chooseMove(se.s, { show: true });
+        let mv = chooseMove(se.s, { show: true });
+        // A sideways shape can keep the run alive after every visible fit is gone.
+        for (let i = 0; se.s.mine && !mv && i < 3; i++) {
+          for (let slot = 0; slot < 3; slot++) rotate(se.s, slot);
+          mv = chooseMove(se.s, { show: true });
+        }
         if (!mv) return;
         this.mv = mv;
         const h = se.home(mv.slot);

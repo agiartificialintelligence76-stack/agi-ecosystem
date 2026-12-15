@@ -479,8 +479,7 @@ const code = (f) => read(`src/games/singularity/${f}`).replace(/\/\*[\s\S]*?\*\/
 test('its page: the intro first, then the game', () => {
   const imports = [...read('src/games/singularity/page.js').matchAll(/^import\s+(?:[^'"]*from\s+)?['"]([^'"]+)['"]/gm)].map((m) => m[1]);
   assert.equal(imports[0], '../intro.js');
-  assert.ok(imports.includes('../kit/launch.js'));
-  assert.ok(read('src/games/singularity/page.js').includes("() => import('./game.js')"));
+  assert.ok(imports.includes('./game.js'));
   const html = read('singularity.html');
   assert.match(html, /<div class="gi" id="agi-intro" aria-hidden="true"><\/div>/);
   assert.doesNotMatch(html, /\sstyle\s*=/i);

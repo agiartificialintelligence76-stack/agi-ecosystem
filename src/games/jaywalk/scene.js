@@ -700,6 +700,9 @@ export function createView(canvas, { mobile = false, reduced = false, adaptive =
       pose.y = RIVER_Y + 0.1 - k * 0.9;
       pose.sx = pose.sz = 1 - k * 0.25; pose.sy = 1 - k * 0.25;
       pose.tilt = Math.sin(age * 18) * 0.12 * (1 - k);
+    } else if (d.kind === 'flock') {
+      pose.x=d.x; pose.y=base; pose.z=-d.row;
+      pose.tilt=reduced?0:Math.min(.38,age);
     } else if (d.kind === 'drone') {
       const g = droneGrab(run, age);
       pose.x = g.x; pose.y = g.y - 0.86; pose.z = g.z;
@@ -844,6 +847,61 @@ export function createView(canvas, { mobile = false, reduced = false, adaptive =
     }
   }
 
+  let escort=null;
+  function crossing(run,t,title) {
+    if (!escort) {
+      const geometry = new THREE.SphereGeometry(.5,12,9);
+      const bubble = new THREE.MeshBasicMaterial({color:0x48ffeb,transparent:true,opacity:.29,depthWrite:false});
+      const wrap = new THREE.Group();
+      scene.add(wrap);
+      const makeShield = (s) => {
+        const b=new THREE.Mesh(geometry,bubble); b.scale.setScalar(s); wrap.add(b);
+        return b;
+      };
+      const chicks = ['#ff558b','#5bdffc','#b088ff'].map((ribbon,i)=>{
+        const g=geo('duck'+i,()=>M.duckModel(ribbon),1/19,.8);
+        const group=new THREE.Group();
+        group.add(new THREE.Mesh(g.body,mats.pair),new THREE.Mesh(g.hull,mats.inkChar));
+        group.children[0].castShadow=shadows; wrap.add(group);
+        return {group,shield:makeShield(1.06)};
+      });
+      const gate = new THREE.Group();
+      const box = new THREE.BoxGeometry();
+      const gold = new THREE.MeshBasicMaterial({color:0xffca27});
+      const ink = new THREE.MeshBasicMaterial({color:0x2b1f4b});
+      const mint = new THREE.MeshBasicMaterial({color:0x72ffdf});
+      function bar(material,x,y,w,h,d) {
+        const m=new THREE.Mesh(box,material);
+        m.position.set(x,y,0); m.scale.set(w,h,d);
+        gate.add(m);
+      }
+      for (let x=-9;x<=9;++x) bar(x%2?gold:ink,x*.5,.02,.5,.07,.18);
+      for (const side of [-1,1]) {
+        for (let k=0;k<8;k++) bar(k===7?mint:k%2?ink:gold,side*4.6,.16+k*.25,.27,.25,.25);
+        for (let k=0;k<4;k++) bar(k%2?gold:ink,side*(4.42-k*.23),1.47,.23,.62,.14);
+      }
+      wrap.add(gate);
+      escort={wrap,chicks,gate,halo:makeShield(1.72)};
+    }
+    const f=run.flock;
+    escort.wrap.visible=!title;
+    if (title) return;
+    escort.halo.visible=f.shield>0;
+    escort.halo.position.set(pose.x,pose.y+.68,pose.z);
+    escort.gate.position.set(0,TOP[run.world.row(f.gate).type]+.03,-f.gate);
+    escort.chicks.forEach(({group,shield},i)=>{
+      const d=f.ducks[i], kind=run.world.row(Math.round(d.row)).type;
+      const y=(kind===T.RIVER?DECK:TOP[kind]||0)+d.hop*.32;
+      group.position.set(d.x,y+.025,-d.row);
+      group.rotation.y=Math.atan2(d.x-pose.x,pose.z+d.row)+Math.PI;
+      group.rotation.z=reduced?0:Math.sin(t*10+i*1.45)*.14;
+      group.visible=d.alive;
+      shield.position.set(d.x,y+.43,-d.row);
+      shield.visible=d.alive && f.shield>0;
+      if (d.alive && blobs) blob(d.x,y-d.hop*.32,-d.row,.49,.42);
+    });
+  }
+
   function render(state) {
     const { world, run, t, dt } = state;
     watchSpeed(state.frameDt ?? dt);
@@ -860,7 +918,7 @@ export function createView(canvas, { mobile = false, reduced = false, adaptive =
     const from = Math.floor(cam.row) - back, to = Math.ceil(cam.row) + front;
     if (world !== curWorld || from !== lo || to !== hi || state.relayout) layout(world, from, to);
     drawMovers(world, t, run);
-    post(world, run, pose, from, to, reduced ? 0 : t);
+    if (run?.flock) crossing(run,t,state.title); else post(world, run, pose, from, to, reduced ? 0 : t);
     // her
     player.position.set(pose.x, pose.y, pose.z);
     player.rotation.set(pose.tilt, pose.rot, pose.roll, 'YXZ');

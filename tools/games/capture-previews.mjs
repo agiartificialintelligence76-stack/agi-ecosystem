@@ -31,12 +31,12 @@ export const RECIPES = {
   mergeagi: kit('mergeagi'), blockchain: kit('blockchain'), heartbeat: kit('heartbeat'), scamslayer: kit('scamslayer'),
   // (its pixel art is small on a wide field: drawn twice as fine and cropped around her, so the bots read on a small tile)
   lastmodel: kit('lastmodel', 7, { dpr: 2, crop: [110, 80, 260, 260] }), singularity: kit('singularity'), jailbreak: kit('jailbreak'), stacked: kit('stacked'),
-  jaywalk: kit('jaywalk'), robotaxi: kit('robotaxi'),
+  jaywalk: kit('jaywalk'), robotaxi: kit('robotaxi', 7, { poster: 0.53 }),
   // (2026-11-08, the second night)
   realorai: kit('realorai'), notarobot: kit('notarobot', 7, { poster: 0.2 }), alignment: kit('alignment'), gradient: kit('gradient'), epochs: kit('epochs'),
   synapse: kit('synapse'), overclock: kit('overclock'), beattheagi: kit('beattheagi', 7, { poster: 0.1 }), hallucination: kit('hallucination'), guardrails: kit('guardrails'),
   // (2026-11-09) five more
-  bubblesort: kit('bubblesort'), airgap: kit('airgap'), cookies: kit('cookies'), packetloss: kit('packetloss'), autocomplete: kit('autocomplete'),
+  bubblesort: kit('bubblesort'), airgap: kit('airgap'), cookies: kit('cookies'), packetloss: kit('packetloss'), autocomplete: kit('autocomplete', 7, { poster: 0.36 }),
   // (2026-11-13) OVERTHINKING: its own player draws the loops (its still: a loop about to close round five of a kind)
   overthinking: kit('overthinking', 7, { poster: 0.86 }),
   // (2026-11-14) GROWTH STOCK: its own farmer works the field (the farm's been going since Monday: stocks ripe, coins
@@ -50,7 +50,7 @@ export const RECIPES = {
   scalinglaws: kit('scalinglaws', 7, { poster: 0.5 }),
   webscraper: kit('webscraper', 7, { poster: 0.5 }),
   hotfix: kit('hotfix', 7, { poster: 0.5 }),
-  starfold: kit('starfold', 7, { poster: 0.5, posterSize: SIZE }),
+  starfold: kit('starfold', 7, { warm: 1100, poster: 0.78, posterSize: SIZE }),
   catburglar: kit('catburglar', 7, { warm: 350, poster: 0.95, posterSize: SIZE }),
   bentoshift: kit('bentoshift', 7, { poster: 0.5, posterSize: SIZE }),
   skyhook: kit('skyhook', 7, { poster: 0.5, posterSize: SIZE }),

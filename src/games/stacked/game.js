@@ -10,7 +10,9 @@ import { createShell, el } from '../kit/shell.js';
 import { createLoop } from '../kit/loop.js';
 import { fitCanvas } from '../kit/canvas.js';
 import { Particles, FloatText, Shake, rng, fmt } from '../kit/fx.js';
-import { DEMO, SEED, REDUCED, TOUCH, QUERY } from '../kit/env.js';
+import { rig, advance, release } from './crane.js';
+import { landing } from './freighter.js';
+import { REWORK, DEMO, SEED, REDUCED, TOUCH, QUERY } from '../kit/env.js';
 import * as L from './logic.js';
 import { createScene, levelY } from './scene.js';
 import { floorHex } from './theme.js';
@@ -18,12 +20,22 @@ import { LINES, endLine } from './lines.js';
 import { createSound, towerMusic } from './sound.js';
 
 const FACE = '/images/landing/agi1-face.webp';
-const TAGLINE = 'One tap. Perfect drops. How high can she go?';
+const TAGLINE = REWORK ? 'Brake the swing. Drop on green. Keep it balanced.' : 'One tap. Perfect drops. How high can she go?';
 const root = document.getElementById('ak-root');
 
 const shell = createShell({
   game: 'stacked', name: 'STACKED', root,
-  howTo: {
+  howTo: REWORK ? {
+    intro: 'Stack a skyline by cargo drone. The glowing footprint predicts where your load will land.',
+    steps: [
+      ['Brake', 'Hold to slow the swing. Your brake gets just over a second per floor.'],
+      ['Drop', 'Release to drop. A quick tap drops at speed. The cargo keeps some momentum in flight.'],
+      ['Balance', 'Green lands safely. Gold snaps to centre. Red tips the tower. An off-centre floor shifts the weight of every floor below.'],
+      ['Anchor', 'Land a steel skybridge every five floors. The tower locks into place below it.'],
+    ],
+    touch: [['Hold', 'Brake'],['Release / tap', 'Drop']],
+    keys: [['Hold Space', 'Brake'],['Release', 'Drop']],
+  } : {
     intro: "Build AGI-1's tower floor by floor: up through the city night, the clouds and into space.",
     steps: [
       ['Drop', 'A floor slides over the tower. Tap to drop it.'],
@@ -124,7 +136,7 @@ function updateHud(instant = false) {
   const h = run ? L.heightOf(run) : 0;
   floorNum.textContent = String(h);
   altEl.textContent = L.altitudeText(h);
-  zoneEl.textContent = L.ZONES[L.zoneIndex(h)].name + ' · BRIDGE ' + (run?.links || 0) + '/3';
+  zoneEl.textContent = L.ZONES[L.zoneIndex(h)].name + ' · BRIDGE ' + (REWORK ? (h%5) + '/5' : (run?.links || 0) + '/3');
   const st = run ? run.streak : 0;
   streakEl.hidden = st < 2;
   if (st >= 2) {
@@ -141,6 +153,7 @@ function showBanner(zone, i) {
   bannerT = 0;
 }
 function sayLine(text, dur = 2.8) {
+  if (REWORK && DEMO) return;
   if (!text) return;
   sayText.textContent = text;
   sayT = 0; sayDur = dur;
@@ -170,7 +183,7 @@ function animateDom(dt) {
   put(say, 'opacity', sv.toFixed(3));
   if (sv > 0) put(say, 'transform', `translate(-50%, ${(((1 - easeOut(sIn)) * 18 + sOut * 10) * slide).toFixed(1)}px)`);
   hintT += dt;
-  const showHint = phase === 'play' && !firstDrop && !DEMO && run && run.age > 0.5;
+  const showHint = !REWORK && phase === 'play' && !firstDrop && !DEMO && run && run.age > 0.5;
   put(hint, 'opacity', showHint ? (0.78 + 0.22 * Math.sin(hintT * 4)).toFixed(2) : '0');
 }
 const easeOut = (t) => 1 - (1 - t) ** 3;
@@ -235,8 +248,9 @@ function drawFx(dt) {
   parts.update(dt);
   floats.update(dt);
   const busy = parts.count > 0 || floats.items.length > 0;
-  if (!busy && !fxDirty) return;
+  if (!REWORK && !busy && !fxDirty) return;
   const ctx = fxView.begin();
+  if (REWORK && phase === 'play') landing(ctx,fxView,run,scene,levelY(run.floors.length),DEMO);
   parts.draw(ctx);
   floats.draw(ctx);
   fxDirty = busy;
@@ -267,6 +281,7 @@ function newRun() {
     demoPrev = run.offset;
     firstDrop = true;
   }
+  if (REWORK) rig(run);
   scene.buildTower(run.floors);
   syncMoving(true);
   const h = L.heightOf(run);
@@ -301,9 +316,9 @@ function onLand(ev) {
   // A new landing replaces the previous timing cue.
   floats.items = floats.items.filter(f => f.tag !== 'landing');
   scene.land(ev);
-  if (ev.bridge) {
+  if (ev.bridge && !(REWORK && DEMO)) {
     award('stacked');
-    shell.toast('Skybridge! Floor repaired', 'good');
+    shell.toast(REWORK ? 'Skybridge anchored' : 'Skybridge! Floor repaired', 'good');
     sound.milestone();
   }
   syncMoving(true);
@@ -448,7 +463,10 @@ shell.stage.addEventListener('pointerdown', (e) => {
   lastInput = e.pointerType === 'touch' ? 'touch' : 'mouse';
   if (e.cancelable) e.preventDefault();
   shell.audio.unlock();
-  if (phase === 'play') drop(lastInput);
+  if (REWORK && phase==='play') {
+    run.crane.brake = true;
+    shell.stage.setPointerCapture(e.pointerId);
+  } else if (phase === 'play') drop(lastInput);
   else if (phase === 'falling' && phaseT > 0.3) endRun();
 });
 shell.stage.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -459,9 +477,37 @@ addEventListener('keydown', (e) => {
   e.preventDefault();
   if (e.repeat) return;
   lastInput = 'key';
-  if (phase === 'play') drop('key');
+  if (REWORK && phase==='play') run.crane.brake=true;
+  else if (phase === 'play') drop('key');
   else if (phase === 'falling' && phaseT > 0.3) endRun();
 });
+
+if (REWORK && !DEMO) {
+  const letGo = () => {
+    if (phase !== 'play' || !run.crane.brake) return;
+    run.crane.brake = false;
+    if (shell.state === 'play') release(run);
+  };
+  shell.stage.addEventListener('pointerup', letGo);
+  addEventListener('keyup', e => { if ([' ','Enter','ArrowDown'].includes(e.key)) letGo(); });
+  const cancel = () => { if (run?.crane) run.crane.brake = false; };
+  shell.stage.addEventListener('pointercancel',cancel);
+  addEventListener('blur',cancel);
+}
+
+function fly(dt) {
+  const ev = advance(run,dt);
+  if (ev) {
+    firstDrop = true;
+    if (ev.kind === 'miss') onMiss(ev); else onLand(ev);
+    return;
+  }
+  if (!DEMO || run.crane.fall) return;
+  const c = run.crane;
+  if (!demoAim) demoAim = { error:demoR.next() < .6 ? .04 : .38, fail:L.heightOf(run)>=demoFailAt };
+  if (Math.abs(c.predicted) < .8 && run.floors.length%3===0) c.brake=true;
+  if (Math.abs(c.predicted)<demoAim.error || (demoAim.fail&&run.age>.2)) { release(run); demoAim=null; }
+}
 
 // ---------- the demo plays itself ----------
 function demoStep() {
@@ -484,6 +530,7 @@ createLoop({
     if (phase === 'play') {
       // a beat of stillness after a big moment (the next floor waits a hair before it moves)
       if (freezeT > 0) { freezeT -= dt; return; }
+      if (REWORK) { fly(dt); return; }
       L.stepRun(run, dt);
       if (DEMO) demoStep();
     } else if (phase === 'falling') {
@@ -496,6 +543,7 @@ createLoop({
     if (!scene) return;
     const dt = shell.state === 'pause' ? 0 : Math.min(frameDt, 0.05);
     if (phase === 'play' && run?.moving) scene.setMoving(run.moving, run.moving.n);
+    if (REWORK && phase==='play') scene.lift(run.crane);
     // the sky: blending into a new zone; the clouds pass as the tower climbs
     if (zoneT < 1) { zoneT = Math.min(1, zoneT + dt / 2.4); scene.setTheme(zonePrev, zoneCur, zoneT); }
     if (run) {

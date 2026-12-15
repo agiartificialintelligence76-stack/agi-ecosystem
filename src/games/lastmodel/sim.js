@@ -12,12 +12,13 @@ import { SpatialHash } from './spatial.js';
 import { createDirector } from './director.js';
 import { rng as makeRng } from '../kit/fx.js';
 
+import { chorus, conduct } from './choir.js';
 import { openGrid, advanceGrid } from './relay.js';
 export const STEP = 1 / 120;
 export const EV = {
   HIT: 1, KILL: 2, XP: 3, LEVEL: 4, HURT: 5, FIRE: 6, BLAST: 7, STRIKE: 8, NOVA: 9, BOSS: 10, BOSSDOWN: 11, PICK: 12,
   CACHE: 13, WIN: 14, DEATH: 15, ELITE: 16, RING: 17, FLOCK: 18, SHOOT: 19, DASH: 20, CRATE: 21, PURGE: 22, WALL: 23,
-  SUMMON: 24, CHARGE: 25, HEAL: 26, RELAY: 27,
+  SUMMON: 24, CHARGE: 25, HEAL: 26, RELAY: 27, SHIFT: 28,
 };
 export const CRATE = 9;                       // a breakable server crate (an "enemy" that never moves or bites)
 const W_INDEX = Object.fromEntries(WEAPONS.map((w, i) => [w.id, i]));
@@ -38,7 +39,7 @@ const newEvent = () => ({ type: 0, x: 0, y: 0, a: 0, b: 0, c: 0, s: '' });
 export const SHOT = { BOLT: 1, HEAD: 2, BACK: 3 };
 export const BULLET = { TROLL: 1, PACKET: 2, COOKIE: 3, OVERFIT: 4 };
 
-export function createSim({ seed = 1, meta = {}, start = null, view = { hw: 200, hh: 320 }, auto = false, god = false } = {}) {
+export function createSim({ choir = false, seed = 1, meta = {}, start = null, view = { hw: 200, hh: 320 }, auto = false, god = false } = {}) {
   const rng = makeRng(seed >>> 0 || 1);
   const from = start?.t || 0;
   // (the demo asks for a busier floor: `start.busy` multiplies the director's budget)
@@ -56,7 +57,7 @@ export function createSim({ seed = 1, meta = {}, start = null, view = { hw: 200,
   const events = Array.from({ length: MAX_EV }, newEvent);
 
   const sim = {
-    seed, grid: openGrid(seed), t: from, events, nev: 0, view: { hw: view.hw, hh: view.hh }, auto, god,
+    seed, chorus: choir ? chorus() : null, grid: openGrid(seed), t: from, events, nev: 0, view: { hw: view.hw, hh: view.hh }, auto, god,
     E, en: 0, S, sn: 0, B, bn: 0, G, gn: 0, K,
     beams: [], novas: [], strikes: [], fw: { on: false, t: 0, ang: 0, n: 0, r: 0, blocks: [] }, field: { r: 0, t: 0 },
     player: {
@@ -996,6 +997,9 @@ export function createSim({ seed = 1, meta = {}, start = null, view = { hw: 200,
       }
       crates();
     }
+    if (sim.chorus && !P.dead) {
+      conduct(sim, dt, hurt, kill, (id,mask) => emit(EV.SHIFT,P.x,P.y,id,mask));
+    }
     // the floor's map of bots, then everything that needs it
     hash.clear(E);
     maxR = 4;
@@ -1005,7 +1009,7 @@ export function createSim({ seed = 1, meta = {}, start = null, view = { hw: 200,
     bots(dt);
     bullets(dt);
     floorItems(dt);
-    const relay = !P.dead && advanceGrid(sim.grid, P, dt);
+    const relay = !sim.chorus && !P.dead && advanceGrid(sim.grid, P, dt);
     if (relay) {
       pickUp(relay);
       emit(EV.RELAY, relay.x, relay.y);
@@ -1036,7 +1040,7 @@ export function createSim({ seed = 1, meta = {}, start = null, view = { hw: 200,
   if (!start) {
     for (let i = 0; i < 11; i++) {
       const a = (i / 11) * TAU + rng.range(-0.25, 0.25), r = rng.range(88, 150);
-      const e = spawn('spam', Math.cos(a) * r, Math.sin(a) * r);
+      const e = spawn(choir ? ['spam','ghost','captcha'][i%3] : 'spam', Math.cos(a) * r, Math.sin(a) * r);
       if (e) e.ang = 0;
     }
   }

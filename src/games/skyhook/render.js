@@ -1,3 +1,4 @@
+import { preview, radius } from './whiplash.js';
 import { fitCanvas } from '../kit/canvas.js';
 import { REDUCED, DEMO } from '../kit/env.js';
 import { R, GOLD as BONUS_RADIUS, DOCK, HZ, position, aim, stop, relayCenter, atRelay } from './rules.js';
@@ -275,6 +276,7 @@ export function createRenderer(canvas, field) {
       star(c, x, y, 5 + 2 * Math.sin(t * 2 + i), i % 2 ? '#9adfff' : '#ffe599');
     }
     if (!s) return title(c, w, h, t);
+    if (s.express) return express(c,s,box,t,event);
 
     const tall = box.height > box.width;
     const angle = tall ? -Math.PI / 2 : 0;
@@ -397,4 +399,101 @@ export function createRenderer(canvas, field) {
     }
     c.restore();
   };
+}
+
+function flightCamera(box,s) {
+  const tall=box.height>box.width, angle=tall?-Math.PI/2:0;
+  const scale=tall?Math.min(box.height/612,box.width/382):Math.min(box.width/612,box.height/382);
+  const slide=s.phase==='dock'&&s.delivered>0&&s.arrived&&!REDUCED ? 402*(1-Math.cos(Math.PI*s.elapsed/62))/2:0;
+  return { scale,angle,tall, x:box.left+box.width/2,y:box.top+box.height/2, center:s.anchor.x+201+slide };
+}
+export function worldPoint(field,s,x,y){
+  const v=flightCamera(field.getBoundingClientRect(),s);
+  return {x:v.center+(v.tall?v.y-y:x-v.x)/v.scale,y:(v.tall?x-v.x:y-v.y)/v.scale};
+}
+function express(c,s,box,t,event) {
+  const v=flightCamera(box,s);
+  c.save();
+  c.translate(v.x,v.y);c.scale(v.scale,v.scale);c.rotate(v.angle);c.translate(-v.center,0);
+  const p=s.p, plan=preview(s);
+  // Distant meteor train. Layers advance at different rates between deliveries.
+  for(let i=0;i<28;i++){
+    const k=(113*i+t*(4+i%4)+v.center*(.13+.03*(i%5)))%960;
+    const y=Math.sin(i*7.5)*225+i%4*8;
+    const x=v.center+480-k;
+    ellipse(c,x,y,2+i%5,1+i%4,'#99afff49');
+    if(i%4===0) {c.beginPath();c.moveTo(x,y);c.lineTo(x+45,y-9);c.lineWidth=1.5;c.strokeStyle='#9cc4e65a';c.stroke();}
+  }
+  for(const moon of [s.anchor,s.goal]){
+    glow(c,moon.x,moon.y,145,planets[moon.kind][1]+'50');
+    station(c,moon,t);planet(c,moon);
+  }
+  const span=radius(s);
+  const tint=plan.hit ? plan.get ? GOLD:MINT:'#adedff';
+  const dock=s.dest;
+  // A lit mail chute sticking out of the city. Its opening is the hit box.
+  glow(c,dock.x,dock.y,75,tint+'45');
+  for(const side of [-1,1]){
+    const y=dock.y+side*span;
+    shape(c,INK,dock.x-10,y,dock.x+16,y,dock.x+37,dock.y,dock.x+26,y+side*15,dock.x-9,y+side*15);
+    shape(c,tint,dock.x-5,y,dock.x+19,y,dock.x+22,y+side*5,dock.x-5,y+side*5);
+    ellipse(c,dock.x-7,y+side*3,5,5,PAPER,tint,3);
+  }
+  const flash=Math.sin(t*4)*5;
+  for(let i=0;i<3;i++){
+    const x=dock.x-27-i*9+flash;
+    shape(c,tint,x,dock.y-7,x+6,dock.y,x,dock.y+7,x+2,dock.y);
+  }
+  if(s.rock){
+    const {x,y,r}=s.rock;
+    glow(c,x,y,r*2.4,'#ff3f466e');
+    c.save();c.translate(x,y);c.rotate(t*.43);
+    ellipse(c,0,0,r+2,r+2,'#251b39','#ff554c',2);
+    for(let j=0;j<9;j++){
+      c.rotate(TAU/9);
+      shape(c,j%2?'#623047':'#973d51',0,2,r-3,-r*.36,r*.94,r*.35);
+      shape(c,'#ff805e',r-1,0,r*.68,-4,r*.5,1);
+    }
+    ellipse(c,0,0,r*.5,r*.5,'#241431','#ed586b',2);
+    c.restore();
+  }
+  if(!s.grabbed){
+    c.save();c.translate(s.parcel.x,s.parcel.y);c.rotate(-v.angle);
+    parcel(c,0,0,t); c.restore();
+  }
+  if(s.phase!=='dock'){
+    for (let i=0;i<plan.points.length;i+=3) {
+      const q=plan.points[i];
+      ellipse(c,q.x,q.y,i%12?1.7:3,i%12?1.7:3,s.aiming?tint:'#c2dff878');
+    }
+    if(s.aiming){
+      const q=plan.points.at(-1);
+      if(q)ellipse(c,q.x,q.y,10,10,'#142440bb',plan.crash?'#ff765e':tint,2);
+    }
+  }
+  if(!REDUCED) s.trail.forEach((q,i)=>{
+    const k=(i+1)/36;
+    ellipse(c,q.x,q.y,1+6*k,1+6*k,s.grabbed?GOLD+'88':'#78deff81');
+    if(i%7===0)star(c,q.x,q.y+Math.sin(i+t)*13,k*7,PAPER);
+  });
+  if(s.aiming&&s.bank){
+    glow(c,p.x,p.y,82,'#6efeff4d');
+    ellipse(c,p.x,p.y,44,44,null,MINT,1.7);
+    for(let j=0;j<5;j++)star(c,p.x+44*Math.sin(t+j*TAU/5),p.y+44*Math.cos(t+j*TAU/5),6,GOLD);
+  }
+  c.save();c.translate(p.x,p.y);c.rotate(-v.angle);
+  if(s.grabbed){c.save();c.translate(-21,20);c.scale(.61,.61);parcel(c,0,0,t);c.restore();}
+  c.rotate(Math.atan(s.slope)*.46);c.scale(1.15,1.15);courier(c,t);c.restore();
+  if(s.phase==='dock'&&event){
+    c.save();c.translate(p.x,p.y);c.rotate(-v.angle);
+    const age=s.elapsed/62;
+    if(!REDUCED)for(let i=0;i<18;i++){
+      const d=Math.sqrt(age)*(62+i%4*12);
+      star(c,d*Math.cos(4*i),d*Math.sin(4*i),8*(1-age),event.hit?GOLD:'#fa5676');
+    }
+    c.textAlign='center';c.font='900 24px "AK Display"';c.lineWidth=7;c.strokeStyle=INK;c.fillStyle=PAPER;
+    const line=event.hit?'+'+event.points:event.crash?'CRASH':'MISSED';
+    c.strokeText(line,0,-40);c.fillText(line,0,-40);c.restore();
+  }
+  c.restore();
 }

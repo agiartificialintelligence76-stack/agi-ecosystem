@@ -7,6 +7,7 @@ import {
   COLORS, CORE, INK, MUTED, DISPLAY, MONO, colorOf, neuronSprite, glowSprite, deckSprite, boardSprite, backdropSprite,
 } from './art.js';
 import { clamp, ease, rgba, roundRect } from '../kit/fx.js';
+import { keys, bevels } from './organ.js';
 import { pond, ripples, petals } from './pond.js';
 import { REDUCED } from '../kit/env.js';
 
@@ -217,6 +218,7 @@ export function createRenderer() {
     }
     if (o.shake) o.shake.apply(g, L.cx, L.cy);
     g.drawImage(bsprite.canvas, bsprite.x, bsprite.y, bsprite.w, bsprite.h);
+    if (board.mask) keys(g,L,board,o.t);
     // wells tinted where a path runs (lanes of a bridge: half each)
     const inset = C * 0.075, ws = C - inset * 2;
     for (let i = 0; i < N2; i++) {
@@ -299,6 +301,7 @@ export function createRenderer() {
     // cells it lit), under the neurons so they stay crisp
     if (o.bloom != null) drawBloom(g, board, o.bloom, o.t);
     if (o.fire) drawFire(g, board, o.fire);
+    if (board.mask) bevels(g,L,board);
     // neurons
     for (let c = 0; c < board.K; c++) {
       const p = pz.pairs[c];

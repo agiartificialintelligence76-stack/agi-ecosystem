@@ -21,8 +21,8 @@ export const DIRS = 'URDL';                    // input codes 0..3 (and -1: wait
 const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0];
 export const WAIT = -1;
 export const INPUT = { W: -1, U: 0, R: 1, D: 2, L: 3 };
-export const charOf = (a) => (a < 0 ? 'W' : DIRS[a]);
-export const codeOf = (ch) => (ch === 'W' ? -1 : DIRS.indexOf(ch));
+export const charOf = (a) => (a === -2 ? 'B' : a < 0 ? 'W' : DIRS[a]);
+export const codeOf = (ch) => (ch === 'B' ? -2 : ch === 'W' ? -1 : DIRS.indexOf(ch));
 
 // what a cell is
 export const VOID = 0, FLOOR = 1, WALL = 2, EXIT = 3, PLATE = 4, TOGGLE = 5, TIMER = 6, DOOR = 7, EMIT = 8, ARROW = 9;
@@ -113,7 +113,7 @@ export function initWorld(L, bodies) {
 
 export function cloneWorld(W) {
   return {
-    t: W.t, n: W.n, status: W.status,
+    t: W.t, n: W.n, status: W.status, ...(W.linked && { linked: true }),
     bp: W.bp.slice(), bd: W.bd.slice(), bs: W.bs.slice(), boxes: W.boxes.slice(), base: W.base,
     timers: W.timers.slice(), open: W.open.slice(), pressed: W.pressed.slice(), beams: W.beams.map((b) => ({ ...b })),
   };
@@ -132,6 +132,15 @@ function enterable(L, W, q, a) {
   return true;
 }
 
+// A temporal bridge requires two living bodies, one on each end.
+export function partner(L, W) {
+  if (!L.def.rift || W.linked || W.status !== PLAY) return -1;
+  const p = W.bp[W.n - 1];
+  const q = L.def.rift.indexOf(p);
+  if (q < 0) return -1;
+  return W.bp.findIndex((v, i) => !W.bs[i] && v === L.def.rift[1-q]);
+}
+
 // One tick. inputs[i]: body i's input (-1 wait, 0..3 a direction); the last body is the live AGI-1.
 // `ev` (an array, or null) collects what happened, for the screen and the sound.
 export function tick(L, W, inputs, ev = null) {
@@ -139,6 +148,12 @@ export function tick(L, W, inputs, ev = null) {
   const n = W.n, live = n - 1;
   for (let i = 0; i < n; i++) if (W.bs[i] === 1) { W.bs[i] = 2; ev?.push({ type: 'gone', i }); }
   let flips = 0, timed = 0;
+  const mate = inputs[live] === -2 ? partner(L, W) : -1;
+  if (mate >= 0) {
+    if (L.def.flip) [W.bp[live], W.bp[mate]] = [W.bp[mate], W.bp[live]];
+    W.linked = true;
+    ev?.push({ type: 'rift', i: mate });
+  }
   const liveFrom = W.bp[live];
   const enter = (q, who) => {
     const k = L.kind[q];
@@ -215,7 +230,7 @@ function settle(L, W, flips, timed, ev) {
     }
     W.beams.push({ from: em.p, to: last, end, dir: em.dir, hit });
   }
-  if (W.status === PLAY && W.n > 0 && L.kind[W.bp[W.n - 1]] === EXIT) { W.status = WON; ev?.push({ type: 'win' }); }
+  if (W.status === PLAY && W.n > 0 && L.kind[W.bp[W.n - 1]] === EXIT && (!L.def.rift || W.linked)) { W.status = WON; ev?.push({ type: 'win' }); }
 }
 
 // A compact key of a world (the solver's: what matters for what can happen next)
@@ -224,7 +239,7 @@ export function keyOf(W, sortEchoes = true) {
   for (let i = 0; i < W.n - 1; i++) parts.push(W.bs[i] === 2 ? -1 : W.bp[i] * 2 + (W.bs[i] === 1 ? 1 : 0));
   if (sortEchoes) parts.sort((a, b) => a - b);
   const boxes = Array.from(W.boxes).sort((a, b) => a - b);
-  return `${W.bp[W.n - 1]}|${parts.join(',')}|${boxes.join(',')}|${W.base}|${W.timers.join('')}`;
+  return `${W.linked ? '+' : ''}${W.bp[W.n - 1]}|${parts.join(',')}|${boxes.join(',')}|${W.base}|${W.timers.join('')}`;
 }
 
 // ---------- a level being played: its epochs, the recording, undo ----------
@@ -255,7 +270,7 @@ export class Run {
   nextInputs() {
     const n = this.world.n, t = this.world.t;
     if (this.ins.length !== n) this.ins = new Array(n).fill(WAIT);
-    for (let i = 0; i < n - 1; i++) { const r = this.recs[i].inputs; this.ins[i] = t < r.length ? r[t] : WAIT; }
+    for (let i = 0; i < n - 1; i++) { const r = this.recs[i].inputs; this.ins[i] = t < r.length && r[t] !== -2 ? r[t] : WAIT; }
     return this.ins;
   }
   // one move (a code: -1 wait, 0..3). → the tick's events (with `desync` for echoes pushed off their old path), or null

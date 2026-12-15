@@ -7,6 +7,7 @@
 // Compute crystals on the way pay for upgrades between levels. Endless is one track that never ends.
 //
 // The road is x in [-1, 1] (its half-width is 1), z forward. The crowd is `n` parameters in a sunflower around (x, z).
+import { core, capacitor, sentry } from './titan.js';
 import { rng, clamp } from '../kit/fx.js';
 
 export const TUNE = Object.freeze({
@@ -111,12 +112,13 @@ export function makeTrack({ level = 1, seed = 1, endless = false, start = 10, fr
 // the benchmark's staircase: how many parameters each step takes (a well-played level reaches the top)
 export const stepCost = (par, level) => Math.max(2, Math.ceil(par / 11) + Math.floor(level / 6));
 
-export function createRun({ level = 1, seed = 1, mode = 'campaign', forks = false, upgrades = {} } = {}) {
+export function createRun({ level = 1, seed = 1, mode = 'campaign', titans = false, forks = false, upgrades = {} } = {}) {
   const endless = mode === 'endless';
   const start = 10 + (upgrades.pretrain || 0) * 4;
   const track = makeTrack({ level, seed, endless, start });
   return {
     mode, level, seed, endless, up: { pretrain: upgrades.pretrain || 0, data: upgrades.data || 0, robust: upgrades.robust || 0 },
+    titan: titans ? core() : null,
     fork: forks ? { z: 7, guard: false, surge: false, hits: 0 } : null,
     track, items: track.items, length: track.length, built: track.end, par: track.par, cost: stepCost(track.par, level),
     x: 0, tx: 0, z: 0, n: start, peak: start, time: 0, phase: 'run', fight: null, step: 0, stepT: 0, atFinale: 0,
@@ -135,7 +137,7 @@ function cull(S, inside, cause, cap = 0.12) {
   const m = Math.min(S.n, SAMPLE);
   let hit = 0;
   for (let i = 0; i < m; i++) { const u = unitAt(i, f); if (inside(S.x + u.x, S.z + u.z)) hit++; }
-  if (!hit || S.fork?.guard) return 0;
+  if (!hit || S.fork?.guard || S.titan?.fused) return 0;
   const robust = 1 - S.up.robust * 0.08;
   let k = Math.max(1, Math.round(hit * (S.n / m) * robust));
   k = Math.min(k, Math.max(1, Math.ceil(S.n * cap)), S.n);
@@ -159,9 +161,15 @@ function extend(S) {
 export function update(S, dt, tx = S.tx) {
   if (S.over) return;
   S.time += dt;
+  if (S.titan) capacitor(S, dt);
   S.tx = clamp(tx, -1, 1);
   if (S.phase === 'fight') {
     const f = S.fight;
+    if (S.titan?.fused) {
+      f.it.done = true; S.phase = 'run'; S.stats.rivals++;
+      emit(S, 'beat', { lost: f.acc, z: f.it.z }); S.fight = null;
+      return;
+    }
     const k = Math.min(S.n, f.it.n, Math.max(1, Math.ceil(dt * (TUNE.fightRate + Math.max(S.n, f.it.n) * 0.9))));
     S.n -= k; f.it.n -= k; f.acc += k;
     emit(S, 'clash', { k });
@@ -186,6 +194,10 @@ export function update(S, dt, tx = S.tx) {
   const z0 = S.z;
   S.z += TUNE.speed * dt;
   extend(S);
+  if (S.titan) {
+    sentry(S);
+    if (!S.n) { lose(S, 'wall'); return; }
+  }
   // A new pair of pads every 25 metres. An exact split still picks the right pad.
   const fork = S.fork;
   if (fork && S.z >= fork.z && fork.z < S.length) {
@@ -205,6 +217,10 @@ export function update(S, dt, tx = S.tx) {
     switch (it.kind) {
       case 'gates':
         if (it.z <= S.z && it.z > z0 - 1e-9) {
+          if (S.titan?.fused) {
+            it.done = true; S.titan.text = 'GATE BYPASSED'; S.titan.hit = .45;
+            break;
+          }
           const side = gateSide(S.x), op = it.ops[side], before = S.n;
           S.n = Math.min(99999, apply(op, S.n));
           it.done = true; it.side = side;

@@ -27,14 +27,19 @@ import { createDock, levelSelect, doneCard } from './ui.js';
 import * as P from './progress.js';
 
 const FACE = '/images/landing/agi1-face.webp';
-const TAGLINE = 'Cut the ropes. Feed her cat. Accept all cookies.';
+import { REWORK } from '../kit/env.js';
+import { frosted, pastryLine, glaze } from './icing.js';
+let draft = null, misses = 0;
+const TAGLINE = REWORK ? 'Draw icing. Bounce the cookie into her mouth.' : 'Cut the ropes. Feed her cat. Accept all cookies.';
 const root = document.getElementById('ak-root');
 const shell = createShell({
   game: 'cookies', name: 'ACCEPT ALL COOKIES', root,
   howTo: {
     intro: 'Get the cookie into the cat’s mouth. Find the three tracker pixels on the way for all the stars.',
     steps: [
-      ['Cut', 'Tap a rope for a precise single cut. Swipe through several to cut them together.'],
+      ...(REWORK ? [['Pipe a spring', 'Drag from blank space to draw icing, then cut a rope. Bounce on icing at least once to glaze the cookie for her. Redraw until it hits. You have two bounces.'],
+        ['Adjust', 'Time pauses while piping. Tap the icing meter for a guide. I starts keyboard icing, arrows move it, Q and E tilt it, Space sets it.']] : []),
+      REWORK ? ['Cut', 'Tap the rope or start a swipe on it. Swipes from empty space make icing.'] : ['Cut', 'Tap a rope for a precise single cut. Swipe through several to cut them together.'],
       ['Sugar rush', 'Once per try, drag directly from the cookie. Time pauses while you aim. Release to throw it in that direction, further to throw harder. A tether still holds. W A S D gives a quick throw.'],
       ['Swing', 'Time your cuts: a swinging cookie flies the way it was going.'],
       ['Dashed circles', 'The cookie passing through one gets a new rope.'],
@@ -43,7 +48,7 @@ const shell = createShell({
     touch: [['Swipe', 'Cut a rope'], ['Tap', 'Cut one rope, close a pop-up or puff a fan'], ['Drag', 'Slide a yellow knob']],
     keys: [['Drag with the mouse', 'Cut'], ['Click', 'Cut one rope, close a pop-up or puff a fan'], ['R', 'Retry'], ['L', 'Levels'], ['Hold Tab', 'Number the ropes'], ['1–9', 'Cut rope (or pop, puff) n'], ['← →', 'Slide a knob'], ['Esc', 'Pause']],
   },
-  onPause: () => { flick = null; swipes.clear(); dragging.clear(); },
+  onPause: () => { draft = null; flick = null; swipes.clear(); dragging.clear(); },
   onResume: () => { if (openCard) reshowCard(); },
   onRestart: () => { if (L) startLevel(L, { retry: true }); },
   onQuit: () => toTitle(),
@@ -185,7 +190,8 @@ function ensureLayers() {
 
 // ---------- a level ----------
 function loadLevel(def) {
-  L = def;
+  draft = null;
+  L = def = REWORK ? frosted(def) : def;
   site = SITES.find((s) => s.id === def.site);
   world = new World(def);
   phase = 'play'; phaseT = 0; lastAct = 0; playT = 0;
@@ -205,6 +211,7 @@ function startLevel(def, { retry: again = false } = {}) {
   closeCard();
   mode = 'play';
   hero.hidden = true;
+  misses = again ? misses + 1 : 0;
   loadLevel(def);
   relayout();
   dock.show(true);
@@ -215,9 +222,9 @@ function startLevel(def, { retry: again = false } = {}) {
   chipLevel.set(def.id);
   chipPx.set('0/3');
   if (!again) {
-    if (def.id === '1-1') shell.toast('Drag the cookie for one bonus throw', '', 3200);
-    const tip = LINES.START[def.id];
-    if (tip) setTimeout(() => { if (mode === 'play' && L === def) dock.speak(tip, 3400); }, 450);
+    if (def.id === '1-1') shell.toast(REWORK ? 'Trace the pink line • Then tap the rope' : 'Drag the cookie for one bonus throw', '', 3200);
+    const tip = REWORK ? 'bounce on icing first. my cat has standards.' : LINES.START[def.id];
+    if (tip) setTimeout(() => { if (mode === 'play' && L?.id === def.id) dock.speak(tip, 3400); }, 450);
     announce(`Level ${def.id}, ${def.name}. ${def.tip || ''}`);
   }
 }
@@ -232,6 +239,10 @@ function retry() {
 function handle(events, { quiet = false } = {}) {
   for (const e of events) {
     switch (e.type) {
+      case 'sugar':
+        floats.add({ x: e.x, y: e.y-24, text: 'GLAZED!', color: C.pink, size: 28, rise: 70, life: .88 });
+        if (!quiet) sfx.pixel(2);
+        // Fall through for a shower of sugar stars.
       case 'flick':
         if (!quiet) { sfx.swish(); shell.haptic(16); }
         parts.burst({ x:e.x, y:e.y, count:26, speed:[80,380], life:[.4,.8], size:[4,10], colors:[C.honey,C.pink,C.mint], shape:'star', gravity:320, spin:8 });
@@ -422,7 +433,7 @@ function toTitle() {
 }
 
 // ---------- the demo: the levels' own solutions, with a visible blade and taps ----------
-const DEMO_ORDER = ['2-10', '1-6', '3-10', '2-3', '1-9', '3-8', '2-5', '1-4'];
+const DEMO_ORDER = REWORK ? ['1-6','3-10','2-4','1-1','3-2','1-3'] : ['2-10', '1-6', '3-10', '2-3', '1-9', '3-8', '2-5', '1-4'];
 function startDemo(k = 0) {
   mode = 'demo';
   dock.show(false);
@@ -484,6 +495,13 @@ function slideTo(i, w) {
   world.apply(['slide', i, closestT(t.x0, t.y0, t.x1, t.y1, w.x, w.y)]);
 }
 const ropeHit = (w, mouse) => world.ropeAt(w.x, w.y, Math.min(30, (mouse ? 7 : 14) / lay.s));
+const guided = () => !world.icing.bites && (L.index < 2 || misses >= 2);
+function setPipe() {
+  const ok = world.apply(['pipe', ...draft.line]);
+  if (ok) { sfx.select(); shell.haptic(10); }
+  else { sfx.error(); shell.toast('Draw a longer line away from the cookie', '', 1100); }
+  draft = null;
+}
 pointer(canvas, {
   down(p) {
     shell.audio.unlock();
@@ -491,7 +509,16 @@ pointer(canvas, {
     if (!playing() || phase !== 'play') return;
     const w = toPage(p.x, p.y);
     const hit = tappable(w);
-    if (flick) return;
+    if (flick || draft) return;
+    if (REWORK && !hit && world.icing.bites < 2 && w.x>=0 && w.y>=0 && w.x<=600 && w.y<=900) {
+      if (Math.abs(w.x-300)<124 && Math.abs(w.y-858)<29 && !world.icing.bites) {
+        misses = 2; sfx.select(); return;
+      }
+      if ((!world.icing.rail && !world.icing.bites) || !ropeHit(w,p.type==='mouse')) {
+        draft = { id: p.id, start: w, line: pastryLine(w,w) };
+        return;
+      }
+    }
     if (hit?.kind === 'flick' && !swipes.size && !dragging.size) {
       flick = { id: p.id, start: w, dx: 0, dy: 0 };
       shell.haptic(8);
@@ -510,6 +537,10 @@ pointer(canvas, {
   move(p) {
     if (!playing()) return;
     const w = toPage(p.x, p.y);
+    if (draft?.id === p.id) {
+      draft.line = pastryLine(draft.start,w,guided() ? L.frost : null);
+      return;
+    }
     if (flick?.id === p.id) {
       flick.dx = w.x - flick.start.x; flick.dy = w.y - flick.start.y;
       return;
@@ -527,6 +558,11 @@ pointer(canvas, {
     trail.push({ x: p.x, y: p.y, t: now, id: p.id });
   },
   up(p) {
+    if (draft?.id === p.id) {
+      if (!playing() || p.event.type !== 'pointerup') { draft = null; return; }
+      draft.line = pastryLine(draft.start,toPage(p.x,p.y),guided() ? L.frost : null);
+      setPipe(); return;
+    }
     if (flick?.id === p.id) {
       const start = flick.start;
       flick = null;
@@ -577,6 +613,20 @@ addEventListener('keydown', (e) => {
     return;
   }
   if (mode !== 'play' || shell.state !== 'play') return;
+  if (REWORK && phase === 'play' && !flick && !draft && !e.repeat && k.toLowerCase() === 'i' && world.icing.bites < 2) {
+    e.preventDefault();
+    draft = { id: 'keys', line: guided() ? L.frost : [200,620,400,620] }; return;
+  }
+  if (draft?.id === 'keys') {
+    e.preventDefault();
+    if (k === 'Enter' || k === ' ') { setPipe(); return; }
+    const [x,y,u,v] = draft.line, a = (k === 'q' ? -.05 : k === 'e' ? .05 : 0);
+    const dx = (k==='ArrowRight' ? 8 : k==='ArrowLeft' ? -8 : 0), dy = (k==='ArrowDown' ? 8 : k==='ArrowUp' ? -8 : 0);
+    const c = (x+u)*.5+dx, b = (y+v)*.5+dy;
+    const vx = ((u-x)*Math.cos(a)-(v-y)*Math.sin(a))*.5, vy = ((u-x)*Math.sin(a)+(v-y)*Math.cos(a))*.5;
+    draft.line = pastryLine({x:c-vx,y:b-vy},{x:c+vx,y:b+vy});
+    return;
+  }
   if (!e.repeat && phase === 'play' && !flick && /^[wasd]$/i.test(k)) {
     const [dx,dy] = { w:[0,-150], a:[-125,-68], s:[0,150], d:[125,-68] }[k.toLowerCase()];
     world.apply(['flick', dx, dy]);
@@ -611,7 +661,7 @@ const loop = createLoop({
   update(dt) {
     now += dt;
     if (mode === 'play') {
-      if (shell.state !== 'play' || openCard || flick) return;
+      if (shell.state !== 'play' || openCard || flick || draft || (world.icing && !world.icing.bites && !world.icing.rail && phase === 'play')) return;
       phaseT += dt;
       if (phase === 'play') {
         world.step();
@@ -700,7 +750,7 @@ function drawScene(g, alpha) {
   world.hooks.forEach((h, i) => drawHook(g, h, t, fx.hooks[i] ?? 0));
   for (const p of world.pins) if (p.track) drawTrack(g, p);
   for (let i = 0; i < world.tabs.length; i++) drawTab(g, world.tabs[i], t + i, TAB_COLORS[(i >> 1) % TAB_COLORS.length], fx.tabs[i]);
-  world.walls.forEach((w, i) => (w.kind === 'pad' ? drawPad(g, w, fx.pads[i] || 0) : drawBanner(g, w)));
+  world.walls.forEach((w, i) => !w.sugar && (w.kind === 'pad' ? drawPad(g, w, fx.pads[i] || 0) : drawBanner(g, w)));
   world.fans.forEach((f, i) => drawFan(g, f, fx.fans[i]?.spin || 0, fx.fans[i]?.puff || 0));
   world.pixels.forEach((p, i) => { if (!p.got) drawPixel(g, p, t, i); });
   world.bugs.forEach((b, i) => drawBug(g, b, t, i));
@@ -724,6 +774,7 @@ function drawScene(g, alpha) {
     if (u.state === 'holding') drawPopup(g, u, t, true);
     else if (u.state === 'closed' && fx.pops[i] && fx.pops[i].close >= 0 && fx.pops[i].close < 1) drawPopup(g, u, t, false, fx.pops[i].close);
   });
+  if (world.icing) glaze(g,world,draft?.line,mode === 'play' && guided(),REDUCED ? 0 : t);
   parts.draw(g);
   floats.draw(g);
   if (tabHeld && mode === 'play') drawNumbers(g);

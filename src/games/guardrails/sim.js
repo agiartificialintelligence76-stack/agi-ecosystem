@@ -9,6 +9,7 @@ import {
   statsOf, buildCost, upgradeCost, refundOf, rebuildCost,
 } from './data.js';
 import { spawnsOf, hpMul, mapHp, rewardMul, isBossWave, breakBefore, earlyRate, clearBonus } from './waves.js';
+import { watch, moonlit, pass } from './owl.js';
 import { rng } from '../kit/fx.js';
 
 export const TILE = { BUILD: 0, PATH: 1, DECOR: 2, CORE: 3 };
@@ -60,7 +61,7 @@ export function pointAt(path, d, hint = 0) {
   return { x: s.ax + s.dx * k, y: s.ay + s.dy * k, seg: i, dx: s.dx, dy: s.dy };
 }
 
-export function createSim({ map = 'chat', seed = 1, compute = null, hearts = START_HEARTS, wave = 0, circuits = false } = {}) {
+export function createSim({ map = 'chat', seed = 1, compute = null, hearts = START_HEARTS, wave = 0, circuits = false, night = false } = {}) {
   const M = buildMap(map);
   const def = M.def;
   const r = rng((seed * 2654435761) >>> 0);
@@ -132,6 +133,7 @@ export function createSim({ map = 'chat', seed = 1, compute = null, hearts = STA
     };
     if (from && from.revealed) cr.revealed = true;
     place(cr);
+    if(S.owl && !from) moonlit(S,cr);
     S.creatures.push(cr);
     if (c.boss) ev({ type: 'boss', kind, c: cr });
     return cr;
@@ -144,7 +146,7 @@ export function createSim({ map = 'chat', seed = 1, compute = null, hearts = STA
     c.y = p.y + p.dx * c.off;
   }
   const left = (c) => M.paths[c.path].len - c.d;
-  const targetable = (c) => !c.dead && !c.out && c.revealed && c.age > 0.05;
+  const targetable = (c) => !c.dead && !c.out && !c.veil && c.revealed && c.age > 0.05;
 
   // a wave's tally (gremlins still to stop) and its end
   function waveLeft(w, by) {
@@ -191,7 +193,7 @@ export function createSim({ map = 'chat', seed = 1, compute = null, hearts = STA
 
   // damage of a kind: bolt (Filter), splash (Red Team), pulse (Rate Limiter), beam (System Prompt), trap (honeypot)
   function hurt(c, amount, kind, tower = null) {
-    if (c.dead || c.out || amount <= 0) return 0;
+    if (c.dead || c.out || c.veil || amount <= 0) return 0;
     if (c.shield) {
       if (kind !== 'splash') { ev({ type: 'block', x: c.x, y: c.y }); return 0; }
       c.shield = false; c.reshieldT = 0;
@@ -514,6 +516,7 @@ export function createSim({ map = 'chat', seed = 1, compute = null, hearts = STA
       S.nextIn -= dt;
       if (S.nextIn <= 0) sendWave({ auto: true });
     }
+    if (S.owl) pass(S,dt,hurt);
     S.auraT -= dt;
     if (S.auraT <= 0) { S.auraT += AURA_EVERY; auras(); }
     const list = S.creatures;
@@ -650,6 +653,7 @@ export function createSim({ map = 'chat', seed = 1, compute = null, hearts = STA
   }
   function drain() { const e = S.events; S.events = []; return e; }
 
+  if (night) watch(S);
   S.honeys = 0;
   Object.assign(S, {
     connects, update, sendWave, canSend, canBuild, build, canUpgrade, upgrade, sell, sellValue, rebuild, setMode, towerAt, byId, tileAt, drain,

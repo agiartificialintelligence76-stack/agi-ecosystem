@@ -4,14 +4,24 @@ import { createLoop } from '../kit/loop.js';
 import { DEMO, SEED, REDUCED, TOUCH } from '../kit/env.js';
 import { fmt } from '../kit/fx.js';
 import { createRun, dailySeed, hold, release, cancel, aim, atRelay, relayCenter, boost, tick, pilot, DAILY, HZ } from './rules.js';
-import { createRenderer } from './render.js';
+import { startRoute, fly, aimBank, launchBank, point, nudge, preview } from './whiplash.js';
+import { REWORK } from '../kit/env.js';
+import { createRenderer, worldPoint } from './render.js';
 import { say, shareText } from './lines.js';
 import './style.css';
 
 const root = document.getElementById('ak-root');
 const shell = createShell({
   game: 'skyhook', name: 'SKYHOOK', root,
-  howTo: {
+  howTo: REWORK ? {
+    steps: [
+      ['Draw a flight', 'Hold anywhere and drag the dotted path through the parcel. Release to launch the cat. The path bends with gravity.'],
+      ['Hook again', 'Once per flight, hold to freeze and drag a new path into the glowing chute. Mint reaches the chute. Gold also picks up the parcel.'],
+      ['Keep your stamps', 'Avoid red rocks. Three gold deliveries return a stamp. Fly without hooking for 80 extra points. Complete 12 stops in Daily Run.'],
+    ],
+    touch: [['Hold & drag', 'Aim or redirect'], ['Release','Launch']],
+    keys: [['Arrows','Adjust course'],['Space','Launch or hook in midair']],
+  } : {
     intro: 'A cat, a package and a very long postal route. Deliver to the next planet before you run out of stamps.',
     steps: [
       ['Swing', 'Hold anywhere on the sky. The cat swings around the planet. You can take as many laps as you like.'],
@@ -31,7 +41,7 @@ const shell = createShell({
 });
 
 const score = shell.chip('Score', 0, { accent: true });
-const canvas = el('canvas', { tabindex: -1, 'aria-label': 'Skyhook. Hold the mouse or Space to swing. Release on mint.' });
+const canvas = el('canvas', { tabindex: -1, 'aria-label': REWORK ? 'Skyhook. Drag a flight to the parcel, then hook again to steer into the chute.' : 'Skyhook. Hold the mouse or Space to swing. Release on mint.' });
 const field = el('div', 'sh-field');
 const route = el('span');
 const stamps = el('span');
@@ -57,7 +67,7 @@ function title() {
   const best = shell.store.best('daily:' + dailySeed().day);
   shell.title({
     logo: ['SKY', { text: 'HOOK', tone: 'accent' }],
-    tagline: 'Swing through space. Deliver the mail.',
+    tagline: REWORK ? 'Aim for the parcel. Bend the flight home.' : 'Swing through space. Deliver the mail.',
     play: 'Play endless', onPlay: () => start('run'), best: shell.store.best(),
     modes: [{ label: 'Daily Run', sub: best ? 'Today’s best · ' + fmt(best) : '12 stops · Same route worldwide',
       onClick: () => start('daily') }],
@@ -73,14 +83,14 @@ function hud() {
 
 function start(mode) {
   const options = mode === 'daily' ? dailySeed() : { seed: SEED || (DEMO ? 7 : crypto.getRandomValues(new Uint32Array(1))[0]) };
-  run = createRun({ mode, ...options });
+  run = (REWORK ? startRoute : createRun)({ mode, ...options });
   event = input = cue = null;
   shell.started({ count: !DEMO });
   hud();
   guide();
   if (!DEMO) {
     canvas.focus({ preventScroll: true });
-    voice.textContent = 'release on mint. tap again at the pink gate!';
+    voice.textContent = REWORK ? 'one hook in midair. make it count.' : 'release on mint. tap again at the pink gate!';
     jingle([392, 587, 784]);
   }
 }
@@ -91,7 +101,7 @@ function end() {
     title: run.won ? 'Route complete!' : 'Out of stamps',
     score: run.score, bestKey: run.mode === 'daily' ? 'daily:' + run.day : 'best',
     label: run.mode === 'daily' ? 'Daily Run · ' + run.day : 'Endless points',
-    stats: [['Delivered', run.delivered], ['Gold', run.perfect], ['Relays', run.relays], ['Best gold chain', run.bestChain]],
+    stats: [['Delivered', run.delivered], ['Gold', run.perfect], [REWORK ? 'Hooks' : 'Relays', run.relays], ['Best gold chain', run.bestChain]],
     line: say(run.won ? 'won' : 'over', run.seed + run.score),
     share: shareText(run), onAgain: () => start(run.mode), onMenu: title,
   });
@@ -99,6 +109,13 @@ function end() {
 
 function begin(id) {
   if (DEMO || input != null || shell.state !== 'play') return false;
+  if (REWORK) {
+    if (run.aiming && id==='key') { input=id;return true; }
+    run.previous={base:run.base,slope:run.slope};
+    if (!aimBank(run)) return false;
+    input=id; tone(run.bank?600:230,760,.12);
+    return true;
+  }
   if (run.phase === 'flight') {
     const result = boost(run);
     if (result === null) return false;
@@ -120,7 +137,7 @@ function begin(id) {
 function launch(id) {
   if (input !== id) return;
   input = null;
-  if (!release(run)) return;
+  if (!(REWORK ? launchBank(run) : release(run))) return;
   tone(620, 145, .25);
   if (shell.audio.settings.sound) {
     shell.audio.noise({ type: 'bandpass', filter: 3300, slideFilter: 500, vol: .085, dur: .24 });
@@ -129,7 +146,14 @@ function launch(id) {
 
 function abort() {
   input = null;
-  if (run) cancel(run);
+  if (run) {
+    if (REWORK && run.aiming) {
+      if (run.bank) run.bank=false;
+      run.aiming=false;
+      if (run.previous) Object.assign(run, run.previous);
+    }
+    cancel(run);
+  }
 }
 
 canvas.addEventListener('pointerdown', e => {
@@ -137,12 +161,22 @@ canvas.addEventListener('pointerdown', e => {
   e.preventDefault();
   canvas.focus({ preventScroll: true });
   canvas.setPointerCapture(e.pointerId);
+  if (REWORK) steer(e);
 });
+function steer(e) {
+  if(REWORK && input===e.pointerId && run?.aiming) point(run,worldPoint(field,run,e.clientX,e.clientY));
+}
+canvas.addEventListener('pointermove',steer);
 canvas.addEventListener('pointerup', e => launch(e.pointerId));
 for (const name of ['pointercancel', 'lostpointercapture']) {
   canvas.addEventListener(name, e => { if (e.pointerId === input) abort(); });
 }
 addEventListener('keydown', e => {
+  if (REWORK && !DEMO && shell.state==='play' && !e.defaultPrevented && e.key.startsWith('Arrow')) {
+    if(!run.aiming)run.previous={base:run.base,slope:run.slope};
+    nudge(run,e.key==='ArrowUp'||e.key==='ArrowLeft'?-1:1);
+    e.preventDefault();return;
+  }
   if (e.defaultPrevented || e.code !== 'Space' || e.repeat || e.metaKey || e.ctrlKey || e.altKey ||
       e.target.closest?.('button, a, input, select, textarea')) return;
   if (begin('key')) e.preventDefault();
@@ -167,6 +201,15 @@ const cues = {
 };
 
 function guide() {
+  if (REWORK) {
+    const a=preview(run);
+    const label=run.phase==='dock' ? event.hit ? event.perfect?'Gold delivery!':'Delivered!':'Lost a stamp' :
+      run.aiming ? a.hit ? a.get ? 'Gold! Release now' : 'Mint! Release now' : a.crash ? 'Steer clear of red' : 'Aim into the chute' :
+      run.phase==='flight' ? run.bank ? 'Hook spent' : 'Hold again to steer' :
+      TOUCH?'Drag to aim • Release to fly':'Drag to aim or use arrows + Space';
+    if(label!==cue){cue=label;hint.textContent=label;hint.dataset.cue=a.hit?'hit':'';}
+    return;
+  }
   let next = run.phase;
   if (next === 'swing') {
     const path = aim(run);
@@ -196,11 +239,13 @@ createLoop({
   update(dt) {
     time += dt;
     if (!run) return;
-    if (input != null && run.phase === 'ready') {
+    if (!REWORK && input != null && run.phase === 'ready') {
       hold(run);
       tone(190, 430, .19);
     }
-    const result = DEMO ? pilot(run) : tick(run);
+    const had=run.grabbed;
+    const result = REWORK ? fly(run, DEMO) : DEMO ? pilot(run) : tick(run);
+    if(REWORK && !had && run.grabbed && !DEMO){shell.haptic(12);jingle([620,920,1210]);}
     if (result) {
       if (run.chain === 3) award('skyhook');
       event = { ...result, at: run.time };
@@ -208,7 +253,7 @@ createLoop({
       if (!DEMO) {
         hud();
         const key = result.refund ? 'refund' : result.perfect ? 'perfect' : result.hit ? 'caught' : result.miss;
-        voice.textContent = say(key, run.seed + run.delivered + run.stamps);
+        voice.textContent = REWORK && !result.hit ? 'try holding again halfway to change course.' : say(key, run.seed + run.delivered + run.stamps);
         if (result.hit) jingle(result.perfect ? [587, 740, 880, 1175] : [523, 784]);
         else tone(260, 92, .49);
         shell.haptic(result.perfect ? [13, 28, 10] : 9);

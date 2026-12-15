@@ -57,9 +57,15 @@ export const allFound = (run) => run.sceneFound.length > 0 && run.sceneFound.eve
 
 // a tap at (x, y) in page units, `rad` page units forgiving. → { type: 'find', i, points, combo } | { type: 'again', i } |
 // { type: 'wrong', penalty }
-export function tap(run, sc, x, y, rad) {
+export function tap(run, sc, x, y, rad, chosen = null) {
   if (run.over || run.cleared) return null;
-  const h = hitTest(sc, x, y, rad, run.sceneFound);
+  if (chosen != null) {
+    const d = sc.diffs[chosen];
+    if (!d || run.sceneFound[chosen]) return null;
+    const [l,t,r,b]=d.region;
+    if (x>=l-rad && x<=r+rad && y>=t-rad && y<=b+rad) return find(run, chosen);
+  }
+  const h = chosen == null ? hitTest(sc, x, y, rad, run.sceneFound) : { hit:-1 };
   if (h.hit >= 0) return find(run, h.hit);
   if (h.again != null) return { type: 'again', i: h.again };
   run.wrongs++;

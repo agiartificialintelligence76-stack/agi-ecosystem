@@ -2,7 +2,8 @@ import { award } from '../trophies.js';
 import { createShell, el } from '../kit/shell.js';
 import { createLoop } from '../kit/loop.js';
 import { pointer } from '../kit/input.js';
-import { DEMO, REDUCED, SEED, TOUCH } from '../kit/env.js';
+import { duet, swim } from './duet.js';
+import { REWORK, DEMO, REDUCED, SEED, TOUCH } from '../kit/env.js';
 import { DAILY, createRun, dailySeed, pilot, step } from './rules.js';
 import { createRenderer } from './render.js';
 import { createSound } from './sound.js';
@@ -13,7 +14,17 @@ let run, ready;
 const held = new Set();
 const shell = createShell({
   game: 'twintide', name: 'TWIN TIDE', root: document.getElementById('ak-root'),
-  howTo: {
+  howTo: REWORK ? {
+    intro: 'Guide the red koi toward the orange sun. Its twin mirrors you across the pool.',
+    steps: [
+      ['Turn the pair', 'Point anywhere around the pond to set the red nose. Bring both colours together when the ripple meets the white circle.'],
+      ['Read the current', 'Watch for drifting pearls. Touch the moon in the middle to trade places.'],
+      ['Perfect catch', 'Hit the tiny centre of the arc to earn a lantern. It protects your next miss. Gold pairs heal a heart.'],
+      ['Daily Run', 'Swim all 40 pairs before your three hearts run out.'],
+    ],
+    touch: [['Drag or tap', 'Aim red'], ['Tap moon', 'Swap']],
+    keys: [['Left / Right', 'Turn'], ['Space', 'Swap'], ['P or Esc', 'Pause']],
+  } : {
     intro: 'Steer two koi with one finger. Line up their noses with the pearls. The rings at nose height light up when you line up.',
     steps: [
       ['Split and reunite', 'Hold to pass a center rock. Release to slip between two rocks. Three bumps end your swim.'],
@@ -31,7 +42,7 @@ const shell = createShell({
   onQuit: () => queueMicrotask(title),
 });
 
-const canvas = el('canvas', { tabindex: -1, 'aria-label': 'Hold to split the koi. Release to reunite. Catch pearls and avoid rocks.' });
+const canvas = el('canvas', { tabindex: -1, 'aria-label': REWORK ? 'Point red at the sun. Tap the moon to swap.' : 'Hold to split the koi. Release to reunite. Catch pearls and avoid rocks.' });
 const hint = el('div', 'tt-hint');
 const progress = el('div', 'tt-progress');
 const comment = el('div', 'tt-comment');
@@ -48,10 +59,10 @@ function title() {
   const best = shell.store.best('daily:' + dailySeed().day);
   shell.title({
     logo: ['TWIN', { text: 'TIDE', tone: 'accent' }],
-    tagline: 'Two koi. One touch. A river of pearls.',
+    tagline: REWORK ? 'Turn the twins. Catch a sunrise.' : 'Two koi. One touch. A river of pearls.',
     play: 'Play', onPlay: () => start('endless'),
     best: shell.store.best(), keysHint: false,
-    modes: [{ label: 'Daily Run', sub: best ? "Today's best · " + best.toLocaleString('en-US') : '40 gates', onClick: () => start('daily') }],
+    modes: [{ label: 'Daily Run', sub: best ? "Today's best · " + best.toLocaleString('en-US') : REWORK ? '40 pairs' : '40 gates', onClick: () => start('daily') }],
   });
 }
 
@@ -59,11 +70,22 @@ function hud() {
   score.set(run.score, { pop: !REDUCED && run.score > 0 });
   hearts.set('♥'.repeat(run.hearts) + '♡'.repeat(3 - run.hearts));
   hearts.node.setAttribute('aria-label', run.hearts + ' hearts');
+  if (REWORK) {
+    progress.textContent = (run.mode === 'daily' ? 'Daily  ' + run.gates + '/40' : 'Pairs  ' + run.pairs)
+      + (run.ward ? '   •   Shield' : '') + (run.streak > 1 ? '   •   ' + run.streak + ' in a row' : '');
+    return;
+  }
   progress.textContent = (run.mode === 'daily' ? 'Daily Run  ' + run.gates + '/' + DAILY : 'Gates  ' + run.gates)
     + '  •  ☀ ' + (run.suns % 5) + '/5' + (run.streak >= 2 ? '  •  ' + run.streak + ' chain' : '');
 }
 
 function tip() {
+  if (REWORK) {
+    hint.textContent = run.gates < 2 ? 'Aim red at orange  ·  Drag or use ← →' :
+      run.gates === 2 ? 'Watch the pearl drift' : 'Tap the moon or Space to swap';
+    hint.hidden = DEMO || run.gates > 4;
+    return;
+  }
   const hold = TOUCH ? 'Hold anywhere' : 'Hold mouse or Space';
   if (ready) hint.textContent = hold + ' to split • Pink lanterns shield you';
   else if (run.gates === 0) hint.textContent = held.size ? 'Keep holding for the pearls' : hold + ' to split';
@@ -79,7 +101,7 @@ function start(mode) {
   hideAt = 0;
   ready = !DEMO;
   const options = mode === 'daily' ? dailySeed() : { seed: SEED || Math.floor(Math.random() * 2 ** 32) };
-  run = createRun({ mode, ...options });
+  run = (REWORK ? duet : createRun)({ mode, ...options });
   shell.started({ count: !DEMO });
   art.reset();
   coach.hidden = true;
@@ -104,19 +126,38 @@ function control(id, down) {
   }
 }
 
+function point(p, first) {
+  if (!REWORK || DEMO || shell.state !== 'play' || run.over) return;
+  const x = p.x - canvas.clientWidth / 2, y = p.y - canvas.clientHeight / 2;
+  const r = Math.min(canvas.clientWidth, canvas.clientHeight) / 468;
+  if (Math.hypot(x,y) > 42*r) run.aim = Math.atan2(y,x);
+  else if (first) run.aim += Math.PI;
+}
 pointer(canvas, {
+  move: p => point(p, false),
   down(p) {
     canvas.focus({ preventScroll: true });
+    point(p, true);
     control(p.id, true);
   },
   up: p => control(p.id, false),
 });
 window.addEventListener('keydown', e => {
+  if (REWORK && !DEMO && shell.state === 'play' && !e.defaultPrevented && !e.target.closest?.('button')) {
+    if (['Space','ArrowLeft','ArrowRight'].includes(e.code)) {
+      e.preventDefault();
+      if (!e.repeat) {
+        control(e.code,true);
+        if (e.code === 'Space') run.aim += Math.PI;
+      }
+    }
+    return;
+  }
   if (e.defaultPrevented || e.repeat || e.code !== 'Space' || shell.state !== 'play' || e.target.closest?.('button')) return;
   e.preventDefault();
   control('space', true);
 });
-window.addEventListener('keyup', e => { if (e.code === 'Space') control('space', false); });
+window.addEventListener('keyup', e => { if (REWORK) control(e.code, false); else if (e.code === 'Space') control('space', false); });
 window.addEventListener('blur', () => { held.clear(); if (!DEMO && shell.state === 'play') shell.pause(); });
 
 function finish() {
@@ -125,15 +166,15 @@ function finish() {
     label: run.mode === 'daily' ? 'Daily Run · ' + run.day : 'Endless points',
     score: run.score, bestKey: run.mode === 'daily' ? 'daily:' + run.day : 'best',
     stats: [['Gates', run.gates], ['Pearl pairs', run.pairs], ['Best streak', run.best], ['Sun pairs', run.suns], ['Lanterns', run.lanterns]],
-    line: say(run.won ? 'won' : 'over', run.score + run.seed),
+    line: REWORK ? (run.won ? 'you made a river feel like a duet.' : 'sun and moon are asking for an encore.') : say(run.won ? 'won' : 'over', run.score + run.seed),
     share: shareText(run), onAgain: () => start(run.mode), onMenu: title,
   });
 }
 
 function update() {
   if (shell.state !== 'play' || ready) return;
-  const event = step(run, DEMO ? pilot(run) : held.size > 0);
-  if (run.tick === run.lit && !DEMO) {
+  const event = REWORK ? swim(run, Number(held.has('ArrowRight')) - Number(held.has('ArrowLeft')), DEMO) : step(run, DEMO ? pilot(run) : held.size > 0);
+  if (!REWORK && run.tick === run.lit && !DEMO) {
     shell.haptic(16);
     sound.start();
     hint.textContent = 'Lantern lit • One safe bump';
@@ -142,19 +183,19 @@ function update() {
   }
   if (run.tick === hideAt) coach.hidden = true;
   if (!event) return;
-  art.event(event, run);
+  if (!REWORK) art.event(event, run);
   hud();
   if (DEMO) {
     if (run.over) start('endless');
     return;
   }
-  if (run.streak === 10 && !event.row.gold) award('twintide');
+  if (run.streak === 10 && (REWORK || !event.row.gold)) award('twintide');
   sound.event(event, run);
   if (event.hit || event.caught) shell.haptic(event.hit ? [35, 30, 25] : event.row.gold ? 15 : 7);
   tip();
   if (run.over) { finish(); return; }
 
-  if (run.gates <= 3 || !hint.hidden) { coach.hidden = true; return; }
+  if (REWORK || run.gates <= 3 || !hint.hidden) { coach.hidden = true; return; }
   if (event.saved) {
     hint.textContent = 'Lantern saved a heart!';
     hint.hidden = false;

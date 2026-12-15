@@ -113,6 +113,7 @@ function drawCombo(ctx, L, v) {
   ctx.restore();
 }
 
+import { decks, vinyl, bridge } from './vinyl.js';
 export function createHighway(sprites) {
   let first = 0;
   let lastSong = -Infinity;
@@ -272,11 +273,13 @@ export function createHighway(sprites) {
         ctx.lineWidth = 1.2; ctx.strokeStyle = INK; ctx.stroke();
       }
       const noteBase = L.note;
+      if (v.remix) decks(ctx,L,v);
       for (let l = 0; l < 4; l++) {
         const x = laneX(L, l, 1);
         const held = v.holding[l];
         const press = v.down[l] || held ? 1 : 0;
         const size = noteBase * (1.06 + v.onBeat * 0.05 - press * 0.08);
+        if (v.remix) continue;
         drawHeart(ctx, press ? sprites.pressed[l] : sprites.receptors[l], x, L.hitY - 2, size);
       }
 
@@ -288,6 +291,10 @@ export function createHighway(sprites) {
         while (first < notes.length && notes[first].end < v.songT - v.approach * 0.6 && (notes[first].head !== null || notes[first].end < v.songT - 1)) first++;
         let last = first;
         while (last < notes.length && notes[last].t <= v.songT + v.approach * 1.02) last++;
+        if (v.remix) for (let i = last - 1; i >= first; i--) {
+          const n=notes[i];
+          if (n.link && !n.head) bridge(ctx,L,n,v);
+        }
         // doubles: a bar between them
         for (let i = last - 1; i > first; i--) {
           const a = notes[i], b = notes[i - 1];
@@ -326,7 +333,8 @@ export function createHighway(sprites) {
           if (n.head === 'miss') {
             drawHeart(ctx, sprites.missed, laneX(L, n.lane, p.k), p.y, size, clamp(0.85 + s * 2, 0, 0.85));
           } else {
-            drawHeart(ctx, fever > 0.5 ? sprites.fever[n.lane] : sprites.notes[n.lane], laneX(L, n.lane, p.k), p.y, size, fadeIn);
+            if (n.link || n.cross) vinyl(ctx, laneX(L,n.lane,p.k),p.y,size,v,n,fadeIn);
+            else drawHeart(ctx, fever > 0.5 ? sprites.fever[n.lane] : sprites.notes[n.lane], laneX(L, n.lane, p.k), p.y, size, fadeIn);
             if (tourNote(n.i)) gold(ctx, laneX(L, n.lane, p.k), p.y - 1, size * .29, true);
           }
         }

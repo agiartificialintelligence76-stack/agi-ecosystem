@@ -7,6 +7,7 @@ import { DEMO, REDUCED } from '../kit/env.js';
 import { RULES } from './engine.js';
 import { KINDS } from './kinds.js';
 import { buildSprites, createHalves, createSplats, mk, INK, PAPER } from './art.js';
+import { drawFox } from './fox-art.js';
 import { nightMarket, seals } from './festival.js';
 import { buildScene } from './scene.js';
 
@@ -548,13 +549,14 @@ export function createRenderer() {
     ctx.save();
     ctx.scale(s, s);
     if (world) drawObjects(ctx, world, state.t);
-    if (world && state.hud) seals(ctx, world);
+    if (world && state.hud && !world.fox) seals(ctx, world);
     fx.drawPieces(ctx, PAD);
     if (world) drawRug(ctx, fx.rug, world);
     fx.drawTags(ctx, state.t);
     fx.parts.draw(ctx);
     fx.drawRings(ctx);
     state.blades.draw(ctx, state.vt, { width: 22, palette: state.palette });
+    if (world?.fox) drawFox(ctx, world, REDUCED);
     fx.drawFloats(ctx);
     fx.top.draw(ctx);
     if (!DEMO && world && state.hud && !world.over) chainClock(ctx, world);

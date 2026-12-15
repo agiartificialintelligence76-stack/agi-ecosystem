@@ -1,5 +1,6 @@
 // Version 2: the 600 m chart climb. Times from the 135 m prototype are not comparable.
-export const SAVE_KEY='agi1-skybreak-v2';
+import { REWORK } from '../kit/env.js';
+export const SAVE_KEY=REWORK?'agi1-skybreak-dragon':'agi1-skybreak-v2';
 const read=()=>{try{return JSON.parse(localStorage.getItem(SAVE_KEY)||'{}');}catch{return {};}};
 export function getBest(mode){const n=read().best?.[mode];return typeof n==='number'&&Number.isFinite(n)&&n>0?n:null;}
 export function recordBest(mode,time){const data=read();data.best??={};const improved=!data.best[mode]||time<data.best[mode];if(improved)data.best[mode]=time;write(data);return improved;}

@@ -37,6 +37,7 @@
   color: var(--ak-ink); pointer-events: none;
 }
 .gl-ui[hidden] { display: none; }
+.ak[data-ak-game='goinglive'] .gl-finder { z-index: 5; cursor: crosshair; }
 .gl-view { grid-area: view; position: relative; min-height: 0; min-width: 0; overflow: hidden; pointer-events: none; }
 .gl-side { grid-area: side; display: none; min-height: 0; min-width: 0; pointer-events: auto; }
 /* her room: the whole screen, dragged sideways */

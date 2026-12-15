@@ -14,13 +14,34 @@ import {
 
 // a note let through is called a MISS a little after its window closes: a tap that happened in time but reached the
 // page late (a busy frame) is still judged by when it happened
+// Write fills into open spaces in each difficulty. Never cross a double or a
+// ribbon, even where a long hold starts several notes before the fill.
+export function scratchPairs(notes) {
+  const out=[];
+  let free=-Infinity, next=-Infinity, side=0;
+  for(let i=0;i<notes.length;i++){
+    const n=notes[i], gap=(notes[i+1]?.t ?? n.t)-n.t;
+    out.push(n);
+    if(!n.hold && gap>=.43 && n.t>=next && free<=n.t-.15) {
+      const at=n.t+Math.min(.49,gap*.57);
+      const dir=n.lane===0?1:n.lane===3?-1:(side++%2?1:-1);
+      n.cross=at;
+      n.to=n.lane+dir;
+      out.push({t:at,lane:n.to,link:n,hold:0,end:at,head:null,tail:null,err:0,regrab:false,cut:null});
+      next=at+1.05;
+    }
+    free=Math.max(free,n.end);
+  }
+  notes.splice(0,notes.length,...out);
+}
 export const MISS_GRACE = 0.06;
 
-export function createRun(input, { from = -Infinity } = {}) {
+export function createRun(input, { from = -Infinity, remix = false } = {}) {
   const notes = input
     .filter((n) => n.t >= from - 1e-9)
     .map((n, i) => ({ i, t: n.t, lane: n.lane, hold: n.hold || 0, end: n.t + (n.hold || 0), head: null, tail: null, err: 0, regrab: false, cut: null }))
     .sort((a, b) => a.t - b.t || a.lane - b.lane);
+  if (remix) scratchPairs(notes);
   notes.forEach((n, i) => { n.i = i; });
   const lanes = Array.from({ length: LANES }, () => ({ queue: [], cursor: 0, active: null, down: false }));
   for (const n of notes) lanes[n.lane].queue.push(n);
@@ -106,6 +127,12 @@ export function createRun(input, { from = -Infinity } = {}) {
       const err = n ? t - n.t : 0;
       const kind = n ? judge(err) : null;
       if (!n || kind === null) return emit({ type: 'tap', lane, t });   // too early, or nothing coming: no harm
+      // The B record is a crossfade, not a separate tap. The first deck
+      // must still be held when the second starts.
+      if (n.link && (!n.link.head || n.link.head==='miss' || !lanes[n.link.lane].down)) {
+        return emit({type:'tap',lane,t});
+      }
+      if (n.cross) L.cross = n;
       n.head = kind;
       n.err = err;
       unit(kind, n, t);
@@ -118,6 +145,7 @@ export function createRun(input, { from = -Infinity } = {}) {
       const L = lanes[lane];
       if (!L) return null;
       L.down = false;
+      L.cross = null;
       const a = L.active;
       if (!a || a.regrab) return null;
       L.active = null;
@@ -139,6 +167,10 @@ export function createRun(input, { from = -Infinity } = {}) {
     warm(combo) {
       st.combo = combo; st.maxCombo = Math.max(st.maxCombo, combo);
       if (combo >= FEVER_AT) st.fever = true;
+    },
+    crossover(lane, t) {
+      const next=lanes[lane]?.cross;
+      return next && lanes[lane].down && t<=next.cross+WINDOW.good ? next : null;
     },
     isDown: (lane) => Boolean(lanes[lane]?.down),
     activeHold: (lane) => lanes[lane]?.active || null,

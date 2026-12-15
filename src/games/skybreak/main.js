@@ -12,6 +12,7 @@ import { ZONE_LOOKS } from './zones.js';
 import { getBest, recordBest, getBestBag, recordBag, loadCheckpoint, saveCheckpoint, clearCheckpoint, getSettings, saveSettings } from './save.js';
 import { createReplay } from './replay.js';
 import { Flight } from './flight.js';
+import { createFestival } from './festival.js';
 import { createAerie } from './aerie.js';
 import { GOALS, earned, award } from '../trophies.js';
 
@@ -24,7 +25,7 @@ const zoneCount = world.sections.length;
 let renderer, physics, input, compass, chart, state = 'loading', mode = 'rift', elapsed = 0, maxHeight = 0, falls = 0, dumps = 0, checkpoint = null;
 let lastNow = performance.now(), accumulator = 0, uiTime = 0, chartTime = 0, toastTimer = 0, hintTimer = 0, bannerTimer = 0, zoneIndex = -1, replay = null, quality = 'high', slowFrames = 0;
 let peakAir = 0, airTime = 0, bag = new Set(), reached = new Set();
-let settings = getSettings(), updateFlight;
+let settings = getSettings(), updateFlight, festival;
 const flight = new Flight(world);
 
 const progress = (pct, label) => { $('load-fill').style.width = `${pct}%`; $('load-status').textContent = label; if (state === 'loading') $('start-label').textContent = `LOADING ${Math.round(pct)}%`; };
@@ -50,7 +51,7 @@ function onEvent(event) {
   sound.play(event.type, event.impact || 1);
   switch (event.type) {
     case 'land': {
-      if (platform?.hint) hint(platform.hint);
+      if (platform?.hint && !(festival && elapsed < 5400)) hint(platform.hint);
       const drop = peakAir - physics.player.y;
       if (drop > 14) { dumps++; toast(`−${drop.toFixed(0)} M · YOU GOT DUMPED`, 'red'); renderer.shake(Math.min(1.2, drop / 30)); $('flash').className = 'red'; $('flash').style.opacity = '.22'; }
       else if (event.impact > 15) renderer.shake(.25);
@@ -91,7 +92,7 @@ function updateBag() { $('coin-count').textContent = String(bag.size); const el 
 function finish() {
   state = 'won'; input.active = false; document.exitPointerLock?.(); hide('hud'); document.body.classList.remove('playing'); openDialog('win-screen');
   $('finish-time').textContent = formatTime(elapsed);
-  $('finish-detail').textContent = `${mode === 'rift' ? 'Rift run' : 'Pure ascent'} · ${falls} recoveries · ${dumps} big dumps · ${flight.taken.size} sky gates · ${SUMMIT_HEIGHT} metres, climbed by hand`;
+  $('finish-detail').textContent = `${mode === 'rift' ? 'Rift run' : 'Pure ascent'} · ${falls} recoveries · ${dumps} big dumps · ${flight.taken.size} sky gates${festival ? festival.report() : ''} · ${SUMMIT_HEIGHT} metres, climbed by hand`;
   $('finish-bag').textContent = `${bag.size} / ${world.coins.length}`;
   let note = '';
   if (!qa) { if (recordBest(mode, elapsed)) note = 'NEW BEST TIME'; if (recordBag(bag.size) && bag.size) note = note ? `${note} · BIGGEST BAG` : 'BIGGEST BAG YET'; clearCheckpoint(); }
@@ -117,6 +118,7 @@ function start(saved = null) {
   const spawn = saved ? { x: saved.platform.x, y: saved.platform.y + .08, z: saved.platform.z } : jump || world.spawn;
   physics.reset(spawn);
   flight.reset();
+  festival?.reset();
   checkpoint = saved ? { id: saved.id, ...spawn } : null;
   elapsed = saved?.elapsed || 0; falls = saved?.falls || 0; dumps = 0; maxHeight = saved?.maxHeight || 0;
   bag = new Set(saved?.coins || []); renderer.resetCoins([...bag]);
@@ -132,7 +134,7 @@ function start(saved = null) {
   $('run-mode').textContent = mode === 'rift' ? 'RIFT RUN' : 'PURE ASCENT';
   $('best').textContent = getBest(mode) ? formatTime(getBest(mode)) : '—';
   if (!saved && !qa && mode === 'rift') clearCheckpoint();
-  hint(saved ? 'Back at your rift. Jump twice to glide.' : TOUCH ? 'Left thumb to move / Jump twice to glide through rings' : 'Move with WASD / Press Space again in the air to glide');
+  hint(festival ? (TOUCH ? 'Hold DRAGON • Release on gold' : 'Hold F • Release on gold for a dragon leap') : saved ? 'Back at your rift. Jump twice to glide.' : TOUCH ? 'Left thumb to move / Jump twice to glide through rings' : 'Move with WASD / Press Space again in the air to glide');
   // A host page (agi1.app counts runs started, never who) hears each run begin; the game itself needs nothing back.
   document.dispatchEvent(new CustomEvent('skybreak:run', { detail: { mode, continued: !!saved } }));
 }
@@ -145,6 +147,7 @@ function recover() {
   const destination = mode === 'rift' && checkpoint ? checkpoint : world.spawn;
   physics.reset(destination);
   flight.reset(true);
+  festival?.reset(true);
   compass.reset(destination.id);
   accumulator = 0; peakAir = physics.player.y; airTime = 0;
   renderer.cameraPos.set(physics.player.x, physics.player.y + 4, physics.player.z + 8);
@@ -250,6 +253,7 @@ function updateHud() {
 }
 
 function stepFlight(controls) {
+  if (festival?.step(controls, PHYSICS.fixedStep, false)) return;
   const event = flight.step(physics, PHYSICS.fixedStep, controls);
   if (!event) return;
   if (event === 'open') {
@@ -259,7 +263,7 @@ function stepFlight(controls) {
   if (renderer.quality !== 'low') renderer.burst(event.x, event.y - 1.2, event.z, '#56ffe7', .42, .31);
   sound.play('checkpoint');
   toast('SKY GATE ' + flight.taken.size + ' / ' + flight.gates.length + '  + LIFT', 'green');
-  if (!qa && !params.has('demo') && !window.__auto) award('skybreak');
+  if (!qa && !params.has('demo') && !window.__auto && !festival) award('skybreak');
 }
 
 function tickFlight() {
@@ -270,14 +274,16 @@ function tickFlight() {
     $('grapple-hint').classList.toggle('hidden', !anchor || hanging);
     const swing = $('touch-grapple'); swing.classList.toggle('ready', !!anchor && !hanging); swing.classList.toggle('hanging', hanging);
     while (accumulator >= PHYSICS.fixedStep) {
-      const controls = replay ? replay.sample(PHYSICS.fixedStep) : input.sample(anchor, PHYSICS.fixedStep);
-      if (replay) physics.step(PHYSICS.fixedStep, controls);
+      const controls = replay ? festival ? {} : replay.sample(PHYSICS.fixedStep) : input.sample(anchor, PHYSICS.fixedStep);
+      if (replay && festival) {
+        if (!festival.step({}, PHYSICS.fixedStep, true)) physics.step(PHYSICS.fixedStep, {});
+      } else if (replay) physics.step(PHYSICS.fixedStep, controls);
       else stepFlight(controls);
       compass.land(physics.player.supportId);
       accumulator -= PHYSICS.fixedStep;
       if (state !== 'playing') break;
     }
-    if (replay?.target) { const target = replay.target, p = physics.player; const wanted = Math.atan2(p.x - target.x, p.z - target.z); let diff = ((wanted - input.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI; input.yaw += diff * (1 - Math.exp(-dt * 3)); }
+    if (!festival && replay?.target) { const target = replay.target, p = physics.player; const wanted = Math.atan2(p.x - target.x, p.z - target.z); let diff = ((wanted - input.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI; input.yaw += diff * (1 - Math.exp(-dt * 3)); }
     const p = physics.player;
     if (p.grounded) { peakAir = p.y; airTime = 0; } else { peakAir = Math.max(peakAir, p.y); airTime += dt; }
     // Only sky below: don't make anyone watch a 500 m fall. Recover once it is certain.
@@ -293,6 +299,7 @@ function tickFlight() {
   } else { sound.wind(0); $('speedlines').style.opacity = '0'; }
   if (renderer) {
     renderer.update(dt, physics, input, { playing: state === 'playing', paused: state === 'paused' || state === 'won', menu: state === 'menu' || state === 'loading', frameDt: rawDt });
+    festival?.draw(state, dt);
     updateFlight(physics.player, state === 'playing', state === 'menu', state === 'playing' ? dt : 0);
     uiTime += dt;
     if (uiTime > .06) { uiTime = 0; updateHud(); }
@@ -348,6 +355,7 @@ try {
   renderer = await SkyRenderer.create($('game'), world, progress);
   renderer.onThunder = (strength) => sound.play('thunder', strength);
   updateFlight = createAerie(renderer, flight);
+  festival = createFestival({ world, physics, renderer, input, sound, flight, toast, qa, award });
   chart = new PriceChart($('price-chart'), {});
   if (settings.quality !== 'auto') setQuality(settings.quality);
   progress(100, 'MARKET OPEN');

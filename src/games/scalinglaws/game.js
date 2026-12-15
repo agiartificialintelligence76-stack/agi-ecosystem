@@ -6,7 +6,8 @@ import { award } from '../trophies.js';
 import { createShell, el } from '../kit/shell.js';
 import { createLoop } from '../kit/loop.js';
 import { pointer, keyboard } from '../kit/input.js';
-import { DEMO, SEED, QUERY } from '../kit/env.js';
+import { shift, pilot } from './titan.js';
+import { REWORK, DEMO, SEED, QUERY } from '../kit/env.js';
 import { fmt, clamp } from '../kit/fx.js';
 import { createHer } from '../kit/her.js';
 import { createRun, update, drain, dailySeed, params, UPGRADES, DAILY_LEVEL, MULTS, TUNE } from './rules.js';
@@ -18,7 +19,17 @@ import { say, TIPS, shareText } from './lines.js';
 const root = document.getElementById('ak-root');
 const shell = createShell({
   game: 'scalinglaws', name: 'SCALING LAWS', root,
-  howTo: {
+  howTo: REWORK ? {
+    intro: 'One giant or a thousand smalls? Climb the benchmark in two forms.',
+    steps: [
+      ['Combine', 'Tap or press Space to form a titan. Run through traps, punch out red sentries and flatten rival crowds.'],
+      ['Split', 'Tap again before a gate! Only the crowd can grow. Drag toward the better side as your cell refills.'],
+      ['Counter', 'Combine in the final third of a second before impact for a full battery, +25% size and bonus compute.'],
+      ['Benchmark', 'Keep your crowd big for the staircase. Spend crystals on upgrades between runs.'],
+    ],
+    touch: [['Drag','Steer'],['Tap','Combine / split']],
+    keys: [['Arrows / A D','Steer'],['Space','Combine / split'],['Esc / P','Pause']],
+  } : {
     intro: 'AGI-1’s model is a crowd of little parameters. Grow it all the way down the track.',
     steps: [
       ['Steer', 'Drag left or right anywhere (or hold the arrow keys). The crowd follows.'],
@@ -79,6 +90,7 @@ new ResizeObserver(() => layout()).observe(shell.stage);
 
 // ---------- steering ----------
 pointer(canvas, {
+  tap() { if (playing() && REWORK) shift(S); },
   down(p) { if (!drag && playing()) drag = { x: p.x, id: p.id }; },
   move(p) {
     if (drag?.id !== p.id || !playing()) return;
@@ -88,11 +100,12 @@ pointer(canvas, {
   },
   up(p) { if (drag?.id === p.id) drag = null; },
 });
-const keys = keyboard({ ArrowLeft: 'left', a: 'left', ArrowRight: 'right', d: 'right' }, { blocked: () => shell.state !== 'play' });
+const keys = keyboard({ ArrowLeft: 'left', a: 'left', ArrowRight: 'right', d: 'right', ...(REWORK ? {Space:'shift'} : {}) }, {
+  down(key) { if (playing() && key === 'shift') shift(S); }, blocked: () => shell.state !== 'play' });
 
 // ---------- tips and her words ----------
 function coach(id) {
-  if (DEMO || QA || !run || run.attract || save.tips[id] || !TIPS[id]) return;
+  if (REWORK || DEMO || QA || !run || run.attract || save.tips[id] || !TIPS[id]) return;
   save.tips[id] = true; persist();
   tipText.textContent = TIPS[id];
   tip.hidden = false; tip.classList.remove('is-in'); void tip.offsetWidth; tip.classList.add('is-in');
@@ -109,6 +122,17 @@ function speak(kind, { force = false, every = 0 } = {}) {
 function handle(e) {
   const quiet = run.attract;
   switch (e.type) {
+    case 'shift':
+      if (!quiet) { if (e.on) snd.clash(); else snd.gem(); shell.haptic(10); }
+      break;
+    case 'smash':
+      fx.beat(R);
+      if (!quiet) {
+        if (S.titan.broken >= 3) award('scalinglaws');
+        snd.beat(); gemChip.set(S.gems, {pop:true}); shell.haptic([20,25,35]);
+        her.say(S.titan.perfect ? 'that was frame delicious.' : 'split before the next gate!', 1200, {force:true});
+      }
+      break;
     case 'fork':
       if (!quiet) { snd.beat(); shell.haptic(14); }
       fx.fork(R, S, e);
@@ -157,7 +181,7 @@ function begin(mode, level = save.level) {
   const lv = mode === 'daily' ? DAILY_LEVEL : level;
   const seed = daily ? daily.seed : mode === 'endless' ? (SEED || (Math.random() * 2 ** 31) >>> 0) : 1000 + lv * 7;
   run = { mode, level: lv, daily, attract: false };
-  S = createRun({ forks: true, level: lv, seed, mode: mode === 'daily' ? 'campaign' : mode, upgrades: DEMO ? { pretrain: 3 } : save.up });
+  S = createRun({ titans: REWORK, forks: !REWORK, level: lv, seed, mode: mode === 'daily' ? 'campaign' : mode, upgrades: DEMO ? { pretrain: 3 } : save.up });
   bot = DEMO || AUTO ? createBot('expert', SEED || 7) : null;
   fx.reset(R);
   tx = 0; endAt = 0; drag = null;
@@ -200,6 +224,7 @@ function ending() {
   const lv = run.level;
   const progress = Math.min(99, Math.round((S.z / (S.length || 1)) * 100));
   const statsBase = [['Rivals beaten', String(S.stats.rivals)], ['Compute', `◆ +${S.gems}`]];
+  if (S.titan) statsBase[0] = ['Sentries crushed', String(S.titan.broken)];
   let o;
   if (run.mode === 'endless') {
     o = { score: S.score, label: 'points', bestKey: 'endless', title: 'Model collapsed',
@@ -223,7 +248,7 @@ function ending() {
 function toTitle() {
   snd.stopMusic();
   run = { mode: 'campaign', level: 4, attract: true };
-  S = createRun({ level: 4, seed: 20261124, upgrades: { pretrain: 4 } });
+  S = createRun({ titans: REWORK, level: 4, seed: 20261124, upgrades: { pretrain: 4 } });
   bot = createBot('expert', 3);
   fx.reset(R);
   her.hide(true); tip.hidden = true;
@@ -235,7 +260,7 @@ function toTitle() {
   });
   shell.title({
     logo: ['SCALING', { text: 'LAWS', tone: 'mint' }],
-    tagline: 'Pick the gates. Grow her model. Top the benchmark.',
+    tagline: REWORK ? 'Tap to fuse. Smash sentries. Split to grow at gates.' : 'Pick the gates. Grow her model. Top the benchmark.',
     play: `Level ${save.level}`,
     onPlay: () => begin('campaign', save.level),
     best: null,
@@ -256,7 +281,7 @@ createLoop({
     if (!live) return;
     clock += dt;
     if (!S.over) {
-      if (bot) tx = steer(bot, S, dt);
+      if (bot) { tx = steer(bot, S, dt); if (S.titan) pilot(S); }
       else {
         const k = (keys.held('right') ? 1 : 0) - (keys.held('left') ? 1 : 0);
         if (k) tx = clamp(tx + k * 2.6 * dt, -1, 1);
@@ -267,7 +292,7 @@ createLoop({
       if (!run.attract && !DEMO) her.status(S.phase === 'fight' ? 'fighting a rival!' : S.phase === 'finale' ? `benchmark step ${S.step}` : `${params(S.n)} params`);
     } else if (endAt && clock >= endAt) {
       endAt = 0;
-      if (run.attract) { S = createRun({ level: 3 + (Math.random() * 6 | 0), seed: (Math.random() * 1e9) >>> 0, upgrades: { pretrain: 4 } }); bot = createBot('expert', 5); fx.reset(R); }
+      if (run.attract) { S = createRun({ titans: REWORK, level: 3 + (Math.random() * 6 | 0), seed: (Math.random() * 1e9) >>> 0, upgrades: { pretrain: 4 } }); bot = createBot('expert', 5); fx.reset(R); }
       else if (DEMO) begin('campaign', 6);
       else ending();
     }

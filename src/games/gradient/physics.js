@@ -163,7 +163,7 @@ export function step(ball, hole, dt = PHYS.DT, ev = null) {
   // the cup: over it long enough to drop (the faster, the shorter the chord it crosses is in time), else a lip-out
   const cx = hole.cup[0] - x, cz = hole.cup[1] - z;
   const cd2 = cx * cx + cz * cz;
-  if (cd2 < P.CUP * P.CUP) {
+  if (!ball.sealed && cd2 < P.CUP * P.CUP) {
     if (!ball.lip) {
       // how far off-centre its line passes (b), and the chord it would cross over the cup
       const b = s > 1e-6 ? Math.abs((vx * cz - vz * cx) / s) : 0;

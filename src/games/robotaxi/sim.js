@@ -10,6 +10,7 @@ import {
 import { createTrack, CALM } from './track.js';
 import { createTraffic, HIT_W } from './traffic.js';
 
+import { dispatchStep, transmission } from './dispatch.js';
 import { createSlalom, slalom } from './prism.js';
 export function createRun({ seed = 1, startM = 0, demo = false, attract = false, boost = 0, lane = 1, quiet = false } = {}) {
   const startIndex = Math.round(startM / MPU / SEG);
@@ -49,12 +50,13 @@ export function stepRun(run, dt, input) {
   run.cruise = cruiseAt(run.z * MPU);
 
   // ---- the boost: 4 seconds once the meter is full
-  if (input.boost && run.boostT <= 0 && run.boost >= 1 && !run.over) {
+  if (!run.shift && input.boost && run.boostT <= 0 && run.boost >= 1 && !run.over) {
     run.boostT = BOOST.time;
     run.ready = false;
     ev(run, 'boost');
   }
-  if (run.boostT > 0) {
+  if (run.shift) run.boostT=Math.max(0,run.boostT-dt);
+  else if (run.boostT > 0) {
     run.boostT = Math.max(0, run.boostT - dt);
     run.boost = run.boostT / BOOST.time;
     // a moment of ghosting as it ends: it's in the middle of the traffic it just plowed through
@@ -62,10 +64,10 @@ export function stepRun(run, dt, input) {
   }
 
   // ---- speed: cruise (more while boosting), half while spinning out, nothing once wrecked
-  let target = run.cruise * (run.boostT > 0 ? SPEED.boost : 1);
+  let target = run.cruise * (run.shift ? transmission(run,dt,input.brake) : run.boostT > 0 ? SPEED.boost : 1);
   if (run.spin > 0) target = Math.min(target, run.cruise * 0.5);
   if (run.over) target = 0;
-  const rate = run.speed < target ? SPEED.accel * (run.boostT > 0 ? 1.8 : 1) : (run.over ? 5200 : SPEED.decel);
+  const rate = run.shift?.brake ? 15500 : run.speed < target ? SPEED.accel * (run.boostT > 0 ? 1.8 : 1) : (run.over ? 5200 : SPEED.decel);
   run.speed += clamp(target - run.speed, -rate * dt, rate * dt);
 
   // ---- steering: the stick (or the finger's spot), the curve's pull outwards
@@ -116,7 +118,8 @@ export function stepRun(run, dt, input) {
   const ctx = run.ctx;
   ctx.z = run.z; ctx.speed = run.speed; ctx.cruise = run.cruise; ctx.x = run.x; ctx.shields = run.shields;
   traffic.update(dt, ctx);
-  if (!run.attract && !run.over) slalom(run);
+  if (run.shift) dispatchStep(run,dt);
+  else if (!run.attract && !run.over) slalom(run);
 
   // ---- near misses, crashes, rams
   // the ghosting after a hit lasts until the robotaxi is back up to speed (at most a little longer)
@@ -147,7 +150,7 @@ export function stepRun(run, dt, input) {
 
   // ---- passenger pins and shields
   for (const it of traffic.items) {
-    if (it.taken || run.over) continue;
+    if (it.taken || run.over || run.shift && it.kind==='fare') continue;
     if (Math.abs(it.z - run.z) < 360 && Math.abs(it.x - run.x) < 560) {
       it.taken = true;
       if (it.kind === 'fare') {

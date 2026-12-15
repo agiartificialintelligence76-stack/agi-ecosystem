@@ -161,6 +161,17 @@ export class Session {
       this.slideY[i] = dy;
       landing.set(i, now + rank * T.stagger);
     });
+    for (const [i, from] of r.falls || []) {
+      this.landT[i] = now;
+      this.popT[i] = now + T.slide;
+      this.slideY[i] = -(i - from) * C / 8;
+      this.slideX[i] = 0;
+    }
+    if (r.dug) {
+      this.confetti(this.L.gx + 4 * C, this.L.gy + 7 * C, r.next ? 80 : 30);
+      this.floats.add({ x: this.L.gx + 4 * C, y: this.L.gy + 6 * C, text: r.next ? 'MINE ' + this.s.mine.depth : '+' + r.dug + ' GEMS', color: '#fff799', size: C * .56, life: 1.1, rise: C, font: `900 1em ${DISPLAY}` });
+      this.after(.15, () => this.sfx('chainUp', 4));
+    }
     this.sfx('place', p.n);
     this.haptic(r.lines ? 0 : 10);
     if (r.lines) this.onClear(r, p, cx, cy, landing, dx, dy);
@@ -386,7 +397,7 @@ export class Session {
     let rows = 0, cols = 0, gain = 0, breaksChain = false;
     const cells = new Set();
     if (ok) {
-      const { a, pts, ch } = resolvePlacement(this.s.board.slice(), p, x, y, this.s.chain, this.s.misses);
+      const { a, pts, ch } = resolvePlacement(this.s.board.slice(), p, x, y, this.s.chain, this.s.misses, this.s.mine && { ...this.s.mine });
       gain = pts.total;
       breaksChain = ch.broke;
       rows = a.rows; cols = a.cols;

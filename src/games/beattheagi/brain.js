@@ -5,6 +5,7 @@
 //     time, each inside a slice of time), so the page never freezes for long
 //   - `sync: true` (the ?demo and the title's quiet game): computed at once, here, deterministic for a seed
 // think({ cells, color, level, seed, budget, onDepth, onDone, sync }) → id;  cancel(id);  newGame()
+import { searchBelt } from './belt.js';
 import { createSearcher } from './engine.js';
 import { decide, TOP } from './levels.js';
 
@@ -50,7 +51,7 @@ export function createBrain() {
       if (!jobs.has(job.id)) return;
       const left = (job.budget || 700) - (performance.now() - t0);
       let shown = null;
-      const res = decide(s, job.cells, job.color, job.level, {
+      const res = (job.belt ? searchBelt : decide)(s, job.cells, job.color, job.level, {
         seed: job.seed, maxDepth: d, now: () => performance.now(),
         budget: job.level === TOP ? Math.max(25, Math.min(110, left)) : 0,
         onDepth: (x) => { shown = x; },
@@ -73,19 +74,19 @@ export function createBrain() {
       local?.clear();
       if (worker) worker.postMessage({ type: 'clear' });
     },
-    think({ cells, color, level, seed, budget = 700, onDepth, onDone, sync = false }) {
+    think({ cells, color, level, seed, belt = false, budget = 700, onDepth, onDone, sync = false }) {
       const id = ++seq;
-      const job = { id, cells: cells.slice(), color, level, seed, budget, onDepth, onDone };
+      const job = { belt, id, cells: cells.slice(), color, level, seed, budget, onDepth, onDone };
       if (sync || level <= 2) {
         // here and now (the caller reveals the depths over time)
-        const res = decide(searcher(), job.cells, color, level, { seed, budget, now: () => performance.now(), onDepth: (x) => onDepth?.({ ...x, id }) });
+        const res = (belt ? searchBelt : decide)(searcher(), job.cells, color, level, { seed, budget, now: () => performance.now(), onDepth: (x) => onDepth?.({ ...x, id }) });
         onDone?.({ ...res, id });
         return id;
       }
       jobs.set(id, job);
       startWorker();
       if (worker && !broken) {
-        worker.postMessage({ type: 'think', id, cells: job.cells, color, level, seed, budget });
+        worker.postMessage({ type: 'think', belt, id, cells: job.cells, color, level, seed, budget });
         // a worker that never answers (it failed to load without saying so): think here after a while
         job.watch = setTimeout(() => { if (jobs.has(id) && !job.heard) { broken = true; runLocal(job); } }, budget + 4000);
       } else runLocal(job);

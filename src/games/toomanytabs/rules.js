@@ -8,6 +8,7 @@
 // Every board is made by playing it backwards: a random order in which the tabs could come off the pile is drawn first,
 // and the kinds are dealt along that order in small shuffled windows (at most three kinds at a time), so there is always
 // a way through that never holds more than six tabs in the taskbar. The tests replay that order on every level.
+import { dispatch, pigeonholes } from './manifest.js';
 import { rng } from '../kit/fx.js';
 
 export const KINDS = Object.freeze([
@@ -120,6 +121,23 @@ export function createLevel({ level = 1, seed = 1, mode = 'levels' } = {}) {
   };
 }
 
+export function postOffice(S) {
+  return dispatch(S, KINDS);
+}
+
+export function retrieve(S,index) {
+  if (!S.mail || S.over || S.treats<2) return false;
+  settle(S);
+  if (S.over) return false;
+  const { order,slots }=pigeonholes(S);
+  if (slots[index] || order[index]==null) return false;
+  const tiles=S.tiles.filter(t=>t.kind===order[index] && (t.where==='board'||t.where==='shelf'));
+  const t=tiles.find(t=>!isFree(S,t)) || tiles[0];
+  if (!t) return false;
+  S.treats=0; S.fetched++; S.fetchId=t.id;
+  return collect(S,t);
+}
+
 export const drain = (S) => S.events.splice(0, S.events.length);
 const emit = (S, type, data = {}) => { S.events.push({ type, ...data }); };
 const tile = (S, id) => S.tiles.find((t) => t.id === id);
@@ -138,7 +156,7 @@ export function pick(S, id) {
   if (S.over) return false;
   settle(S);
   const t = tile(S, id);
-  if (!t || !isFree(S, t) || S.tray.length >= TRAY) return false;
+  if (S.over || !t || !isFree(S, t) || S.tray.length >= TRAY) return false;
   return collect(S,t);
 }
 
@@ -175,8 +193,10 @@ function collect(S,t) {
 export function settle(S) {
   if (!S.pending.length) return;
   S.pending.length = 0;
-  for (const kind of new Set(S.tray.map((id) => tile(S, id).kind))) {
-    const ids = S.tray.filter((id) => tile(S, id).kind === kind);
+  // A full parcel can unlock a second parcel already waiting in the queue.
+  const scans=S.mail ? [null,null,null] : new Set(S.tray.map((id) => tile(S, id).kind));
+  for (const kind of scans) {
+    const ids = S.mail ? pigeonholes(S).slots.filter(Boolean) : S.tray.filter((id) => tile(S, id).kind === kind);
     if (ids.length < 3) continue;
     const three = ids.slice(0, 3);
     const slots = three.map((id) => S.tray.indexOf(id));
@@ -184,7 +204,9 @@ export function settle(S) {
     for (const id of three) tile(S, id).where = 'gone';
     S.combo = S.comboT > 0 ? Math.min(TUNE.comboMax, S.combo + 1) : 1;
     S.comboT = TUNE.comboWindow;
-    const pts = TUNE.triple * S.combo;
+    const express = S.mail && !S.tray.length;
+    if (express) S.mail.perfect++;
+    const pts = (TUNE.triple + (express ? 15 : 0)) * S.combo;
     S.score += pts;
     S.closed++;
     // Fetched triples score normally but cannot recharge themselves.
@@ -193,7 +215,7 @@ export function settle(S) {
     else S.treats = Math.min(2,S.treats+1);
     // an undo can't bring back a tab that closed
     S.history = S.history.filter((h) => !three.includes(h.id));
-    emit(S, 'triple', { kind, fetched, ids: three, slots, pts, combo: S.combo });
+    emit(S, 'triple', { kind: kind ?? tile(S,three[0]).kind, ...(S.mail ? { kinds: three.map(id=>tile(S,id).kind), express } : {}), fetched, ids: three, slots, pts, combo: S.combo });
   }
   if (!S.tiles.some((t) => t.where === 'board' || t.where === 'tray' || t.where === 'shelf')) {
     S.won = true; S.over = true;
@@ -203,7 +225,7 @@ export function settle(S) {
     emit(S, 'clear', { bonus, stars: starsOf(S), time: S.time });
     return;
   }
-  if (S.tray.length >= TRAY) { S.over = true; S.cause = 'full'; emit(S, 'full'); }
+  if (S.mail ? pigeonholes(S).overflow.length>=4 : S.tray.length >= TRAY) { S.over = true; S.cause = 'full'; emit(S, 'full'); }
 }
 
 export const parOf = (S) => S.params.tiles * TUNE.parPerTab;
@@ -243,7 +265,9 @@ export function tabOut(S, { free = false } = {}) {
   if (S.over && !free) return false;
   settle(S);
   if ((!free && S.boosters.out <= 0) || !S.tray.length || S.shelf.length + Math.min(3, S.tray.length) > SHELF) return false;
-  const out = S.tray.splice(0, 3);
+  const out = S.mail ? pigeonholes(S).overflow.slice(0,3) : S.tray.splice(0, 3);
+  if (!out.length) return false;
+  if (S.mail) S.tray=S.tray.filter(id=>!out.includes(id));
   for (const id of out) { tile(S, id).where = 'shelf'; S.shelf.push(id); }
   S.history = S.history.filter((h) => !out.includes(h.id));
   if (!free) S.boosters.out--;

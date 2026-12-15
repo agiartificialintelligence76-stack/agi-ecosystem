@@ -10,7 +10,8 @@ import { createShell, el } from '../kit/shell.js';
 import { fitCanvas } from '../kit/canvas.js';
 import { createLoop } from '../kit/loop.js';
 import { pointer } from '../kit/input.js';
-import { DEMO, SEED, TOUCH, QUERY } from '../kit/env.js';
+import { inspection, indexAt, parade } from './lineup.js';
+import { REWORK, REDUCED, DEMO, SEED, TOUCH, QUERY } from '../kit/env.js';
 import { Particles, FloatText, Shake, rng } from '../kit/fx.js';
 import { CHECKS, byId, commandOf } from './checks/index.js';
 import { Run } from './run.js';
@@ -28,8 +29,9 @@ const root = document.getElementById('ak-root');
 const shell = createShell({
   game: 'notarobot', name: "I'M NOT A ROBOT", root,
   howTo: {
-    intro: 'AGI-1 wants into the humans-only internet. Pass its silly human checks for her, one tiny check at a time.',
+    intro: REWORK ? 'Work two desks at once. Clear the pop-up and identify the robot matching the yellow slip.' : 'AGI-1 wants into the humans-only internet. Pass its silly human checks for her, one tiny check at a time.',
     steps: [
+      ...(REWORK ? [['Tap a suspect too','Three robots queue at the foot of every regular check. Find the one matching the printed feature. Check it first or last. Guess wrong and lose a light. Finish the window first and you have two seconds left for the lineup.'],['Use both hands','Tap the matching face with a second finger during a hold. On keyboard use comma, period or slash for left, middle or right.']] : []),
       ['Try Turbo', 'Tap the Turbo strip at the top of a check or press Shift while the fuse is full. Give up a quarter of your time for double base points. Pass three Turbo checks without a failure to fix a light or get extra points.'],
       ['Read the command', 'Each check slams in with one word or two: TICK IT!, ONLY CATS!, SLIDE IT!… then do it before the fuse burns out.'],
       ['Get stamped', 'The clock shows your speed bonus. Catch +5 in gold or +3 in mint. Five passes raise the tempo.'],
@@ -79,7 +81,14 @@ function insets() {
   const st = canvas.getBoundingClientRect();
   return { top: Math.max(bar.bottom - st.top, px(cs.paddingTop)) + 6, right: px(cs.paddingRight) + 6, bottom: px(cs.paddingBottom) + 10, left: px(cs.paddingLeft) + 6 };
 }
-function relayout() { if (view) L = layout(view.w, view.h, insets(), { demo: DEMO }); }
+function relayout() {
+  if(!view)return;
+  const ins=insets();
+  const lane=REWORK ? inspection(view.w,view.h,ins.bottom) : null;
+  if(lane)ins.bottom+=lane.h+9;
+  L=layout(view.w,view.h,ins,{demo:DEMO});
+  L.lane=lane;
+}
 
 // ---------- AGI-1's words ----------
 function say(kind, { force = false, dur = 2.6, n = 0 } = {}) {
@@ -96,7 +105,7 @@ function newRun() {
   renderer.R.say = null;
   const seed = SEED && runs === 0 ? SEED : ((Math.random() * 2 ** 31) >>> 0) || 1;
   // the first check of every run: the famous checkbox
-  run = new Run({ seed, checks: CHECKS, first: ['tick'], touch: TOUCH });
+  run = new Run({ split:REWORK, seed, checks: CHECKS, first: ['tick'], touch: TOUCH });
   runs++;
   shown = 0;
   bestAtStart = shell.store.best();
@@ -184,7 +193,7 @@ function toTitle() {
   run = null; bot = null; later = [];
   parts.clear(); floats.clear();
   if (!titleWins) titleWins = makeTitleWins();
-  shell.title({ logo: ["I'M NOT", { text: 'A ROBOT', tone: 'mint' }], tagline: TAGLINE, hidePlay: true, extra: gate(), best: shell.store.best(), onPlay: () => tickGate() });
+  shell.title({ logo: ["I'M NOT", { text: 'A ROBOT', tone: 'mint' }], tagline: REWORK ? 'Pass a human check and catch the robot in the lineup. Two jobs on one fuse.' : TAGLINE, hidePlay: true, extra: gate(), best: shell.store.best(), onPlay: () => tickGate() });
 }
 // three checks floating behind the title
 function makeTitleWins() {
@@ -209,7 +218,7 @@ const DEMO_FIRST = ['odd', 'smile', 'cats', 'tick', 'dont', 'slide', 'findbot', 
 function newDemoRun() {
   const seed = (SEED || 7) + demoRuns * 7919;
   const first = demoRuns === 0;
-  run = new Run({ seed, checks: CHECKS, tempo: 4, passed: 8, score: 96, suspicion: 1, demo: true, first: first ? DEMO_FIRST : null, startDelay: first ? 0.5 : 0.6 });
+  run = new Run({ split:REWORK, seed, checks: CHECKS, tempo: 4, passed: 8, score: 96, suspicion: 1, demo: true, first: first ? DEMO_FIRST : null, startDelay: first ? 0.5 : 0.6 });
   // its blunders: one now and then (the first run's is placed for the preview's six seconds)
   bot = createBot(seed, { blunders: (n) => (first ? n === 5 : n % 6 === 4) });
   demoRuns++;
@@ -224,6 +233,9 @@ const contentAt = (p) => renderer.toContent(L, p.x, p.y);
 pointer(canvas, {
   down(p) {
     if (!playing()) return;
+    if(L.lane && p.y>=L.lane.y){
+      run.inspect(indexAt(L.lane,p.x,p.y));return;
+    }
     const type = p.type === 'touch' ? 'touch' : 'mouse';
     lastInput = type;
     const c = contentAt(p);
@@ -263,6 +275,9 @@ function keyName(e, def) {
 addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey || !playing()) return;
   if (e.target?.closest?.('input, textarea, select')) return;
+  if(REWORK&&',./'.includes(e.key)){
+    e.preventDefault();if(!e.repeat)run.inspect(',./'.indexOf(e.key));return;
+  }
   if (e.key === 'Shift' && !e.repeat && run.canTurbo) { turbo(); return; }
   const def = run.cur?.def;
   const name = keyName(e, def);
@@ -292,6 +307,9 @@ function screenOf(x, y) { return renderer.toScreen(L, x, y); }
 function onEvent(e) {
   const quiet = DEMO;
   switch (e.type) {
+    case 'inspection':
+      if(!quiet){sfx.step();shell.haptic(10)}
+      break;
     case 'bumper':
       if (!quiet) sfx.bumper(run.tempo);
       later.push({ at: time + 0.19, fn: () => { if (!quiet) sfx.slam(); shake.kick(0.14); } });
@@ -398,7 +416,10 @@ function onCheckFx(f) {
 function step(dt) {
   time += dt;
   run.kb = lastInput === 'key';
-  if (mode === 'demo') bot.update(dt, run);
+  if (mode === 'demo'){
+    bot.update(dt, run);
+    if(run.cur?.lineup && run.pt>.51)run.inspect(run.cur.lineup.target);
+  }
   const before = run.phase;
   run.update(dt);
   if (before === 'bumper' && run.phase === 'play' && buffered) {
@@ -439,6 +460,7 @@ function frame() {
   // the score counts up to the real one
   if (shown < run.score) shown = Math.min(run.score, shown + Math.max(1, Math.ceil((run.score - shown) * 0.18)));
   renderer.draw(g, { L, run, t, dpr: view.dpr, img: face, shake, parts, floats, botHand: mode === 'demo' ? bot.hand : null, keyboard: !DEMO && (lastInput === 'key' || (!TOUCH && lastInput !== 'touch')), shown, title: false });
+  if(L.lane && run.cur?.lineup && ['bumper','play','result'].includes(run.phase))parade(g,L.lane,run.cur.lineup,t,REDUCED);
   // the mouse pointer: hidden where a check draws its own
   const cur = mode === 'play' && run.phase === 'play' ? run.cur?.def.cursor || '' : '';
   if (canvas.style.cursor !== cur) canvas.style.cursor = cur;

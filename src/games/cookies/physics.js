@@ -161,6 +161,7 @@ export class World {
     this.L = L;
     this.tick = 0;
     this.flickReady = true;
+    if (L.frost) this.icing = { bites: 0, rail: null };
     this.status = 'play';           // play · won · lost
     this.why = '';                  // when lost: fell · away · bug
     this.events = [];
@@ -215,6 +216,19 @@ export class World {
   apply(a) {
     if (this.status !== 'play') return false;
     switch (a[0]) {
+      case 'pipe': {
+        const ice = this.icing;
+        if (!ice || ice.bites >= 2 || a.length !== 5 || !a.slice(1).every(Number.isFinite)) return false;
+        const [, x, y, u, v] = a;
+        const size = Math.hypot(u-x, v-y);
+        if (size < 34 || size > 240.01 || Math.min(x,u,y,v) < 0 || Math.max(x,u) > PAGE_W || Math.max(y,v) > PAGE_H) return false;
+        const t = closestT(x,y,u,v,this.c.x,this.c.y);
+        if (Math.hypot(this.c.x - x - t*(u-x), this.c.y - y - t*(v-y)) < 38) return false;
+        if (ice.rail) this.walls.pop();
+        ice.rail = { ...wall([x,y,u,v,10], 'pad'), sugar: true };
+        this.walls.push(ice.rail);
+        return true;
+      }
       case 'flick': {
         const v = flickVelocity(a[1], a[2]);
         if (!v || !this.flickReady || this.c.wrap >= 0 || this.c.gone) return false;
@@ -430,6 +444,10 @@ export class World {
       let out = vn;
       if (w.kind === 'pad') {
         out = Math.max(-vin * w.e, PAD_V);
+        if (w.sugar) {
+          this.icing.rail = null; this.icing.bites++;
+          this.events.push({ type: 'sugar', x: c.x, y: c.y });
+        }
         this.events.push({ type: 'bounce', pad: true, x: c.x - nx * R, y: c.y - ny * R, v: Math.abs(vin) * HZ, wall: this.walls.indexOf(w) });
       } else if (vin < -REST_V) {
         out = -vin * w.e;
@@ -444,6 +462,7 @@ export class World {
       // it rolls along the surface
       c.spin = (tx * -ny + ty * nx) / COOKIE_R;
     }
+    if (this.icing && !this.icing.rail && this.walls.at(-1)?.sugar) this.walls.pop();
     if (!contacts) c.spin *= 0.995;
     c.angle += c.spin;
   }
@@ -514,7 +533,7 @@ export class World {
       }
     }
     // the cat
-    if ((c.x - this.cat.x) ** 2 + (c.y - this.cat.y) ** 2 < CAT_R * CAT_R) { this.finish('won'); return; }
+    if ((!this.icing || this.icing.bites) && (c.x - this.cat.x) ** 2 + (c.y - this.cat.y) ** 2 < CAT_R * CAT_R) { this.finish('won'); return; }
     // bugs crumble it
     for (let i = 0; i < this.bugs.length; i++) {
       const b = this.bugs[i];

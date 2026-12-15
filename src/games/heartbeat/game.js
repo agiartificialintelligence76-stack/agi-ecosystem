@@ -13,7 +13,7 @@ import { createShell, el } from '../kit/shell.js';
 import { fitCanvas } from '../kit/canvas.js';
 import { createLoop } from '../kit/loop.js';
 import { pointer } from '../kit/input.js';
-import { DEMO, SEED, TOUCH, REDUCED } from '../kit/env.js';
+import { REWORK, DEMO, SEED, TOUCH, REDUCED } from '../kit/env.js';
 import { Particles, Shake, rng, clamp, approach, fmt } from '../kit/fx.js';
 import SONGS from './charts/index.json';
 import { beginTour, audition, festival } from './tour.js';
@@ -63,7 +63,17 @@ const shell = createShell({
   game: 'heartbeat',
   name: 'HEARTBEAT',
   root: document.getElementById('ak-root'),
-  howTo: {
+  howTo: REWORK ? {
+    intro: 'Four decks. Seven songs. Play the record and mix live.',
+    steps: [
+      ['Hit the hearts','Tap when a heart reaches the turntable. Keep holding ribbons. Doubles take two fingers.'],
+      ['Crossfade','Hold the spinning record. Slide into the next deck as the linked record lands. On keys, press the second before releasing the first.'],
+      ['Mix it up','Enable DJ fills in Settings. Cross right for a bass swell, left for a high sweep. Hit three of four gold stars PERFECT to change venues.'],
+      ['Fever','Fifty in a row sets the stage on fire and boosts score until a miss.'],
+    ],
+    touch: [['Tap','Hearts'],['Hold','Ribbons'],['Slide','Linked vinyl']],
+    keys: [['D F J K / arrows','Decks'],['Overlap two keys','Crossfade'],['Esc / P','Pause']],
+  } : {
     intro: 'AGI-1 sings. Hearts slide down four lanes toward the string of hearts at the bottom.',
     steps: [
       ['Hit on the beat', 'Tap a lane as its heart touches the line. PERFECT, GREAT, GOOD: the closer, the better.'],
@@ -229,7 +239,7 @@ function closeSelect() {
 function titleOptions() {
   return {
     logo: ['HEART', { text: 'BEAT', tone: 'pink' }],
-    tagline: 'Her songs. Your fingers. Stay on the beat.',
+    tagline: REWORK ? 'Tap hearts. Slide between linked records to mix live.' : 'Her songs. Your fingers. Stay on the beat.',
     play: 'Play',
     onPlay: () => (mode === 'select' ? playSelected() : mode === 'title' ? openSelect() : null),
     best: bestGrade(),
@@ -267,7 +277,7 @@ function hideCard() {
   if (shell.state === 'title') shell.closeCard();
 }
 function openSettings() {
-  showCard(settingsCard({
+  showCard(settingsCard({ remix: REWORK,
     get: () => prefs,
     set: (p) => { Object.assign(prefs, p); savePrefs(); },
     onSync: () => openSync(),
@@ -314,8 +324,12 @@ async function playSelected() {
 }
 
 let tour = beginTour();
+const slides = new Map();
+let mixes = 0;
 function resetFx() {
   tour = beginTour();
+  mixes = 0;
+  slides.clear();
   parts.clear();
   for (let l = 0; l < 4; l++) { down[l] = false; flash[l] = 0; missFlash[l] = 0; holding[l] = false; }
   inputs.clear();
@@ -333,7 +347,7 @@ function startRun() {
   music.stopPreview(0.25);
   closeSelect();
   resetFx();
-  run = createRun(notesOf(song.data.charts[song.diff]), { from: DEV_FROM });
+  run = createRun(notesOf(song.data.charts[song.diff]), { from: DEV_FROM, remix: REWORK });
   auto = DEV_AUTO ? createAutoplay(run.notes, { seed: 3 }) : null;
   clock = createSongClock();
   const when = music.now() + LEAD;
@@ -345,7 +359,7 @@ function startRun() {
   shell.pausable(true);
   scoreChip.set(0);
   accChip.set('100.00%');
-  say(STAGE.start, 2.4);
+  say(REWORK ? ['hold vinyl and slide on the beat!'] : STAGE.start, 2.4);
 }
 
 function pauseRun() {
@@ -353,6 +367,7 @@ function pauseRun() {
   pausedAt = Math.max(songT, resumeTo ?? -Infinity);
   if (songT < 0) pausedAt = songT;
   music.stop();
+  slides.clear();
   run.pauseHolds();
   clock.hold(true);
   inputs.clear();
@@ -408,7 +423,7 @@ function finishRun() {
       ['Accuracy', `${acc.toFixed(2)}%`],
       ['Max combo', fmt(r.maxCombo)],
       ['Venues won', tour.venues],
-      ['Best tour streak', tour.best],
+      REWORK ? ['Crossfades', mixes] : ['Best tour streak', tour.best],
       ['Notes', `${fmt(r.units)}`],
       ...(offset == null ? [] : [['Median hit', timing, { wide: true }]]),
       ['Perfect · Great · Good · Miss', `${c.perfect} · ${c.great} · ${c.good + c.break} · ${c.miss}`, { wide: true }],
@@ -448,6 +463,12 @@ function letGo(source, stamp) {
   for (const other of inputs.values()) if (other === lane) return;
   release(lane, stamp);
 }
+function cross(source, lane, stamp) {
+  slides.delete(source);
+  press(lane, stamp);
+  letGo(source, stamp);
+  inputs.set(source, lane);
+}
 pointer(canvas, {
   down(p) {
     if (mode !== 'play' || shell.state !== 'play' || !L) return;
@@ -456,7 +477,23 @@ pointer(canvas, {
     inputs.set(p.id, lane);
     press(lane, p.event?.timeStamp);
   },
+  move(p) {
+    if (!REWORK || !run || mode !== 'play' || shell.state !== 'play' || !inputs.has(p.id)) return;
+    const lane = laneAt(L,p.x), old = inputs.get(p.id);
+    // A ribbon still belongs to the original finger even when it strays.
+    slides.delete(p.id);
+    if (lane === old || run.activeHold(old)) return;
+    // The finger on a curved crossfade crosses the lane boundary half a
+    // beat early. Let it stay on the next record until that record lands.
+    const next = run.crossover(old, songT);
+    if (next && lane === next.to && songT < next.cross) {
+      slides.set(p.id, {lane, at:next.cross});
+    } else cross(p.id, lane, p.event?.timeStamp);
+  },
   up(p) {
+    const next = slides.get(p.id);
+    if (next && p.event?.type === 'pointerup') cross(p.id, next.lane, p.event.timeStamp);
+    slides.delete(p.id);
     letGo(p.id, p.event?.timeStamp);
   },
 });
@@ -473,6 +510,7 @@ addEventListener('keydown', (e) => {
 });
 addEventListener('keyup', (e) => letGo(e.code, e.timeStamp));
 addEventListener('blur', () => {
+  slides.clear();
   inputs.clear();
   for (let l = 0; l < 4; l++) if (down[l]) release(l, performance.now());
 });
@@ -497,6 +535,14 @@ function handleEvents(events) {
       if (!DEMO) { shell.toast('New venue!', 'good'); shell.haptic([12, 40, 12]); }
     }
     if (e.type === 'hit') {
+      if (e.note.link) {
+        mixes++;
+        if (!DEMO) {
+          if (prefs.mix) music.crossfade(e.note.lane > e.note.link.lane);
+          shell.haptic([8,32,8]);
+        }
+        if (mixes%4===0) cheerHearts(6);
+      }
       judgment = { kind: e.kind, err: e.err, age: 0 };
       comboAge = 0;
       flash[e.lane] = 1;
@@ -537,6 +583,9 @@ function frameLogic(now) {
   const target = music.songTime(now) - prefs.offset / 1000;
   if (mode === 'play' && shell.state === 'play') {
     songT = clock.tick(now, target);
+    for (const [id, slide] of slides) {
+      if (songT >= slide.at) cross(id,slide.lane,now);
+    }
     if (auto) auto.step(run, songT);
     run.update(songT);
     if (resumeTo != null && songT > resumeTo + 0.4) resumeTo = null;
@@ -569,7 +618,7 @@ async function startDemo() {
   let seed = SEED || 7;
   const begin = () => {
     resetFx();
-    run = createRun(notes, { from: from - 0.12 });
+    run = createRun(notes, { from: from - 0.12, remix: REWORK });
     run.warm(84);
     lastFever = true;
     feverV = 1;
@@ -677,13 +726,13 @@ function draw(now) {
     introAlpha = DEMO ? 0 : clamp((Math.min(4, first - approachS - 0.2) - songT) / 0.6, 0, 1);
     const countdown = resumeTo != null && songT < resumeTo ? { n: Math.ceil(resumeTo - songT), age: 1 - ((resumeTo - songT) % 1) } : null;
     const v = {
-      songT, approach: approachS, notes: run.notes, beats: song.data.beats, bar: song.data.bar,
+      remix: REWORK, songT, approach: approachS, notes: run.notes, beats: song.data.beats, bar: song.data.bar,
       down: DEMO ? demoDown() : down, flash, missFlash, holding, onBeat, beat, fever: feverV, dpr: view.dpr,
       keys: L.keys ? ['D', 'F', 'J', 'K'] : null, t: vt,
       judgment, combo: run.combo, comboAge, feverAge,
       intro: introAlpha > 0 ? { alpha: introAlpha, title: song.meta.title, tag: `${DIFF_NAMES[song.diff].toUpperCase()} · LV ${LEVELS[song.id][song.diff]}`, color: DIFF_COLOR[song.diff] } : null,
       countdown, stamp,
-      hint: !DEMO && firstRuns && songT < Math.min(firstNote(run) - 0.25, 1.5) ? (TOUCH ? 'TAP AS EACH HEART HITS ITS OUTLINE' : 'PRESS D F J K AS EACH HEART HITS ITS OUTLINE') : null,
+      hint: !DEMO && firstRuns && songT < Math.min(firstNote(run) - 0.25, 1.5) ? REWORK ? (TOUCH ? 'SLIDE BETWEEN LINKED RECORDS' : 'OVERLAP KEYS FOR LINKED RECORDS') : (TOUCH ? 'TAP AS EACH HEART HITS ITS OUTLINE' : 'PRESS D F J K AS EACH HEART HITS ITS OUTLINE') : null,
     };
     highway.draw(ctx, L, v);
     stage.front(ctx, L, scene, { scale: L.wide ? 0.9 : 1, clipTop: L.hitY + L.note * 0.62 });

@@ -14,6 +14,7 @@ const SERIF = "'AK Serif', Georgia, serif";
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const fmtBoards = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}K` : String(n));
 
+import { beltArt } from './belt.js';
 export function createRenderer({ reduced = false } = {}) {
   let cache = { C: 0, dpr: 0, bw: 0 };
   let portraitImg = null, portraitReady = false;
@@ -81,17 +82,29 @@ export function createRenderer({ reduced = false } = {}) {
       let s = 1 + M.pulse[i] * M.pulse[i] * 0.1;
       const k = win ? win.indexOf(i) : -1;
       if (k >= 0 && !reduced) s = 1 + 0.07 * Math.max(0, Math.sin(endK * 7 - k * 0.7)) + M.pulse[i] * 0.06;
-      stone(g, v, L.cx(c), L.cy(r), s);
+      const spin = M.fall?.spin;
+      if (spin && !reduced) {
+        const old = spin.from[i], y = old/7|0;
+        const u = Math.min(1, spin.t/.21), v1 = Math.max(0,(spin.t-.21)/.15);
+        const x = c - (y === M.fall.row ? M.wind*(1-ease.outCubic(u)) : 0);
+        const cy = L.cy(y) + (L.cy(r)-L.cy(y))*v1*v1;
+        if (x<-.05 || x>6.05) {
+          const a = Math.abs(x-c);
+          stone(g,v,L.cx(old%7),cy,s*a);
+          stone(g,v,L.cx(c),cy,s*(1-a));
+        } else stone(g,v,L.cx(x),cy,s);
+      } else stone(g, v, L.cx(c), L.cy(r), s);
     }
     // the stone that's falling (behind the face, seen through the holes)
     const f = M.fall;
-    if (f) {
+    if (f && !f.spin) {
       const sq = reduced ? 0 : f.squash;
       const pop = f.pop < 1 ? ease.outBack(f.pop) : 1;
       stone(g, f.who, L.cx(f.col), L.cy(f.y) + Cc * 0.05 * sq, pop * (1 + sq * 0.14), pop * (1 - sq * 0.2));
     }
     g.drawImage(face.canvas, b.x + face.dx, b.y + face.dy, face.w, face.h);
 
+    if (M.belt) beltArt(g,L,M,reduced ? 0 : t);
     // where a person points: the column lit, the landing hole ringed
     if (M.phase === 'input' && M.hover >= 0 && M.ghost > 0.05) {
       const c = M.hover;
@@ -480,6 +493,7 @@ export function createRenderer({ reduced = false } = {}) {
     } else if (M.phase === 'think' || M.phase === 'commit') { text = `Thinking${'.'.repeat(1 + (Math.floor(t * 3) % 3))}`; who = MINT; }
     else if (M.phase === 'input') {
       text = M.coach && !pp ? info.coachText || 'Tap a column' : pp ? (M.turn === PINK ? "Pink's move" : "Mint's move") : 'Your move';
+      if (M.belt) text = M.wind < 0 ? 'Roll left' : pp ? text : 'Roll right';
       if (M.limit) {
         const left = M.limit - Math.floor(M.history.length / 2);
         text = left + (left === 1 ? ' drop left' : ' drops left');

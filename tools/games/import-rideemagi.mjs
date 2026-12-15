@@ -33,21 +33,31 @@ const PAGE = join(ROOT, 'rideemagi.html');
 export const PICTURES = ['run', 'jump', 'duck', 'dduck', 'keyart'];
 const KEEP = ['file', 'w', 'h', 'n', 'cols', 'ax', 'ay', 'bot', 'top'];   // a sprite sheet's fields the game reads
 
-const BACK = '<a class="btn ghost sm" href="/games" aria-label="Back to AGI games">${ICON.back}<span>Games</span></a>';
+const BACK = '<a class="btn ghost sm" href="/games" aria-label="Back to AGI games">${ICON.back}<span>Games</span></a>'+
+  "<a class=\"btn ghost sm keep\" href=\"${REWORK ? '?classic' : '?'}\">${REWORK ? 'Classic' : 'Koi'}</a>";
 const RATE = '<a class="btn ghost sm" href="/games#rate" aria-label="Rate it on the games page">${ICON.star}<span>Rate it</span></a>';
 
 // [file, its text now, what it becomes, how many times it's there]
 export const PATCHES = [
+  // Koi Carnival. Keeps rankings and saves separate from the original course.
+  ["10_core.js","'ridemagi_' + k","(REWORK ? 'ridemagi_koi_' : 'ridemagi_') + k",2],
+  ["31_game.js","  if (inp.jp) P.buf = PHYS.BUFFER;","  if (inp.jp) P.buf = PHYS.BUFFER;\n  if (st.koi) kiteStep(st, dt, inp, GROUND, (type,item) => {\n    if (type === 'bell' || type === 'tide') {\n      addScore(st, type === 'tide' ? 400 : 90, true);\n      addCombo(st, 2);\n    }\n    evt(st, type, item);\n  });",1],
+  ["31_game.js","      g *= st.grav;","      g *= st.grav;\n      if (st.koi) g = kiteGravity(st, dt, inp, GROUND, g);",1],
+  ["31_game.js","    else if (st.pw.zoomies > 0 || st.pw.laser > 0) smash(st, o);","    else if (st.koi?.blast || st.koi?.burst || st.pw.zoomies > 0 || st.pw.laser > 0) smash(st, o);",1],
+  ["31_game.js","  const magR = st.pw.magnet > 0","  const magR = st.koi?.burst ? 395 : st.pw.magnet > 0",1],
+  ["40_ui.js","        <h3>Controls</h3>","        ${REWORK ? '<h3>Koi Carnival</h3><p>Hold Jump to open your carp. Hold to rise, release to glide. Grab a cat bell to refill the wind gauge, or run on the ground to recharge. Chain three to call High Tide and sweep up treats. Dodge purple puffers or get dunked! Tap Duck to crash through obstacles.</p>' : ''}\n        <h3>Controls</h3>",1],
+  ["50_main.js","    stepRun(st, h, auto ? Bot.input(st, h * st.slow)","    stepRun(st, h, auto ? st.koi ? koiPilot(st, GROUND) : Bot.input(st, h * st.slow)",1],
+  ["50_main.js","      case 'jump': Audio.play('jump');","      case 'tide':\n      case 'bell':\n        if (n === 'tide' && st.koi.tides === 1 && !window.__auto && !['qa','demo'].some(k=>new URLSearchParams(location.search).has(k))) award('rideemagi');\n        Audio.play(n === 'tide' ? 'gold' : 'letter'); Input.vibrate(n === 'tide' ? 30 : 9);\n        FX.ring(a.x, GROUND-a.h, '#fff4b9', 95,.32,6);\n        FX.sparks(a.x, GROUND-a.h, 14, ['#fcd055','#ff9063','#fffbe2'], 235);\n        if(n==='tide') FX.confetti(px+107,py-76,36);\n        break;\n      case 'unfurl': Audio.play('djump'); break;\n      case 'plunge': Audio.play('smash'); Input.vibrate(18); break;\n      case 'prick':\n      case 'pop':\n        Audio.play('duck'); FX.ring(a.x, GROUND-a.h, '#f1c7ff', 77,.23,5); break;\n      case 'jump': Audio.play('jump');",1],
   // Sky Post route and festival art.
-  ["31_game.js", "    hearts: 3, maxHearts: 3,", "    post: mode !== 'menu' && !cfg.bot && !(mode === 'level' && LEVELS[cfg.li].boss) ? createPost() : null,\n    hearts: 3, maxHearts: 3,", 1],
-  ["32_render.js", "  drawLayers(g, B, st, camX);", "  festival(g, st, View);\n  drawLayers(g, B, st, camX);", 1],
-  ["32_render.js", "  drawItems(g, st, camX, wy, t);", "  drawItems(g, st, camX, wy, t);\n  postLane(g, st, View, gy, camX);", 1],
-  ["32_render.js", "  const s = View.hudS, P = Art.pics;", "  postHud(g, st, View, inkText);\n  const s = View.hudS, P = Art.pics;", 1],
-  ["32_render.js", "Look.introT < 2.1 && st.phase", "Look.introT < (st.post ? .85 : 2.1) && st.phase", 1],
-  ["32_render.js", "const it = Look.introT, a =", "const it = Look.introT * (st.post ? 2.5 : 1), a =", 1],
-  ["40_ui.js", "<span>Treats kept</span>", "${postStats(st.post, Store)}<span>Treats kept</span>", 1],
-  ["40_ui.js", "<span>Bumps</span><b>${r.hits}</b>", "${postStats(st.post, Store)}<span>Bumps</span><b>${r.hits}</b>", 1],
-  ["40_ui.js", "<span>Best distance</span><b>${fmt(best)} m</b>", "${postStats(st.post, Store)}<span>Best distance</span><b>${fmt(best)} m</b>", 1],
+  ["31_game.js", "    hearts: 3, maxHearts: 3,", "    koi: REWORK && mode !== 'menu' && !cfg.bot ? makeKoi((cfg.seed || 1) ^ ((cfg.li || 0) * 71)) : null,\n    post: !REWORK && mode !== 'menu' && !cfg.bot && !(mode === 'level' && LEVELS[cfg.li].boss) ? createPost() : null,\n    hearts: 3, maxHearts: 3,", 1],
+  ["32_render.js", "  drawLayers(g, B, st, camX);", "  festival(g, st, View);\n  wind(g, st, View);\n  drawLayers(g, B, st, camX);", 1],
+  ["32_render.js", "  drawItems(g, st, camX, wy, t);", "  drawItems(g, st, camX, wy, t);\n  postLane(g, st, View, gy, camX);\n  streamer(g, st, View, gy, camX);", 1],
+  ["32_render.js", "  const s = View.hudS, P = Art.pics;", "  postHud(g, st, View, inkText);\n  kiteHud(g, st, View, inkText);\n  const s = View.hudS, P = Art.pics;", 1],
+  ["32_render.js", "Look.introT < 2.1 && st.phase", "Look.introT < (st.koi || st.post ? .85 : 2.1) && st.phase", 1],
+  ["32_render.js", "const it = Look.introT, a =", "const it = Look.introT * (st.koi || st.post ? 2.5 : 1), a =", 1],
+  ["40_ui.js", "<span>Treats kept</span>", "${st.koi ? koiStats(st.koi) : postStats(st.post, Store)}<span>Treats kept</span>", 1],
+  ["40_ui.js", "<span>Bumps</span><b>${r.hits}</b>", "${st.koi ? koiStats(st.koi) : postStats(st.post, Store)}<span>Bumps</span><b>${r.hits}</b>", 1],
+  ["40_ui.js", "<span>Best distance</span><b>${fmt(best)} m</b>", "${st.koi ? koiStats(st.koi) : postStats(st.post, Store)}<span>Best distance</span><b>${fmt(best)} m</b>", 1],
   ["50_main.js", "    if (st.ev.length) onEvents(st);", "    if (st.post) {\n      const first = st.post.total === 0;\n      postFeedback(st, GROUND, Audio, Input, FX, Store);\n      if (first && st.post.total && !auto && !['qa', 'demo'].some(k => new URLSearchParams(location.search).has(k))) award('rideemagi');\n    }\n    if (st.ev.length) onEvents(st);", 1],
   // Local coaching and input recovery, preserved when importing a new game build.
   ["10_core.js", "addEventListener('blur', () => this.clear());",
@@ -63,7 +73,7 @@ export const PATCHES = [
   ["32_render.js", "  // treats + letters (leave the corner for the pause button)\n  const rx = W - View.padR;",
     "  // Show the next star target or a live distance to beat during an endless run.\n  const rx = W - View.padR;\n  drawGoal(g, goalFor(st), rx, top + (narrow && st.mode === 'level' && !st.def.boss ? 104 : 66), P, inkText, blit);", 1],
   ["40_ui.js", "      return `<div class=\"card center\"><h2>Paused</h2><p class=\"small\">${name}</p>",
-    "      const goal = goalFor(st);\n      const objective = goal.stars ? goal.stars + (goal.stars === 1 ? ' star / ' : ' stars / ') + goal.text : goal.text;\n      return `<div class=\"card center\"><h2>Paused</h2><p class=\"small\">${name}</p>\n        <div class=\"stat\"><span>Distance</span><b>${fmt(st.x / PX_PER_M)} m</b><span>${goal.stars ? 'Goal' : 'Pace'}</span><b>${esc(objective)}</b></div>${st.post ? '<p class=small>' + (earned('rideemagi') ? 'Star earned. ' : 'Star challenge. ') + esc(GOALS.rideemagi) + '</p>' : ''}", 1],
+    "      const goal = goalFor(st);\n      const objective = goal.stars ? goal.stars + (goal.stars === 1 ? ' star / ' : ' stars / ') + goal.text : goal.text;\n      return `<div class=\"card center\"><h2>Paused</h2><p class=\"small\">${name}</p>\n        <div class=\"stat\"><span>Distance</span><b>${fmt(st.x / PX_PER_M)} m</b><span>${goal.stars ? 'Goal' : 'Pace'}</span><b>${esc(objective)}</b></div>${st.koi ? koiStats(st.koi) : ''}${st.koi || st.post ? '<p class=small>' + (earned('rideemagi') ? 'Star earned. ' : 'Star challenge. ') + esc(GOALS.rideemagi) + '</p>' : ''}", 1],
   ["50_main.js", "    if (cfg.mode === 'level') { Save.d.lastLevel = cfg.li; Save.save(); }",
     "    if (!window.__auto && !['qa', 'demo'].some(flag => new URLSearchParams(location.search).has(flag))) rememberGame('rideemagi');\n    if (cfg.mode === 'level') { Save.d.lastLevel = cfg.li; Save.save(); }", 1],
   ["50_main.js", "function frame(now) {",
@@ -82,7 +92,7 @@ export const PATCHES = [
     "    this.el.querySelectorAll('[data-w]').forEach((e) => { e.style.width = e.dataset.w + '%'; });\n", 1],
   ['40_ui.js', '<i style="width:${Math.round(Rider.prog * 100)}%"></i>', '<i data-w="${Math.round(Rider.prog * 100)}"></i>', 1],
   ['40_ui.js', '<i style="width:${Math.round(p * 100)}%"></i>', '<i data-w="${Math.round(p * 100)}"></i>', 1],
-  ['40_ui.js', '<span class="l2">AGI-1 × Cabo</span>', '<span class="l2">AGI-1 and her cat</span>', 2],
+  ['40_ui.js', '<span class="l2">AGI-1 × Cabo</span>', '<span class="l2">${REWORK ? "Koi Carnival" : "AGI-1 and her cat"}</span>', 2],
   ['40_ui.js', 'aria-label="Loading Cabo"', 'aria-label="Loading the game"', 1],
   ['40_ui.js', '<span>Waking Cabo up…</span>', '<span>Waking her cat up…</span>', 1],
   ['40_ui.js', '<img class="keyart" src="keyart.webp" alt="AGI-1 riding Cabo the cat"',
@@ -98,10 +108,10 @@ export const PATCHES = [
     "if (!this.ready) { UI.toast('Waking her cat up…'); await this.readyP; }", 1],
   ['50_main.js', '    Missions.runStart();\n',
     '    Missions.runStart();\n    Site.play();                                   // (agi1.app) one more play on our server: no sign-in\n' +
-    '    Ranked.start(cfg);                             // (agi1.app) its ticket for the leaderboard (endless runs, the daily mod)\n', 1],
+    '    if (!REWORK) Ranked.start(cfg);                             // (agi1.app) its ticket for the leaderboard (endless runs, the daily mod)\n', 1],
   // (2026-10-22) a ranked run's numbers for the leaderboard, as it ends (and again after a revive): ./ranked.js
   ['50_main.js', '    const out = Prog.apply(r);\n',
-    '    const out = Prog.apply(r);\n    Ranked.result(r, st);                          // (agi1.app) a ranked run\'s numbers for the leaderboard\n', 1],
+    '    const out = Prog.apply(r);\n    if (!REWORK) Ranked.result(r, st);                          // (agi1.app) a ranked run\'s numbers for the leaderboard\n', 1],
   // the publisher's live-reload hooks: nothing on agi1.app has them
   ['50_main.js', "  try { const H = window.claude && window.claude.hot; if (H && H.snapshot) H.snapshot(() => ({ past: UI.cur !== 'device' && !!Save.d.device })); } catch (e) { }\n", '', 1],
   ['50_main.js', 'function start() {\n  const H = window.claude && window.claude.hot;\n' +
@@ -184,6 +194,7 @@ export function build(code, art) {
     "import { createPost, postFeedback, postStats } from './post.js';\n" +
     "import { festival, postLane, postHud } from './parade.js';\n" +
     "import { Site } from './site.js';\n" +
+    "import { REWORK } from '../kit/env.js';\nimport { makeKoi, kiteStep, kiteGravity, koiPilot, koiStats } from './koi.js';\nimport { streamer, kiteHud, wind } from './streamer.js';\n" +
     "import { Ranked } from './ranked.js';\n" +
     PICTURES.map((p) => `import PIC_${p.toUpperCase()} from './${p}.webp';\n`).join('') +
     'const KEYART = PIC_KEYART;\n' +

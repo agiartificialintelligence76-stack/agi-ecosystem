@@ -90,7 +90,15 @@ export function createRenderer(view) {
     drawBase(ctx, sc);
     drawGlass(ctx, sc);
     drawMaxLine(ctx, sc);
-    if (sc.guide && sc.game) drawGuide(ctx, sc);
+    if (sc.guide && sc.game) {
+      const b=sc.game.binary;
+      if(b?.pin) drawGuide(ctx,sc,b.pin.tier,b.pin.x);
+      drawGuide(ctx,sc);
+      if(b?.pair.length===2) {
+        const pair=sc.game.world.orbs.filter(o=>b.pair.includes(o.id));
+        if(pair.length===2) link(ctx,pair[0].x,pair[0].y,pair[1].x,pair[1].y,sc);
+      }
+    }
     drawGhosts(ctx, sc, false);
     if (sc.game) drawOrbs(ctx, sc);
     drawGhosts(ctx, sc, true);
@@ -191,6 +199,31 @@ export function createRenderer(view) {
     // a soft reflection on the back of the glass, fading toward the floor
     ctx.save(); jarPath(ctx, 0, false); ctx.clip();
     lunar(ctx, sc);
+    if (sc.game?.binary) {
+      // Observatory iris, brass ticks and two orbiting suns. Reflect current
+      // ignition against the glass so it stays visible even with a full jar.
+      const b=sc.game.binary, t=sc.reduced ? 0 : sc.time;
+      const pulse=sc.reduced ? 0 : Math.max(0,1-(sc.game.time-b.pulse)*1.3);
+      ctx.save();
+      ctx.translate(200,265);
+      for (const r of [126,171,176,193]) {
+        circle(ctx,0,0,r); ctx.strokeStyle='#efbf756b';ctx.lineWidth=1.4;ctx.stroke();
+      }
+      ctx.rotate(t*.075);
+      for(let i=0;i<96;i++){
+        ctx.rotate(Math.PI/48);
+        ctx.fillStyle=i%8?'#f7cb7880':'#fff7cc';
+        ctx.fillRect(0,178,i%8?1:2,i%8?5:13);
+      }
+      for(const k of [-1,1]){
+        const x=k*126*Math.cos(t*.4),y=k*126*Math.sin(t*.4);
+        const halo=ctx.createRadialGradient(x,y,0,x,y,62+120*pulse);
+        halo.addColorStop(0,k<0?'#ff97c4':'#ffe48c'); halo.addColorStop(1,'transparent');
+        ctx.fillStyle=halo;ctx.fillRect(-220,-268,440,560);
+        circle(ctx,x,y,8+8*pulse);ctx.fillStyle='#fffbd5';ctx.fill();
+      }
+      ctx.restore();
+    }
     ctx.fillStyle = 'rgba(255, 250, 240, 0.028)';
     roundRect(ctx, 16, 6, 26, JAR.H * 0.62, 13); ctx.fill();
     ctx.restore();
@@ -276,8 +309,8 @@ export function createRenderer(view) {
   }
 
   // ---------- the guide: where the dropper's orb will land ----------
-  function drawGuide(ctx, sc) {
-    const g = sc.game, t = g.current, r = RADII[t], x = sc.aimX;
+  function drawGuide(ctx, sc,t=sc.game.current, x=sc.aimX) {
+    const g = sc.game, r = RADII[t];
     landing(g.world.orbs, x, r, spot, true);
     const match = spot.hit && spot.hit.tier === t;
     const risk = sc.mode === 'play' && !match && spot.y - r < LINE;
@@ -390,6 +423,21 @@ export function createRenderer(view) {
   }
 
   // ---------- the dropper ----------
+  function link(c,x,y,tx,ty,sc) {
+    c.save();
+    const h=Math.min(54,Math.abs(x-tx)*.3);
+    for(const [w,color] of [[8,'#4d2458'],[5,HONEY],[2,'#fffbd8']]){
+      c.strokeStyle=color;c.lineWidth=w;
+      c.beginPath(); c.moveTo(x,y); c.quadraticCurveTo((tx+x)/2,(ty+y)/2+h,tx,ty);c.stroke();
+    }
+    c.fillStyle=PAPER;
+    for(let i=0;i<3;i++){
+      const f=((sc.reduced?0:sc.time*.6)+i/3)%1;
+      circle(c,x+(tx-x)*f,y+(ty-y)*f+2*h*f*(1-f),3.2);c.fill();
+    }
+    c.restore();
+  }
+
   function drawDropper(ctx, sc) {
     const g = sc.game, x = sc.aimX, railY = DROP_TOP - 24;
     ctx.strokeStyle = 'rgba(205, 184, 255, 0.28)'; ctx.lineWidth = 3;
@@ -409,6 +457,15 @@ export function createRenderer(view) {
     const ready = !sc.cooling;
     ctx.fillStyle = ready ? '#3ff0c3' : HONEY;
     circle(ctx, x, railY + 0.5, 3.6); ctx.fill(); ctx.lineWidth = 1.6; ctx.stroke();
+    if(g.binary){
+      const p=g.binary.pin, tx=p?.x ?? (x<200?x+79:x-79), tt=p?.tier??g.next;
+      const ty=p?-91:-78;
+      link(ctx,tx,ty,x,DROP_TOP+r*k,sc);
+      circle(ctx,tx,ty,RADII[tt]+6);ctx.fillStyle=INK;ctx.fill();
+      ctx.strokeStyle=p?HONEY:LAV;ctx.lineWidth=3;ctx.stroke();
+      sprite(ctx,sprites[tt],tx,ty,1,0);
+      if(p) pill(ctx,'PIN',tx,ty+RADII[tt]+8,11,HONEY);
+    }
     if (k > 0.02) {
       const cy = DROP_TOP + r * k;
       sprite(ctx, sprites[t], x + sway * 18 * (r / 40), cy, k, sway * 0.6, 0, 0, sc.dropAlpha ?? 1);
@@ -426,7 +483,7 @@ export function createRenderer(view) {
     const k = sc.nextPop ?? 1;
     const vis = Math.min(1, (p.r * 0.7) / RADII[t]) * (0.25 + 0.75 * ease.outBack(clamp(k, 0, 1)));
     sprite(ctx, sprites[t], p.x, p.y, vis, 0);
-    pill(ctx, 'NEXT', p.x, p.y - p.r - (L.kind === 'wide' ? 4 : 2), L.kind === 'wide' ? Math.min(20, u(12, 9.5)) : u(9.5, 9.5), PINK);
+    pill(ctx, g.binary ? (g.binary.pin?'PINNED':'TWIN') : 'NEXT', p.x, p.y - p.r - (L.kind === 'wide' ? 4 : 2), L.kind === 'wide' ? Math.min(20, u(12, 9.5)) : u(9.5, 9.5), PINK);
   }
 
   // ---------- the evolution strip ----------

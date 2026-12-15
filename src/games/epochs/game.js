@@ -15,21 +15,26 @@ import { pointer } from '../kit/input.js';
 import { DEMO, TOUCH, REDUCED, QUERY, SEED } from '../kit/env.js';
 import { clamp, rng } from '../kit/fx.js';
 import { shareUrl } from '../kit/share.js';
-import { parseLevel, Run, codeOf, PLATE, DOOR } from './engine.js';
-import { LEVELS, WORLDS, levelById } from './levels.js';
+import { partner, parseLevel, Run, codeOf, PLATE, DOOR } from './engine.js';
+import { LEVELS as BASE, WORLDS } from './levels.js';
+import { REWORK } from '../kit/env.js';
+import { paradox } from './forks.js';
+const LEVELS = REWORK ? paradox : BASE;
+const levelById = id => LEVELS.find(l => l.id === id);
 import { Scene, boardGeo, C } from './render.js';
 import { createConsole, levelSelect, solvedCard, outCard } from './ui.js';
 import { createSfx, createMusic } from './sound.js';
 import * as LINES from './lines.js';
 
 const FACE = '/images/landing/agi1-face.webp';
-const TAGLINE = 'Every try comes back to help.';
+const TAGLINE = REWORK ? 'Meet your echo. Trade places. Open the exit.' : 'Every try comes back to help.';
 const root = document.getElementById('ak-root');
 const shell = createShell({
   game: 'epochs', name: 'EPOCHS', root,
   howTo: {
     intro: 'Each try is an epoch. When a new one starts, every earlier try replays as an echo of AGI-1, move for move, in step with you.',
     steps: [
+      ...(REWORK ? [['Trade places', 'Split across the two spirals. With one version on each, tap either or press F. Unlock the exit by trading places with that echo. Its remaining steps play from your new position.']] : []),
       ['Move', 'Each move is one tick. Waiting is a move too.'],
       ['Start a new epoch', 'The world resets and your last try becomes an echo: v1, v2… Each echo badge shows her next recorded input. A dot means wait.'],
       ['Let your echoes help', 'Echoes hold plates, push boxes and even take a laser hit for you. You reach the exit.'],
@@ -180,7 +185,7 @@ function startLevel(d) {
   shell.audio.music(music);
   store.update((s) => { s.last = d.id; });
   con.level(d);
-  if (!progress()[d.id]?.diamond) shell.toast('Bonus · bank both hourglasses across your epochs', '', 3000);
+  if (!REWORK && !progress()[d.id]?.diamond) shell.toast('Bonus · bank both hourglasses across your epochs', '', 3000);
   syncHud();
   relayout();
   announce(`Level ${d.id}, ${d.name}. ${d.tip || ''}`);
@@ -214,6 +219,9 @@ function doMove(ch) {
   if (!playing()) return;
   if (!ready()) { if (scene.rewind > 0) queued = ch; return; }
   if (run.status === 'zapped') { shell.toast(TOUCH ? 'Zapped: undo, retry or keep as echo' : 'Zapped: Z undo · R retry · E keep as echo', 'warn', 1600); sfx.bump(); return; }
+  if (ch === 'B' && partner(L, run.world) < 0) {
+    sfx.bump(); shell.toast(run.world.linked ? 'Exit unlocked' : 'One self per spiral', '', 1200); return;
+  }
   step(ch);
 }
 
@@ -225,6 +233,15 @@ function step(ch) {
   if (!ev) return;
   scene.sync(run.world);
   scene.react(ev);
+  if (REWORK && ev.some(e => e.type === 'rift')) {
+    for (const p of def.rift) {
+      const c = scene.center(p % L.w, Math.floor(p / L.w));
+      scene.parts.burst({ ...c, count: REDUCED ? 5 : 36, speed: [25, 185], life: [.3, .66], size: [3, 7], colors: ['#ffe771', C.mint, C.paper], gravity: 65 });
+    }
+    if (mode === 'play') { sfx.rewind(); shell.toast('Spliced • Exit unlocked', '', 1300); }
+  } else if (REWORK && mode === 'play' && partner(L, W) >= 0) {
+    shell.toast(TOUCH ? 'Tap a spiral to swap' : 'F • Swap now', '', 1600);
+  }
   if (mode === 'play') {
     const found = recovered(run, def.id);
     for (const p of found) if (!scene.found.includes(p)) {
@@ -527,6 +544,8 @@ function towards(px, py) {
   if (!run) return null;
   const W = run.world, p = W.bp[W.n - 1];
   const at = boardCell(px, py + scene.geo.s * 0.25);
+  if (REWORK && partner(L,W) >= 0 && def.rift.some(i =>
+    Math.abs(at.x - i%L.w) < .6 && Math.abs(at.y - Math.floor(i/L.w)) < .76)) return 'B';
   const dx = at.x - (p % L.w), dy = at.y - ((p / L.w) | 0);
   if (Math.abs(dx) < 0.6 && Math.abs(dy) < 0.75) return 'W';
   return Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'R' : 'L') : (dy > 0 ? 'D' : 'U');
@@ -560,6 +579,7 @@ addEventListener('keydown', (e) => {
     return;
   }
   if (mode !== 'play' || shell.state !== 'play') return;
+  if (REWORK && k.toLowerCase() === 'f') { e.preventDefault(); if (!e.repeat) doMove('B'); return; }
   if (DIRKEY[k]) { e.preventDefault(); if (e.repeat) return; doMove(DIRKEY[k]); held = { dir: DIRKEY[k], key: k, next: now + 0.24 }; return; }
   if (k === ' ') { e.preventDefault(); if (!e.repeat) doMove('W'); return; }
   if (e.repeat) return;

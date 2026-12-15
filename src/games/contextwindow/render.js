@@ -1,6 +1,7 @@
 // CONTEXT WINDOW: the picture, drawn on one canvas in the kit's Pop sticker style (ink outlines, hard shadows, honey /
 // pink / mint / sky / violet). Her cursor is her face; her tail is a chain of sticker tiles in the order she ate them, the
 // thought she's holding outlined and breathing; the strip over the board is her context window, 24 slots, newest first.
+import { brush, lilies } from './ink.js';
 import { Particles, FloatText, Shake, roundRect, star, clamp, lerp, ease, rgba, shade, TAU } from '../kit/fx.js';
 import { REDUCED, DEMO } from '../kit/env.js';
 import { COLORS, SPAM, TUNE, frontRun, tokenCue } from './rules.js';
@@ -147,6 +148,7 @@ export function draw(R, S, alpha, dt, { trail = 'sticker', time = 0, attract = f
   ctx.fillStyle = water; roundRect(ctx, bx - 5, by - 5, bw + 10, bh + 10, 16); ctx.fill();
   ctx.save(); ctx.clip();
   const tideTime = REDUCED ? 0 : time;
+  if (S.river) lilies(ctx,L,tideTime);
   for (let i = 0; i < 4; i++) {
     const a = i * 1.9 + tideTime * .24;
     const x = bx + bw * (.5 + .39 * Math.cos(a)), y = by + bh * (.5 + .37 * Math.sin(a * 1.3));
@@ -251,6 +253,8 @@ export function draw(R, S, alpha, dt, { trail = 'sticker', time = 0, attract = f
   });
   const hk = Math.abs(S.head.x - S.head.px) > 1.5 || Math.abs(S.head.y - S.head.py) > 1.5 ? 1 : k;
   const head = cellCenter(R, lerp(S.head.px, S.head.x, hk), lerp(S.head.py, S.head.y, hk));
+  if (S.river && trail === 'sticker') brush(ctx,L,S,head,pos,colorOf,glyph,tideTime);
+  else {
   // the chain that links them: a soft band under the tiles, so her tail reads as one train of thought
   ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(228, 217, 255, .32)'; ctx.lineWidth = cell * 0.5;
   ctx.beginPath();
@@ -297,6 +301,8 @@ export function draw(R, S, alpha, dt, { trail = 'sticker', time = 0, attract = f
   ctx.lineWidth = 2.5; ctx.strokeStyle = S.over ? PAL.red : PAL.ink; ctx.beginPath(); ctx.arc(head.x, head.y, hr, 0, TAU); ctx.stroke();
   if (S.boostT > 0) { ctx.lineWidth = 2; ctx.strokeStyle = PAL.honey; ctx.setLineDash([4, 4]); ctx.lineDashOffset = -time * 30; ctx.beginPath(); ctx.arc(head.x, head.y, hr + 5, 0, TAU); ctx.stroke(); ctx.setLineDash([]); }
 
+  }
+  if (S.river && trail !== 'sticker') brush(ctx,L,{...S,body:[]},head,[],colorOf,glyph,tideTime);
   // ready: which way she'll go
   if (S.ready > 0 && !attract) {
     const a = 0.55 + Math.sin(time * 9) * 0.35;

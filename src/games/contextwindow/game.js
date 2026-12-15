@@ -2,6 +2,8 @@
 // and what each of the rules' events looks and sounds like. The rules are ./rules.js (pure), the demo's player ./ai.js,
 // the picture ./render.js, the sound ./sound.js, her words ./lines.js.
 import './style.css';
+import { REWORK } from '../kit/env.js';
+import { mark, unmark, sketch, sail, swim, river, reverse, progress } from './river.js';
 import { award } from '../trophies.js';
 import { createShell, el } from '../kit/shell.js';
 import { createLoop } from '../kit/loop.js';
@@ -18,7 +20,17 @@ import { say, endLine, shareText, TIPS } from './lines.js';
 const root = document.getElementById('ak-root');
 const shell = createShell({
   game: 'contextwindow', name: 'CONTEXT WINDOW', root,
-  howTo: {
+  howTo: REWORK ? {
+    intro: 'Plan a route while the water stands still. Your koi only swims when you let go.',
+    steps: [
+      ['Paint a ribbon', 'Drag through three identical tokens and switch colors to bloom. Each cell uses one ink drop. A bloom refills the brush.'],
+      ['Turn the koi', 'Flip to swim from the other end of your body. Your colors reverse too. Every bloom restores one flip.'],
+      ['Reach dawn', 'Make twelve blooms. Get more points for long runs and quick consecutive blooms. In Zen the ink never runs out.'],
+      ['Currents', 'Side gates copy your color. Top and bottom gates shed a scale. Each bloom recharges these gifts. Red stones block the route.'],
+    ],
+    keys: [['Arrows / WASD', 'Plot up to 12 steps'], ['Enter / Space','Swim'], ['Backspace', 'Erase a step'], ['F', 'Flip ends']],
+    touch: [['Drag and release','Trace a path, then swim'], ['Tap a token', 'Swim straight to it'],['Flip','Reverse the koi']],
+  } : {
     intro: 'AGI-1’s cursor eats tokens, and every token joins her train of thought. Her tail is her context.',
     steps: [
       ['Hold a thought', 'Eat three or more of one color in a row. Mint corners mark a third match. Her tail glows when she’s holding a thought.'],
@@ -42,6 +54,12 @@ const tipText = el('span');
 const tip = el('p', { class: 'cw-tip', hidden: true, role: 'status' }, tipText);
 shell.stage.append(canvas, safe, tip);
 const R = createRenderer(canvas);
+const riverWord = el('span', 'cw-river-count');
+const flip = el('button', {type:'button', class:'cw-flip'}, 'Flip');
+const panel = el('div','cw-river',riverWord,flip);
+if (REWORK && !DEMO) shell.stage.append(panel);
+function reverseKoi() { if(playing() && reverse(S)) {snd.turn();shell.haptic(10);} }
+flip.addEventListener('click',reverseKoi);
 const her = createHer(shell.stage, { cls: 'cw-her', status: 'listening…' });
 const snd = createSound(shell.audio);
 const scoreChip = shell.chip('', 0, { accent: true });
@@ -70,7 +88,7 @@ function layout() {
   const st = parseFloat(cs.paddingTop) || 0, sb = parseFloat(cs.paddingBottom) || 0, sl = parseFloat(cs.paddingLeft) || 0, sr = parseFloat(cs.paddingRight) || 0;
   const short = h < 520 && w > h * 1.25;
   const barB = DEMO ? st + 4 : shell.bar.getBoundingClientRect().bottom - box.top;
-  const herH = her.node.hidden || short ? 8 : her.node.getBoundingClientRect().height + 22;
+  const herH = REWORK && !DEMO ? 56 : her.node.hidden || short ? 8 : her.node.getBoundingClientRect().height + 22;
   if (!S) return;
   layoutBoard(R, { w, h, dpr, top: barB + 2, bottom: (DEMO ? sb + 8 : herH + sb), left: sl, right: sr }, S.W, S.H);
 }
@@ -79,6 +97,26 @@ new ResizeObserver(() => layout()).observe(shell.stage);
 // ---------- controls ----------
 let anchor = null;
 const steer = (name) => { if (playing() && turn(S, name)) snd.turn(); };
+const trace = p => {
+  const { bx,by,cell }=R.L;
+  const x=Math.floor((p.x-bx)/cell),y=Math.floor((p.y-by)/cell);
+  if (x>=-1&&x<=S.W&&y>=-1&&y<=S.H) sketch(S,x,y);
+};
+if(REWORK) {
+  pointer(canvas,{
+    down(p){ if(playing() && !S.river.sailing) { anchor=p.id;trace(p); } },
+    move(p){ if(playing()&&anchor===p.id)trace(p); },
+    up(p){ if(playing()&&anchor===p.id){anchor=null; if(p.event.type==='pointercancel'){S.river.route=[];S.river.points=[];}else sail(S);} }
+  });
+  keyboard({ ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right',w:'up',a:'left',s:'down',d:'right',Enter:'go',' ':'go',f:'flip',Backspace:'erase'},{
+    blocked:()=>!playing(),down(d){
+      if(d==='flip')reverseKoi();
+      else if(d==='go')sail(S);
+      else if(d==='erase')unmark(S);
+      else if(mark(S,d))snd.turn();
+    }
+  });
+} else {
 pointer(canvas, {
   down(p) { anchor = { x: p.x, y: p.y }; },
   move(p) {
@@ -96,9 +134,10 @@ keyboard({ ArrowUp: 'up', w: 'up', ArrowDown: 'down', s: 'down', ArrowLeft: 'lef
   down(name) { steer(name); },
 });
 
+}
 // ---------- tips, the first time ----------
 function coach(id) {
-  if (DEMO || QA || !run || run.attract || save.tips[id] || !TIPS[id]) return;
+  if (REWORK || DEMO || QA || !run || run.attract || save.tips[id] || !TIPS[id]) return;
   save.tips[id] = true;
   persist();
   tipText.textContent = TIPS[id];
@@ -115,6 +154,7 @@ function handle(e) {
   const quiet = run.attract;
   const loud = !quiet && !DEMO;
   switch (e.type) {
+    case 'page': if(loud && e.page<=4) shell.toast('Pond '+e.page+' / 4','good');break;
     case 'eat':
       fx.eat(R, e);
       if (e.kind === 'color' && !quiet) snd.eat(e.c, Math.max(0, frontRun(S) - 1));
@@ -127,7 +167,7 @@ function handle(e) {
       if (loud) { snd.chain(2); shell.haptic(15); }
       break;
     case 'commit':
-      if (loud && e.n >= 4) award('contextwindow');
+      if (loud && (REWORK ? S.stats.commits>=3 : e.n >= 4)) award('contextwindow');
       fx.commit(R, e);
       if (!quiet) {
         snd.commit(e.n, e.chain);
@@ -189,8 +229,9 @@ function handle(e) {
 function newState(mode, seed, level = 1) {
   const box = shell.stage.getBoundingClientRect();
   // (the preview: a smaller board, bigger tiles, a few more tokens on it)
-  const { W, H } = DEMO ? { W: 12, H: 11 } : dimsFor(box.width / Math.max(1, box.height - 150));
-  S = createRun({ mode, seed, tides: true, W, H, level, extra: DEMO ? 3 : 0 });
+  const { W, H } = REWORK && mode==='daily' ? {W:13,H:17} : DEMO ? { W: 12, H: 11 } : dimsFor(box.width / Math.max(1, box.height - 150));
+  S = createRun({ mode, seed, tides: true, W, H, level, extra: DEMO ? 3 : REWORK ? Math.max(4,Math.round(W*H/33)) : 0 });
+  if(REWORK) river(S);
   fx.clear_all(R);
   layout();
 }
@@ -209,7 +250,7 @@ function start(mode) {
   newState(mode, seed, DEMO ? 3 : 1);
   if (DEMO) warm(30);
   endAt = 0; warnedFull = false;
-  her.hide(DEMO);
+  her.hide(DEMO || REWORK);panel.hidden=false;
   her.status(holding(S));
   scoreChip.set(0); levelChip.set(S.level); heartChip.set(hearts()); heartChip.hide(!S.cfg.hearts);
   shell.started({ count: !DEMO && !QA });
@@ -233,9 +274,9 @@ function finish() {
   const isBest = S.score > 0 && (before == null || S.score > before);
   shell.over({
     score: S.score, label: 'points', bestKey,
-    title: S.cause === 'overflow' ? 'Context overflow' : S.cause === 'self' ? 'Tangled up' : 'Game over',
+    title: S.cause==='dawn'?'All twelve in bloom':S.cause==='dry'?'Out of ink': S.cause === 'overflow' ? 'Context overflow' : S.cause === 'self' ? 'Tangled up' : 'Game over',
     stats: [['Commits', fmt(S.stats.commits)], ['Biggest', S.stats.biggest ? `×${S.stats.biggest}` : '–'], ['Best chain', S.stats.chainMax ? `×${S.stats.chainMax}` : '–'], ['Level', String(S.level)]],
-    line: endLine({ score: S.score, best: before, isBest, cause: S.cause }),
+    line: S.cause==='dry' ? 'one more drop would have been very dramatic.' : S.cause==='dawn' ? 'twelve flowers. my little pond has a sky.' : endLine({ score: S.score, best: before, isBest, cause: S.cause }),
     share: shareText(S.score, run.mode, S.stats.biggest),
     extra: opened.length ? el('p', 'cw-unlock', '✦ New trail: ', el('b', null, opened.map((t) => t.name).join(', '))) : null,
     onAgain: () => start(run.mode),
@@ -269,12 +310,12 @@ function toTitle() {
   newState('classic', 20261124, 3);
   warm(20);
   her.hide(true);
-  tip.hidden = true;
+  tip.hidden = true; panel.hidden=true;
   const daily = dailySeed();
   const dailyBest = save.daily?.key === daily.key ? save.daily.best : null;
   shell.title({
     logo: ['CONTEXT', { text: 'WINDOW', tone: 'accent' }],
-    tagline: 'Eat tokens. Hold the thought. Commit it before she forgets.',
+    tagline: REWORK ? 'Paint her route. Reverse the current. Bloom by dawn.' : 'Eat tokens. Hold the thought. Commit it before she forgets.',
     onPlay: () => start('classic'),
     best: shell.store.best(),
     modes: [
@@ -295,7 +336,14 @@ createLoop({
     if (!live) return;
     clock += dt;
     if (!S.over) {
-      update(S, dt, bot ? (s) => think(bot, s) : null);
+      if (REWORK) {
+        swim(S,dt,bot ? (s)=>think(bot,s):null);
+        const word=progress(S);
+        if(riverWord.textContent!==word)riverWord.textContent=word;
+        flip.disabled=!S.river.charge||!S.body.length||S.river.sailing;
+        const label = S.river.charge ? 'Flip ends' : 'Bloom to flip';
+        if (flip.textContent !== label) flip.textContent = label;
+      } else update(S, dt, bot ? (s) => think(bot, s) : null);
       for (const e of drain(S)) handle(e);
       if (!run.attract && !DEMO) {
         her.status(holding(S));
@@ -314,7 +362,7 @@ createLoop({
     const dt = Math.min(0.05, frameDt);
     const moving = shell.state !== 'pause';
     if (moving) fx.update(R, dt);
-    draw(R, S, S.ready > 0 ? 0 : S.stepAcc, dt, { trail: run?.attract ? 'neon' : save.trail, time: clock + (moving ? 0 : 0), attract: run?.attract });
+    draw(R, S, REWORK && !bot && !S.river.sailing ? 1 : S.ready > 0 ? 0 : S.stepAcc, dt, { trail: !REWORK && run?.attract ? 'neon' : save.trail, time: clock + (moving ? 0 : 0), attract: run?.attract });
   },
   paused: () => shell.state === 'pause',
 }).start();

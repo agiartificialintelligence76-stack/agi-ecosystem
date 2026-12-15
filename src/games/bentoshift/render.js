@@ -97,6 +97,21 @@ function diner(c, g, i, time, run) {
     text(c, g.happy ? 'YUM!' : 'OOF!', x, 340, 47);
     return;
   }
+  if (run.domino) {
+    const lit=g.order[0]===run.carry;
+    for (let j=0;j<2;j++) {
+      const dx=x+53*(j*2-1);
+      rect(c,dx-46,281,92,91,16,lit && !j?'#63e3b6':CREAM,5,lit?'#ffce44':INK);
+      food(c,g.order[j],dx,326,.89);
+      if (lit && !j) {
+        oval(c,dx-31,353,17,17,TEAL,3,INK);
+        path(c,[dx-41,353,dx-33,361,dx-21,345],null,5,INK);
+      }
+      if (lit && j) sparkle(c,dx+32,294,15,'#ffd136');
+    }
+    oval(c,x,326,14,14,INK);
+    path(c,[x-4,318,x+5,326,x-4,334],null,5,CREAM);
+  } else {
   const px = g.course ? x : x - 43;
   rect(c,px-55,278,110,98,18,CREAM,5,'#ffbd35');
   food(c, wants(g), px, 327, 1.02);
@@ -107,6 +122,7 @@ function diner(c, g, i, time, run) {
   } else {
     path(c,[x-97,327,x-85,339,x-66,315],null,8,TEAL);
     sparkle(c,x+82,327,14,'#ffda6e');
+  }
   }
   rect(c,x-99,384,198,12,6,INK);
   rect(c,x-99,384,198*left,12,6,left < .3 ? '#ff6746' : '#60eab0');
@@ -153,7 +169,7 @@ function flight(c, fx, age) {
       }
     }
   }
-  const label = !fx.points ? '−1 s' : (['','','DOUBLE ','TRIPLE '][fx.seats.length] + '+' + fx.points);
+  const label = !fx.points ? '−1 s' : (['','','DOUBLE ','TRIPLE '][fx.combo || fx.seats.length] + '+' + fx.points);
   const x = fx.points ? seatX(fx.seats[Math.floor(fx.seats.length/2)]) : fx.x;
   const y = (fx.points ? 258 : fx.y) - age * 40;
   const w = 16 * label.length + 38;
@@ -203,9 +219,31 @@ export function createRenderer(canvas) {
     demand.fill(0);
     run.guests.forEach((g,i) => {
       diner(c,g,i,t,run);
-      if (!g.rest) demand[wants(g)]++;
+      if (!g.rest) demand[run.domino && g.order[0]===run.carry ? g.order[1] : wants(g)]++;
     });
-    run.belt.forEach((p,i) => plate(c,p,plateAt(run,i,reduced),
+    if (run.domino) {
+      const partner = run.guests.find(g=>!g.rest && g.order[0]===run.carry);
+      run.belt.forEach((p,i)=> {
+        if (i===run.source) return;
+        plate(c,p,plateAt(run,i,reduced),!p.refill && (partner ? partner.order[1]===p.kind : !!demand[p.kind]),keys,null);
+      });
+      if (run.source>=0) {
+        const [x,y]=plateAt(run,run.source,reduced);
+        oval(c,x,y,58,56,INK,6,TEAL);
+        oval(c,x,y,47,45,'#237365',3,CREAM);
+        food(c,run.carry,x,y,.92);
+        for(const dy of [-14,10]) {
+          const handle=x>470?-116:116;
+          const points=[x,y+dy,x+handle,y+84+dy*1.8];
+          path(c,points,null,13,INK);
+          path(c,points,null,7,'#ffd595');
+        }
+        if (run.bonus>0) {
+          c.beginPath(); c.arc(x,y,60,-Math.PI/2,Math.PI*2*run.bonus/(3*HZ)-Math.PI/2);
+          c.strokeStyle='#ffd534'; c.lineWidth=9; c.stroke();
+        }
+      }
+    } else run.belt.forEach((p,i) => plate(c,p,plateAt(run,i,reduced),
       !run.started && i===1 && (!t || t%2<1.5),keys,showOrders ? demand[p.kind] : null));
     if (!reduced) for (const fx of effects) flight(c,fx,(run.elapsed-fx.at)/HZ);
   };

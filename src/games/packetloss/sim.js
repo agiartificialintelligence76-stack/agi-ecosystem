@@ -3,6 +3,7 @@
 // packet loss instead of a death, the repeater, the read receipt, firewall gates, network calm, scoring, a maze
 // delivered and the run's end. The same seed and the same inputs give the same run (tests/packetloss.test.js).
 // The game (game.js) steps it at a fixed 120 Hz, reads `S`, and drains `S.events` for its sounds and effects.
+import { stationSet, railStep } from './express.js';
 import { rng as makeRng } from '../kit/fx.js';
 import { PARSED, W, H, PATH, GATE, DX, DY, OPP } from './mazes.js';
 
@@ -162,9 +163,9 @@ function relayStep(S, dt) {
 }
 
 // ---------- a run ----------
-export function createSim({ seed = 1, maze = 0, relays = false } = {}) {
+export function createSim({ seed = 1, maze = 0, train = false, relays = false } = {}) {
   const S = {
-    seed, relays, rng: makeRng(seed >>> 0 || 1),
+    seed, train, relays, rng: makeRng(seed >>> 0 || 1),
     n: 0, maze: null, cell: null, bits: null, gateOpen: new Uint8Array(N),
     phase: 'ready', readyT: 0, clock: 0, t: 0, hitstop: 0,
     score: 0, signal: TUNE.signal, mazesDone: 0, quarantined: 0, bitsCollected: 0, hits: 0,
@@ -211,6 +212,7 @@ export function loadMaze(S, n) {
     if (k >= 3) S.junctions.push(i);
   }
   const p = M.start;
+  S.express = S.train ? stationSet(S, p) : null;
   S.relay = S.relays ? makeRelay(S, p) : null;
   S.player = {
     x: p.x, y: p.y, dir: LEFT, moving: false, want: -1, wantUntil: 0,
@@ -274,7 +276,10 @@ export function step(S, dt = STEP) {
   collect(S);
   relayStep(S, dt);
   // the last bit wins: delivered before anything else moves
-  if (S.bitsLeft === 0 && S.flying.length === 0) { clearMaze(S); return; }
+  if (S.express) {
+    railStep(S,dt);
+    if (S.express.done === 4) { clearMaze(S); return; }
+  } else if (S.bitsLeft === 0 && S.flying.length === 0) { clearMaze(S); return; }
   for (const g of S.gremlins) updateGremlin(S, g, dt);
   collide(S);
 }
@@ -391,6 +396,7 @@ function movePlayer(S, dt) {
   const th = S.gremlins[2];
   p.slowed = Boolean(th && active(th) && !th.scrambled && p.inv <= 0 && distTo(th, p) <= TUNE.aura);
   p.speed = S.spd.player * (p.slowed ? 1 - TUNE.auraSlow : 1);
+  if (S.express?.rush) p.speed = S.spd.player * 1.58;
   const w = p.want;
   if (w >= 0) {
     if (w === OPP[p.dir] && p.moving) { p.dir = w; p.turned++; S.events.push({ type: 'turn', dir: w, reverse: true }); }
@@ -426,6 +432,10 @@ function collect(S) {
   if (S.bits[i]) {
     S.bits[i] = 0; S.bitsLeft--; S.collectedHere++; S.bitsCollected++;
     S.score += TUNE.bit;
+    if (S.express && S.express.cars < 6 && ++S.express.units === 4) {
+      S.express.units = 0; S.express.cars++;
+      S.events.push({type:'wagon',x:tx,y:ty});
+    }
     S.events.push({ type: 'bit', x: tx, y: ty, n: S.collectedHere });
     if (S.collectedHere === TUNE.echoAt) joinEcho(S);
   }
@@ -656,7 +666,7 @@ function collide(S) {
   for (const g of S.gremlins) {
     if (!active(g)) continue;
     if (distTo(g, p) >= TUNE.hitR) continue;
-    if (g.scrambled) quarantine(S, g);
+    if (g.scrambled || S.express?.rush) quarantine(S, g);
     else if (p.inv <= 0 && S.phase === 'play') hit(S, g);
   }
 }
@@ -673,6 +683,7 @@ function hit(S, g) {
   const p = S.player;
   S.signal = Math.max(0, S.signal - 1);
   S.hits++; S.hitsHere++;
+  if (S.express) S.express.cars = Math.max(0,S.express.cars-1);
   const n = Math.min(TUNE.drop, S.collectedHere);
   const dropped = dropBits(S, n);
   p.inv = TUNE.inv;
@@ -741,4 +752,3 @@ function clearMaze(S) {
 export function encrypted(S) { return S.enc > 0; }
 export function flashing(S) { return S.enc > 0 && S.enc <= TUNE.encFlash; }
 export function progressOf(S) { return 1 - S.bitsLeft / S.maze.bitCount; }
-

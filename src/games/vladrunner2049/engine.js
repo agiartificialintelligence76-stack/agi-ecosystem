@@ -1,3 +1,4 @@
+import { loadTape, lockdown, updateTape, intercept, heavyImpact } from './mixtape.js';
 // VLAD RUNNER 2049 — deterministic, local-only belt-scrolling combat.
 // World positions and velocities use pixels / seconds. No DOM, wall clock, random global, service or persistence.
 export const FIXED_DT = 1 / 60;
@@ -143,7 +144,7 @@ function player(s, kind, index) {
   p.index = index; p.previous = {}; p.pending = {}; p.input = {}; p.tagBufferTime = 0; p.isPlayer = true; p.echo = null; return p;
 }
 
-export function createGame({ mode = 'story', seed = 'vlad-runner-2049', character = 'vlad', coop = false, difficulty = 'normal' } = {}) {
+export function createGame({ mixtape=false, mode = 'story', seed = 'vlad-runner-2049', character = 'vlad', coop = false, difficulty = 'normal' } = {}) {
   const s = { version: 1, mode: ['story', 'endless', 'daily'].includes(mode) ? mode : 'story',
     seed: String(seed).slice(0, 128), rng: hash(seed), difficulty: difficulty === 'story' ? 'story' : 'normal', coop: Boolean(coop),
     width: 1280, height: 720, floor: { minY: 475, maxY: 650 }, worldWidth: DISTRICTS[0].width, cameraX: 0,
@@ -157,6 +158,7 @@ export function createGame({ mode = 'story', seed = 'vlad-runner-2049', characte
   s.players.push(player(s, character === 'agi' ? 'agi' : 'vlad', 0));
   if (s.coop) s.players.push(player(s, s.players[0].kind === 'vlad' ? 'agi' : 'vlad', 1));
   loadDistrictObjects(s);
+  if (mixtape) loadTape(s);
   emit(s, 'stage', {}, { text: s.district.name, stage: 0 }); return s;
 }
 
@@ -195,6 +197,7 @@ function startWave(s) {
       spawnEnemy(s, kind, gate + 70 + random(s) * 280, 485 + (i % 3) * 66 + random(s) * 12);
     }
   }
+  if (s.tape) lockdown(s,gate);
   emit(s, 'wave', {}, { amount: s.wave, text: s.objective });
 }
 
@@ -391,6 +394,10 @@ function updatePlayer(s, p) {
   timers(s, p); if (p.dead) { p.tagBufferTime = 0; p.moveSpeed = 0; resolveSurfaceMovement(s,p,oldX,oldY); return; }
   p.energy = Math.min(p.maxEnergy, p.energy + (p.kind === 'agi' ? 3.2 : 2.6) * s.mods.regen * FIXED_DT);
   const input = p.input, pending = p.pending; p.pending = {};
+  if (s.tape && (pending.heavy || pending.attack) && intercept(s,p,emit)) {
+    pending.heavy = false;
+    pending.attack = false;
+  }
   if (pending.special || pending.heavy || pending.attack) {
     // Do not let the held light button erase an intentional heavy/special tap.
     if (pending.special || pending.heavy || !p.bufferAction) p.bufferAction = pending.special ? 'special' : pending.heavy ? 'heavy' : 'light';
@@ -454,6 +461,7 @@ function updatePlayer(s, p) {
     }
     if (!a.impacted && a.age >= a.impactAt) {
       a.impacted = true;
+      if (s.tape && a.kind === 'heavy') heavyImpact(s,p,emit);
       if (a.echo) releaseEcho(s,p,a);
       effect(s, a.radial ? 'ring' : 'slash', { ...p, x: p.x + (a.radial ? 0 : p.face * 60), z: p.z + 45 }, .15,
         { radius: a.range, strength: a.crush ? 'heavy' : 'light', comboStep: a.stage });
@@ -652,6 +660,11 @@ export function chooseUpgrade(s, id) {
   loadDistrictObjects(s);
   s.boss = null; s.arena = { left: 0, right: s.worldWidth, active: false }; s.status = 'playing'; s.upgradeChoices = [];
   s.objective = s.district.subtitle; s.accumulator = 0;
+  if (s.tape) {
+    const {rallies,best,broken,shots}=s.tape;
+    loadTape(s);
+    Object.assign(s.tape,{rallies,best,broken,shots});
+  }
   for (const p of s.players) {
     p.x = 220 + p.index * 75; p.y = 550 + p.index * 55; p.z = 0; p.groundZ = 0; p.platformId = null; p.vz = 0; p.vx = 0; p.vy = 0;
     p.moveX = 0; p.moveY = 0; p.moveSpeed = 0; p.runCycle = 0; p.jumpBuffer = 0; p.dodgeBuffer = 0; p.actionPhase = 0;
@@ -689,6 +702,7 @@ function fixedStep(s) {
   if (!s.arena.active && s.stageWave < 4 && s.players.some((p) => !p.dead && p.x >= s.nextGate - 430)) startWave(s);
   for (const e of s.enemies) updateEnemy(s, e);
   updateHazards(s);
+  if (s.tape) updateTape(s,FIXED_DT,{emit,hitEnemy,hitPlayer});
   // Light separation prevents unreadable enemy stacks without adding random steering.
   for (let i = 0; i < s.enemies.length; i++) for (let j = i + 1; j < s.enemies.length; j++) {
     const a = s.enemies[i], b = s.enemies[j];
@@ -699,6 +713,7 @@ function fixedStep(s) {
       b.y = clamp(b.y + direction * 35 * FIXED_DT, s.floor.minY, s.floor.maxY); }
   }
   for (const bolt of s.projectiles) {
+    if (s.tape && bolt.life<=0) continue;
     bolt.x += bolt.vx * FIXED_DT; bolt.y += bolt.vy * FIXED_DT; bolt.z = finite(bolt.z,38) + (bolt.vz || 0)*FIXED_DT; bolt.life -= FIXED_DT;
     const obstruction = surfaces(s).find(o => insideSurface(o,bolt.x,bolt.y) && bolt.z > 0 && bolt.z < o.height);
     if (obstruction) { if ('hp' in obstruction) hitProp(s,obstruction,bolt.damage); bolt.life = 0; effect(s,'hit',bolt,.15); continue; }
@@ -725,7 +740,7 @@ function fixedStep(s) {
   s.effects = s.effects.filter((fx) => fx.life > 0); s.enemies = s.enemies.filter((e) => !e.dead || e.deadTime < .8);
   if (s.players.every((p) => p.dead)) {
     s.status = 'gameover'; s.objective = 'Connection lost · run ended'; emit(s, 'gameover', {}, { amount: s.score });
-  } else if (s.arena.active && !s.enemies.some((e) => !e.dead)) {
+  } else if (s.arena.active && !s.tape?.relay?.hp && !s.enemies.some((e) => !e.dead)) {
     s.waveClearDelay += FIXED_DT; if (s.waveClearDelay >= .65) finishWave(s);
   }
   const living = s.players.filter((p) => !p.dead), focus = living.length ? living.reduce((n, p) => n + p.x, 0) / living.length : s.players[0].x;

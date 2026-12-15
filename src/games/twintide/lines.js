@@ -59,6 +59,7 @@ export function say(key, index = 0) {
 
 export function shareText(run) {
   const name = run.mode === 'daily' ? 'Daily Run · ' + run.day : 'Endless';
+  if (run.duet) return 'TWIN TIDE · Koi Waltz · ' + name + '\n' + run.score + ' points · ' + run.pairs + ' pairs · ' + run.best + ' in a row';
   return 'TWIN TIDE 〰 ' + name + '\n' + run.score.toLocaleString('en-US') +
     ' points · ' + run.gates + ' gates\n' + run.best + ' in a row · ' + run.suns + ' sun pairs';
 }

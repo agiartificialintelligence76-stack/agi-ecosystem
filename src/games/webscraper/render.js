@@ -2,6 +2,7 @@
 // things drawn every frame as small extruded stickers), the portals as glowing swirls in the ground, things tipping in
 // and spinning down as they fall, names and sizes over the portals, arrows at the screen's edge pointing at rivals.
 import { Particles, FloatText, Shake, roundRect, clamp, rgba, shade, TAU } from '../kit/fx.js';
+import { network } from './spindle.js';
 import { DEMO, REDUCED } from '../kit/env.js';
 import { TYPES, canSwallow } from './rules.js';
 
@@ -242,7 +243,7 @@ export function draw(R, S, dt, { time = 0, rim = '#3ff0c3', attract = false } = 
     ctx.restore();
     if (!DEMO && S.catches === 0) tag(ctx, x, y - 43, 'CATCH', '#ffd340', 10);
   }
-  if (nearest && !DEMO && !attract && !me.dead && !S.magnet) {
+  if (nearest && !S.silk && !DEMO && !attract && !me.dead && !S.magnet) {
     const q = toS(nearest.x, nearest.y);
     if (q.x < 0 || q.x > L.w || q.y < L.top || q.y > L.h) {
       const p = toS(me.x, me.y), r = Math.max(35, me.r * s + 25);
@@ -253,9 +254,11 @@ export function draw(R, S, dt, { time = 0, rim = '#3ff0c3', attract = false } = 
       ctx.fill(); ctx.stroke(); ctx.restore();
     }
   }
+  if(S.silk) network(ctx,S,toS,s,time,REDUCED,!DEMO&&!attract,L);
   // names and sizes
   for (const h of live) {
     const p = toS(h.x, h.y);
+    if(S.silk&&h.you) continue;
     tag(ctx, p.x, p.y - h.r * s - 14, h.you ? (S.magnet > 0 ? 'MAGNET ' + Math.ceil(S.magnet) + 's' : 'YOU') : h.name, h.you ? (rim === 'rainbow' ? '#ff4da6' : rim) : h.color, clamp(h.r * s * 0.2, 11, 18));
   }
   if (!attract && !DEMO) for (const h of live) {

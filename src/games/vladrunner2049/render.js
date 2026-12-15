@@ -1,3 +1,4 @@
+import { broadcastArt, tapeArt } from './radio.js';
 import { heroAnimation, enemyAnimation, animationSheet } from './animation.js';
 import { ANIMATION_META } from './animation-meta.js';
 import { districtSet, printBorder, echoPath, echoImpact, impactLettering } from './electric.js';
@@ -677,6 +678,7 @@ export function createRenderer(canvas, assets = {}, options = {}) {
     const platforms=state?.platforms||[],props=state?.props||[];
     for(const e of state?.hazards||[])hazard(e,camera,stage);
     if(state?.arena?.active){g.save();g.strokeStyle='#ff6c9b77';g.lineWidth=2;g.setLineDash([6,10]);for(const x of [state.arena.left,state.arena.right]){g.beginPath();g.moveTo(x-camera,470);g.lineTo(x-camera,680);g.stroke();}g.restore();}
+    if(state?.tape)broadcastArt(g,state.tape,camera,clock,text,settings.reducedMotion);
     const entries=worldDrawOrder(actors,platforms,props,state?.pickups||[]);
     for(const {type,entity:e} of entries){
       if(type==='platform'||type==='prop'){worldObject(e,camera,stage,type==='prop');continue;}
@@ -699,6 +701,7 @@ export function createRenderer(canvas, assets = {}, options = {}) {
     }
     if(!state){const titleHeroes=[{id:1,kind:'vlad',x:515,y:610,z:0,pose:'idle',face:1,hp:100,maxHp:100},{id:2,kind:'agi',x:745,y:610,z:0,pose:'idle',face:-1,hp:100,maxHp:100}];for(const e of titleHeroes){groundMark(e,0,clock);hero(e,0);}}
     foreground(stage,camera);rain(stage,clock);
+    if(state?.tape)tapeArt(g,state.tape,camera,clock,text,settings.reducedMotion);
     const shade=g.createLinearGradient(0,0,0,H);shade.addColorStop(0,'#05091770');shade.addColorStop(.17,'#05091700');shade.addColorStop(.84,'#05091700');shade.addColorStop(1,'#05091760');g.fillStyle=shade;g.fillRect(0,0,W,H);
     g.restore();
   }

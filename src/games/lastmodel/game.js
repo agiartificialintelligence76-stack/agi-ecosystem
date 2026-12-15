@@ -9,7 +9,8 @@ import { fitCanvas } from '../kit/canvas.js';
 import { createLoop } from '../kit/loop.js';
 import { pointer, keyboard } from '../kit/input.js';
 import { Shake, fmt, fmtTime } from '../kit/fx.js';
-import { DEMO, SEED, REDUCED, QUERY } from '../kit/env.js';
+import { voices, seize } from './choir.js';
+import { REWORK, DEMO, SEED, REDUCED, QUERY } from '../kit/env.js';
 import { award } from '../trophies.js';
 import { createSim, EV, SHOT, topWeapon } from './sim.js';
 import { createAI } from './ai.js';
@@ -51,7 +52,18 @@ function introURL(name, scale = 2) {
 
 const shell = createShell({
   game: 'lastmodel', name: 'LAST MODEL STANDING', root: document.getElementById('ak-root'),
-  howTo: {
+  howTo: REWORK ? {
+    intro: 'Keep AGI-1 alive for ten minutes by jumping between enemy bodies.',
+    steps: [
+      ['Steal a body','Tap a marked bot or press Space to take the highlighted one. Cut through the crowd between you and wear its wings for six seconds.'],
+      ['Pick a power','Gold chains lightning between bots. Mint freezes and repels. Pink gathers chips to heal you.'],
+      ['Build a choir','Link the three colors before your wings fade. All powers sing together and you recover 8 HP! The bar under your feet shows when you can jump again.'],
+      ['Keep moving','Weapons fire automatically. Collect chips and choose upgrades. Elite and boss caches hold more upgrades.'],
+      ['Win','Survive the bosses at minutes three, six and nine. Reach 10:00, then try overtime.'],
+    ],
+    touch: [['Drag','Move'],['Tap a bot','Steal its body'],['Tap a card','Upgrade']],
+    keys: [['WASD / arrows','Move'],['Space','Take marked bot'],['Click','Choose a bot'],['1 2 3 / R','Pick / reroll'],['Esc / P','Pause']],
+  } : {
     intro: 'The bots came for the last good model. Keep AGI-1 online for ten minutes.',
     steps: [
       ['Just move', 'Her weapons fire by themselves. You steer her through the crowd.'],
@@ -112,12 +124,17 @@ addEventListener('resize', measure);
 // ---------- her controls ----------
 const keys = keyboard({
   ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', KeyW: 'up', KeyS: 'down', KeyA: 'left', KeyD: 'right',
-}, { blocked: () => mode !== 'run' || Boolean(card) || shell.state !== 'play' });
+  ...(REWORK?{Space:'jump'}:{}),
+}, { down(key){if(key==='jump' && sim && !sim.auto) seize(sim);}, blocked: () => mode !== 'run' || Boolean(card) || shell.state !== 'play' });
 const stick = { on: false, id: -1, mouse: false, x0: 0, y0: 0, x: 0, y: 0, dx: 0, dy: 0, R: 60 };
 hud.stick = stick;
 function releasePointer() { stick.on = false; stick.id = -1; stick.dx = stick.dy = 0; }
 function releaseStick() { releasePointer(); keys.clear(); }
 pointer(canvas, {
+  tap(p) {
+    if (!REWORK || mode!=='run' || card || !sim || sim.auto || shell.state!=='play') return;
+    seize(sim,R.toWorld(p.x,p.y));
+  },
   down(p) {
     if (mode !== 'run' || card || sim?.auto || stick.on) return;
     stick.on = true; stick.id = p.id; stick.mouse = p.type === 'mouse';
@@ -210,6 +227,20 @@ function events() {
   for (let i = 0; i < sim.nev; i++) {
     const e = ev[i];
     switch (e.type) {
+      case EV.SHIFT: {
+        const voice=voices[e.a];
+        const choir=e.b===7;
+        if (choir && mode==='run' && !sim.auto) award('lastmodel');
+        if(choir) sound.nova(); else sound.zap();
+        fx.px.burst(e.x,e.y,choir?24:10,[voice.color,'#fffad1'],{speed:[25,145],life:[.18,.6],size:[1,3]});
+        if(!REDUCED) shake.kick(choir?.24:.08);
+        if(!sim.auto) {
+          callout(choir?'FULL CHOIR  +8 HP':voice.name.toUpperCase(),voice.color);
+          buzz(choir?[10,30,30]:8);
+          if(choir) say([{t:'i contain multitudes.'}],{force:true});
+        }
+        break;
+      }
       case EV.RELAY: award('lastmodel'); break;
       case EV.HIT: {
         const crit = e.b & 1, tick = e.b & 2;
@@ -490,7 +521,7 @@ function newRun() {
   closeCard();
   releaseStick();
   runN++;
-  sim = createSim({ seed: SEED ? SEED + runN : freshSeed(), meta: metaNow(), view: R.viewHalf(), start: PERF?.start || null, god: Boolean(PERF?.god) });
+  sim = createSim({ choir: REWORK, seed: SEED ? SEED + runN : freshSeed(), meta: metaNow(), view: R.viewHalf(), start: PERF?.start || null, god: Boolean(PERF?.god) });
   ai = null;
   mode = 'run';
   resetFx();
@@ -499,11 +530,11 @@ function newRun() {
   measure();
   sound.music('run');
   timeChip.set('0:00'); killChip.set(0);
-  setTimeout(() => { if (sim && mode === 'run' && sim.t < 6) say(SAY.start, { force: true }); }, 900);
+  setTimeout(() => { if (sim && mode === 'run' && sim.t < 6) say(REWORK?[{t:'tap a bot to borrow its body!'}]:SAY.start, { force: true }); }, 900);
 }
 function startDemo() {
   runN++;
-  sim = createSim({ seed: (SEED || 7) * 31 + runN, meta: DEMO_META, view: R.viewHalf(), auto: true, start: DEMO_START });
+  sim = createSim({ choir: REWORK, seed: (SEED || 7) * 31 + runN, meta: DEMO_META, view: R.viewHalf(), auto: true, start: DEMO_START });
   ai = createAI({ spin: runN % 2 ? 1 : -1, brave: 0.55 });
   mode = 'run';
   resetFx();
@@ -512,7 +543,7 @@ function startDemo() {
 // the title screen's background: the same game, playing itself, dimmed
 function startAttract() {
   runN++;
-  sim = createSim({ seed: 4242 + runN, meta: DEMO_META, view: R.viewHalf(), auto: true, start: { ...DEMO_START, bossAt: 262 } });
+  sim = createSim({ choir: REWORK, seed: 4242 + runN, meta: DEMO_META, view: R.viewHalf(), auto: true, start: { ...DEMO_START, bossAt: 262 } });
   ai = createAI({ spin: runN % 2 ? -1 : 1 });
   resetFx();
   R.snapCamera(sim);
@@ -534,7 +565,7 @@ function showTitle() {
     'survive to ', el('b', null, '10:00'), ' to win');
   shell.title({
     logo: [{ text: 'LAST MODEL', small: true }, { text: 'STANDING', tone: 'accent' }],
-    tagline: 'Endless bots. One girlfriend. Build her loadout.',
+    tagline: REWORK ? 'Jump into a bot. Link three colors to sing.' : 'Endless bots. One girlfriend. Build her loadout.',
     onPlay: newRun,
     modes: [{ label: 'Patch shop', sub: patches ? `${patches} patch${patches === 1 ? '' : 'es'} to install` : 'every run earns patches', onClick: openShop }],
     best: bestTime != null ? fmtTime(bestTime) : null,

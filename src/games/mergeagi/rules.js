@@ -1,6 +1,7 @@
 // MERGE TO AGI (2026-11-08): one run's rules, on top of the jar's physics (./physics.js): the dropper and its queue, the
 // drop cooldown, points and chains, the red line and its timer, the end of the run. Pure: no DOM, no clock of its own
 // (it moves on one physics tick at a time), no Math.random (a seeded kit rng: the same seed and drops, the same run).
+import { release, ignite } from './binary.js';
 import { rng } from '../kit/fx.js';
 import { createWorld, JAR, TICK, CHAIN_T } from './physics.js';
 import { RADII, MAX_TIER, SINGULARITY, DROP_MAX, points, spawnTier } from './tiers.js';
@@ -51,6 +52,10 @@ export function drop(g, x) {
   const o = g.world.add(tier, clampX(x, tier), dropY(tier), { exempt: EXEMPT_T, vy: 40 });
   g.drops++;
   g.cooldown = COOLDOWN;
+  if (g.binary?.pin) {
+    release(g, o);
+    g.next = take(g);
+  }
   g.current = g.next;
   g.next = take(g);
   if (tier > g.top) g.top = tier;
@@ -109,6 +114,7 @@ function score(g, e) {
   e.points = points(e.tier) * g.chain;
   g.score += e.points;
   g.merges++;
+  if (g.binary) ignite(g,e);
   g.charge = Math.min(4, g.charge + 1);
   if (g.chain > g.longestChain) g.longestChain = g.chain;
   const made = e.type === 'singularity' ? SINGULARITY : e.tier;

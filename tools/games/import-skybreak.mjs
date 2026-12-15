@@ -40,21 +40,25 @@ export const RUNTIME = ['characters/agi1-high.vsplat', 'environment/launch-plaza
   'motions/manifest.json', 'motions/idle.glb'];
 export const FONTS = ['geist.woff2', 'mono.woff2', 'FONT-LICENSE.txt'];
 // the site's own files in its folder, never written or removed by this tool
-export const OWN = ['page.js', 'classic.js', 'rework.js', 'site.js', 'guide.js', 'guide.css', 'flight.js', 'aerie.js', 'keyart.webp'];
+export const OWN = ['page.js', 'site.js', 'guide.js', 'guide.css', 'flight.js', 'aerie.js', 'dragon.js', 'festival.js', 'festival.css', 'keyart.webp'];
 
 // [file, its text now, what it becomes, how many times it's there]
 export const PATCHES = [
+  // Dragon Line
+  ["main.js","if (platform?.hint) hint(platform.hint);","if (platform?.hint && !(festival && elapsed < 5400)) hint(platform.hint);",1],
+  ["save.js","export const SAVE_KEY='agi1-skybreak-v2';","import { REWORK } from '../kit/env.js';\nexport const SAVE_KEY=REWORK?'agi1-skybreak-dragon':'agi1-skybreak-v2';",1],
+  ["main.js","if (replay?.target)","if (!festival && replay?.target)",1],
   // Sunwing flight, keyboard and touch.
   ["main.js", "renderer.scene.app.on('update', frame);", "renderer.scene.app.on('update', tickFlight);", 1],
-  ["main.js", "import { createReplay } from './replay.js';\n\nconst $ =", "import { createReplay } from './replay.js';\nimport { Flight } from './flight.js';\nimport { createAerie } from './aerie.js';\nimport { GOALS, earned, award } from '../trophies.js';\n\nconst $ =", 1],
-  ["main.js", "let settings = getSettings();", "let settings = getSettings(), updateFlight;\nconst flight = new Flight(world);", 1],
-  ["main.js", "  physics.reset(spawn);\n  checkpoint", "  physics.reset(spawn);\n  flight.reset();\n  checkpoint", 1],
-  ["main.js", "function frame() {\n  const now", "function stepFlight(controls) {\n  const event = flight.step(physics, PHYSICS.fixedStep, controls);\n  if (!event) return;\n  if (event === 'open') {\n    sound.tone(330, .28, 'triangle', .042, 940);\n    return;\n  }\n  if (renderer.quality !== 'low') renderer.burst(event.x, event.y - 1.2, event.z, '#56ffe7', .42, .31);\n  sound.play('checkpoint');\n  toast('SKY GATE ' + flight.taken.size + ' / ' + flight.gates.length + '  + LIFT', 'green');\n  if (!qa && !params.has('demo') && !window.__auto) award('skybreak');\n}\n\nfunction tickFlight() {\n  const now", 1],
-  ["main.js", "    uiTime += dt; if (uiTime > .06)", "    updateFlight(physics.player, state === 'playing', state === 'menu', state === 'playing' ? dt : 0);\n    uiTime += dt;\n    if (uiTime > .06)", 1],
-  ["main.js", "  chart = new PriceChart($('price-chart'));", "  updateFlight = createAerie(renderer, flight);\n  chart = new PriceChart($('price-chart'), {});", 1],
-  ["main.js", "  hint(saved ? 'Back at your rift. The chart is still climbing.' : 'WASD to move \u00b7 Hold Space to jump \u00b7 Mouse to look');", "  hint(saved ? 'Back at your rift. Jump twice to glide.' : TOUCH ? 'Left thumb to move / Jump twice to glide through rings' : 'Move with WASD / Press Space again in the air to glide');", 1],
+  ["main.js", "import { createReplay } from './replay.js';\n\nconst $ =", "import { createReplay } from './replay.js';\nimport { Flight } from './flight.js';\nimport { createFestival } from './festival.js';\nimport { createAerie } from './aerie.js';\nimport { GOALS, earned, award } from '../trophies.js';\n\nconst $ =", 1],
+  ["main.js", "let settings = getSettings();", "let settings = getSettings(), updateFlight, festival;\nconst flight = new Flight(world);", 1],
+  ["main.js", "  physics.reset(spawn);\n  checkpoint", "  physics.reset(spawn);\n  flight.reset();\n  festival?.reset();\n  checkpoint", 1],
+  ["main.js", "function frame() {\n  const now", "function stepFlight(controls) {\n  if (festival?.step(controls, PHYSICS.fixedStep, false)) return;\n  const event = flight.step(physics, PHYSICS.fixedStep, controls);\n  if (!event) return;\n  if (event === 'open') {\n    sound.tone(330, .28, 'triangle', .042, 940);\n    return;\n  }\n  if (renderer.quality !== 'low') renderer.burst(event.x, event.y - 1.2, event.z, '#56ffe7', .42, .31);\n  sound.play('checkpoint');\n  toast('SKY GATE ' + flight.taken.size + ' / ' + flight.gates.length + '  + LIFT', 'green');\n  if (!qa && !params.has('demo') && !window.__auto && !festival) award('skybreak');\n}\n\nfunction tickFlight() {\n  const now", 1],
+  ["main.js", "    uiTime += dt; if (uiTime > .06)", "    festival?.draw(state, dt);\n    updateFlight(physics.player, state === 'playing', state === 'menu', state === 'playing' ? dt : 0);\n    uiTime += dt;\n    if (uiTime > .06)", 1],
+  ["main.js", "  chart = new PriceChart($('price-chart'));", "  updateFlight = createAerie(renderer, flight);\n  festival = createFestival({ world, physics, renderer, input, sound, flight, toast, qa, award });\n  chart = new PriceChart($('price-chart'), {});", 1],
+  ["main.js", "  hint(saved ? 'Back at your rift. The chart is still climbing.' : 'WASD to move \u00b7 Hold Space to jump \u00b7 Mouse to look');", "  hint(festival ? (TOUCH ? 'Hold DRAGON • Release on gold' : 'Hold F • Release on gold for a dragon leap') : saved ? 'Back at your rift. Jump twice to glide.' : TOUCH ? 'Left thumb to move / Jump twice to glide through rings' : 'Move with WASD / Press Space again in the air to glide');", 1],
   ["main.js", "for (const id of ['how', 'pause-help']) $(id).onclick = () => openDialog('help-screen');", "for (const id of ['how', 'pause-help']) $(id).onclick = () => {\n  $('wing-goal').textContent = (earned('skybreak') ? 'Star earned. ' : 'Star challenge. ') + GOALS.skybreak + '.';\n  openDialog('help-screen');\n};", 1],
-  ["main.js", "dumps} big dumps \u00b7 ${SUMMIT_HEIGHT} metres, climbed by hand", "dumps} big dumps \u00b7 ${flight.taken.size} sky gates \u00b7 ${SUMMIT_HEIGHT} metres, climbed by hand", 1],
+  ["main.js", "dumps} big dumps \u00b7 ${SUMMIT_HEIGHT} metres, climbed by hand", "dumps} big dumps \u00b7 ${flight.taken.size} sky gates${festival ? festival.report() : ''} \u00b7 ${SUMMIT_HEIGHT} metres, climbed by hand", 1],
   // Keep the arcade compass, recent games and multi-touch controls across upstream imports.
   ["main.js", "import { PriceChart } from './hud.js';\nimport { ZONE_LOOKS }",
     "import { PriceChart } from './hud.js';\nimport { attachCompass } from './guide.js';\nimport './guide.css';\nimport { rememberGame } from '../collection.js';\nimport { ZONE_LOOKS }", 1],
@@ -67,9 +71,9 @@ export const PATCHES = [
   ["main.js", "  renderer.facing = 90;   // she turned to face the title's camera; the run starts facing the climb",
     "  compass.reset(saved?.id ?? jump?.id);\n  if (!qa && !params.has('demo')) rememberGame('skybreak');\n  renderer.facing = 90;", 1],
   ["main.js", "  physics.reset(mode === 'rift' && checkpoint ? checkpoint : world.spawn);",
-    "  const destination = mode === 'rift' && checkpoint ? checkpoint : world.spawn;\n  physics.reset(destination);\n  flight.reset(true);\n  compass.reset(destination.id);", 1],
+    "  const destination = mode === 'rift' && checkpoint ? checkpoint : world.spawn;\n  physics.reset(destination);\n  flight.reset(true);\n  festival?.reset(true);\n  compass.reset(destination.id);", 1],
   ["main.js", "    while (accumulator >= PHYSICS.fixedStep) { const controls = replay ? replay.sample(PHYSICS.fixedStep) : input.sample(anchor, PHYSICS.fixedStep); physics.step(PHYSICS.fixedStep, controls); accumulator -= PHYSICS.fixedStep; if (state !== 'playing') break; }",
-    "    while (accumulator >= PHYSICS.fixedStep) {\n      const controls = replay ? replay.sample(PHYSICS.fixedStep) : input.sample(anchor, PHYSICS.fixedStep);\n      if (replay) physics.step(PHYSICS.fixedStep, controls);\n      else stepFlight(controls);\n      compass.land(physics.player.supportId);\n      accumulator -= PHYSICS.fixedStep;\n      if (state !== 'playing') break;\n    }", 1],
+    "    while (accumulator >= PHYSICS.fixedStep) {\n      const controls = replay ? festival ? {} : replay.sample(PHYSICS.fixedStep) : input.sample(anchor, PHYSICS.fixedStep);\n      if (replay && festival) {\n        if (!festival.step({}, PHYSICS.fixedStep, true)) physics.step(PHYSICS.fixedStep, {});\n      } else if (replay) physics.step(PHYSICS.fixedStep, controls);\n      else stepFlight(controls);\n      compass.land(physics.player.supportId);\n      accumulator -= PHYSICS.fixedStep;\n      if (state !== 'playing') break;\n    }", 1],
   ["main.js", "function updateHud() {\n  const p = physics.player;",
     "function updateHud() {\n  if (state === 'playing') compass.update();\n  const p = physics.player;", 1],
   ["input.js", "export class Input {\n  constructor(canvas,onPause,onRecover){",

@@ -12,6 +12,8 @@ const DISPLAY = "'AK Display', 'Arial Black', system-ui, sans-serif", MONO = "'A
 export const IN_DUR = 0.62, CLEAR_DUR = 2.0, MISS_DUR = 1.9;
 
 // ---------- a scribble: a quick pen circle, a little more than once round, never quite round ----------
+import { wall, thread } from './case.js';
+
 export function makeScribble(seedFn = Math.random) {
   const n = 46, turns = 1.16, pts = new Float32Array(n * 2);
   const a0 = -Math.PI * (0.55 + seedFn() * 0.5), dir = 1;
@@ -112,9 +114,19 @@ export function createRenderer() {
     if (pic) {
       ctx.save();
       ctx.beginPath(); ctx.rect(P.x, P.y, P.w, P.h); ctx.clip();
-      ctx.drawImage(pic, P.x, P.y, P.w, P.h);
+      if (G.file && i===0 && G.phase.kind!=='clear') wall(ctx,G,P,REDUCED ? 0 : now);
+      else ctx.drawImage(pic, P.x, P.y, P.w, P.h);
+      if (G.file && i===1) {
+        // Develop the original pixels wherever a photograph has been restored.
+        for (const f of G.found) {
+          const [x,y,x2,y2]=G.sc.diffs[f.i].region;
+          ctx.save();
+          ctx.beginPath();ctx.rect(P.x+x*L.k-2,P.y+y*L.k-2,(x2-x)*L.k+4,(y2-y)*L.k+4);ctx.clip();
+          ctx.drawImage(G.picA,P.x,P.y,P.w,P.h);ctx.restore();
+        }
+      }
       if (i === 1 && G.sweep > 0 && G.picA) drawSweep(ctx, G, P, G.sweep);
-      overlays(ctx, G, L, i, P, now);
+      if (!G.file || i===1) overlays(ctx, G, L, i, P, now);
       ctx.restore();
       ctx.lineWidth = 1.5; ctx.strokeStyle = C.ink; ctx.strokeRect(P.x, P.y, P.w, P.h);
     }
@@ -142,7 +154,7 @@ export function createRenderer() {
   function overlays(ctx, G, L, i, P, now) {
     const k = P.w / W, sc = G.sc;
     if (!sc) return;
-    if (G.mode !== 'title' && G.phase.kind === 'play' && G.trail?.target >= 0) {
+    if (G.mode !== 'title' && G.phase.kind === 'play' && !G.file && G.trail?.target >= 0) {
       const sector = G.trail.target;
       const w = P.w / 2, h = P.h / 2;
       ctx.save();
@@ -177,7 +189,7 @@ export function createRenderer() {
       const t = (now - f.t0) / 0.42;
       if (t < 0 || t >= 1 || REDUCED) continue;
       const d = sc.diffs[f.i], R = ringOf(d.region, P, k);
-      const pic = i === 0 ? G.picA : G.picB, s = 1 + 0.16 * Math.sin(Math.PI * t) * (1 - t * 0.4);
+      const pic = G.file || i === 0 ? G.picA : G.picB, s = 1 + 0.16 * Math.sin(Math.PI * t) * (1 - t * 0.4);
       const sx = (pic.width / P.w), sy = (pic.height / P.h);
       const bx = R.cx - R.rx, by = R.cy - R.ry, bw = R.rx * 2, bh = R.ry * 2;
       ctx.save();
@@ -243,10 +255,10 @@ export function createRenderer() {
       cameraIcon(ctx, x + size * 0.55, y, size * 0.95);
       ctx.font = `900 ${size}px ${DISPLAY}`; ctx.fillStyle = C.ink2;
       setSpacing(ctx, size * 0.12);
-      ctx.fillText('MEMORY', x + size * 1.45, y + 0.5);
+      ctx.fillText(G.file?'EVIDENCE':'MEMORY', x + size * 1.45, y + 0.5);
       setSpacing(ctx, 0);
       if (G.capLeft) { ctx.textAlign = 'right'; ctx.font = `700 ${size * 0.92}px ${MONO}`; ctx.fillStyle = C.ink2; const trail = G.mode === 'play' && G.trail.target >= 0;
-        ctx.fillText(trail ? 'GOLD TRAIL  ' + G.trail.count + '/3  →  +1 BLINK' : G.capLeft, c.x + c.w - L.f - 2, y + 0.5, c.w * .58); }
+        ctx.fillText(G.file ? 'STREAK '+G.file.chain+'/3 + BLINK' : trail ? 'GOLD TRAIL  ' + G.trail.count + '/3  →  +1 BLINK' : G.capLeft, c.x + c.w - L.f - 2, y + 0.5, c.w * .58); }
     } else {
       const fr = Math.min(fb * 0.86, 30), fx = c.x + c.w - L.f - fr + 2, fy = c.y + c.h - fb / 2 - 1;
       const talk = G.say && now - G.say.t0 < G.say.dur ? G.say : null;
@@ -404,6 +416,7 @@ export function createRenderer() {
     if (G.shake) G.shake.apply(ctx, vw / 2, vh / 2);
     for (let i = 0; i < 2; i++) drawCard(ctx, G, L, i, G.cardT ? G.cardT[i] : null, now);
     strip(ctx, G, L, now);
+    if (G.file) thread(ctx,G,L);
     G.parts?.draw(ctx);
     G.floats?.draw(ctx);
     if (G.blink) blinkView(ctx, G, L, now);

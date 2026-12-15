@@ -388,3 +388,16 @@ export function droneModel() {
 }
 export const rotorModel = () => [B(-4.4, 0, -0.7, 4.4, 0.5, 0.7, '#e9e4ff', 'n'), B(-0.7, 0, -4.4, 0.7, 0.5, 4.4, '#e9e4ff', 'n')];
 export const sparkModel = () => [B(-2, -0.6, -0.6, 2, 0.6, 0.6, C.honey, 'g'), B(-0.6, -2, -0.6, 0.6, 2, 0.6, C.honey, 'g'), B(-0.6, -0.6, -2, 0.6, 0.6, 2, C.honey, 'g')];
+
+// Each duck has its own coloured neckerchief.
+export function duckModel(ribbon) {
+  return [
+    B(-5,3,-4,5,8,6,'#ffbc20'), B(-4,2,-3,4,5,5,'#ffd14b'),
+    B(-5,9,-6,5,16,3,'#ffdd42'), B(-3,16,-3,0,18,0,'#ffda37'),
+    B(-4,8,-5,4,10,4,ribbon), B(-4,10,-8,4,12,-6,'#ff6724'),
+    B(-2,7,6,2,9,8,'#ffe980'), B(-2,16,-2,2,17,1,'#ffe578'),
+    ...P(4,12,-5,5.4,15,-3,C.ink), ...P(2,12,-6.4,4,15,-6,C.ink),
+    ...P(4.1,10,-4.2,5.3,11.8,-2.1,C.blush),
+    ...P(5,5,-2,6,8,4,'#ffdf5b'), ...P(1,0,-3,4,2,2,'#ff812b'),
+  ];
+}

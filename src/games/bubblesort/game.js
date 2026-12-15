@@ -29,7 +29,9 @@ import { demoGame, DEMO_TIMES, attractGame } from './demo.js';
 const forecast = createForecast();
 const FACE = '/images/landing/agi1-face.webp';
 const BUST = '/images/agi1-live-2d.webp';
-const TAGLINE = 'Match three. Drop the rest. Sort it all out.';
+import { REWORK } from '../kit/env.js';
+import { hatch, swim, relay } from './nursery.js';
+const TAGLINE = REWORK ? 'Move your squid. Bank shots. Rescue her babies.' : 'Match three. Drop the rest. Sort it all out.';
 const root = document.getElementById('ak-root');
 const shell = createShell({
   game: 'bubblesort', name: 'BUBBLE SORT', root,
@@ -37,7 +39,10 @@ const shell = createShell({
     intro: 'Pop three or more of a colour, and everything that was hanging from them falls. A dropped bubble scores double the one before it.',
     steps: [
       ['Aim, then let go', 'The dotted path shows bounces. Mint rings mark matches, gold arrows mark bubbles that will fall.'],
-      ['Pearl ring', 'Shoot a regular bubble through the rainbow ring to make it wild. It chooses its best matching colour. The ring moves each turn and rests for three shots after use.'],
+      ...(REWORK ? [
+        ['Move the squid', 'Drag her sideways or hold Q or E to redirect the launcher. Aim from her new perch, then fire.'],
+        ['Rescue the babies', 'Match a gold shell or drop it with a whole cluster. Each rescue shot earns special ammo. Free the hearts too on memory boards.'],
+      ] : [['Pearl ring', 'Shoot a regular bubble through the rainbow ring to make it wild. It chooses its best matching colour. The ring moves each turn and rests for three shots after use.']]),
       ['Match three, drop the rest', 'Three of a colour pop. Whatever they held up falls: the bigger the drop, the bigger the score.'],
       ['Mind the misses', 'A shot that pops nothing lights a pip. When they\'re all lit, the whole stack comes down a row. Past the dashed line, it\'s over.'],
       ['Three pops in a row', 'The meter fills and you get a special: SORT lines two rows up by colour, WILD joins the biggest group, BOMB clears around it.'],
@@ -126,7 +131,8 @@ function progress() {
 // ---------- runs ----------
 const playing = () => (mode === 'level' || mode === 'endless') && shell.state === 'play' && !openCard && game && game.status === 'play' && !ending;
 function beginRun() {
-  game.reef = true;
+  if (REWORK) hatch(game);
+  else game.reef = true;
   closeCard();
   say.hide();
   ending = null; queued = null; ptr = null;
@@ -143,15 +149,16 @@ function startLevel(n) {
   game = new Game({ mode: 'level', def, seed: SEED || ((dice.next() * 2 ** 31) >>> 0) || 1 });
   mode = 'level';
   beginRun();
-  if (n === 1) shell.toast('Through the rainbow ring = wild shot', '', 3400);
+  if (n === 1) shell.toast(REWORK ? 'Drag the squid sideways • Shoot to free babies' : 'Through the rainbow ring = wild shot', '', 3400);
   store.update((d) => { d.last = n; });
-  const goal = def.goal === 'memories' ? 'free 3 memories' : 'clear the board';
+  const goal = REWORK ? (def.goal === 'memories' ? 'free babies + hearts' : 'free the hatchlings') : def.goal === 'memories' ? 'free 3 memories' : 'clear the board';
   levelIntro = { t: 0, dur: 1.9, kicker: `MEMORY BANK ${def.bank} · LEVEL ${n}`, title: def.name.toUpperCase(), sub: `${goal} · ${def.shots} shots` };
   announce(`Level ${n}: ${def.name}. Goal: ${goal}. ${def.shots} shots.`);
   const seen = store.read().tips || {};
   setTimeout(() => {
     if (mode !== 'level' || game?.def !== def) return;
-    if (def.tip && !seen[n]) { say.show(def.tip, 4200, { force: true }); store.update((d) => { d.tips = { ...(d.tips || {}), [n]: 1 }; }); }
+    if (REWORK && n===1) say.show('aim from my little squid. free the gold shells!', 3400, { force:true });
+    else if (def.tip && !seen[n]) { say.show(def.tip, 4200, { force: true }); store.update((d) => { d.tips = { ...(d.tips || {}), [n]: 1 }; }); }
     else if (roll() < 0.4) say.show(line('start', roll()), 2400);
   }, 900);
 }
@@ -186,7 +193,8 @@ function chips(force = false) {
 function toUnits(x, y) { return { x: (x - L.x0) / L.s, y: (y - L.y0) / L.s }; }
 // the direction from the launcher to a point; under the launcher's line: no aim (a cancel)
 function angleTo(u) {
-  const dx = u.x - LAUNCHER.x, dy = LAUNCHER.y - u.y;
+  const start = game.nest ? relay(game) : LAUNCHER;
+  const dx = u.x - start.x, dy = start.y - u.y;
   if (dy < 0.35) return null;
   return clampAngle(Math.atan2(dy, dx));
 }
@@ -199,6 +207,7 @@ function fire() {
   if (!res) return;
   if (res.drops.length >= 5) award('bubblesort');
   scene.playShot(res);
+  if (res.saved) { faceHop = 1; say.show(game.nest.eggs.length ? 'one less thing to babysit.' : 'entire squid squad accounted for.', 1900); }
   if (res.status !== 'play') ending = { kind: res.status, reason: res.reason, res };
   chips();
   // her lines, now and then
@@ -311,7 +320,7 @@ function showClear(info) {
 }
 function showFail() {
   const g = game, d0 = def;
-  const left = g.reason === 'overflow' ? 'The stack crossed the dashed line.' : d0.goal === 'memories' ? `${g.freed} of ${g.memTotal} memories freed.` : `${g.board.count()} bubble${g.board.count() === 1 ? '' : 's'} left.`;
+  const left = g.reason === 'overflow' ? 'The stack crossed the dashed line.' : g.nest?.eggs.length ? `${g.nest.eggs.length} hatchlings still trapped.` : d0.goal === 'memories' ? `${g.freed} of ${g.memTotal} memories freed.` : `${g.board.count()} bubble${g.board.count() === 1 ? '' : 's'} left.`;
   const make = () => failCard({
     def: d0, reason: g.reason, left, line: line(g.reason === 'overflow' ? 'overflow' : 'shots', roll()), face: FACE,
     onRetry: () => startLevel(d0.n), onLevels: () => openLevels(), onMenu: () => toTitle(),
@@ -370,6 +379,7 @@ function toTitle() {
   mode = 'title';
   ending = null; queued = null; ptr = null; levelIntro = null;
   game = attractGame(Math.floor(Math.random() * 1e6) + 1);
+  if (REWORK) hatch(game);
   scene.load(game);
   scene.calm = true;
   auto = { k: 0, nextAt: now + 1.2, plan: null, gap: 1.35 };
@@ -398,6 +408,7 @@ function toTitle() {
 function startDemo(k = 0) {
   mode = 'demo';
   game = demoGame(k, SEED || 7);
+  if (REWORK) hatch(game);
   scene.load(game, { intro: k > 0 });
   auto = { k, nextAt: now + (k === 0 ? 0 : 1.1), plan: null, gap: 0.6, times: k === 0 ? DEMO_TIMES.slice() : [] };
 }
@@ -417,6 +428,7 @@ function autoplay(dt) {
   if (!A.plan) {
     if (!scene.ready) return;
     if (scripted ? clock < A.times[0] - 0.4 : now < A.nextAt) return;
+    if (g.nest) swim(g,[4,16,7.5,12.4,6,17.8][g.fired%6]);
     const pick = chooseShot(g, { swap: !scripted });
     if (!pick) return;
     if (pick.swap) { g.swap(); scene.shown = g.queue.slice(); scene.reload = 0; scene.swapT = 0; }
@@ -436,6 +448,7 @@ function autoplay(dt) {
 }
 function toTitleBoard() {
   game = attractGame(Math.floor(Math.random() * 1e6) + 1);
+  if (REWORK) hatch(game);
   scene.load(game, { intro: true });
   scene.calm = true;
   auto = { k: 0, nextAt: now + 1, plan: null, gap: 1.35 };
@@ -446,6 +459,9 @@ pointer(canvas, {
   down(p) {
     if (!playing() || !L || ptr) return;
     const u = toUnits(p.x, p.y);
+    if (game.nest && scene.ready && Math.hypot(u.x-game.nest.x,u.y-relay(game).y-.59)<2.32) {
+      ptr = { id:p.id, squid:true }; shell.haptic(8); return;
+    }
     // the next bubble or the launcher: a tap swaps them
     if (Math.hypot(u.x - NEXT_AT.x, u.y - NEXT_AT.y) < 1.9 || Math.hypot(u.x - LAUNCHER.x, u.y - (LAUNCHER.y + 0.5)) < 2.1) {
       ptr = { id: p.id, swap: true, x0: p.x, y0: p.y };
@@ -459,6 +475,7 @@ pointer(canvas, {
   move(p) {
     if (!ptr || p.id !== ptr.id || !L) return;
     const u = toUnits(p.x, p.y);
+    if (ptr.squid) { swim(game,u.x); return; }
     if (ptr.swap) {
       // dragged up out of the swap spot: it's an aim after all
       if (Math.hypot(p.x - ptr.x0, p.y - ptr.y0) > 18) { const a = angleTo(u); if (a != null) { ptr = { id: p.id, swap: false, cancel: false }; aim = a; } }
@@ -474,6 +491,7 @@ pointer(canvas, {
     const P = ptr;
     ptr = null;
     if (p.event?.type === 'pointercancel' || p.event?.type === 'lostpointercapture') return;
+    if (P.squid) { sfx.select(); return; }
     if (P.swap) { if (Math.hypot(p.x - P.x0, p.y - P.y0) <= 18) swap(); return; }
     if (!P.cancel) fire();
   },
@@ -487,6 +505,7 @@ pointer(canvas, {
 // ---------- keys ----------
 let keyHeld = 0, keyAt = -9;
 const keys = keyboard({
+  ...(REWORK ? { q:'swimLeft', e:'swimRight' } : {}),
   ArrowLeft: 'left', a: 'left', ArrowRight: 'right', d: 'right', Shift: 'fine',
   ' ': 'fire', ArrowUp: 'fire', w: 'fire', x: 'swap', Tab: 'swap',
 }, {
@@ -514,6 +533,10 @@ const loop = createLoop({
   update(dt) {
     if (!game || (mode !== 'level' && mode !== 'endless')) return;
     // keys: the barrel turns (faster the longer it's held; Shift for fine aim)
+    if (game.nest && playing() && scene.ready) {
+      const move = Number(!!keys.held('swimRight'))-Number(!!keys.held('swimLeft'));
+      if (move) { swim(game,game.nest.x+dt*move*12); keyAt=now; }
+    }
     const dir = (keys.held('left') ? 1 : 0) - (keys.held('right') ? 1 : 0);
     if (dir && playing()) {
       keyHeld += dt;

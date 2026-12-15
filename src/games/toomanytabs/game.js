@@ -2,6 +2,9 @@
 // of the rules' events looks and sounds like. The rules are ./rules.js (pure), the demo's player ./ai.js, the picture
 // ./render.js and ./art.js, the sound ./sound.js, her words ./lines.js.
 import './style.css';
+import { REWORK } from '../kit/env.js';
+import { postOffice, retrieve } from './rules.js';
+import { pigeonholes } from './manifest.js';
 import { award } from '../trophies.js';
 import { createShell, el } from '../kit/shell.js';
 import { createLoop } from '../kit/loop.js';
@@ -18,7 +21,17 @@ import { say, TIPS, shareText } from './lines.js';
 const root = document.getElementById('ak-root');
 const shell = createShell({
   game: 'toomanytabs', name: 'TOO MANY TABS', root,
-  howTo: {
+  howTo: REWORK ? {
+    intro: 'Send browser tabs by puppy post. Fill each three-stamp order in any order.',
+    steps: [
+      ['Read the stamps', 'The three icons on the left are due now. Tap matching exposed tabs to stamp them. All three stamped? Off it goes.'],
+      ['Borrow ahead', 'Other tabs queue on the right and ship automatically when needed. A fourth queued tab jams the mail. Ship with an empty queue for express points.'],
+      ['Send the pup', 'Tap an unfilled stamp to fetch a buried tab. Two regular deliveries recharge Fetch.'],
+      ['Unjam', 'Undo a pick, shuffle the board, or park queued tabs on the shelf. One of each per board. Deliver fast for stars and new wallpapers.'],
+    ],
+    touch: [['Tap tab', 'Pack it'], ['Tap stamp', 'Fetch']],
+    keys: [['Arrows + Enter','Pack tab'],['1 / 2 / 3','Fetch stamp'],['U / S / O','Undo / Shuffle / Park']],
+  } : {
     intro: 'AGI-1 has way too many tabs open. Close them all before her browser freezes.',
     steps: [
       ['Tap a tab', 'Only tabs with nothing on top of them can be tapped. It drops into her taskbar at the bottom.'],
@@ -48,7 +61,7 @@ const helper = (id, label, glyph) => {
   row.append(b);
   return { b, count };
 };
-const H = { undo: helper('undo', 'Undo', '↶'), shuffle: helper('shuffle', 'Shuffle', '⤨'), out: helper('out', 'Tab out', '⇡') };
+const H = { undo: helper('undo', 'Undo', REWORK ? 'Z' : '↶'), shuffle: helper('shuffle', 'Shuffle', REWORK ? 'S' : '⤨'), out: helper('out', REWORK ? 'Park' : 'Tab out', REWORK ? 'O' : '⇡') };
 const R = createRenderer(canvas);
 const snd = createSound(shell.audio);
 const scoreChip = shell.chip('', 0, { accent: true });
@@ -107,9 +120,9 @@ function tapTile(t) {
 function fetchPair(index) {
   if (!playing() && !(DEMO && bot)) return;
   const id=S.tray[index];
-  if (!fetchThird(S,id)) {
+  if (!(REWORK ? retrieve(S,index) : fetchThird(S,id))) {
     flush();
-    if (!S.over) shell.toast(S.treats<2 ? 'Two triples refill Fetch' : 'Tap a matching pair to fetch');
+    if (!S.over) shell.toast(REWORK ? S.treats<2 ? 'Deliver two parcels to refill' : 'Tap an empty stamp' : S.treats<2 ? 'Two triples refill Fetch' : 'Tap a matching pair to fetch');
     return;
   }
   const t=S.tiles[S.fetchId-1];
@@ -125,7 +138,7 @@ pointer(canvas, {
     const {tray,ss,gap}=R.L;
     if (p.y>=tray.y && p.y<tray.y+tray.h && p.x>=tray.x && p.x<tray.x+tray.w) {
       const i=Math.floor((p.x-tray.x-10+gap/2)/(ss+gap));
-      if (i>=0 && i<S.tray.length) fetchPair(i);
+      if (i>=0 && i<(REWORK ? 3 : S.tray.length)) fetchPair(i);
       return;
     }
     tapTile(hit(R,S,p.x,p.y));
@@ -158,7 +171,7 @@ function useHelper(id) {
   settle(S); flush();
   if (S.over) return;
   const ok = id === 'undo' ? undo(S) : id === 'shuffle' ? shuffle(S) : tabOut(S);
-  if (!ok) { snd.blocked(); shell.toast(S.boosters[id] <= 0 ? 'Used up on this board' : id === 'undo' ? 'Nothing to undo' : id === 'out' ? 'The shelf is full' : 'Nothing to shuffle', 'warn'); return; }
+  if (!ok) { snd.blocked(); shell.toast(S.boosters[id] <= 0 ? 'Used up on this board' : id === 'undo' ? 'Nothing to undo' : id === 'out' ? REWORK ? 'No spare tabs to park' : 'The shelf is full' : 'Nothing to shuffle', 'warn'); return; }
   flush();
 }
 for (const [id, h] of Object.entries(H)) h.b.addEventListener('click', () => { shell.audio.unlock(); useHelper(id); });
@@ -174,11 +187,17 @@ function drawHelpers() {
 function coach(id) {
   if (DEMO || QA || !run || run.attract || save.tips[id] || !TIPS[id]) return;
   save.tips[id] = true; persist();
-  tipText.textContent = TIPS[id];
+  tipText.textContent = (REWORK && ({tap:'Tap tabs matching the three stamps on the left. Four extras jam the mail!',helpers:'Park extra tabs or tap a stamp to send the pup.'})[id]) || TIPS[id];
   tip.hidden = false; tip.classList.remove('is-in'); void tip.offsetWidth; tip.classList.add('is-in');
   clearTimeout(coach.t); coach.t = setTimeout(() => { tip.hidden = true; }, 5200);
 }
-const speak = (kind, opts = {}) => { if (run && !run.attract && !DEMO) her.say(say(kind), opts.ms || 2500, opts); };
+const speak = (kind, opts = {}) => { if (run && !run.attract && !DEMO) her.say(REWORK && ({
+   crowded: 'one more spare and we jam.',
+   fetch: 'registered mail, signed with one paw.',
+   out: 'forwarded to my very important shelf.',
+   full: 'the mail slot ate my browser.',
+   hidden: 'some envelopes still have seals.',
+  })[kind] || say(kind), opts.ms || 2500, opts); };
 
 // ---------- the rules' events ----------
 function flush(from = null) { for (const e of drain(S)) handle(e, from); drawHelpers(); }
@@ -188,9 +207,9 @@ function handle(e, from) {
     case 'pick':
       fx.pick(R, S, e, from);
       recount(R, S);
-      if (!quiet) { snd.pick(e.count); shell.haptic(6); if (e.count === 2 && Math.random() < 0.25) speak('pair'); }
-      if (!quiet && S.tray.length >= TRAY - 2) { her.mood('worried'); speak('crowded'); coach('helpers'); }
-      if (!quiet) coach('three');
+      if (!quiet) { snd.pick(e.count); shell.haptic(6); if (!REWORK && e.count === 2 && Math.random() < 0.25) speak('pair'); }
+      if (!quiet && (REWORK ? pigeonholes(S).overflow.length>=3 : S.tray.length >= TRAY - 2)) { her.mood('worried'); speak('crowded'); coach('helpers'); }
+      if (!quiet && !REWORK) coach('three');
       break;
     case 'triple':
       fx.triple(R, e);
@@ -200,7 +219,8 @@ function handle(e, from) {
         scoreChip.set(run.base + S.score, { pop: true });
         shell.haptic(e.combo >= 3 ? [10, 30, 14] : 10);
         her.mood(e.combo >= 3 ? 'wow' : 'happy');
-        if (e.fetched) speak('fetch',{force:true});
+        if (REWORK && e.express) her.say('same day delivery. same second, actually.',1700);
+        else if (e.fetched) speak('fetch',{force:true});
         else if (e.combo >= 3) speak('streak'); else if (Math.random() < 0.3) speak('triple');
       }
       break;
@@ -224,6 +244,7 @@ function handle(e, from) {
 // ---------- boards ----------
 function newBoard(level, seed) {
   S = createLevel({ level, seed, mode: run.mode });
+  if (REWORK) postOffice(S);
   fx.reset(R);
   R.hideDeep = level >= 8;
   recount(R, S);
@@ -244,7 +265,8 @@ function begin(mode, level) {
   shell.started({ count: !DEMO && !QA });
   if (!DEMO) {
     snd.start(); snd.music();
-    speak(mode === 'daily' ? 'daily' : mode === 'rush' ? 'rush' : 'start', { force: true });
+    if (REWORK) her.say('my browser has a mailman. he barks.',2200);
+    else speak(mode === 'daily' ? 'daily' : mode === 'rush' ? 'rush' : 'start', { force: true });
     her.mood('happy');
     if (mode === 'levels' && level === 1) coach('tap');
     if (R.hideDeep) coach('hidden');
@@ -262,8 +284,8 @@ function nextRushBoard() {
 }
 
 function reviveButton() {
-  if (S.revived || S.won) return null;
-  const b = el('button', { class: 'ak-btn ak-btn-sm tt-revive', type: 'button' }, 'Force quit 3 tabs & keep going');
+  if (S.revived || S.won || REWORK && S.shelf.length>3) return null;
+  const b = el('button', { class: 'ak-btn ak-btn-sm tt-revive', type: 'button' }, REWORK ? 'Park 3 tabs and continue' : 'Force quit 3 tabs & keep going');
   b.addEventListener('click', () => {
     if (!revive(S)) return;
     snd.revive(); flush();
@@ -339,7 +361,7 @@ function toTitle() {
   const daily = dailySeed();
   shell.title({
     logo: ['TOO MANY', { text: 'TABS', tone: 'pink' }],
-    tagline: 'Close her tabs in threes before the browser freezes.',
+    tagline: REWORK ? 'Match the three stamps. Ship her tabs by puppy post.' : 'Close her tabs in threes before the browser freezes.',
     play: `Level ${save.level}`,
     onPlay: () => begin('levels', save.level),
     best: null,
@@ -372,12 +394,16 @@ createLoop({
         botT -= dt;
         if (botT <= 0) {
           botT = run.attract ? 0.85 : 0.3;
-          if (DEMO && S.treats === 2) {
+          if (DEMO && !REWORK && S.treats === 2) {
             const pair = S.tray.findIndex(id => S.tray.some(other =>
               other !== id && S.tiles[other-1].kind === S.tiles[id-1].kind));
             if (pair >= 0) { fetchPair(pair); return; }
           }
-          const c = choose(bot, S);
+          const c = REWORK ? S.solution.find(id=>S.tiles[id-1].where==='board') : choose(bot,S);
+          if (DEMO && REWORK && S.closed%3===1 && S.treats===2 && S.tray.length===2) {
+            fetchPair(pigeonholes(S).slots.findIndex(id=>id==null));
+            return;
+          }
           if (c === 'out' || c === 'shuffle' || c === 'undo') { (c === 'out' ? tabOut : c === 'shuffle' ? shuffle : undo)(S); flush(); }
           else if (c != null) {
             const t = S.tiles[c - 1];

@@ -2,6 +2,7 @@
 // their HP, countdowns and what they're weak to), her uptime bar, and the 6 × 5 board of chips below: glossy sticker
 // orbs with an icon each, falling into place, popping in groups, the held one under the finger.
 import { Particles, FloatText, Shake, roundRect, star, clamp, rgba, shade, TAU } from '../kit/fx.js';
+import { transport, casing } from './tape.js';
 import { REDUCED } from '../kit/env.js';
 import { KINDS, W, H, JUNK, xy } from './rules.js';
 
@@ -277,15 +278,16 @@ function sockets(ctx,R,w,trail,lab) {
 }
 
 // the whole frame. `cells`: the board to show (a snapshot while a turn plays back), `held`: { id, x, y } under the finger
-export function draw(R, run, cells, dt, { time = 0, held = null, wiring = null, trail = null, timer = null, matches = null, combo = 0, popping = null, attract = false, uptime = run.uptime } = {}) {
+export function draw(R, run, cells, dt, { time = 0, shift, held = null, wiring = null, trail = null, timer = null, matches = null, combo = 0, popping = null, attract = false, uptime = run.uptime } = {}) {
   const { ctx, L } = R;
   if (!L) return;
   ctx.setTransform(L.dpr, 0, 0, L.dpr, 0, 0);
   if (REDUCED) time=0;
   const g = ctx.createLinearGradient(0, 0, 0, L.h);
-  g.addColorStop(0, '#0d132b'); g.addColorStop(1, '#17254b');
+  g.addColorStop(0, run.deck ? '#462639' : '#0d132b'); g.addColorStop(1, run.deck ? '#211d21' : '#17254b');
   ctx.fillStyle = g; ctx.fillRect(0, 0, L.w, L.h);
   chamber(ctx,L,run,time);
+  if (run.deck) casing(ctx,L,time);
   ctx.save();
   R.shake.apply(ctx, L.w / 2, L.h / 2);
 
@@ -319,12 +321,18 @@ export function draw(R, run, cells, dt, { time = 0, held = null, wiring = null, 
   ctx.font = `800 11px ${MONO}`; ctx.fillStyle = PAPER; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
   ctx.fillText(run.mode === 'lab' ? `MOVES ${run.lab}` : `UPTIME ${Math.ceil(uptime)}/${run.max}`, bx2 + 2, B.y + B.h * 0.42);
   if (run.mode !== 'lab') bar(ctx, bx2, B.y + B.h * 0.5, bw2, 14, uptime / run.max, uptime < run.max * 0.3 ? '#ff5a5f' : '#3ff0c3');
+  if (run.deck) {
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#ffd675';
+    const hint = matches?.length ? matches.length+' MATCH' + (matches.length>1?'ES':'') : run.deck.used ? 'TAP TO FIRE' : 'SLIDE';
+    ctx.fillText(hint + ' / ' + run.deck.left + ' LEFT', B.x+B.w-2, B.y+B.h*.42, Math.max(68,bw2-110));
+  }
   if (!matches && wiring && bw2 >= 180) {
     ctx.textAlign='right';
     ctx.fillStyle='#9df6ff';
     ctx.fillText(run.mode==='lab'?'IN → ×2 / +50':'IN → ×2 / +15',B.x+B.w-2,B.y+B.h*.42);
   }
-  if (matches && bw2 >= 175) {
+  if (!run.deck && matches && bw2 >= 175) {
     ctx.textAlign = 'right';
     ctx.fillStyle = matches.length ? '#3ff0c3' : PAPER;
     const prefix=wiring?.mode==='power' ? '×2 ' : wiring?.mode==='patch' ? '+ ' : '';
@@ -335,8 +343,8 @@ export function draw(R, run, cells, dt, { time = 0, held = null, wiring = null, 
   // the board
   const { bx, by, bw, bh, cell } = L;
   ctx.fillStyle = INK; roundRect(ctx, bx - 6, by - 6 + 6, bw + 12, bh + 12, 18); ctx.fill();
-  ctx.fillStyle = '#2a1660'; roundRect(ctx, bx - 6, by - 6, bw + 12, bh + 12, 18); ctx.fill();
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { ctx.fillStyle = (x + y) % 2 ? '#13324f' : '#16385a'; ctx.fillRect(bx + x * cell, by + y * cell, cell, cell); }
+  ctx.fillStyle = run.deck ? '#181719' : '#2a1660'; roundRect(ctx, bx - 6, by - 6, bw + 12, bh + 12, 18); ctx.fill();
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { ctx.fillStyle = run.deck ? ((x+y)%2 ? '#31262d' : '#4a3833') : (x + y) % 2 ? '#13324f' : '#16385a'; ctx.fillRect(bx + x * cell, by + y * cell, cell, cell); }
   ctx.lineWidth = 3; ctx.strokeStyle = INK; roundRect(ctx, bx - 6, by - 6, bw + 12, bh + 12, 18); ctx.stroke();
   const k = 1 - Math.exp(-dt * 16);
   const seen = new Set();
@@ -349,12 +357,22 @@ export function draw(R, run, cells, dt, { time = 0, held = null, wiring = null, 
     const p = cellCenter(R, i);
     let v = R.vis.get(c.id);
     if (!v) { v = { x: p.x, y: p.y, s: 1 }; R.vis.set(c.id, v); }
+    if (run.deck && shift) {
+      // Interpolate across the seam, never sweep a wrapping tile through its neighbours.
+      if (Math.abs(p.x-v.x)>bw/2) v.x += Math.sign(p.x-v.x)*bw;
+      if (Math.abs(p.y-v.y)>bh/2) v.y += Math.sign(p.y-v.y)*bh;
+    }
     v.x += (p.x - v.x) * k; v.y += (p.y - v.y) * Math.min(1, k * 1.15);
+    if (shift && run.deck) {
+      if (v.x < bx+r || v.x > bx+bw-r) chip(ctx,c.t,v.x+(v.x<bx+r ? bw : -bw),v.y,r);
+      if (v.y < by+r || v.y > by+bh-r) chip(ctx,c.t,v.x,v.y+(v.y<by+r ? bh : -bh),r);
+    }
     const pop = popping && popping.has(i) ? popping.get(i) : 0;
     chip(ctx, c.t, v.x, v.y, r * (1 + pop * 0.25), { lock: c.lock, glow: pop });
   });
   ctx.restore();
   for (const id of R.vis.keys()) if (!seen.has(id)) R.vis.delete(id);
+  if (run.deck) transport(ctx,L,run.deck,time,shift,matches);
   // Only the lines already present under the finger. Cascades stay a surprise.
   if (matches?.length) {
     ctx.strokeStyle = '#6bffdc';

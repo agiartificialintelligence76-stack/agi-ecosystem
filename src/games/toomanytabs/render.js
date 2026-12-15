@@ -4,6 +4,7 @@
 import { Particles, FloatText, Shake, roundRect, star, clamp, ease, rgba, approach, TAU } from '../kit/fx.js';
 import { REDUCED } from '../kit/env.js';
 import { KINDS, TRAY, SHELF, GW, GH, TUNE, isFree } from './rules.js';
+import { pigeonholes } from './manifest.js';
 import { tab } from './art.js';
 
 const INK = '#170a36', PAPER = '#fffaf0';
@@ -215,6 +216,85 @@ function desktop(c,L,t) {
   c.restore();
 }
 
+// Pixel postcards scroll past the courier while the inbox fills.
+function courier(c,L,S,time) {
+  const edge=Math.min(L.win.x,L.w-L.win.x-L.win.w);
+  if (edge<125 || L.w<L.h) return;
+  const t=REDUCED ? 0 : time;
+  const k=Math.min(5,edge/70);
+  c.save();
+  c.translate(Math.round(edge*.48),Math.round(L.h*.46+Math.sin(t*2)*k));
+  c.scale(k,k);
+  const red='#f14c60',orange='#ff9265',blue='#7ad2ed';
+  function block(x,y,w,h,color){ c.fillStyle=color;c.fillRect(x,y,w,h); }
+  for (let j=0;j<8;j++) {
+    const n=(j*17+Math.floor(t*10))%22;
+    block(-18-n,1+(j*11%9),4,1,j%2?blue:orange);
+  }
+  puppy(c,-1,-3,1,t,true);
+  // Rudder, fuselage, wing struts and spinning propeller.
+  block(-23,-4,5,10,INK);block(-22,-3,3,8,red);
+  block(-22,2,37,6,INK);block(-15,5,29,6,INK);
+  block(-22,3,33,4,red);block(-14,6,26,4,red);block(-11,4,20,1,orange);
+  block(-15,-10,1,15,INK);block(10,-10,1,15,INK);
+  block(-18,-13,35,4,INK);block(-17,-12,33,2,orange);
+  block(-11,6,20,5,INK);block(-10,7,18,3,orange);block(-9,9,16,1,red);
+  const spin=3+Math.round(Math.abs(Math.sin(t*24))*10);
+  block(14,4-spin,2,spin*2,PAPER);block(12,2,6,5,INK);block(13,3,4,3,'#ffc044');
+  for(const x of [-7,6]){
+    block(x,11,1,4,INK);block(x-2,14,5,4,INK);block(x-1,15,3,2,'#9ba6d7');
+  }
+  c.restore();
+  c.save();c.translate(L.w-edge*.5,L.h*.47);c.scale(k,k);
+  for(let i=2;i>=0;i--){
+    c.save();c.translate(0,i*7+Math.sin(t+i)*1.5);c.rotate((1-i)*.22);
+    block(-19,-14,38,25,INK);block(-18,-13,36,23,[PAPER,blue,orange][i]);
+    for(let j=0;j<16;j++) {
+      const d=Math.floor(j*.68);
+      block(j-17,d-12,2,2,'#986787');block(15-j,d-12,2,2,'#986787');
+    }
+    block(-3,-4,6,5,red);block(-2,1,4,1,red);block(10,-11,5,5,red);block(11,-10,3,3,PAPER);
+    c.restore();
+  }
+  c.restore();
+}
+
+// Airmail sleeves, torn edges and the brass cancellation mark.
+function postmark(ctx,R,mail,time) {
+  const {tray,ss,gap}=R.L;
+  ctx.save();
+  ctx.beginPath(); roundRect(ctx,tray.x,tray.y,tray.w,tray.h,17);ctx.clip();
+  for(let j=-2;j<tray.w/14+2;j++){
+    for(const y of [tray.y, tray.y+tray.h-6]){
+      const x=tray.x+j*14;
+      ctx.fillStyle=j%2?'#2982cc':'#dd2d51';
+      ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+9,y);ctx.lineTo(x+5,y+6);ctx.lineTo(x-4,y+6);ctx.fill();
+    }
+  }
+  const seam=tray.x+10+(ss+gap)*3-gap/2;
+  ctx.strokeStyle='#ad7663';ctx.lineWidth=2;ctx.setLineDash([3,3]);
+  ctx.beginPath();ctx.moveTo(seam,tray.y);ctx.lineTo(seam,tray.y+tray.h);ctx.stroke();ctx.setLineDash([]);
+  for(let j=0;j<3;j++) {
+    const p=slotPos(R,j), kind=mail.order[j];
+    if(kind==null||mail.slots[j]) continue;
+    ctx.save();
+    ctx.translate(p.x,p.y);
+    ctx.rotate(.05*Math.sin(time*4+j));
+    const z=ss*.48;
+    ctx.fillStyle='#164f78';
+    ctx.fillRect(-z,-z,2*z,2*z);
+    for(let k=0;k<4;k++){
+      ctx.rotate(Math.PI/2);
+      for(let l=0;l<7;l++){
+        ctx.fillStyle=PAPER;ctx.beginPath();ctx.arc(-z+(l+.5)*z/3.5,-z,z*.075,0,TAU);ctx.fill();
+      }
+    }
+    tab(ctx,kind,0,0,ss*.79,{lift:0});
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
 function meter(ctx,L,S,t) {
   const bar = L.shelf;
   if (S.shelf.length) return;
@@ -229,7 +309,7 @@ function meter(ctx,L,S,t) {
   ctx.fillStyle=S.treats===2?'#8affd3':PAPER;
   ctx.font='800 '+Math.floor(size)+'px '+MONO;
   ctx.textBaseline='middle'; ctx.textAlign='center';
-  ctx.fillText(S.treats===2?'TAP A PAIR TO FETCH':'CLOSE '+(2-S.treats)+' TO REFILL',x+w*.51,y+1);
+  ctx.fillText(S.mail ? S.treats===2?'TAP STAMP TO FETCH':'SHIP '+(2-S.treats)+' TO REFILL' : S.treats===2?'TAP A PAIR TO FETCH':'CLOSE '+(2-S.treats)+' TO REFILL',x+w*.51,y+1);
   for(let j=0;j<2;j++) {
     const px=x+w-size*(3.5-j*1.5);
     ctx.fillStyle=j<S.treats ? '#ffbe65' : '#533c72';
@@ -253,6 +333,7 @@ export function draw(R, S, dt, { time = 0, wallpaperId = 'grid', hover = null, g
 
   // the browser window
   const { win } = L;
+  if(S.mail) courier(ctx,L,S,time);
   ctx.fillStyle = INK; roundRect(ctx, win.x, win.y + 6, win.w, win.h, 18); ctx.fill();
   ctx.fillStyle = 'rgba(28, 16, 70, .94)'; roundRect(ctx, win.x, win.y, win.w, win.h, 18); ctx.fill();
   desktop(ctx,L,REDUCED?0:time);
@@ -260,6 +341,15 @@ export function draw(R, S, dt, { time = 0, wallpaperId = 'grid', hover = null, g
   ctx.lineWidth = 3; ctx.strokeStyle = INK; roundRect(ctx, win.x, win.y, win.w, win.h, 18); ctx.stroke();
   ctx.beginPath(); ctx.moveTo(win.x, win.y + win.barH); ctx.lineTo(win.x + win.w, win.y + win.barH); ctx.stroke();
   ['#ff5a5f', '#ffc933', '#3ff0c3'].forEach((c, i) => { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(win.x + 16 + i * 15, win.y + win.barH / 2, win.barH * 0.2, 0, TAU); ctx.fill(); ctx.lineWidth = 1.5; ctx.stroke(); });
+  if(S.mail && rush==null && win.w>255) {
+    ctx.font='900 '+Math.round(win.barH*.47)+'px '+MONO;
+    ctx.fillStyle='#184c79'; ctx.textAlign='left';ctx.textBaseline='middle';
+    const next=S.mail.jobs[S.closed+1];
+    if(next && win.w>=313) {
+      ctx.fillText('NEXT',win.x+62,win.y+win.barH/2+1);
+      next.forEach((kind,j)=>tab(ctx,kind,win.x+105+j*win.barH,win.y+win.barH*.47,win.barH*.79,{lift:1}));
+    } else ctx.fillText('PUPPY POST',win.x+62,win.y+win.barH/2+1,win.w-192);
+  }
   const open = S.tiles.filter((t) => t.where === 'board' || t.where === 'shelf').length + S.tray.length;
   ctx.fillStyle = INK; ctx.font = `800 ${Math.round(win.barH * 0.5)}px ${MONO}`; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
   ctx.fillText(`${open} tab${open === 1 ? '' : 's'} open`, win.x + win.w - 14, win.y + win.barH / 2 + 1);
@@ -272,9 +362,11 @@ export function draw(R, S, dt, { time = 0, wallpaperId = 'grid', hover = null, g
     ctx.fillRect(win.x + 3, win.y + win.barH - 2, width, 4);
   }
 
-  const danger = S.tray.length >= TRAY - 2;
+  const mail = S.mail ? pigeonholes(S) : null;
+  const danger = mail ? mail.overflow.length>=3 : S.tray.length >= TRAY - 2;
   const pairs = new Set();
-  if (guides && danger && S.tray.length < TRAY) {
+  if (mail && (S.level<=2 || S.closed<2 || danger || attract)) mail.order.forEach((k,i)=>{if (!mail.slots[i]) pairs.add(k);});
+  if (!mail && guides && danger && S.tray.length < TRAY) {
     const seen = new Set();
     for (const id of S.tray) {
       const kind = S.tiles[id - 1].kind;
@@ -318,6 +410,7 @@ export function draw(R, S, dt, { time = 0, wallpaperId = 'grid', hover = null, g
     ctx.fillStyle = 'rgba(23, 10, 54, .08)'; roundRect(ctx, p.x - ss / 2, p.y - ss / 2, ss, ss, ss * 0.2); ctx.fill();
     ctx.setLineDash([4, 4]); ctx.lineWidth = 1.5; ctx.strokeStyle = 'rgba(23, 10, 54, .3)'; ctx.stroke(); ctx.setLineDash([]);
   }
+  if (mail) postmark(ctx,R,mail,REDUCED ? 0 : time);
   if (guides) meter(ctx,L,S,REDUCED ? 0 : time);
   // the shelf (when tabs are parked on it)
   if (S.shelf.length) {
@@ -341,10 +434,20 @@ export function draw(R, S, dt, { time = 0, wallpaperId = 'grid', hover = null, g
     if (pairs.has(kind)) check(v.x, v.y, v.s);
   });
   S.tray.forEach((id,i)=>{
-    const p = slotPos(R,i), v=place(id,p.x,p.y,ss*.92);
+    const pos = mail ? mail.all.indexOf(id) : i;
+    const p = slotPos(R,pos), v=place(id,p.x,p.y,ss*.92);
     const kind = S.tiles[id-1].kind;
     tab(ctx,kind,v.x,v.y,v.s,{ lift:3 });
-    if (guides && S.treats===2 && S.tray.filter(k=>S.tiles[k-1].kind===kind).length===2) {
+    if (mail && pos<3) {
+      ctx.save();ctx.translate(v.x,v.y);ctx.rotate(-.35);
+      ctx.lineWidth=ss*.063;ctx.strokeStyle='#f9fffd';
+      ctx.beginPath();ctx.arc(0,0,.41*ss,0,TAU);ctx.stroke();
+      ctx.strokeStyle='#0e714c';ctx.lineWidth=ss*.041;ctx.stroke();
+      ctx.fillStyle='#0e714c';ctx.fillRect(-ss*.51,-ss*.15,ss*1.02,ss*.3);
+      ctx.textAlign='center';ctx.textBaseline='middle';
+      ctx.font='900 '+Math.round(ss*.223)+'px '+MONO; ctx.fillStyle=PAPER;ctx.fillText('OK',0,1);ctx.restore();
+    }
+    if (!mail && guides && S.treats===2 && S.tray.filter(k=>S.tiles[k-1].kind===kind).length===2) {
       ctx.strokeStyle='#0d886f';
       ctx.lineWidth=3;
       roundRect(ctx,v.x-ss/2,v.y-ss/2,ss,ss,ss*.2);ctx.stroke();
@@ -363,7 +466,7 @@ export function draw(R, S, dt, { time = 0, wallpaperId = 'grid', hover = null, g
     const q = clamp(pop.t / 0.22, 0, 1);
     for (const m of pop.from) {
       const x = m.x + (pop.cx - m.x) * ease.inCubic(q), y = m.y + (pop.cy - m.y) * ease.inCubic(q);
-      tab(ctx, pop.kind, x, y, m.s * (1 + 0.25 * Math.sin(q * Math.PI)), { lift: 3 });
+      tab(ctx, m.kind ?? pop.kind, x, y, m.s * (1 + 0.25 * Math.sin(q * Math.PI)), { lift: 3 });
     }
     if (q >= 1 && !pop.burst) {
       pop.burst = true;
@@ -404,7 +507,7 @@ export const fx = {
     const from = e.ids.map((id) => R.vis.get(id) || { x: R.L.tray.x + R.L.tray.w / 2, y: R.L.tray.y, s: R.L.ss });
     for (const id of e.ids) R.vis.delete(id);
     const mid = from[1] || from[0];
-    R.pops.push({ kind: e.kind, from: from.map((v) => ({ ...v })), cx: mid.x, cy: mid.y, t: 0, pts: e.pts, combo: e.combo });
+    R.pops.push({ kind: e.kind, from: from.map((v,j) => ({ ...v, kind:e.kinds?.[j] })), cx: mid.x, cy: mid.y, t: 0, pts: e.pts, combo: e.combo });
   },
   blocked(R, id) { R.wobble.set(id, 0.3); },
   full(R) { R.shake.kick(0.6); R.flash = 0.35; },

@@ -2,6 +2,7 @@
 // `worker-src 'self'`), so the board keeps moving while she looks a dozen moves deep. It keeps its transposition table
 // between her moves of one game ('clear' starts a new one) and streams each finished depth back as it goes.
 //   → { type: 'think', id, cells, color, level, seed, budget }   ← { type: 'depth', id, … } … { type: 'done', id, … }
+import { searchBelt } from './belt.js';
 import { createSearcher } from './engine.js';
 import { decide } from './levels.js';
 
@@ -20,7 +21,7 @@ self.onmessage = (e) => {
   if (m.type === 'clear') { searcher.clear(); return; }
   if (m.type !== 'think') return;
   const t0 = performance.now();
-  const res = decide(searcher, m.cells, m.color, m.level, {
+  const res = (m.belt ? searchBelt : decide)(searcher, m.cells, m.color, m.level, {
     seed: m.seed, budget: m.budget, now: () => performance.now(),
     onDepth: (s) => self.postMessage({ type: 'depth', id: m.id, depth: s.depth, scores: s.scores, best: s.best, score: s.score, nodes: s.nodes }),
   });

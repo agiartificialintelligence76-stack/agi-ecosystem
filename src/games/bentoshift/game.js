@@ -2,7 +2,8 @@ import { award } from '../trophies.js';
 import { createShell, el } from '../kit/shell.js';
 import { createLoop } from '../kit/loop.js';
 import { pointer } from '../kit/input.js';
-import { DEMO, SEED, REDUCED, TOUCH } from '../kit/env.js';
+import { counter, plate, planTrain, rush } from './domino.js';
+import { REWORK, DEMO, SEED, REDUCED, TOUCH } from '../kit/env.js';
 import { fmt } from '../kit/fx.js';
 import { HZ, FOODS, DAILY_TICKS, createRun, dailySeed, serve, tick, plan, wants, multiplier, tea } from './rules.js';
 import { createRenderer, hitTest, plateAt } from './render.js';
@@ -11,7 +12,18 @@ import './style.css';
 
 const shell = createShell({
   game: 'bentoshift', name: 'BENTO SHIFT', root: document.getElementById('ak-root'),
-  howTo: {
+  howTo: REWORK ? {
+    intro: 'Build lunch orders like dominoes. Match two plates from left to right.',
+    steps: [
+      ['Grab a starter', 'Tap a dish or sweep the chopsticks across plates. Your dish lights up on every matching tray.'],
+      ['Chain the table', 'The second dish becomes your next starter. Finish another tray within three seconds for a combo. Link all three to restore a heart.'],
+      ['Reorder', 'Switch to another starter whenever you like. A dish nobody can use costs one second.'],
+      ['Tea break', 'Pour tea to stop the patience bars for five seconds, or tap a diner to reverse a tray. Four orders refill the pot.'],
+      ['Last stop', 'Each missed tray costs a heart. Daily Run lasts 60 seconds.'],
+    ],
+    touch: [['Tap or drag','Pick dishes in order'],['Tap a guest','Reverse the tray']],
+    keys: [['1–5 or click','Salmon, maki, rice ball, egg, dango'],['A S D','Reverse a tray'],['T','Pour tea'],['Esc / P','Pause']],
+  } : {
     intro: 'Three hungry friends. Two dishes per tray. One very busy chef.',
     steps: [
       ['Tap the belt', 'Pick a plate matching a big dish. The little dish is next. Your first pick starts the clock.'],
@@ -81,7 +93,7 @@ function title() {
   const best = shell.store.best('daily:' + dailySeed().day);
   shell.title({
     logo:['BENTO',{text:'SHIFT',tone:'accent'}],
-    tagline:'One plate. Three happy bellies.',
+    tagline:REWORK ? 'Link three lunches on the last train.' : 'One plate. Three happy bellies.',
     play:'Play endless', onPlay:() => start('run'), best:shell.store.best(),
     modes:[{label:'Daily Run',sub:best ? 'Today’s best · ' + fmt(best) : '60 seconds · Same orders worldwide',
       onClick:() => start('daily')}],
@@ -101,18 +113,18 @@ function hud() {
 }
 
 function describeOrders() {
-  canvas.setAttribute('aria-label', 'Tap plates or press 1 to 5. Orders, left to right. ' +
-    run.guests.map(g => g.rest ? 'Resting' : FOODS[wants(g)] + ' key ' + (wants(g)+1)).join(', '));
+  canvas.setAttribute('aria-label', (REWORK ? 'Pick both dishes in order. ' : 'Tap plates or press 1 to 5. Orders, left to right. ') +
+    run.guests.map(g => g.rest ? 'Resting' : REWORK ? g.order.map(k=>FOODS[k]).join(' then ') : FOODS[wants(g)] + ' key ' + (wants(g)+1)).join(', '));
 }
 
 function start(mode) {
   const options = mode === 'daily' ? dailySeed() : {seed:SEED || (DEMO ? 7 : crypto.getRandomValues(new Uint32Array(1))[0])};
-  run = createRun({mode,...options});
+  run = (REWORK ? counter : createRun)({mode,...options});
   effects = [];
   wait = 59;
   shell.started({ count:!DEMO });
   if (DEMO) return;
-  hint.textContent = 'swap the bunny’s dishes to set up a triple.';
+  hint.textContent = REWORK ? 'tap the two dishes on any tray, left to right.' : 'swap the bunny’s dishes to set up a triple.';
   hud();
   canvas.focus({preventScroll:true});
   chime(0,3,true);
@@ -131,12 +143,24 @@ function end() {
 }
 
 function pick(index) {
-  const event = serve(run,index);
+  const event = (REWORK ? plate : serve)(run,index);
   if (!event) return;
   const [x,y] = plateAt(run,index,REDUCED);
-  if (!REDUCED) effects.push({...event,x,y,at:run.elapsed});
+  if (!REDUCED && (!REWORK || event.finished || !event.starter)) effects.push({...event,x,y,at:run.elapsed});
   if (DEMO) return;
-  const n = event.seats.length;
+  const n = event.combo || event.seats.length;
+  if (REWORK) {
+    if (n===3) award('bentoshift');
+    hint.textContent = n===3 ? 'through service! all three on one ticket.' :
+      n===2 ? 'double! catch the third before the bell.' :
+      n ? 'last dish carries over. link another tray!' :
+      event.starter ? FOODS[event.kind].toLowerCase()+' in hand. pick the dish on its right.' :
+      'no takers. start from a left dish.';
+    chime(event.kind,n || Number(event.starter),event.finished);
+    shell.haptic(n>1?20:7);
+    hud();
+    return;
+  }
   if (n === 3) award('bentoshift');
   const message = n===3 ? 'triple' : n===2 ? 'double' : event.finished ? 'full' : n ? 'hit' : 'miss';
   hint.textContent = say(message,run.seed+run.elapsed);
@@ -145,7 +169,15 @@ function pick(index) {
   hud();
 }
 
+let dragged=-1;
 pointer(canvas, {
+  move({x,y,primary}) {
+    if (!primary || dragged<0 || !REWORK || DEMO || shell.state!=='play') return;
+    const box=canvas.getBoundingClientRect();
+    const index=hitTest(run,800*x/box.width,740*y/box.height,REDUCED);
+    if (index>=0 && index!==dragged) { dragged=index; pick(index); }
+  },
+  up() { dragged=-1; },
   down({x,y}) {
     if (DEMO || shell.state !== 'play') return;
     const box = canvas.getBoundingClientRect();
@@ -153,7 +185,8 @@ pointer(canvas, {
       useTea(Math.floor(x*3/box.width));
       return;
     }
-    pick(hitTest(run,800*x/box.width,740*y/box.height,REDUCED));
+    dragged=hitTest(run,800*x/box.width,740*y/box.height,REDUCED);
+    pick(dragged);
   },
 });
 addEventListener('keydown', e => {
@@ -173,15 +206,16 @@ createLoop({
     t += dt;
     if (!run || run.over) return;
     if (DEMO && --wait <= 0) {
-      if (!run.started) tea(run,1);
+      if (!REWORK && !run.started) tea(run,1);
       else if (run.tea===4 && !run.steam) tea(run);
-      const index = plan(run);
+      const index = REWORK ? planTrain(run) : plan(run);
       pick(index);
       wait = index < 0 ? 8 : 91;
     }
-    const arriving = !DEMO && run.guests.some(g => g.rest === 1);
+    const arriving = !DEMO && (REWORK ? run.arrive===1 : run.guests.some(g => g.rest === 1));
     const steaming = !!run.steam;
-    const lost = tick(run);
+    const lost = REWORK ? rush(run) : tick(run);
+    if (REWORK && arriving) hint.textContent='new table! find a starter to link all three.';
     if (!DEMO && steaming && run.steam % HZ === 0) teaStatus();
     if (run.over) { end(); return; }
     if (arriving && !lost) { describeOrders(); teaStatus(); }

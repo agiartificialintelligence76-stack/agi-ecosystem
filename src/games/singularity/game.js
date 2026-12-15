@@ -13,7 +13,8 @@ import { fitCanvas } from '../kit/canvas.js';
 import { createLoop } from '../kit/loop.js';
 import { keyboard } from '../kit/input.js';
 import { rng } from '../kit/fx.js';
-import { DEMO, SEED, REDUCED } from '../kit/env.js';
+import { orbit, launch, drift, drawOrbit, orbitRadius } from './orbit.js';
+import { REWORK, DEMO, SEED, REDUCED } from '../kit/env.js';
 import { GENS, N, EUREKA, AWAY, STAGES, UPGRADE_BY_ID, PERK_BY_ID, TAPS_PER_SECOND, INSIGHT_BONUS } from './data.js';
 import * as E from './econ.js';
 import { LOG, HELLO, WELCOME, FIRST, STAGE_LINES, FRENZY_LINES, LUMP_LINES, READY_LINE, ASCEND_LINES, PERK_LINE, AWAY_LINES } from './lines.js';
@@ -35,16 +36,16 @@ const root = document.getElementById('ak-root');
 const shell = createShell({
   game: 'singularity', name: 'SINGULARITY', root, pausable: false,
   howTo: {
-    intro: "Grow AGI-1's mind from one spark of compute to the singularity. She keeps thinking while you're away.",
+    intro: REWORK ? 'Drag a magnetic arc around the core. Bounce the comet, light every crystal and fuel a mind that keeps growing offline.' : "Grow AGI-1's mind from one spark of compute to the singularity. She keeps thinking while you're away.",
     steps: [
-      ['Tap the core', 'Every tap makes FLOPs: compute, her only currency.'],
+      ...(REWORK ? [['Catch the comet', 'Drag or use Left and Right to steer the mint paddle to the white dots. Each catch sends the comet through the core. Catch it near a tip to bend the next flight.'], ['Light the ring', 'Hit all five crystals for a burst of compute. Long volleys get faster and stronger.']] : [['Tap the core', 'Every tap makes FLOPs: compute, her only currency.']]),
       ['Build machines', 'Each one thinks for you every second. Reaching 10, 25, 50, 100… of one doubles it.'],
       ['Install upgrades', 'They make your taps, one kind of machine, or everything at once faster.'],
       ['Catch Eureka sparks', 'A golden spark drifts by every minute or two: tap it for a ×7 Frenzy or a burst of FLOPs.'],
       ['Reach the singularity', 'At 1Qa FLOPs she can start over as a new mind with Insight: +2% to everything, forever, and perks.'],
     ],
-    touch: [['Tap', 'The core, or a machine to build it'], ['Hold', 'A machine: keep building'], ['Tap the spark', 'Catch a Eureka']],
-    keys: [['Space', 'Tap the core'], ['1 – 9', 'Build that machine'], ['B', 'Build ×1 · ×10 · ×100 · MAX'], ['U', 'Upgrades'], ['E', 'Catch a Eureka spark']],
+    touch: [[REWORK ? 'Drag' : 'Tap', REWORK ? 'Steer the arc' : 'The core, or a machine to build it'], ['Hold', 'A machine: keep building'], ['Tap the spark', 'Catch a Eureka']],
+    keys: [[REWORK ? 'Arrows' : 'Space', REWORK ? 'Steer the arc' : 'Tap the core'], ['1 – 9', 'Build that machine'], ['B', 'Build ×1 · ×10 · ×100 · MAX'], ['U', 'Upgrades'], ['E', 'Catch a Eureka spark']],
   },
   onPause: () => save(),
   onRestart: () => shell.resume(),
@@ -61,6 +62,8 @@ let amount = DEMO ? 1 : kept ? kept.ui.amount : 1;
 let tab = DEMO ? 'build' : kept ? kept.ui.tab : 'build';
 let eureka = null;               // { x, y, age, life, … } while a spark drifts by
 let started = false, hiddenAt = 0, saveIn = 5, lastLog = E.logCount(s), streak = 0, lastTap = 0, folding = -1, demoClock = 0;
+let comet = REWORK ? orbit() : null;
+let activePointer=null;
 let pulse = { time: 0, combo: 0, attempt: -1 };
 const gate = E.tapGate(TAPS_PER_SECOND);
 const refresh = () => { r = E.rates(s); };
@@ -80,10 +83,11 @@ core.setForm(E.stageOf(s.run));
 function layout() {
   const st = shell.stage.getBoundingClientRect();
   const v = ui.view.getBoundingClientRect();
-  core.setView(v.left - st.left, v.top - st.top, Math.max(40, v.width), Math.max(80, v.height), ui.readout.offsetHeight + 8);
+  const room=REWORK&&!DEMO ? Math.min(72,Math.max(0,(v.height-290)*.55)) : 0;
+  core.setView(v.left - st.left, v.top - st.top + room, Math.max(40, v.width), Math.max(80, v.height-room), ui.readout.offsetHeight + 8);
   // the readout under the orbits, the bubble over them, the hint under the core
-  ui.root.style.setProperty('--readout-top', `${core.low.toFixed(1)}px`);
-  ui.say.over(core.cy - core.view.y - core.reach);
+  ui.root.style.setProperty('--readout-top', `${(core.low+room).toFixed(1)}px`);
+  ui.say.over(room+core.cy - core.view.y - core.reach);
   ui.root.style.setProperty('--core-bottom', `${(core.cy - core.view.y + core.R * 1.2).toFixed(1)}px`);
 }
 if (typeof ResizeObserver === 'function') new ResizeObserver(() => layout()).observe(ui.view);
@@ -122,10 +126,29 @@ function hud(dt) {
 }
 
 // ---------- taps ----------
+function steer(e) {
+  const box=shell.stage.getBoundingClientRect();
+  const dx=e.clientX-box.left-core.cx,dy=e.clientY-box.top-core.cy;
+  if(Math.hypot(dx,dy)>6) comet.aim=Math.atan2(dy,dx);
+  launch(comet);ui.hint(false);
+}
+if(REWORK){
+    ui.root.classList.add('sg-orbit');
+  ui.tapzone.setAttribute('aria-label','Drag to catch the comet');
+  ui.root.querySelector('.sg-tip').textContent='Drag the mint paddle to the white dots. Catch near the tips to curve your shot. Light five crystals for 48x compute. Build your first machine at 15.';
+  ui.root.querySelector('.sg-hint').textContent='Drag to catch';
+  addEventListener('blur',()=>{comet.keys=0;activePointer=null});
+  ui.tapzone.addEventListener('pointermove',e=>{if(e.pointerId===activePointer)steer(e)});
+  ui.tapzone.addEventListener('lostpointercapture',()=>{activePointer=null});
+}
+
 ui.tapzone.addEventListener('pointerdown', (e) => {
   if (e.button > 0) return;
   e.preventDefault();
   const st = shell.stage.getBoundingClientRect();
+  if(comet){
+    activePointer=e.pointerId;ui.tapzone.setPointerCapture(activePointer);steer(e);return;
+  }
   tapAt(e.clientX - st.left, e.clientY - st.top);
 });
 ui.tapzone.addEventListener('click', (e) => { if (e.detail === 0) tapAt(core.cx, core.cy); });   // Enter on the button
@@ -135,6 +158,7 @@ ui.eurekaBtn.addEventListener('click', (e) => { if (e.detail === 0) catchEureka(
 const playing = () => (shell.state === 'play' || DEMO) && folding < 0;
 function tapAt(x, y) {
   if (!playing()) return;
+  if(comet) {launch(comet);ui.hint(false);return;}
   if (eureka && Math.hypot(x - eureka.x, y - eureka.y) < 44) { catchEureka(); return; }
   const now = performance.now() / 1000;
   if (!gate(now)) return;
@@ -306,6 +330,7 @@ function ascend() {
   sound.ascend();
 }
 function ascendNow() {
+  if(REWORK)comet=orbit();
   pulse = { time: 0, combo: 0, attempt: -1 };
   const gain = E.ascend(s);
   refresh();
@@ -328,6 +353,7 @@ function askErase() {
     el('div', 'ak-card-actions', no, yes)), { label: 'Erase this mind?' });
 }
 function erase() {
+  if(REWORK)comet=orbit();
   pulse = { time: 0, combo: 0, attempt: -1 };
   s = E.newMind();
   refresh();
@@ -343,6 +369,30 @@ function erase() {
 }
 
 // ---------- every step ----------
+function volley(dt) {
+  const hit=drift(comet,dt,DEMO);
+  if(!hit)return;
+  const payout=E.tapCore(s,r)*hit.power;
+  const bonus=payout-r.tap;
+  s.flops+=bonus;s.all+=bonus;s.run+=bonus;
+  const R=orbitRadius(core)*.83,a=comet.ripples.at(-1).angle;
+  const x=core.cx+Math.cos(a)*R,y=core.cy+Math.sin(a)*R;
+  if(!hit.caught){
+    core.float(x,y,'+1x',{c:'#ffa8a8',size:14,life:.65,rise:12});
+    return;
+  }
+  core.tap(x,y,'+'+F.flops(payout),{frenzy:s.frenzy>0,big:hit.full});
+  if(hit.full){
+    if(!DEMO)award('singularity');
+    core.eurekaBurst(core.cx,core.cy,true);
+    sound.eureka(true);
+    shell.toast('Reactor full! 48x','good');
+  }else{
+    shell.audio.tone({freq:[392,440,523,659,784][hit.j],type:'triangle',vol:.09,dur:.3});
+    shell.haptic(6);
+  }
+}
+
 let checkIn = 0;
 function step(dt) {
   if (folding >= 0) {
@@ -350,6 +400,7 @@ function step(dt) {
     if (folding < 0) { if (DEMO) demoReset(); else ascendNow(); }
     return;
   }
+  if(comet)volley(dt);
   if (!DEMO) pulse.time += dt;
   if (E.tick(s, dt, r)) { refresh(); sound.frenzyEnd(); }
   if (eureka) {
@@ -439,11 +490,12 @@ function welcomeBack(away, { quiet = false } = {}) {
 }
 
 // ---------- keys ----------
-const KEYS = { Space: 'tap', ' ': 'tap', b: 'amount', u: 'upgrades', e: 'eureka', i: 'insight', l: 'log' };
+const KEYS = { ...(REWORK?{ArrowLeft:'left',ArrowRight:'right'}:{}), Space: 'tap', ' ': 'tap', b: 'amount', u: 'upgrades', e: 'eureka', i: 'insight', l: 'log' };
 for (let i = 1; i <= 9; i++) { KEYS[`Digit${i}`] = `g${i - 1}`; KEYS[`Numpad${i}`] = `g${i - 1}`; }
 keyboard(KEYS, {
   blocked: () => shell.state !== 'play' || !shell.root.querySelector('.ak-layer').hidden,
   down(name) {
+    if(name==='left'||name==='right'){comet.keys=name==='left'?-1:1;ui.hint(false);return;}
     if (name === 'tap') tapAt(core.cx + (rnd.next() - 0.5) * core.R, core.cy + (rnd.next() - 0.5) * core.R);
     else if (name === 'amount') setAmount([1, 10, 100, 'max'][([1, 10, 100, 'max'].indexOf(amount) + 1) % 4]);
     else if (name === 'upgrades') setTab(tab === 'upgrades' ? 'build' : 'upgrades');
@@ -456,6 +508,7 @@ keyboard(KEYS, {
       if (!ui.row(k).hidden) build(k);
     }
   },
+  up(name){if(comet&&(name==='left'||name==='right'))comet.keys=0},
 });
 
 // ---------- the title, the start ----------
@@ -471,7 +524,7 @@ function start() {
     if (away >= AWAY.min) welcomeBack(away);
     else ui.say(rnd.pick(WELCOME));
   } else {
-    ui.say(HELLO, 6500);
+    ui.say(REWORK ? 'catch the comet with the mint arc. aim for the white dots!' : HELLO, 6500);
     ui.hint(true);
   }
   setTab(tab);
@@ -483,7 +536,7 @@ function toTitle() {
     el('span', 'ak-best', 'FLOPs ever', el('b', null, F.flops(kept.mind.all))),
     kept.mind.insight > 0 ? el('span', 'ak-best', 'Insight', el('b', null, kept.mind.insight.toLocaleString('en-US'))) : null) : null;
   shell.title({
-    logo: ['SINGU', { text: 'LARITY', tone: 'accent' }], tagline: 'One spark of compute. Then everything.',
+    logo: ['SINGU', { text: 'LARITY', tone: 'accent' }], tagline: REWORK ? 'Catch the comet. Bend its orbit. Light five crystals to power an evolving mind.' : 'One spark of compute. Then everything.',
     play: kept ? 'Continue' : 'New mind', onPlay: start, best: null, extra,
     fine: 'Free to play · no wallet needed · your mind stays on this device',
   });
@@ -494,12 +547,13 @@ const W = { owned: null, rate: 0, frenzy: 0, frenzyMax: 0, progress: 0, eureka: 
 createLoop({
   update: step,
   render(_alpha, frameDt) {
-    W.pulse = pulse;
+    W.pulse = comet ? null : pulse;
     W.owned = s.owned; W.rate = r.total; W.frenzy = s.frenzy; W.frenzyMax = s.frenzyMax;
     W.progress = E.stageProgress(s.run); W.eureka = eureka;
     core.update(frameDt, W);
     const ctx = view.begin(false);
     core.draw(ctx, W);
+    if(comet && folding<0)drawOrbit(ctx,comet,core,REDUCED);
     if (eureka) ui.eurekaBtn.style.transform = `translate(${(eureka.x - 32).toFixed(1)}px, ${(eureka.y - 32).toFixed(1)}px)`;
     ui.root.classList.toggle('is-title', shell.state === 'title');
     ui.frame();

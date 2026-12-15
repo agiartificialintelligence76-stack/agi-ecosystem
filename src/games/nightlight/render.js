@@ -373,6 +373,7 @@ export function createRenderer(canvas, box) {
     const x = Math.floor((event.clientX - rect.left) / rect.width * run.board.n);
     const y = Math.floor((event.clientY - rect.top) / rect.height * run.board.n);
     if (x < 0 || y < 0 || x >= run.board.n || y >= run.board.n) return -1;
+    if (run.firefly) return x+y*run.board.n;
     return run.board.mirrors.indexOf(x + y * run.board.n);
   }
   function draw(run, focus, t, dt, reduced) {
@@ -408,6 +409,18 @@ export function createRenderer(canvas, box) {
     const X = i => (i % n + .5) * unit;
     const Y = i => (Math.floor(i / n) + .5) * unit;
     const { start, dir, prism, mirrors, buds } = run.board;
+    if (run.firefly) {
+      for(let i=0;i<n*n;i++) {
+        if (run.board.order.includes(i)) continue;
+        for (let j=0;j<5;j++) leaf(c,X(i),Y(i),i+j*1.28,r*(j%2?.86:1.1),j%2?'#144053':'#195469','#4e9783');
+        disc(c,X(i),Y(i),r*.11,'#63997e');
+      }
+      const x=X(run.board.end),y=Y(run.board.end);
+      halo(c,x,y,1.7*r,'#8dc6ff');
+      disc(c,x,y,r*.78,'#fff7cd');
+      disc(c,x+r*.27,y-r*.16,r*.65,'#182b53');
+      star(c,x+r*.34,y,r*.32,'#f5faf9');
+    }
     for (const { from, to, d, color } of run.light.segments) {
       const x = X(from), y = Y(from), u = unit * (to < 0 ? .45 : 1);
       const a = x + DX[d] * u, b = y + DY[d] * u;
@@ -455,6 +468,18 @@ export function createRenderer(canvas, box) {
         }
       }
     });
+    if (run.firefly && !run.earned) {
+      const i=run.thread.at(-1), x=X(i), y=Y(i)-r*.36;
+      const beat=.5+.22*Math.sin(15*t);
+      for (const side of [-1,1]) {
+        leaf(c,x,y,beat*side,r*.8,'#b0ffffc0','#ffffff');
+        line(c,x,y-.16*r,x+side*.18*r,y-.43*r,'#031c31',r*.05);
+      }
+      halo(c,x,y,r*.98,'#eeff55');
+      disc(c,x,y,r*.32,'#0c293f');
+      disc(c,x,y+.11*r,r*.21,'#efff72');
+      disc(c,x,y+.11*r,r*.11,'#fff');
+    }
   }
   return { layout, pick, draw };
 }

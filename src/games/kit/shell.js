@@ -19,11 +19,12 @@
 //
 // Everything visible is made with DOM methods and textContent; styles are in kit.css (the CSP allows no inline styles).
 import './kit.css';
+import { SHELF } from '../shelf.js';
 import './marquee.css';
 import '../star-toast.js';
 import { earned, GOALS } from '../trophies.js';
 import { illustratedTitle } from './marquee.js';
-import { DEMO, QUERY, REDUCED, TOUCH, CAN_FULLSCREEN, CAN_VIBRATE } from './env.js';
+import { DEMO, REWORK, REDUCED, TOUCH, CAN_FULLSCREEN, CAN_VIBRATE } from './env.js';
 const VIBRATES = CAN_VIBRATE && TOUCH;
 import { gameStore, settings } from './store.js';
 import { createAudio } from './audio.js';
@@ -88,10 +89,11 @@ addEventListener('pointerdown', () => { keyboardUser = false; }, { capture: true
 
 export function createShell(opts) {
   const { game, name, root, howTo = null } = opts;
-  const classic = QUERY.has('classic');
-  const path = (opts.path || '/games/' + game) + (classic ? '?classic' : '');
+  const base = opts.path || '/games/' + game;
+  const path = REWORK ? base : base + '?classic';
+  const edition = SHELF.find(g => g.id === game)?.edition;
+  const saveId = REWORK ? 'studio:' + game : game;
   if (!root) throw new Error('createShell: no root');
-  const saveId = opts.saveId || game;
   const store = gameStore(saveId);
   const audio = createAudio({ latency: opts.audioLatency });
   const site = createSite(game);
@@ -120,6 +122,7 @@ export function createShell(opts) {
   document.documentElement.classList.add('ak-page');
   root.classList.add('ak');
   root.dataset.akGame = game;
+  root.dataset.edition = REWORK ? 'studio' : 'classic';
   if (DEMO) root.dataset.akDemo = '';
 
   // ---------- the frame ----------
@@ -144,7 +147,8 @@ export function createShell(opts) {
   const fullBtn = el('button', { class: 'ak-ibtn', type: 'button', 'aria-label': 'Full screen', hidden: !CAN_FULLSCREEN || TOUCH });
   const pauseBtn = el('button', { class: 'ak-ibtn', type: 'button', 'aria-label': 'Pause', hidden: true }, icon('pause'));
   const back = el('a', { class: 'ak-ibtn ak-back', href: '/games', 'aria-label': 'Back to AGI games' }, icon('back'), el('span', 'ak-back-label', 'Arcade'));
-  const bar = el('header', 'ak-bar', back, hud, el('div', 'ak-tools', saveBtn, soundBtn, fullBtn, pauseBtn));
+  const swap = el('a', { class: 'ak-edition', href: REWORK ? base + '?classic' : base }, REWORK ? 'Classic' : 'New game');
+  const bar = el('header', 'ak-bar', back, swap, hud, el('div', 'ak-tools', saveBtn, soundBtn, fullBtn, pauseBtn));
   const titleEl = el('section', { class: 'ak-screen ak-title', hidden: true, 'aria-label': `${name}: start` });
   const layer = el('div', { class: 'ak-layer', hidden: true });
   const toasts = el('div', { class: 'ak-toasts', role: 'status', 'aria-live': 'polite' });
@@ -307,7 +311,7 @@ export function createShell(opts) {
     state = 'title';
     audio.resume();
     opts.onQuit?.();
-    if (titleOpts && !opts.liveTitle) api.title(titleOpts);
+    if (titleOpts) api.title(titleOpts);
   }
   // (paused with no card showing, e.g. a game’s own card closed over it: the pause card again, to resume from)
   pauseBtn.addEventListener('click', () => { if (state === 'pause' && layer.hidden) pauseCard(); else pause(); });
@@ -456,11 +460,11 @@ export function createShell(opts) {
       const keysHint = !TOUCH && o.keysHint !== false ? el('p', 'ak-keys-hint', 'Press ', el('kbd', null, 'Space'), ' to play') : null;
       const art = el('div', { class: 'ak-title-art', 'aria-hidden': 'true' });
       if (o.art) art.append(o.art);
-      if (!DEMO) illustration ??= opts.liveTitle ? null : illustratedTitle(game);
+      if (!DEMO) illustration ??= illustratedTitle(game);
       titleEl.classList.toggle('is-illustrated', Boolean(illustration));
       titleEl.replaceChildren(art, el('div', { class: 'ak-screen-scrim', 'aria-hidden': 'true' }),
         el('div', 'ak-title-body',
-          el('p', 'ak-kicker', o.kicker || 'AGI GAMES', el('b', null, o.badge || (classic ? 'Classic' : 'Beta'))),
+          el('p', 'ak-kicker', 'AGI GAMES', el('b', null, REWORK ? edition || 'New' : 'Classic')),
           logoOf(o.logo),
           o.tagline ? el('p', 'ak-tagline', o.tagline) : null,
           el('div', 'ak-title-actions', o.hidePlay ? null : playB, modes),

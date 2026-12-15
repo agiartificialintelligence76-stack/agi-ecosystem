@@ -2,7 +2,8 @@ import { award } from '../trophies.js';
 import { createShell, el } from '../kit/shell.js';
 import { createLoop } from '../kit/loop.js';
 import { pointer } from '../kit/input.js';
-import { DEMO, SEED, REDUCED } from '../kit/env.js';
+import { heist, mirror, sneak, solve } from './inside.js';
+import { REWORK, DEMO, SEED, REDUCED } from '../kit/env.js';
 import { fmt } from '../kit/fx.js';
 import { createRun, dailySeed, hint, legal, canLeap, route, step, hot, DAILY, SIZE } from './rules.js';
 import { createRenderer } from './render.js';
@@ -12,7 +13,18 @@ import './style.css';
 
 const shell = createShell({
   game: 'catburglar', name: 'CAT BURGLAR', root: document.getElementById('ak-root'),
-  howTo: {
+  howTo: REWORK ? {
+    intro: 'Two burglars share a shadow. Move the black cat and the ginger kitten goes the opposite way.',
+    steps: [
+      ['Borrow the fish', 'Either cat can collect the key fish or the blue jewel. A wall stops the kitten while the black cat keeps moving.'],
+      ['Leave together', 'With the fish, place one cat on the paw print and the other on the green door at the same time.'],
+      ['Switch panels', 'Red tiles catch either cat. The camera turns clockwise each step. Orange dots warn of the next sweep. Tap the black cat to wait.'],
+      ['Master thief', 'A jewel pays 350 extra. Escape at par without hints for another 150. Three alarms or timeouts end the heist.'],
+      ['Daily Run', 'Escape six galleries together. A new museum opens at midnight UTC.'],
+    ],
+    touch: [['Swipe or tap', 'Move black cat'],['Tap black cat', 'Wait']],
+    keys: [['Arrows, WASD or click', 'Move black cat'],['Space','Wait'],['H','Hint'],['Esc / P','Pause']],
+  } : {
     intro: 'Steal the golden fish and get to the green door. Take your time. The floor only moves when you do.',
     steps: [
       ['Sneak', 'Move one square at a time. Red tiles set off the alarm. The red and dark panels swap after each step.'],
@@ -62,7 +74,7 @@ function title() {
   const best = shell.store.best('daily:' + dailySeed().day);
   shell.title({
     logo: ['CAT', { text: 'BURGLAR', tone: 'accent' }],
-    tagline: 'Steal the fish. Dodge the red.',
+    tagline: REWORK ? 'Two cats. Opposite steps. One escape.' : 'Steal the fish. Dodge the red.',
     play: 'Play endless', onPlay: () => start('run'), best: shell.store.best(),
     modes: [{ label: 'Daily Run', sub: best ? "Today's best  ·  " + fmt(best) : '6 galleries  ·  One midnight heist',
       onClick: () => start('daily') }],
@@ -85,7 +97,7 @@ function hud() {
 
 function start(mode) {
   const options = mode === 'daily' ? dailySeed() : { seed: SEED || (DEMO ? 7 : crypto.getRandomValues(new Uint32Array(1))[0]) };
-  run = createRun({ mode, ...options });
+  run = (REWORK ? heist : createRun)({ mode, ...options });
   buffered = suggested = hover = action = null;
   result.hidden = true;
   panel.hidden = false;
@@ -93,10 +105,10 @@ function start(mode) {
   hud();
   layout();
   if (DEMO) {
-    demoPath = route(run.room, {}, true);
+    demoPath = (REWORK ? solve : route)(run.room, {}, true);
     delay = .22;
   } else {
-    words.textContent = 'steal the fish. tap cyan to leap once!';
+    words.textContent = REWORK ? 'move black. ginger goes the other way. grab the fish!' : 'steal the fish. tap cyan to leap once!';
     canvas.focus({ preventScroll: true });
     sound('start');
   }
@@ -115,9 +127,12 @@ function finish() {
 
 function showHint() {
   if (!ready()) return;
-  suggested = hint(run);
+  if (REWORK) {
+    run.hinted=true;
+    suggested=solve(run.room,run)?.[0];
+  } else suggested = hint(run);
   hud();
-  if (suggested == null) words.textContent = 'no walking route left. try a leap if you can.';
+  if (suggested == null) words.textContent = REWORK ? 'no time left. tap black to wait out the clock.' : 'no walking route left. try a leap if you can.';
   else if (suggested === run.pos) words.textContent = 'tap the cat to wait. no par bonus this room.';
   else speak('hint');
   sound('hint');
@@ -126,7 +141,7 @@ function showHint() {
 hintButton.addEventListener('click', showHint);
 
 function move(to) {
-  action = step(run, to);
+  action = (REWORK ? sneak : step)(run, to);
   if (!action) {
     words.textContent = 'one tile at a time. tap the cat to wait.';
     return;
@@ -143,7 +158,12 @@ function move(to) {
   if (action.leap) sound('leap');
   shell.haptic(type === 'caught' ? [26, 30, 26] : 7);
   if (!badge) hud();
-  if (type !== 'step') speak(type);
+  if (REWORK && !badge) {
+    if (type === 'gem') words.textContent = 'that sparkle is worth 350 at the exit.';
+    else if (hot(run.room,run.pos,run.turn) || hot(run.room,run.pal,run.turn)) words.textContent = 'get both tails off red this turn!';
+    else if (run.fish) words.textContent = 'one on the paw print, one at the green door.';
+    else words.textContent = 'either cat can grab the fish. walls stop ginger.';
+  } else if (type !== 'step') speak(type);
   else if (hot(run.room, run.pos, run.turn)) words.textContent = 'move off red now. no waiting here!';
   else if (action.leap) words.textContent = 'nice vault. one leap per room.';
   else if (to === run.room.exit) words.textContent = 'door locked. the golden fish is the key.';
@@ -158,7 +178,7 @@ function requestMove(to) {
   if (!active()) return;
   if (!action) move(to);
   else if (!changingRoom() && buffered == null && to !== run.pos &&
-      legal(run.room, run.pos, to) && !hot(run.room, to, run.turn)) buffered = to;
+      legal(run.room, run.pos, to) && (!REWORK || (mirror(run.room,run.pos,run.pal,to)!=null && !hot(run.room,mirror(run.room,run.pos,run.pal,to),run.turn))) && !hot(run.room, to, run.turn)) buffered = to;
 }
 
 const offsets = { left: -1, right: 1, down: SIZE, up: -SIZE };
@@ -189,7 +209,7 @@ window.addEventListener('keydown', e => {
   e.preventDefault();
   if (e.repeat) return;
   if (key === 'h') showHint();
-  else requestMove(run.pos + (offsets[dir] || 0) * (e.shiftKey ? 2 : 1));
+  else requestMove(run.pos + (offsets[dir] || 0) * (!REWORK && e.shiftKey ? 2 : 1));
 });
 
 if (DEMO) start('run');
@@ -205,7 +225,10 @@ createLoop({
       const transition = changingRoom();
       if (age < (transition ? .75 : action.leap ? .27 : .14)) return;
       result.hidden = true;
-      if (transition) hud();
+      if (transition) {
+        hud();
+        if (REWORK) words.textContent = 'collect the fish. finish on paw and door together.';
+      }
       action = null;
       if (run.over) return DEMO ? start('run') : finish();
       if (buffered != null) {
@@ -213,7 +236,7 @@ createLoop({
         buffered = null;
         move(next);
       }
-      if (DEMO && !demoPath.length) demoPath = route(run.room, {}, true);
+      if (DEMO && !demoPath.length) demoPath = (REWORK ? solve : route)(run.room, {}, true);
     }
     if (DEMO && (delay -= dt) <= 0) {
       move(demoPath.shift());

@@ -4,6 +4,8 @@
 // pictures ./render.js and ./art.js, its sounds ./sound.js, AGI-1's words ./lines.js, its own player ./ai.js (`?demo`
 // and the title screen). Scores, bests and the tiers found stay on this device (the kit's store).
 import './style.css';
+import { REWORK } from '../kit/env.js';
+import { binary, pin, unpin } from './binary.js';
 import { createShell, el } from '../kit/shell.js';
 import { award } from '../trophies.js';
 import { fitCanvas } from '../kit/canvas.js';
@@ -26,7 +28,7 @@ const QA = Math.max(0, Math.min(200, Number(QUERY.get('qa')) || 0));
 const QA_SCENE = QUERY.get('qa');   // testing only: 'her' (two SUPERMINDs about to make AGI-1), 'sing' (two AGI-1s)
 // a demo or a test run keeps nothing on the device (no tier found, no best)
 const KEEP = !DEMO && !QA && QA_SCENE !== 'her' && QA_SCENE !== 'sing';
-const TAGLINE = 'Drop it. Match it. Merge your way up to her.';
+const TAGLINE = REWORK ? 'Pin one orb. Aim its twin. Release both.' : 'Drop it. Match it. Merge your way up to her.';
 const root = document.getElementById('ak-root');
 
 const shell = createShell({
@@ -34,7 +36,10 @@ const shell = createShell({
   howTo: {
     intro: 'Drop orbs of compute into the jar. Two of a kind that touch merge into the next one, all the way up to AGI-1.',
     steps: [
-      ['Aim and drop', 'Slide along the top of the jar and let go. The landing ring previews the next orb on a match. A pink warning means it could stack above MAX.'],
+      ...(REWORK ? [
+        ['Twin launch','Aim and release twice. First pin a core, then aim another and fire both together. Two cores in one lane fall one after the other.'],
+        ['Double ignition','Fuse both cores before the next launch to kick the pile inward and fill the gravity bar. Tap the parked orb or press Z to unpin.']
+      ] : [[ 'Aim and drop', 'Slide along the top of the jar and let go. The landing ring previews the next orb on a match. A pink warning means it could stack above MAX.']]),
       ['Match to merge', 'Two of the same orb touching fuse into the next tier: BIT, BYTE, TOKEN… up to AGI-1 herself.'],
       ['Lunar tides', 'Tap either side of the gold base or press Q / E to tilt gravity. Each tide costs four merges. The first one is free.'],
       ['Chain them', 'A merge that sets off another is a chain, and each step multiplies its points.'],
@@ -136,6 +141,8 @@ pointer(canvas, {
     if (!playing()) return;
     if (pointerId !== null && p.id !== pointerId) return;
     const point = toJar(R.L, p.x, p.y);
+    const parked = game.binary?.pin;
+    if (parked && point.y < -29 && Math.abs(point.x-parked.x) < 42) { unpin(game); sound.drop(2); return; }
     if (point.y > JAR.H + 3 && point.y < JAR.H + 59 && Math.abs(point.x - JAR.W / 2) < 242) {
       pull(point.x < JAR.W / 2 ? -1 : 1);
       return;
@@ -156,12 +163,13 @@ pointer(canvas, {
   hover(p) { if (playing() && p.type === 'mouse') aimAtPx(p.x); },
 });
 const keys = keyboard({
-  q: 'west', e: 'east', ArrowLeft: 'left', a: 'left', ArrowRight: 'right', d: 'right', Shift: 'fine',
+  z: 'undo', q: 'west', e: 'east', ArrowLeft: 'left', a: 'left', ArrowRight: 'right', d: 'right', Shift: 'fine',
   ' ': 'drop', Space: 'drop', ArrowDown: 'drop', Enter: 'drop', s: 'drop',
 }, {
   down(name) {
     lastWay = 'key';
-    if (name === 'west' || name === 'east') pull(name === 'west' ? -1 : 1);
+    if (name === 'undo' && REWORK) unpin(game);
+    else if (name === 'west' || name === 'east') pull(name === 'west' ? -1 : 1);
     else if (name === 'drop') { if (performance.now() - runAt > 260) requestDrop(); }
     else keyHold = 0;
   },
@@ -175,6 +183,11 @@ function requestDrop() {
 }
 function doDrop() {
   if (Math.abs(aim - aimTarget) > 0.5 && pointerId === null && !keys.held('left') && !keys.held('right')) aim = aimTarget;
+  if (game.binary && pin(game,aim)) {
+    dropBuffer=0; sound.drop(2); shell.haptic(9);
+    announce('First orb pinned. Aim and drop both.');
+    return;
+  }
   const o = drop(game, aim);
   dropBuffer = 0;
   if (!o) return;
@@ -239,7 +252,7 @@ const loop = createLoop({
     scene.dim = mode === 'title' ? 1 : 0;
     scene.blink = mode === 'dying';
     scene.stripFlash = stripFlash;
-    scene.hint = hint && mode === 'play' ? HINTS[lastWay] : null;
+    scene.hint = hint && mode === 'play' ? REWORK ? (g.binary.pin?'aim again to launch both':'aim to pin the first orb') : HINTS[lastWay] : null;
     R.draw(scene);
   },
   paused: () => false,
@@ -342,7 +355,10 @@ function animate(g) {
 function handle(g) {
   const quiet = mode === 'title';
   for (const e of g.events) {
-    if (e.type === 'merge') onMerge(e, g, quiet);
+    if (e.type === 'binary' && !quiet) {
+      fx.floats.add({ x:200, y:170, text:'IGNITION +'+e.bonus, color:HONEY, size:fsz(23,18), rise:52, life:1.1 });
+      if (mode==='play') { sound.merge(5,2); shell.haptic(25); }
+    } else if (e.type === 'merge') onMerge(e, g, quiet);
     else if (e.type === 'singularity') onSingularity(e, g, quiet);
     else if (e.type === 'impact') onImpact(e, quiet);
     else if (e.type === 'over') onOver(g);
@@ -503,6 +519,7 @@ function newRun() {
   if (prev && prev.world.orbs.length) flush(prev);
   runs++;
   game = createGame({ seed: SEED ? SEED + runs : (Math.random() * 2 ** 31) >>> 0 });
+  if (REWORK) binary(game);
   // `?qa` (testing only): the run starts with a mid-game jar, filled by the game's own player
   if (QA) { prefill(game, rng(QA), { drops: QA, stopAt: 0.7 }); game.events.length = 0; }
   if (QA_SCENE === 'her' || QA_SCENE === 'sing') {
@@ -580,7 +597,11 @@ function flush(g) {
 }
 
 // ---------- the demo and the title screen's jar: a mid-game jar, the game's own player ----------
-const makeAuto = (seed) => createAuto(seed, undefined, { lucky: true });
+function makeAuto(seed) {
+  const a = createAuto(seed, undefined, {lucky:true});
+  if (REWORK) binary(a.g);
+  return a;
+}
 function startDemo() {
   auto = makeAuto(SEED || 1);
   game = auto.g;

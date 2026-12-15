@@ -1,3 +1,4 @@
+import { project } from './nova.js';
 import { SIZE, x, y } from './rules.js';
 import { crane, glint, glow, landscape, mix, poly } from './sky.js';
 
@@ -13,6 +14,7 @@ const colors = [
   ['#50f0dc', '#b8fff0', '#18bdcb', '#167ab4'],
   ['#ff7790', '#ffd1b0', '#fa416b', '#b42063'],
   ['#c5a0ff', '#fbe2ff', '#996bff', '#6340c7'],
+  ['#fff2be', '#ffffff', '#ffb662', '#e95e6d'],
 ];
 
 function line(c, a, b, u, v, color, width = 1) {
@@ -34,8 +36,8 @@ function ring(c, x, y, r, color, width) {
 
 function star(c, px, py, radius, kind, tilt = 0) {
   const [light, high, mid, dark] = colors[kind];
-  const points = [5, 4, 6, 8][kind];
-  const inner = [.59, .47, .62, .67][kind];
+  const points = [5, 4, 6, 8, 12][kind];
+  const inner = [.59, .47, .62, .67, .72][kind];
   c.save();
   c.translate(px, py);
   c.rotate(tilt);
@@ -239,6 +241,7 @@ export function createRenderer(canvas) {
     return { x: (p.x - box.left) * 600 / box.width, y: (p.y - box.top) * 600 / box.width };
   }
 
+  let growing;
   function pieces(board, t, focus, cursor, hits, lift, size) {
     for (let i = 0; i < board.length; i++) {
       const kind = board[i];
@@ -260,7 +263,7 @@ export function createRenderer(canvas) {
       }
       c.translate(x, y + Math.sin(t * 2 + i * 3) * 1.4);
       c.rotate(.07 * Math.sin(i * 15 + t * 1.4));
-      const r = (i === focus ? 66 : pair ? 63 : 58) * size * (pair ? lift : 1);
+      const r = (i === focus ? 66 : pair ? 63 : 58) * size * (pair ? lift : 1) * (growing ? .87+kind*.09 : 1);
       c.drawImage(sprites[kind], -r, -r, 2 * r, 2 * r);
       c.restore();
     }
@@ -293,6 +296,41 @@ export function createRenderer(canvas) {
     c.fillStyle = (run.echo || run.armed) ? '#7efffa' : '#f4c992';
     c.fillRect(-3, -3, 606, 606);
     c.drawImage(sheet, 0, 0, 600, 600);
+    growing=run.nova;
+    if (growing) {
+      const nest=turn?.nest ?? run.nest;
+      c.save();
+      c.translate(cx(nest),cy(nest));
+      const flare=turn?.clear ? Math.max(0,Math.sin((elapsed-.2)*4.3)) : 0;
+      const sun=c.createRadialGradient(0,0,4,0,0,120+flare*190);
+      sun.addColorStop(0,'#ffce56c9'); sun.addColorStop(1,'#ff883000');
+      c.fillStyle=sun;
+      c.fillRect(-320,-320,640,640);
+      ring(c,0,0,47,'#ffc76e',3);
+      ring(c,0,0,51,'#fff8db',1);
+      for(let i=0;i<16;i++) {
+        const a=i*TAU/16+t*.29;
+        const r=54+flare*68;
+        glint(c,r*Math.cos(a),r*Math.sin(a),i%4?4:9,PAPER);
+      }
+      poly(c,'#61312f',-25,-38,-30,-64,-11,-55,0,-73,11,-55,30,-64,25,-38);
+      poly(c,'#ffcc51',-21,-41,-25,-58,-10,-50,0,-67,10,-50,25,-58,21,-41);
+      line(c,-20,-45,20,-45,'#fff0ae',4);
+      c.restore();
+      if (!turn && focus>=0 && target>=0) {
+        const p=project(board,nest,focus,target);
+        if (!p) ring(c,cx(target),cy(target),45,'#ff6a6b',6);
+        else for (const [a,b] of p.drift) {
+          c.save();
+          c.setLineDash([4,8]);
+          line(c,cx(a),cy(a),cx(b),cy(b),'#ffcfae',3);
+          ring(c,cx(b),cy(b),38,'#ffe8ac',3);
+          c.globalAlpha=.45;
+          c.drawImage(sprites[board[a]],cx(b)-49,cy(b)-49,98,98);
+          c.restore();
+        }
+      }
+    }
     const wing = turn?.wing ?? run.wing;
     if (wing >= 0 && (!turn || elapsed < .19)) wings(c,wing,t,run.armed||run.echo);
     if (!turn && run.echo) {

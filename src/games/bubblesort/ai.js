@@ -64,7 +64,7 @@ export function chooseShot(game, { swap = true, angles = ANGLES } = {}) {
       run = null;
     };
     for (let i = 0; i < angles.length; i++) {
-      const p = trace(game.board, angles[i]);
+      const p = game.nest ? game.path(angles[i]) : trace(game.board, angles[i]);
       const id = p.cell.r * 16 + p.cell.c;
       let v = memo.get(id);
       if (v === undefined) { v = value(game, k, p); memo.set(id, v); }

@@ -41,6 +41,8 @@ export function laneAtPull(p) {
 export const bandOf = (lane) => SKILL_BANDS.find((b) => b.lane === lane);
 
 import { lightCore, repel } from './orbit.js';
+import { attack } from './swarm.js';
+
 export function createSim({ seed = 1, demo = false } = {}) {
   const T = buildTable(seed);
   const S = {
@@ -229,6 +231,14 @@ export function stepSim(S, dt = DT) {
 
   // the physics
   const live = S.balls.filter((b) => b.live);
+  if (S.swarm) {
+    attack(S,dt,live);
+    if (S.swarm.perfect && S.swarm.wait<=0 && !S.over) {
+      S.phase='over'; S.over=true;
+      push(S,'gameOver',{score:R.score});
+      return;
+    }
+  }
   if (live.length) {
     stepWorld(T.world, live, dt, {
       contact: (c, b, sp, fired) => onContact(S, c, b, sp, fired),

@@ -11,7 +11,8 @@ import { fitCanvas } from '../kit/canvas.js';
 import { createLoop } from '../kit/loop.js';
 import { pointer, keyboard } from '../kit/input.js';
 import { Particles, Shake, rng, clamp, ease, lerp, approach } from '../kit/fx.js';
-import { DEMO, SEED, QUERY, TOUCH, REDUCED } from '../kit/env.js';
+import { house,convene,cosign,dais } from './council.js';
+import { REWORK, DEMO, SEED, QUERY, TOUCH, REDUCED } from '../kit/env.js';
 import { BY_ID, WHO, METERS, METER_NAMES, ENDINGS, ENDING_BY_ID, HELLOS } from './cards.js';
 import { createRun, bind, draw, choose, dots as dotsOf, versionOf, progressOf, inDanger } from './engine.js';
 import { pickSide } from './ai.js';
@@ -31,8 +32,12 @@ const DEAL_T = 0.42, FLY_T = 0.34, GAP_T = 0.12;
 const shell = createShell({
   game: 'alignment', name: NAME, root,
   howTo: {
-    intro: 'You run AGI-1\'s lab. Every day someone brings you a card, and every choice moves four meters.',
+    intro: REWORK ? 'Chair a three-person council. Each delegate supports one answer and protects a different meter. Keep the lab intact as allies come and go.' : 'You run AGI-1\'s lab. Every day someone brings you a card, and every choice moves four meters.',
     steps: [
+      ...(REWORK ? [
+        ['Name a sponsor','Tap a portrait or press Q, W or E. The delegate signs the L or R decision and draws their meter five points toward 50. Swipe or tap an answer to check who supports it.'],
+        ['Keep the coalition','Signing adds a trust mark. Full trust protects twelve points. Opponents lose one mark. At zero they walk, pushing their meter twelve points toward the nearer extreme. A new delegate takes the seat.']
+      ] : []),
       ['Swipe the card', 'Drag it left or right and let go past the edge to choose. Or tap one of the two buttons.'],
       ['Read the dots', 'While you lean, dots pop up over the meters that will move: a big dot is a big change. Never which way.'],
       ['Keep it in balance', 'If People, Safety, Compute or Heart runs empty or overflows, the lab is done. Last as many days as you can.'],
@@ -60,6 +65,7 @@ const live = el('p', { class: 'al-sr', 'aria-live': 'polite' });
 const safe = el('div', { class: 'al-safe', 'aria-hidden': 'true' });
 shell.stage.append(canvas, live, safe);
 const choices = createChoices(shell.stage, (side) => pickFromButton(side));
+const council=REWORK?dais(shell.stage,sign):null;
 let view = null;
 view = fitCanvas(canvas, { maxDpr: 2, onResize: () => { if (view && booted) relayout(); } });
 const bestChip = shell.chip('Best', shell.store.best() ?? 0);
@@ -98,6 +104,11 @@ function insets() {
 }
 function relayout() {
   const ins = insets();
+  if(council){
+    const height=view.h<500?53:70;
+    council.resize(ins.bottom+5,height);
+    ins.bottom+=height+6;
+  }
   const barH = DEMO ? 0 : Math.round(shell.bar.getBoundingClientRect().height);
   L = computeLayout(view.w, view.h, { top: DEMO ? 2 : Math.max(barH, 50) + 2, bottom: ins.bottom, left: ins.left, right: ins.right, demo: DEMO });
   choices.place(L);
@@ -134,6 +145,7 @@ function buildFan() {
 
 // ---------- the title ----------
 function toTitle() {
+  council?.hide();
   mode = 'title';
   end = null; outgoing = null; hand.card = null; banner = null;
   sound.music(false);
@@ -141,7 +153,7 @@ function toTitle() {
   const n = foundCount();
   shell.title({
     logo: ['ALIGN', { text: 'MENT', tone: 'accent' }],
-    tagline: TAGLINE,
+    tagline: REWORK ? 'Pick a sponsor for every ruling. Keep three rivals in office and four meters in balance.' : TAGLINE,
     onPlay: () => newRun(),
     modes: [{ label: `Endings ${n}/${ENDINGS.length}`, sub: n ? 'your collection' : 'find all sixteen', onClick: openEndings }],
     best: shell.store.best(),
@@ -172,6 +184,7 @@ function newRun({ demoScript = false } = {}) {
   // her hello: the first one the first time, then they take turns
   else { const n = Number(shell.store.read().runs) || 0; opts = { first: HELLOS[n % HELLOS.length] }; }
   run = createRun(seed, opts);
+  if(council)run.house=house(seed);
   demo.script = demoScript ? DEMO_SCRIPT.slice() : [];
   mode = 'play';
   shell.started({ count: !DEMO });
@@ -211,6 +224,7 @@ function deal() {
   hand.phase = 'deal'; hand.t = 0; hand.x = 0; hand.v = 0; hand.keyLean = 0; hand.side = null; hand.overEdge = false; hand.auto = false;
   if (hand.held) { hand.grab = 0; hand.dragX = 0; }
   choices.set(card);
+  if(council){convene(run.house,card);council.show(run.house)}
   choices.lean(null);
   // the demo's pace: a card every 1.6 s, the last regular one stretched so the finale is dealt right at DEMO_FINALE
   demo.wait = next?.finale ? 0.5 : 0.32; demo.leanT = -1;
@@ -234,8 +248,34 @@ function pickFromButton(side) {
   commit(side);
 }
 
-function commit(side) {
+function sign(i){
+  if(mode!=='play'||!hand.card||hand.phase!=='idle'||shell.state!=='play'||!run.house)return;
+  const side=run.house.members[i].vote;
+  run.house.proposal=side;
+  commit(side,i);
+}
+function commit(side,sponsor=null) {
   if (mode !== 'play' || !hand.card || hand.phase !== 'idle') return;
+  if(council){
+    const h=run.house;
+    if(sponsor==null && !DEMO){
+      h.proposal=side;
+      hand.keyLean=side==='left'?-1:1;
+      hand.held=false;
+      hand.auto=false;
+      hand.x=hand.keyLean*leanDist()*.42;
+      canvas.classList.remove('is-dragging');
+      council.show(h);sound.lean();
+      announce('Choose a sponsor with Q, W or E.');
+      return;
+    }
+    sponsor??=h.members.findIndex(m=>m.vote===side);
+    const vote=cosign(h,run.card,sponsor,run.meters);
+    if(!vote)return;
+    if(vote.replaced.length&&!DEMO)shell.toast(WHO[vote.replaced[0]].name+' walked out','bad');
+    run.card=vote.amended;
+    shell.audio.tone({freq:[262,330,392][sponsor],dur:.25,vol:.04,type:'triangle'});
+  }
   const due = run.echo;
   const res = choose(run, side);
   if (!res) return;
@@ -287,6 +327,7 @@ function milestone(version) {
 
 // ---------- the end of a run ----------
 function startEnding(res) {
+  council?.hide();
   const ending = ENDING_BY_ID[res.ending];
   mode = 'ending';
   hitStop = 0.14;
@@ -373,6 +414,7 @@ function demoTick(dt) {
     demo.wait -= dt;
     if (demo.wait > 0) return;
     demo.side = demo.forced || pickSide(run, demoRng, 40);
+    if(council){run.house.proposal=demo.side;council.show(run.house)}
     demo.leanT = 0;
     hand.auto = true;
   }
@@ -449,9 +491,10 @@ function seal(i) {
   const text = run.pact ? METER_NAMES[run.pact] + ' sealed. Half returns tomorrow.' : 'Seal removed';
   announce(text);
 }
-keyboard({ 1: 's0', 2: 's1', 3: 's2', 4: 's3', ArrowLeft: 'left', a: 'left', ArrowRight: 'right', d: 'right', Enter: 'go', ' ': 'go', Space: 'go' }, {
+keyboard({ ...(REWORK?{q:'v0',w:'v1',e:'v2'}:{}), 1: 's0', 2: 's1', 3: 's2', 4: 's3', ArrowLeft: 'left', a: 'left', ArrowRight: 'right', d: 'right', Enter: 'go', ' ': 'go', Space: 'go' }, {
   down(name, e) {
     if (mode === 'ending') { skipEnding(); return; }
+    if(name[0]==='v'){sign(+name[1]);return}
     if (name[0] === 's') { if (mode === 'play' && !DEMO) seal(+name[1]); return; }
     const onChoice = e?.target?.closest?.('.al-choice');
     if (name === 'go' && onChoice && !hand.keyLean) { pickFromButton(onChoice.classList.contains('al-choice-left') ? 'left' : 'right'); return; }
