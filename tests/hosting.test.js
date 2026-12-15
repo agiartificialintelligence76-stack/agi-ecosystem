@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveRoute, createApiHandler } from '../server/standalone.mjs';
 import { onRequest } from '../functions/[[path]].js';
+import { GAMES } from '../src/games/list.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
@@ -193,17 +194,39 @@ test('Cloudflare Pages config files (_routes.json, _headers, _redirects, render.
   assert.match(headers, /! Content-Security-Policy/);
   assert.match(headers, /\/memes\/\*[\s\S]*max-age=2592000/);
   const redirects = read('public/_redirects');
-  assert.match(redirects, /^\/games\/skybreak \/skybreak\.html 200$/m);
-  assert.match(redirects, /^\/discord\/verify \/verify\.html 200$/m);
+  assert.match(redirects, /^\/games\/skybreak \/skybreak 200$/m);
+  assert.match(redirects, /^\/discord\/verify \/verify 200$/m);
+  let seenDynamic = false;
+  let staticCount = 0;
+  let dynamicCount = 0;
+  const rules = new Map();
   for (const raw of redirects.split(/\r?\n/)) {
     const line = raw.trim();
     if (!line || line.startsWith('#')) continue;
     const [from, to, code] = line.split(/\s+/);
     assert.ok(from.startsWith('/'), `_redirects source must be relative: ${line}`);
-    if (code === '200') {
-      assert.ok(to.endsWith('.html'), `_redirects 200 rewrite should target an HTML file: ${line}`);
-      assert.ok(statSync(join(ROOT, to.slice(1))).isFile(), `_redirects target missing: ${to}`);
+    const isDynamic = from.includes('*') || from.includes(':');
+    if (isDynamic) {
+      seenDynamic = true;
+      dynamicCount += 1;
+    } else {
+      // Static rules placed after a splat/placeholder count toward Cloudflare Pages' 100-dynamic-rule cap.
+      assert.equal(seenDynamic, false, `static _redirects rule must come before splat rules: ${line}`);
+      staticCount += 1;
     }
+    rules.set(from, { to, code });
+    if (code === '200') {
+      // Clean URL targets (without .html) avoid Cloudflare Pages 308 Clean URL redirects.
+      assert.ok(!to.endsWith('.html'), `_redirects 200 rewrite should use a clean URL without .html: ${line}`);
+      const htmlFile = to === '/' ? 'index.html' : `${to.slice(1)}.html`;
+      assert.ok(statSync(join(ROOT, htmlFile)).isFile(), `_redirects target HTML missing for ${line}: ${htmlFile}`);
+    }
+  }
+  assert.ok(staticCount <= 2000, `too many static _redirects rules: ${staticCount}`);
+  assert.ok(dynamicCount <= 100, `too many dynamic _redirects rules: ${dynamicCount}`);
+  for (const id of Object.keys(GAMES)) {
+    assert.deepEqual(rules.get(`/games/${id}`), { to: `/${id}`, code: '200' }, `missing /games/${id} rewrite`);
+    assert.deepEqual(rules.get(`/games/${id}/`), { to: `/${id}`, code: '200' }, `missing /games/${id}/ rewrite`);
   }
   const render = read('render.yaml');
   assert.match(render, /startCommand: node server\/standalone\.mjs/);

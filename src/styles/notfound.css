@@ -88,5 +88,5 @@
 [data-skin='pop'] .nf-say { color: var(--pop-ink); background: #fff; border: 2px solid var(--pop-ink); box-shadow: 3px 3px 0 var(--pop-ink); font-weight: 500; }
 [data-skin='pop'] .nf-say img { box-shadow: 0 0 0 2px var(--pop-ink); }
 [data-skin='pop'] .nf-actions .btn-primary { color: var(--pop-ink); background: #fff; border: 2px solid var(--pop-ink); box-shadow: 3px 3px 0 var(--pop-ink); }
-[data-skin='pop'] .nf-actions .btn-ghost { color: #fff; border: 2px solid rgb(255 255 255 / .6); }
-[data-skin='pop'] .nf-actions .btn-ghost:hover { border-color: #fff; }
+[data-skin='pop'] .nf-actions .btn-ghost { background: transparent; color: #fff; border: 2px solid rgb(255 255 255 / .65); }
+[data-skin='pop'] .nf-actions .btn-ghost:hover { background: rgb(255 255 255 / .16); color: #fff; border-color: #fff; }

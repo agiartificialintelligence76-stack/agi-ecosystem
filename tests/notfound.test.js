@@ -22,4 +22,6 @@ test('404: the visitor\'s address is shown as text only, never as HTML', () => {
   const js = read('src/notfound/page.js');
   assert.match(js, /textContent = path/);
   assert.ok(!/innerHTML|insertAdjacentHTML|document\.write/.test(js));
+  const css = read('src/styles/notfound.css');
+  assert.match(css, /\[data-skin='pop'\] \.nf-actions \.btn-ghost \{[^}]*background:\s*transparent/, 'Pop mode 404 ghost buttons must stay readable on the violet hero');
 });
