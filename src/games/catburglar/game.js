@@ -1,0 +1,197 @@
+import { createShell, el } from '../kit/shell.js';
+import { createLoop } from '../kit/loop.js';
+import { pointer } from '../kit/input.js';
+import { DEMO, SEED, REDUCED } from '../kit/env.js';
+import { fmt } from '../kit/fx.js';
+import { createRun, dailySeed, hint, legal, route, step, hot, DAILY, SIZE } from './rules.js';
+import { createRenderer } from './render.js';
+import { say, shareText } from './lines.js';
+import { createSound } from './sound.js';
+import './style.css';
+
+const shell = createShell({
+  game: 'catburglar', name: 'CAT BURGLAR', root: document.getElementById('ak-root'),
+  howTo: {
+    intro: 'Steal the golden fish and get to the green door. Take your time. The floor only moves when you do.',
+    steps: [
+      ['Sneak', 'Move one square at a time. Red tiles set off the alarm. The red and dark panels swap after each step.'],
+      ['Wait', 'Tap the cat to skip a turn and flip the panels. Never wait on red. Statues block the way.'],
+      ['Escape', 'Run out of moves or trip the alarm and you lose a heart. You get three hearts per heist.'],
+      ['Score', 'Escape for 500 plus 25 per spare move. Pick up the blue jewel for 350 extra. Match par without hints for 150 more.'],
+      ['Daily Run', 'Clear six galleries. The route changes at midnight UTC.'],
+    ],
+    touch: [['Tap or swipe', 'Move one square'], ['Tap the cat', 'Wait a turn'], ['Hint', 'Show the next step']],
+    keys: [['Click or arrows', 'Move one square'], ['Space', 'Wait a turn'], ['H', 'Show the next step'], ['Esc / P', 'Pause']],
+  },
+  onRestart: () => start(run.mode),
+  onQuit: () => queueMicrotask(title),
+});
+const sound = createSound(shell.audio);
+const score = shell.chip('Score', 0, { accent: true });
+const canvas = el('canvas', { class: 'cb-canvas', tabindex: -1, 'aria-label': 'Museum floor. Arrows to move, Space to wait, H for a hint.' });
+const art = createRenderer(canvas);
+const roomLabel = el('b'), hearts = el('span', 'cb-hearts'), moves = el('strong');
+const words = el('span'), hintButton = el('button', { class: 'cb-hint', type: 'button' }, 'Hint');
+const result = el('div', { class: 'cb-result', hidden: true });
+const box = el('div', 'cb-box', result);
+const caption = el('div', 'cb-voice',
+  el('img', { src: '/images/landing/agi1-face.webp', alt: 'AGI-1', width: 41, height: 41 }),
+  el('div', { role: 'status' }, words), hintButton);
+const panel = el('div', 'cb-panel', el('div', 'cb-table',
+  el('div', 'cb-header', roomLabel, hearts, moves), box, caption));
+shell.stage.append(canvas, panel);
+
+let run, action, suggested, hover, demoPath;
+let time = 0, age = 0, delay = 0;
+const layout = () => art.layout(shell.state === 'title', box.getBoundingClientRect());
+new ResizeObserver(layout).observe(shell.stage);
+new ResizeObserver(layout).observe(box);
+const speak = key => { words.textContent = say(key, run.seed + run.level + run.turn + run.hearts); };
+const ready = () => !DEMO && shell.state === 'play' && !action && !run.over;
+
+function title() {
+  panel.hidden = true;
+  run = null;
+  const best = shell.store.best('daily:' + dailySeed().day);
+  shell.title({
+    logo: ['CAT', { text: 'BURGLAR', tone: 'accent' }],
+    tagline: 'Steal the fish. Dodge the red.',
+    play: 'Play endless', onPlay: () => start('run'), best: shell.store.best(),
+    modes: [{ label: 'Daily Run', sub: best ? "Today's best  ·  " + fmt(best) : '6 galleries  ·  One midnight heist',
+      onClick: () => start('daily') }],
+    fine: '6.3 ASTRA ULTRA', keysHint: false,
+  });
+  layout();
+}
+
+function hud() {
+  roomLabel.textContent = run.mode === 'daily' ? 'Daily ' + run.level + '/' + DAILY : 'Room ' + run.level;
+  hearts.textContent = '♥'.repeat(run.hearts) + '♡'.repeat(3 - run.hearts);
+  hearts.setAttribute('aria-label', run.hearts + ' lives');
+  const left = run.room.limit - run.turn;
+  moves.textContent = left + (left === 1 ? ' move' : ' moves');
+  moves.classList.toggle('cb-low', left <= 3);
+  score.set(run.score, { pop: !REDUCED && !DEMO && action?.type === 'escape' });
+}
+
+function start(mode) {
+  const options = mode === 'daily' ? dailySeed() : { seed: SEED || (DEMO ? 7 : crypto.getRandomValues(new Uint32Array(1))[0]) };
+  run = createRun({ mode, ...options });
+  suggested = hover = action = null;
+  result.hidden = true;
+  panel.hidden = false;
+  shell.started();
+  hud();
+  layout();
+  if (DEMO) {
+    demoPath = route(run.room, {}, true);
+    delay = .22;
+  } else {
+    words.textContent = 'tap next to the cat. fish first, then the door.';
+    canvas.focus({ preventScroll: true });
+    sound('start');
+  }
+}
+
+function finish() {
+  shell.over({
+    title: run.won ? 'Clean getaway!' : 'Caught red-pawed',
+    score: run.score, bestKey: run.mode === 'daily' ? 'daily:' + run.day : 'best',
+    label: run.mode === 'daily' ? 'Daily Run · ' + run.day : 'Endless heist',
+    stats: [['Fish stolen', run.cleared], ['Jewels collected', run.gems], ['At par', run.perfect]],
+    line: say(run.won ? 'won' : 'over', run.level + run.gems),
+    share: shareText(run), onAgain: () => start(run.mode), onMenu: title,
+  });
+}
+
+function showHint() {
+  if (!ready()) return;
+  suggested = hint(run);
+  if (suggested == null) words.textContent = 'too far to escape. you can retry after the alarm.';
+  else if (suggested === run.pos) words.textContent = 'tap the cat to wait. no par bonus this room.';
+  else speak('hint');
+  sound('hint');
+  canvas.focus({ preventScroll: true });
+}
+hintButton.addEventListener('click', showHint);
+
+function move(to) {
+  action = step(run, to);
+  if (!action) {
+    words.textContent = 'one tile at a time. tap the cat to wait.';
+    return;
+  }
+  age = 0;
+  suggested = hover = null;
+  const { type, points, turn } = action;
+  const badge = { caught: 'Alarm!', escape: '+' + fmt(points), timeout: 'Out of moves' }[type];
+  result.hidden = DEMO || !badge;
+  if (badge) result.textContent = badge;
+  if (DEMO) return;
+  sound(type, turn);
+  shell.haptic(type === 'caught' ? [26, 30, 26] : 7);
+  if (!badge) hud();
+  if (type !== 'step') speak(type);
+  else if (hot(run.room, run.pos, run.turn)) words.textContent = 'move off red now. no waiting here!';
+  else if (to === run.room.exit) words.textContent = 'door locked. the golden fish is the key.';
+  else if (run.fish) words.textContent = 'head for the green door.';
+  else if (run.level === 1 && run.turn <= 3) words.textContent = 'red switches each step. tap the cat to wait.';
+  else words.textContent = 'fish first, then the door. par is ' + run.room.par + '.';
+}
+
+const offsets = { left: -1, right: 1, down: SIZE, up: -SIZE };
+pointer(canvas, {
+  down(p) {
+    if (ready() && p.primary) canvas.focus({ preventScroll: true });
+  },
+  hover(p) {
+    if (!ready()) return;
+    hover = art.at(p);
+    canvas.classList.toggle('cb-hover', legal(run.room, run.pos, hover));
+  },
+  tap(p) {
+    if (!ready() || !p.primary) return;
+    const to = art.at(p);
+    if (to >= 0) move(to);
+  },
+  swipe(p, dir) {
+    if (ready() && p.primary) move(run.pos + offsets[dir]);
+  },
+});
+window.addEventListener('keydown', e => {
+  if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || !ready()) return;
+  if (e.key === ' ' && e.target.closest?.('button,a')) return;
+  const key = e.key.toLowerCase();
+  const dir = { w: 'up', a: 'left', s: 'down', d: 'right' }[key] || key.replace('arrow', '');
+  if (key !== 'h' && key !== ' ' && !Object.hasOwn(offsets, dir)) return;
+  e.preventDefault();
+  if (e.repeat) return;
+  if (key === 'h') showHint();
+  else move(run.pos + (offsets[dir] || 0));
+});
+
+if (DEMO) start('run');
+else title();
+
+createLoop({
+  paused: () => shell.state === 'pause' || shell.state === 'over',
+  update(dt) {
+    time += dt;
+    if (!run) return;
+    if (action) {
+      age += dt;
+      const transition = ['escape', 'caught', 'timeout'].includes(action.type);
+      if (age < (transition ? .75 : .14)) return;
+      result.hidden = true;
+      if (transition) hud();
+      action = null;
+      if (run.over) return DEMO ? start('run') : finish();
+      if (DEMO && !demoPath.length) demoPath = route(run.room, {}, true);
+    }
+    if (DEMO && (delay -= dt) <= 0) {
+      move(demoPath.shift());
+      delay = .24;
+    }
+  },
+  render() { art.draw(run, action, age, time, suggested, hover, REDUCED); },
+}).start();

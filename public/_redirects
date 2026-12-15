@@ -111,6 +111,16 @@
 /games/hotfix/ /hotfix 200
 /games/starfold /starfold 200
 /games/starfold/ /starfold 200
+/games/catburglar /catburglar 200
+/games/catburglar/ /catburglar 200
+/games/bentoshift /bentoshift 200
+/games/bentoshift/ /bentoshift 200
+/games/skyhook /skyhook 200
+/games/skyhook/ /skyhook 200
+/games/nightlight /nightlight 200
+/games/nightlight/ /nightlight 200
+/games/twintide /twintide 200
+/games/twintide/ /twintide 200
 
 # Dynamic splat rewrites (keep at bottom; max 100 dynamic rules on Cloudflare Pages)
 /launch/* /launch 200

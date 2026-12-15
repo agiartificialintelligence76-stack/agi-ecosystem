@@ -51,6 +51,11 @@ export const RECIPES = {
   webscraper: kit('webscraper', 7, { poster: 0.5 }),
   hotfix: kit('hotfix', 7, { poster: 0.5 }),
   starfold: kit('starfold', 7, { poster: 0.5, posterSize: SIZE }),
+  catburglar: kit('catburglar', 7, { warm: 350, poster: 0.95, posterSize: SIZE }),
+  bentoshift: kit('bentoshift', 7, { poster: 0.5, posterSize: SIZE }),
+  skyhook: kit('skyhook', 7, { poster: 0.5, posterSize: SIZE }),
+  nightlight: kit('nightlight', 7, { poster: 0.27, posterSize: SIZE }),
+  twintide: kit('twintide', 7, { poster: 0.23, posterSize: SIZE }),
   // its own QA autopilot plays a real run (the menu's Play, then the bot)
   rideemagi: {
     url: '/games/rideemagi', init: 'window.__auto = true;', warm: 2400, dur: 6000, poster: 0.5, vp: [768, 480], crop: [30, 0, 480, 480],

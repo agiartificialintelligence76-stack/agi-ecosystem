@@ -1,0 +1,123 @@
+.ak[data-ak-game="skyhook"] {
+  --ak-bg: #090e29;
+  --ak-fg: #fff9de;
+  --ak-paper: #fff9de;
+  --ak-ink: #111731;
+  --ak-lav: #bdedff;
+  --ak-accent: #53f5c8;
+  --ak-violet: #3447ac;
+}
+[data-ak-game="skyhook"] .ak-screen-scrim { display: none; }
+[data-ak-game="skyhook"] .ak-title {
+  justify-items: start;
+  padding: calc(58px + var(--ak-safe-t)) max(3vw, var(--ak-safe-l)) calc(14px + var(--ak-safe-b));
+}
+[data-ak-game="skyhook"] .ak-title-body {
+  width: 46vw;
+  gap: clamp(6px, 1.35vh, 16px);
+}
+[data-ak-game="skyhook"] .ak-kicker b { background: #ffae65; }
+[data-ak-game="skyhook"] .ak-logo {
+  transform: rotate(-5deg) skewX(-9deg);
+  margin: .04em 0 .15em;
+  letter-spacing: -.05em;
+}
+[data-ak-game="skyhook"] .ak-logo-line {
+  font-size: min(10.8vw, 15vh, 170px);
+  line-height: .83;
+  -webkit-text-stroke: .052em #0c173d;
+  text-shadow: 0 .05em 0 #ff9061, 0 .11em 0 #991e54, 0 .116em 0 #0c173d;
+}
+[data-ak-game="skyhook"] .ak-logo-line.is-accent {
+  text-shadow: 0 .05em 0 #0db4b7, 0 .11em 0 #255dad, 0 .116em 0 #0c173d;
+}
+[data-ak-game="skyhook"] .ak-tagline {
+  font-size: clamp(19px, min(2.35vw, 3.7vh), 35px);
+  margin: .65em 0 .1em;
+}
+[data-ak-game="skyhook"] .ak-title-actions { width: min(325px, 94%); }
+[data-ak-game="skyhook"] .ak-btn-play { padding-inline: 8px; font-size: 18px; }
+[data-ak-game="skyhook"] .ak-title .ak-fine {
+  font: 700 11px var(--ak-mono);
+  letter-spacing: .24em;
+  color: #ffcc80;
+}
+.sh-field, .sh-info, .sh-footer { position: absolute; pointer-events: none; }
+.sh-field {
+  inset: calc(102px + var(--ak-safe-t)) var(--ak-safe-r) calc(108px + var(--ak-safe-b)) var(--ak-safe-l);
+}
+.sh-info {
+  top: calc(64px + var(--ak-safe-t));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1em;
+  width: min(86%, 420px);
+  white-space: nowrap;
+  text-transform: uppercase;
+  font: 750 clamp(12px, 3vw, 16px) var(--ak-display);
+  letter-spacing: .06em;
+  color: #ceecff;
+}
+.sh-info span + span { color: #ffd570; }
+.sh-footer {
+  display: grid;
+  gap: 9px;
+  justify-items: center;
+  bottom: calc(16px + var(--ak-safe-b));
+  width: 100%;
+  padding: 0 10px;
+  color: #fff9de;
+}
+.sh-footer b {
+  font: 900 clamp(14px, min(3.8vw, 3.7vh), 27px) var(--ak-display);
+  text-transform: uppercase;
+  letter-spacing: .035em;
+  text-align: center;
+  text-shadow: 0 2px 5px #090e29;
+}
+.sh-footer [data-cue="hit"] { color: #53ffcd; }
+.sh-footer [data-cue="gold"], .sh-footer [data-cue="refund"] { color: #ffcf4c; }
+.sh-voice {
+  max-width: 100%;
+  background: #09112ee8;
+  border: 1px solid #99dcff70;
+  border-radius: 24px;
+  padding: 5px 16px 5px 6px;
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  font: 600 clamp(13px, 2.8vw, 16px)/1.12 var(--ak-sans);
+}
+.sh-voice img { background: #9bdcff; border-radius: 50%; }
+[data-ak-game="skyhook"]:not([data-ak-state="play"]) :is(.sh-info, .sh-footer),
+[data-ak-demo] :is(.sh-info, .sh-footer) { display: none; }
+[data-ak-demo] .sh-field { inset: 0; }
+@media (orientation: portrait) {
+  [data-ak-game="skyhook"] .ak-title {
+    justify-items: center;
+    padding-top: max(calc(63px + var(--ak-safe-t)), min(39vh, 83vw));
+  }
+  [data-ak-game="skyhook"] .ak-title-body { width: 94vw; gap: 10px; }
+  [data-ak-game="skyhook"] .ak-logo { display: flex; }
+  [data-ak-game="skyhook"] .ak-logo-line { font-size: min(14.1vw, 10.5vh, 100px); }
+  [data-ak-game="skyhook"] .ak-tagline { font-size: clamp(17px, 4.7vw, 30px); }
+  [data-ak-game="skyhook"] .ak-kicker { display: none; }
+}
+@media (max-height: 645px) {
+  [data-ak-game="skyhook"] .ak-title-body { gap: 6px; }
+  [data-ak-game="skyhook"] .ak-kicker, [data-ak-game="skyhook"] .ak-title .ak-fine { display: none; }
+  [data-ak-game="skyhook"] .ak-title-actions { gap: 9px; }
+  .sh-field { top: calc(82px + var(--ak-safe-t)); bottom: calc(48px + var(--ak-safe-b)); }
+  .sh-info { font-size: 12px; top: calc(58px + var(--ak-safe-t)); }
+  .sh-footer { bottom: calc(11px + var(--ak-safe-b)); }
+  .sh-voice { display: none; }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  [data-ak-game="skyhook"] .ak-logo { display: flex; }
+  [data-ak-game="skyhook"] .ak-logo-line { font-size: 6.8vw; }
+  [data-ak-game="skyhook"] .ak-tagline { font-size: 15px; }
+  [data-ak-game="skyhook"] .ak-title { padding-top: calc(50px + var(--ak-safe-t)); }
+}

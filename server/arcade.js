@@ -403,6 +403,31 @@ export const LOOK_GAMES = Object.freeze({
     promo: 'other games, coins, tokens, channels, groups, services',
     advice: 'financial advice or price talk (buy, sell, pump, dump)',
   }),
+  catburglar: Object.freeze({
+    what: '"CAT BURGLAR", a turn-based stealth puzzle where a cat dodges alternating red tiles, steals a golden fish and finds the museum exit. Comments about controls, scores, difficulty, the Daily Run and AGI-1 are part of reviewing it',
+    promo: 'other games, coins, tokens, channels, groups, services',
+    advice: 'financial advice or price talk (buy, sell, pump, dump)',
+  }),
+  bentoshift: Object.freeze({
+    what: '"BENTO SHIFT", a diner game where you tap food on a conveyor belt to fill bento orders and serve several diners with one dish. Comments about controls, scores, difficulty, the Daily Run and AGI-1 are part of reviewing it',
+    promo: 'other games, coins, tokens, channels, groups, services',
+    advice: 'financial advice or price talk (buy, sell, pump, dump)',
+  }),
+  skyhook: Object.freeze({
+    what: '"SKYHOOK", an orbital arcade game where a space courier swings around planets and times releases to deliver parcels. Comments about controls, scores, difficulty, the Daily Run and AGI-1 are part of reviewing it',
+    promo: 'other games, coins, tokens, channels, groups, services',
+    advice: 'financial advice or price talk (buy, sell, pump, dump)',
+  }),
+  nightlight: Object.freeze({
+    what: '"NIGHTLIGHT", a light puzzle about turning mirrors and splitting beams to wake sleeping flowers in midnight gardens. Comments about controls, scores, difficulty, the Daily Run and AGI-1 are part of reviewing it',
+    promo: 'other games, coins, tokens, channels, groups, services',
+    advice: 'financial advice or price talk (buy, sell, pump, dump)',
+  }),
+  twintide: Object.freeze({
+    what: '"TWIN TIDE", a river arcade game where holding spreads two koi apart and releasing draws them together to avoid obstacles and gather pearls. Comments about controls, scores, difficulty, the Daily Run and AGI-1 are part of reviewing it',
+    promo: 'other games, coins, tokens, channels, groups, services',
+    advice: 'financial advice or price talk (buy, sell, pump, dump)',
+  }),
 });
 export function lookSystem(game) {
   const g = LOOK_GAMES[isGame(game) && Object.hasOwn(LOOK_GAMES, game) ? game : 'rideemagi'];

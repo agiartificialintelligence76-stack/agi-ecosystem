@@ -1,0 +1,164 @@
+import { createShell, el } from '../kit/shell.js';
+import { createLoop } from '../kit/loop.js';
+import { pointer } from '../kit/input.js';
+import { DEMO, SEED, REDUCED, TOUCH } from '../kit/env.js';
+import { fmt } from '../kit/fx.js';
+import { HZ, FOODS, DAILY_TICKS, createRun, dailySeed, serve, tick, plan, wants, multiplier } from './rules.js';
+import { createRenderer, hitTest, plateAt } from './render.js';
+import { say, shareText } from './lines.js';
+import './style.css';
+
+const shell = createShell({
+  game: 'bentoshift', name: 'BENTO SHIFT', root: document.getElementById('ak-root'),
+  howTo: {
+    intro: 'Three hungry friends. Two dishes per tray. One very busy chef.',
+    steps: [
+      ['Tap the belt', 'Pick a plate matching a big dish. The little dish is next. Your first pick starts the clock.'],
+      ['Share a plate', 'Every matching diner gets a bite. Double serves score four times as much. Triples score nine times as much and restore a heart.'],
+      ['Plan ahead', 'Try serving the bunny first to line up a triple. Keep a streak for a multiplier every five hits, up to 5×.'],
+      ['Mind the bars', 'A wrong plate costs everyone one second. An empty timer costs a heart. Lose all three hearts and the shift ends.'],
+      ['Daily Run', 'Survive 60 seconds. Everyone gets the same orders in each seat until midnight UTC.'],
+    ],
+    touch: [['Tap', 'Pick a plate from the belt']],
+    keys: [['Click', 'Serve a plate'], ['1–5', 'Salmon, maki, rice ball, egg, dango'], ['Esc / P', 'Pause']],
+  },
+  onRestart: () => start(run.mode),
+  onQuit: () => queueMicrotask(title),
+});
+const score = shell.chip('Score', 0, {accent:true});
+const canvas = el('canvas', {class:'bs-counter', tabindex:-1});
+const draw = createRenderer(canvas);
+const hearts = el('b'), streak = el('strong'), clock = el('span'), hint = el('span');
+const bar = el('div', 'bs-bar', hearts, clock, streak);
+const voice = el('div', {class:'bs-voice', role:'status'},
+  el('img', {src:'/images/landing/agi1-face.webp', alt:'AGI-1', width:42, height:42}), hint);
+shell.stage.append(el('div','bs-table',bar,canvas,voice));
+
+let run, effects, wait, t = 0;
+
+function chime(kind, notes, complete) {
+  const a = shell.audio;
+  if (DEMO || !a.settings.sound) return;
+  if (!notes) {
+    a.tone({freq:216,slide:78,dur:.21,vol:.13,type:'triangle'});
+    return;
+  }
+  const base = [330,392,440,523,587][kind];
+  a.noise({at:0,dur:.055,type:'bandpass',filter:1200,slideFilter:3700,vol:.06});
+  for (let i=0;i<notes;i++) {
+    const freq = base * [1,1.25,1.5][i];
+    a.tone({freq,at:i*.06,dur:.32,vol:.10,release:.28});
+    a.tone({freq:freq*2.01,at:i*.06,dur:.09,vol:.04});
+  }
+  if (complete) a.tone({freq:base*2,at:notes*.06,dur:.43,vol:.065,release:.39});
+}
+
+function title() {
+  run = null;
+  const best = shell.store.best('daily:' + dailySeed().day);
+  shell.title({
+    logo:['BENTO',{text:'SHIFT',tone:'accent'}],
+    tagline:'One plate. Three happy bellies.',
+    play:'Play endless', onPlay:() => start('run'), best:shell.store.best(),
+    modes:[{label:'Daily Run',sub:best ? 'Today’s best · ' + fmt(best) : '60 seconds · Same orders worldwide',
+      onClick:() => start('daily')}],
+    keysHint:false, fine:'✦   6.3 ASTRA ULTRA   ✦',
+  });
+}
+
+function hud() {
+  if (DEMO) return;
+  hearts.textContent = '♥'.repeat(run.lives) + '♡'.repeat(3-run.lives);
+  streak.textContent = multiplier(run) + '× · ' + run.streak + ' hits';
+  clock.textContent = run.mode === 'daily' ? 'Daily · ' + Math.ceil((DAILY_TICKS-run.elapsed)/HZ) + 's'
+    : run.served + (run.served === 1 ? ' bento' : ' bentos');
+  score.set(run.score, {pop:!REDUCED && run.score > score.value});
+  describeOrders();
+}
+
+function describeOrders() {
+  canvas.setAttribute('aria-label', 'Tap plates or press 1 to 5. Orders, left to right. ' +
+    run.guests.map(g => g.rest ? 'Resting' : FOODS[wants(g)] + ' key ' + (wants(g)+1)).join(', '));
+}
+
+function start(mode) {
+  const options = mode === 'daily' ? dailySeed() : {seed:SEED || (DEMO ? 7 : crypto.getRandomValues(new Uint32Array(1))[0])};
+  run = createRun({mode,...options});
+  effects = [];
+  wait = 59;
+  shell.started({ count:!DEMO });
+  if (DEMO) return;
+  hint.textContent = say('start');
+  hud();
+  canvas.focus({preventScroll:true});
+  chime(0,3,true);
+}
+
+function end() {
+  if (DEMO) { start('run'); return; }
+  shell.over({
+    title:run.won ? 'Lunch rush cleared!' : 'Kitchen closed',
+    score:run.score, bestKey:run.mode === 'daily' ? 'daily:' + run.day : 'best',
+    label:run.mode === 'daily' ? 'Daily Run · ' + run.day : 'Endless points',
+    stats:[['Bentos',run.served],['Best streak',run.bestStreak],['Doubles',run.doubles],['Triples',run.triples]],
+    line:say(run.won ? 'won' : 'over',run.score), share:shareText(run),
+    onAgain:() => start(run.mode), onMenu:title,
+  });
+}
+
+function pick(index) {
+  const event = serve(run,index);
+  if (!event) return;
+  const [x,y] = plateAt(run,index,REDUCED);
+  if (!REDUCED) effects.push({...event,x,y,at:run.elapsed});
+  if (DEMO) return;
+  const n = event.seats.length;
+  const message = n===3 ? 'triple' : n===2 ? 'double' : event.finished ? 'full' : n ? 'hit' : 'miss';
+  hint.textContent = say(message,run.seed+run.elapsed);
+  shell.haptic(n > 1 ? 20 : 9);
+  chime(event.kind,n,event.finished);
+  hud();
+}
+
+pointer(canvas, {
+  down({x,y}) {
+    if (DEMO || shell.state !== 'play') return;
+    const box = canvas.getBoundingClientRect();
+    pick(hitTest(run,800*x/box.width,740*y/box.height,REDUCED));
+  },
+});
+addEventListener('keydown', e => {
+  if (DEMO || shell.state !== 'play' || e.repeat || e.defaultPrevented || e.altKey || e.metaKey ||
+      e.ctrlKey || !/^[1-5]$/.test(e.key)) return;
+  e.preventDefault();
+  pick(run.belt.findIndex(p => !p.refill && p.kind === Number(e.key)-1));
+});
+
+if (DEMO) start('run');
+else title();
+
+createLoop({
+  step:1/HZ, paused:() => shell.state === 'pause' || shell.state === 'over',
+  update(dt) {
+    t += dt;
+    if (!run || run.over) return;
+    if (DEMO && --wait <= 0) {
+      const index = plan(run);
+      pick(index);
+      wait = index < 0 ? 8 : 91;
+    }
+    const arriving = !DEMO && run.guests.some(g => g.rest === 1);
+    const lost = tick(run);
+    if (run.over) { end(); return; }
+    if (arriving && !lost) describeOrders();
+    if (!DEMO && lost) {
+      hint.textContent = say('lost',run.elapsed);
+      chime(1,0);
+      hud();
+    } else if (!DEMO && run.started && run.mode === 'daily' && run.elapsed % HZ === 0) {
+      clock.textContent = 'Daily · ' + (DAILY_TICKS-run.elapsed)/HZ + 's';
+    }
+    while (effects.length && run.elapsed-effects[0].at > HZ*.72) effects.shift();
+  },
+  render() { draw(run,t,effects,REDUCED,!TOUCH && !DEMO); },
+}).start();

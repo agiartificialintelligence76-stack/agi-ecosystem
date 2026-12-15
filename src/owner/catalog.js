@@ -53,6 +53,11 @@ export const BUILTIN_PAGES = Object.freeze([
   { path: '/games/webscraper', title: "WEB SCRAPER" },
   { path: '/games/hotfix', title: "HOTFIX" },
   { path: '/games/starfold', title: "STARFOLD" },
+  { path: '/games/catburglar', title: "CAT BURGLAR" },
+  { path: '/games/bentoshift', title: "BENTO SHIFT" },
+  { path: '/games/skyhook', title: "SKYHOOK" },
+  { path: '/games/nightlight', title: "NIGHTLIGHT" },
+  { path: '/games/twintide', title: "TWIN TIDE" },
   { path: '/cloakmesh', title: 'CloakMesh' },
   { path: '/studio', title: 'AGI Studio' },
   { path: '/studio/explore', title: 'Studio · Explore' },
@@ -102,6 +107,11 @@ const ALIASES = Object.freeze({
   '/webscraper': '/games/webscraper',
   '/hotfix': '/games/hotfix',
   '/starfold': '/games/starfold',
+  '/catburglar': '/games/catburglar',
+  '/bentoshift': '/games/bentoshift',
+  '/skyhook': '/games/skyhook',
+  '/nightlight': '/games/nightlight',
+  '/twintide': '/games/twintide',
 });
 
 export function normalizePath(value = '/') {

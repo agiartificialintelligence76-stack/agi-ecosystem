@@ -58,6 +58,12 @@ export const GAMES = {
   webscraper: { name: "WEB SCRAPER", path: '/games/webscraper', genre: 'Action', kit: true },
   hotfix: { name: "HOTFIX", path: '/games/hotfix', genre: 'Puzzle', kit: true },
   starfold: { name: "STARFOLD", path: '/games/starfold', genre: 'Puzzle', kit: true },
+  // Five more on the arcade kit, 2026-12-15.
+  catburglar: { name: "CAT BURGLAR", path: '/games/catburglar', genre: 'Strategy', kit: true },
+  bentoshift: { name: "BENTO SHIFT", path: '/games/bentoshift', genre: 'Arcade', kit: true },
+  skyhook: { name: "SKYHOOK", path: '/games/skyhook', genre: 'Arcade', kit: true },
+  nightlight: { name: "NIGHTLIGHT", path: '/games/nightlight', genre: 'Puzzle', kit: true },
+  twintide: { name: "TWIN TIDE", path: '/games/twintide', genre: 'Arcade', kit: true },
 };
 
 export const isGame = (id) => typeof id === 'string' && Object.prototype.hasOwnProperty.call(GAMES, id);

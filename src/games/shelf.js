@@ -28,7 +28,12 @@ export const SORTS = Object.freeze([
 // Only the latest release gets the New badge and filter.
 export const SHELF = Object.freeze([
   { id: 'trenchingsimulator', genre: 'Trading sim', line: 'Six trading terminals, play money only', tags: ['chill'], added: '2026-10-20', badge: 'Play money' },
-  { id: 'starfold', genre: 'Paper puzzle', line: 'Fold the sky to pair up matching stars', tags: ['new', 'puzzle'], added: '2026-12-15' },
+  { id: 'catburglar', genre: 'Stealth puzzle', line: 'Steal the golden fish and dodge lit tiles', tags: ['new', 'puzzle'], added: '2026-12-15T21:05' },
+  { id: 'bentoshift', genre: 'Kitchen arcade', line: 'Line up orders to serve three at once', tags: ['new', 'arcade'], added: '2026-12-15T21:04' },
+  { id: 'skyhook', genre: 'Orbit arcade', line: 'Swing through space and deliver parcels', tags: ['new', 'arcade', 'action'], added: '2026-12-15T21:03' },
+  { id: 'nightlight', genre: 'Light puzzle', line: 'Turn mirrors to wake the sleeping flowers', tags: ['new', 'puzzle'], added: '2026-12-15T21:02' },
+  { id: 'twintide', genre: 'Koi duet', line: 'Guide two koi through a river of pearls', tags: ['new', 'arcade', 'action'], added: '2026-12-15T21:01' },
+  { id: 'starfold', genre: 'Paper puzzle', line: 'Fold the sky to pair up matching stars', tags: ['puzzle'], added: '2026-12-15' },
   { id: 'contextwindow', genre: 'Snake puzzle', line: 'Eat tokens, match three, commit the thought', tags: ['arcade', 'puzzle'], added: '2026-11-24T10:05' },
   { id: 'toomanytabs', genre: 'Tile match', line: 'Close her tabs in threes before it freezes', tags: ['puzzle'], added: '2026-11-24T10:04' },
   { id: 'scalinglaws', genre: 'Crowd runner', line: 'Steer her crowd through the math gates', tags: ['arcade', 'action'], added: '2026-11-24T10:03' },

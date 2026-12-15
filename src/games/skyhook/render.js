@@ -1,0 +1,324 @@
+import { fitCanvas } from '../kit/canvas.js';
+import { REDUCED, DEMO } from '../kit/env.js';
+import { R, GOLD as BONUS_RADIUS, DOCK, HZ, position, aim, stop } from './rules.js';
+
+const TAU = 2 * Math.PI;
+const MINT = '#53ffcd', GOLD = '#ffcf4c', INK = '#10152e', PAPER = '#fff9de';
+const planets = [
+  ['#ffeb9d', '#ff8873', '#c33a6e', '#763a92'],
+  ['#b5ffe1', '#46ccdc', '#2681cf', '#3237a5'],
+  ['#e6d5ff', '#c097ff', '#8d53d8', '#55349e'],
+  ['#ffef9e', '#ffb543', '#ed654f', '#a62d68'],
+  ['#daffd5', '#78e1b9', '#1b99a2', '#265587'],
+];
+
+function ellipse(c, x, y, rx, ry, fill, line, width = 2) {
+  c.beginPath();
+  c.ellipse(x, y, rx, ry, 0, 0, TAU);
+  if (fill) { c.fillStyle = fill; c.fill(); }
+  if (line) { c.lineWidth = width; c.strokeStyle = line; c.stroke(); }
+}
+
+function shape(c, fill, ...xy) {
+  c.beginPath();
+  for (let i = 0; i < xy.length; i += 2) c.lineTo(xy[i], xy[i + 1]);
+  c.closePath();
+  c.fillStyle = fill;
+  c.fill();
+}
+
+function star(c, x, y, r, fill) {
+  shape(c, fill, x, y - r, x + r * .23, y - r * .2, x + r * .78, y,
+    x + r * .23, y + r * .2, x, y + r, x - r * .23, y + r * .2, x - r * .78, y, x - r * .23, y - r * .2);
+}
+
+function glow(c, x, y, r, color) {
+  const g = c.createRadialGradient(x, y, 0, x, y, r);
+  g.addColorStop(0, color);
+  g.addColorStop(1, color.slice(0, 7) + '00');
+  c.fillStyle = g;
+  c.fillRect(x - r, y - r, r * 2, r * 2);
+}
+
+// Paint the sky once per resize. The pink clouds are star nurseries behind
+// the cool blue limb of the planet below the postal route.
+function background(c, w, h) {
+  const k = Math.max(w, h);
+  c.fillStyle = '#090e29';
+  c.fillRect(0, 0, w, h);
+  glow(c, w * .63, h * .54, k * .65, '#1a527bb5');
+  glow(c, w * .14, h * .8, k * .56, '#752d7a80');
+  glow(c, w * .84, h * .22, k * .38, '#48399099');
+  let seed = 1652;
+  const rand = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  for (let i = 0; i < 540; i++) {
+    const x = rand() * w, y = rand() * h;
+    if (i % 27 === 0) star(c, x, y, 2 + rand() * 4, i % 2 ? '#ffc8ab' : '#a6edff');
+    else {
+      c.fillStyle = i % 4 === 0 ? '#f0ffffbd' : '#cfeaff61';
+      c.fillRect(x, y, 1.3, 1.3);
+    }
+  }
+  c.save();
+  c.translate(w * .7, h * .93);
+  c.rotate(-.1);
+  for (const [y, color] of [[-20, '#499fec13'], [-11, '#8affff24'], [-6, '#53e6fd59'],
+    [-3, '#a5ffff'], [0, '#30b9e2'], [4, '#3173ba'], [11, '#23428a'], [20, '#182762'], [36, '#11193e']]) {
+    ellipse(c, 0, y + k * 1.52, k * 1.52, k * 1.52, color);
+  }
+  c.restore();
+}
+
+function planet(c, p) {
+  const [light, main, dark, deep] = planets[p.kind];
+  c.save();
+  c.translate(p.x, p.y);
+  c.scale(p.radius / 50, p.radius / 50);
+  c.rotate(Math.sin(p.phase) * .58);
+  glow(c, 0, 0, 82, main + '6a');
+  ellipse(c, 0, 0, 50, 50, main, light, 1.5);
+  c.save();
+  c.clip();
+  ellipse(c, 0, -51, 76, 33, light + 'b2');
+  for (let i = 0; i < 11; i++) {
+    const y = (i * 13) % 81 - 40;
+    const x = Math.sin(i * 11 + p.phase) * 48;
+    c.fillStyle = i % 2 ? dark + '70' : light + 'a0';
+    c.beginPath();
+    c.roundRect(x - 28, y, 42 + (i % 3) * 12, 4 + (i % 4) * 2, 6);
+    c.fill();
+  }
+  const shade = c.createRadialGradient(-13, -19, 11, -12, -18, 72);
+  shade.addColorStop(0, '#ffffff00');
+  shade.addColorStop(.55, dark + '40');
+  shade.addColorStop(.56, deep + '90');
+  shade.addColorStop(.92, INK + 'bb');
+  shade.addColorStop(1, main);
+  c.fillStyle = shade;
+  c.fillRect(-51, -51, 102, 102);
+  c.restore();
+  c.beginPath();
+  c.arc(0, 0, 47, -2.53, -1.7);
+  c.strokeStyle = '#ffffffae'; c.lineWidth = 3; c.stroke();
+  if (p.kind % 2 === 0) {
+    c.beginPath();
+    c.ellipse(0, 0, 69, 12, 0, -.64, Math.PI + .64);
+    c.strokeStyle = light; c.lineWidth = 4; c.stroke();
+    ellipse(c, 61, 8, 5, 5, '#fff5ca');
+  }
+  c.restore();
+}
+
+function parcel(c, x, y, t) {
+  c.save();
+  c.translate(x, y);
+  c.rotate(.14 * Math.sin(3 * t) - .15);
+  glow(c, 0, 0, 46, '#ffdf6590');
+  ellipse(c, 0, 0, BONUS_RADIUS, BONUS_RADIUS, '#362143dd', GOLD, 2);
+  ellipse(c, -5, -10, 5, 4, null, PAPER, 2);
+  ellipse(c, 5, -10, 5, 4, null, PAPER, 2);
+  c.fillStyle = '#ff953d'; c.fillRect(-12, -6, 24, 19);
+  c.fillStyle = GOLD; c.fillRect(-14, -8, 28, 7);
+  c.fillStyle = PAPER; c.fillRect(-3, -8, 6, 21);
+  star(c, 16, -14, 7 + 1.2 * Math.sin(t * 5), PAPER);
+  c.restore();
+}
+
+function courier(c, t) {
+  // A tiny pressure suit, long signal scarf, two ears and a glass visor.
+  c.save();
+  const tail = Math.sin(t * 10) * 3;
+  shape(c, '#ff5060', -9, 4, -25, 4, -41, tail, -53, tail + 3, -45, tail + 7,
+    -54, tail + 11, -40, tail + 9, -29, 14, -9, 12);
+  shape(c, '#ffbd5f', -13, 5, -25, 6, -41, tail + 2, -30, 10, -14, 9);
+  ellipse(c, -18, 19, 7, 5, '#8fb1e5', INK);
+  ellipse(c, -3, 20, 7, 5, PAPER, INK);
+  ellipse(c, -12, 13, 15, 9, '#8bb5df', INK);
+  ellipse(c, -7, 12, 10, 8, PAPER);
+  ellipse(c, -5, 11, 14, 4, '#ff5665', INK, 1);
+  ellipse(c, 11, 13, 7, 5, PAPER, INK, 1.5);
+  ellipse(c, 0, -3, 23, 20, '#a9dcfa', INK);
+  for (const sign of [-1, 1]) {
+    c.save(); c.scale(sign, 1);
+    shape(c, INK, 18, -9, 17, -30, 1, -18);
+    shape(c, PAPER, 16, -10, 15, -26, 2, -16);
+    shape(c, '#ff897f', 14, -16, 14, -22, 8, -17);
+    c.restore();
+  }
+  ellipse(c, 1, -5, 21, 17, PAPER);
+  ellipse(c, 4, -4, 17, 13, '#4976ab');
+  ellipse(c, 4, -3, 16, 12, '#142341');
+  ellipse(c, -21, 0, 4, 7, '#fd794f', INK, 1);
+  ellipse(c, -21, -1, 2, 4, GOLD);
+  const open = t % 4 > 3.85 ? .7 : 4;
+  for (const x of [-1, 12]) ellipse(c, x, -3, 1.7, open, MINT);
+  c.beginPath(); c.moveTo(3, 1); c.quadraticCurveTo(5, 4, 7, 1);
+  c.strokeStyle = '#ffad91'; c.lineWidth = 1.2; c.stroke();
+  ellipse(c, -6, -10, 3, 1.6, '#a0eaff95');
+  c.restore();
+}
+
+function arc(c, p, a, color, width, radius = R) {
+  c.beginPath();
+  c.arc(p.x, p.y, radius, a.from, a.to, p.spin < 0);
+  c.strokeStyle = color;
+  c.lineWidth = width;
+  c.stroke();
+}
+
+function title(c, w, h, t) {
+  const tall = h >= w;
+  const size = tall ? Math.min(w * .95, h * .53) : Math.min(w * .47, h * .77);
+  c.save();
+  c.translate(w * (tall ? .5 : .735), h * (tall ? .225 : .49));
+  c.scale(size / 280, size / 280);
+  c.rotate(-.28);
+  glow(c, 0, 0, 165, '#42e5fe65');
+  ellipse(c, 0, 0, 141, 77, null, '#8bdff270', 1);
+  ellipse(c, 0, 0, 153, 89, null, '#8bdff24a', 1);
+  planet(c, { x: -42, y: 6, kind: 0, radius: 64, phase: 0 });
+  planet(c, { x: 83, y: 58, kind: 1, radius: 24, phase: 2 });
+  parcel(c, 126, -36 + 4 * Math.sin(2 * t), t);
+  c.translate(32, 3 + Math.sin(t * 2.3) * 5);
+  c.scale(2.35, 2.35);
+  courier(c, t);
+  c.restore();
+}
+
+export function createRenderer(canvas, field) {
+  const view = fitCanvas(canvas, { maxDpr: 2, alpha: false });
+  const sky = document.createElement('canvas');
+  let box;
+  const measure = () => { box = field.getBoundingClientRect(); };
+  new ResizeObserver(measure).observe(field);
+  measure();
+
+  return function render(s, time, event) {
+    const c = view.begin(false), { w, h, dpr } = view;
+    const t = REDUCED ? 0 : time;
+    if (sky.width !== canvas.width || sky.height !== canvas.height) {
+      sky.width = canvas.width;
+      sky.height = canvas.height;
+      const b = sky.getContext('2d');
+      b.scale(dpr, dpr);
+      background(b, w, h);
+    }
+    c.drawImage(sky, 0, 0, w, h);
+    c.lineCap = c.lineJoin = 'round';
+    for (let i = 0; i < 7; i++) {
+      const x = ((i * .397 + .18 + t * .025) % 1) * w;
+      const y = ((i * .71 + .65) % 1) * h - (x - w * .5) * .21;
+      star(c, x, y, 5 + 2 * Math.sin(t * 2 + i), i % 2 ? '#9adfff' : '#ffe599');
+    }
+    if (!s) return title(c, w, h, t);
+
+    const tall = box.height > box.width;
+    const angle = tall ? -Math.PI / 2 : 0;
+    let height = Math.max(309, 249 + Math.abs(s.goal.y - s.anchor.y));
+    const { anchor, goal } = s;
+    let cx = (anchor.x + goal.x) / 2, cy = (anchor.y + goal.y) / 2;
+    const age = event ? (s.time - event.at) / HZ : Infinity;
+    if (s.phase === 'dock' && event?.hit && !REDUCED) {
+      const prev = stop(s.seed, s.delivered - 1);
+      const u = s.elapsed / DOCK;
+      const k = 1 - u * u * (3 - 2 * u);
+      cx += (prev.x - goal.x) / 2 * k;
+      cy += (prev.y - goal.y) / 2 * k;
+      height += (Math.max(309, 249 + Math.abs(prev.y - anchor.y)) - height) * k;
+    }
+    const scale = tall ? Math.min(box.height / 575, box.width / height)
+      : Math.min(box.width / (DEMO ? 550 : 575), box.height / height);
+    c.save();
+    c.translate(box.left + box.width / 2, box.top + box.height / 2);
+    c.scale(scale, scale);
+    c.rotate(angle);
+    c.translate(-cx, -cy);
+    if (s.phase === 'dock' && event?.hit && !REDUCED) planet(c, stop(s.seed, s.delivered - 1));
+
+    const p = position(s), shot = s.flight || aim(s);
+    const color = shot.perfect ? GOLD : shot.hit ? MINT : '#a0c9ff';
+    planet(c, anchor);
+    planet(c, goal);
+    ellipse(c, anchor.x, anchor.y, R, R, null, '#b3e4ff9e', 2);
+    c.setLineDash([6, 8]);
+    c.lineDashOffset = -t * 14;
+    ellipse(c, goal.x, goal.y, R, R, '#53ffcd0e', shot.hit ? color : '#79ffe0ad', shot.hit ? 4 : 2);
+    c.setLineDash([]);
+    arc(c, anchor, s.arc, '#42ffbf3d', 24);
+    arc(c, anchor, s.arc, MINT, 10);
+    arc(c, anchor, s.gold, '#7a4e18', 14);
+    arc(c, anchor, s.gold, GOLD, 11);
+
+    // The aiming line is the actual tangent, extended through the parcel.
+    if (s.phase !== 'dock') {
+      const end = shot.hit ? Math.hypot(goal.x - shot.x, goal.y - shot.y) : 117;
+      c.beginPath();
+      c.moveTo(p.x, p.y);
+      c.lineTo(shot.x + end * shot.vx, shot.y + end * shot.vy);
+      c.strokeStyle = color;
+      c.setLineDash([2, 9]); c.lineDashOffset = -t * 22;
+      c.lineWidth = shot.hit ? 4 : 2; c.stroke();
+      c.setLineDash([]);
+    }
+    if (!s.flight) {
+      c.beginPath(); c.moveTo(anchor.x, anchor.y); c.lineTo(p.x, p.y);
+      c.strokeStyle = '#ffdb9d'; c.lineWidth = 2.2; c.stroke();
+      ellipse(c, anchor.x, anchor.y, 7, 7, INK, '#ffe5a8');
+      ellipse(c, anchor.x, anchor.y, 3, 3, GOLD);
+      for (let i = 0; i < 2; i++) {
+        c.save();
+        c.translate(anchor.x, anchor.y);
+        c.rotate(s.angle + anchor.spin * (.48 + .14 * i));
+        c.translate(R, 0);
+        c.scale(1, anchor.spin);
+        shape(c, PAPER, 0, 6, -6, -4, 0, -1, 6, -4);
+        c.restore();
+      }
+    } else if (!REDUCED) {
+      c.save(); c.translate(p.x, p.y); c.rotate(Math.atan2(p.vy, p.vx));
+      shape(c, '#ff765ec0', -10, 11, -93, 0, -10, -11);
+      shape(c, '#ffe89a', -11, 6, -62, 0, -11, -6);
+      c.restore();
+    }
+    c.save(); c.translate(s.parcel.x, s.parcel.y); c.rotate(-angle);
+    parcel(c, 0, 0, t); c.restore();
+    c.save(); c.translate(p.x, p.y); c.rotate(-angle);
+    const dx = tall ? p.vy : p.vx, dy = tall ? -p.vx : p.vy;
+    c.rotate(dy * .33 * (dx < 0 ? -1 : 1));
+    c.scale(dx < 0 ? -.92 : .92, .92);
+    courier(c, t);
+    c.restore();
+
+    // The helmet can cover the stripe. Keep a second sight just inside
+    // the orbit so the precise release window remains visible.
+    if (s.phase === 'swing' && shot.hit) {
+      const r = R - 33;
+      arc(c, anchor, s.arc, INK, 9, r);
+      arc(c, anchor, s.arc, MINT, 5, r);
+      arc(c, anchor, s.gold, GOLD, 6, r);
+      ellipse(c, anchor.x + r * Math.cos(s.angle), anchor.y + r * Math.sin(s.angle), 4, 4, PAPER, INK, 1.8);
+    }
+
+    if (age < .83) {
+      c.save();
+      c.translate(event.hit ? anchor.x : goal.x, event.hit ? anchor.y : goal.y);
+      c.rotate(-angle);
+      c.globalAlpha = Math.min(1, (.83 - age) * 4);
+      const ink = event.perfect ? GOLD : event.hit ? MINT : '#ff9398';
+      if (!REDUCED && event.hit) {
+        for (let i = 0; i < 20; i++) {
+          const r = 36 + Math.sqrt(age) * (85 + i % 5 * 19);
+          star(c, Math.cos(i * 7) * r, Math.sin(i * 7) * r, (1 - age) * 7, i % 2 ? PAPER : ink);
+        }
+      }
+      c.font = '900 23px Anybody, sans-serif';
+      c.textAlign = 'center'; c.lineWidth = 6;
+      const label = event.hit ? '+' + event.points : '−1 STAMP';
+      const y = 6 - (REDUCED ? 0 : age * 48);
+      c.strokeStyle = INK; c.strokeText(label, 0, y);
+      c.fillStyle = ink; c.fillText(label, 0, y);
+      c.restore();
+    }
+    c.restore();
+  };
+}

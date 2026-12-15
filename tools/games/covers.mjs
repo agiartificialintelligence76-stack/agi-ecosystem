@@ -58,6 +58,11 @@ export const COVERS = {
   webscraper: { lines: ['WEB', 'SCRAPER'], bg: '#1b1040', bg2: '#2f5a4a', accent: '#3ff0c3', line: 'Swallow the city, one cone at a time. Then the towers.', tag: 'Swallow arena' },
   hotfix: { lines: ['HOT', 'FIX'], bg: '#120a2e', bg2: '#4a1056', accent: '#ff4da6', line: 'Drag one chip. Chain the combos. Squash her bugs.', tag: 'Combo puzzle' },
   starfold: { lines: ['STAR', 'FOLD'], bg: '#0a1030', bg2: '#4456a8', accent: '#ffcb62', line: 'Fold the sky. Match the stars. Make a chord.', tag: 'Paper puzzle' },
+  catburglar: { lines: ['CAT', 'BURGLAR'], bg: '#141324', bg2: '#8d354e', accent: '#ffbe4c', line: 'Steal the golden fish. Leave no pawprints.', tag: 'Stealth puzzle' },
+  bentoshift: { lines: ['BENTO', 'SHIFT'], bg: '#432033', bg2: '#e84c38', accent: '#50d6b0', line: 'One plate. Three orders. Can you time it?', tag: 'Kitchen arcade' },
+  skyhook: { lines: ['SKY', 'HOOK'], bg: '#090e29', bg2: '#1a527b', accent: '#53f5c8', line: 'Catch an orbit. Let go. Deliver the parcel.', tag: 'Orbit arcade' },
+  nightlight: { lines: ['NIGHT', 'LIGHT'], bg: '#082332', bg2: '#196365', accent: '#ff8bb4', line: 'Turn the mirrors. Wake the moonflowers.', tag: 'Light puzzle' },
+  twintide: { lines: ['TWIN', 'TIDE'], bg: '#063f54', bg2: '#0f9890', accent: '#ffba50', line: 'Two koi. One river. Swim in perfect sync.', tag: 'Koi duet' },
 };
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');

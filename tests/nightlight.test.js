@@ -1,0 +1,87 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRun, makeBoard, trace, flip, nearest, advance, reset, LEVELS, shareText } from '../src/games/nightlight/rules.js';
+import { LINES, say } from '../src/games/nightlight/lines.js';
+import { checkLines } from './helpers/agi1-lines.js';
+
+test('nightlight: the same seed reproduces each garden, daily ignores a local seed', () => {
+  const day = '2026-12-15';
+  assert.deepEqual(createRun({ day, seed: 12 }), createRun({ day, seed: 98 }));
+  assert.notEqual(createRun({ day }).seed, createRun({ day: '2026-12-16' }).seed);
+  for (let i = 0; i < LEVELS; i++) assert.deepEqual(makeBoard(7, i), makeBoard(7, i));
+  assert.notDeepEqual(makeBoard(7, 9), makeBoard(17, 9));
+});
+
+test('nightlight: the first mirror turns the sun toward the bud only once', () => {
+  const run = createRun();
+  const before = structuredClone(run);
+  for (const index of [NaN, -1, .2, 1, Infinity]) assert.equal(flip(run, index), false);
+  advance(run);
+  assert.deepEqual(run, before);
+  assert.equal(flip(run, 0), true);
+  assert.equal(run.light.solved, true);
+  assert.equal(run.score, 1100);
+  assert.equal(flip(run, 0), false);
+  reset(run);
+  assert.equal(run.score, 1100);
+  assert.equal(run.moves, 1);
+});
+
+test('nightlight: prisms split sideways, buds transmit light, and loops terminate', () => {
+  const board = { n: 5, start: 10, dir: 0, mirrors: [], prism: 12, buds: [7, 2, 22] };
+  const light = trace(board, 0);
+  assert.equal(light.solved, true);
+  assert.deepEqual(new Set(light.segments.map(s => s.color)), new Set([0, 1, 2]));
+  // Route one branch back to the prism from the right, creating a cycle.
+  board.mirrors = [2, 4, 14];
+  board.buds = [7, 22, 0];
+  const loop = trace(board, 2);
+  assert.equal(loop.solved, false);
+  assert.equal(loop.lit.length, 2);
+  assert.ok(loop.segments.length <= board.n ** 2 * 4);
+});
+
+test('nightlight: resetting does not erase the cost of hints or extra turns', () => {
+  const run = createRun({ level: 1 });
+  flip(run, 0, true);
+  reset(run);
+  assert.equal(run.hints, 1);
+  assert.equal(run.moves, 1);
+  assert.equal(run.mask, run.board.initial);
+  flip(run, 0);
+  flip(run, 1);
+  assert.equal(run.earned, 1200 - 150 - 50);
+  assert.equal(run.perfect, 0);
+});
+
+test('nightlight: seeded runs are solvable in exactly par and score just once per garden', () => {
+  for (let seed = 0; seed < 64; seed++) {
+    const run = createRun({ seed });
+    let points = 0;
+    for (let i = 0; i < LEVELS; i++) {
+      assert.equal(run.level, i);
+      assert.equal(run.light.solved, false);
+      for (let remaining = run.board.par; remaining > 0; remaining--) {
+        const choice = nearest(run.board, run.mask);
+        assert.equal(choice.moves, remaining);
+        assert.ok(flip(run, choice.flip));
+      }
+      assert.equal(run.light.solved, true);
+      points += 1000 + run.board.buds.length * 100;
+      assert.equal(run.score, points);
+      advance(run);
+    }
+    assert.ok(run.done);
+    assert.equal(run.perfect, LEVELS);
+    assert.match(shareText(run), /NIGHTLIGHT.*\n.*10\/10 perfect/);
+  }
+});
+
+test('nightlight: AGI-1 has unique, lowercase garden lines and a shareable date', () => {
+  checkLines(LINES);
+  const all = Object.values(LINES).flat();
+  assert.equal(all.length, new Set(all).size);
+  assert.ok(all.every(line => line === line.toLowerCase()));
+  assert.equal(say('turn', 0), say('turn', LINES.turn.length));
+  assert.match(shareText(createRun({ day: '2026-12-15' })), /Daily Run 2026-12-15/);
+});
