@@ -445,7 +445,7 @@ test('her words: in her voice, never about money; the post for X', () => {
 test('its page: the intro first, no inline styles or scripts, nothing from other sites', () => {
   const page = readFileSync(new URL('../src/games/jaywalk/page.js', import.meta.url), 'utf8');
   assert.match(page, /^import '\.\.\/intro\.js';\s*$/m);
-  assert.ok(page.indexOf("import '../intro.js'") < page.indexOf("import './game.js'"));
+  assert.ok(page.indexOf("import '../intro.js'") < page.indexOf("import('./game.js')"));
   for (const f of ['game.js', 'scene.js', 'ui.js', 'thumb.js', 'voxel.js', 'sound.js']) {
     const src = readFileSync(new URL(`../src/games/jaywalk/${f}`, import.meta.url), 'utf8');
     assert.doesNotMatch(src, /setAttribute\(\s*['"]style|\.innerHTML\s*=|\beval\s*\(|new Function\b|https?:\/\/(?!www\.w3\.org)/, f);

@@ -784,7 +784,7 @@ test('VLAD RUNNER 2049: its card, stars, players and plays, its direct page; nev
   const site = readPage('src/games/vladrunner2049/site.js');
   assert.match(site, /const GAME = 'vladrunner2049';/);
   assert.match(site, /action: 'game-play', game: GAME, player: playerId\(\), plays/);
-  const vlad = readPage('src/games/vladrunner2049/page.js');
+  const vlad = readPage('src/games/vladrunner2049/classic.js');
   assert.match(vlad, /import \{ Site \} from '\.\/site\.js';/);
   assert.equal((vlad.match(/Site\.play\(\)/g) || []).length, 1, 'one count a run');
   assert.doesNotMatch(vlad, /\/api\/|fetch\(|game-score|game-ticket/, 'no score requests');
@@ -840,7 +840,7 @@ test('SKYBREAK: its card, stars, players and plays, its direct page under its ow
   const site = readPage('src/games/skybreak/site.js');
   assert.match(site, /const GAME = 'skybreak';/);
   assert.match(site, /action: 'game-play', game: GAME, player: playerId\(\), plays/);
-  const entry = readPage('src/games/skybreak/page.js');
+  const entry = readPage('src/games/skybreak/classic.js');
   assert.match(entry, /import \{ Site \} from '\.\/site\.js';/);
   assert.equal((entry.match(/Site\.play\(\)/g) || []).length, 1, 'one count a run');
   assert.match(entry, /document\.addEventListener\('skybreak:run', \(\) => Site\.play\(\)\);/, 'the game\'s run event');

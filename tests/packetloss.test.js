@@ -513,7 +513,7 @@ test('its code: the kit\'s shell with its id, its rules free of the page, nothin
     assert.doesNotMatch(code, /fetch\(|XMLHttpRequest|sendBeacon|WebSocket|eval\(|new Function|\.innerHTML\s*=|setAttribute\(\s*['"]style/, f);
     assert.doesNotMatch(code, /https?:\/\/(?!www\.w3\.org)/, f);
   }
-  assert.match(read('src/games/packetloss/page.js').replace(/\/\/.*$/gm, ''), /^\s*import '\.\.\/intro\.js';\s*import '\.\/game\.js';/);
+  assert.match(read('src/games/packetloss/page.js').replace(/\/\/.*$/gm, ''), /^\s*import '\.\.\/intro\.js';\s*import \{ launch \} from '\.\.\/kit\/launch\.js';\s*launch\('packetloss', \(\) => import\('\.\/rework\.js'\), \(\) => import\('\.\/game\.js'\)\);/);
   void active; void tileOf; void WALL;
 });
 

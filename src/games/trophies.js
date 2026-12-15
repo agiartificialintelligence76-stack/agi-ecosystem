@@ -3,7 +3,7 @@
 import { gameStore } from './kit/store.js';
 import { DEMO, QUERY } from './kit/env.js';
 
-export const GOALS = Object.freeze({
+const CLASSIC = Object.freeze({
   rideemagi: 'Catch a winged letter and duck at a mailbox',
   skybreak: 'Glide through a sky gate',
   vladrunner2049: 'Land an Echo Strike with Dodge then Heavy',
@@ -47,6 +47,52 @@ export const GOALS = Object.freeze({
   contextwindow: 'Commit four or more matching tokens',
   scalinglaws: 'Triple a crystal with a gold pad',
   webscraper: 'Catch two couriers in one round',
+});
+
+export const GOALS = QUERY.has('classic') ? CLASSIC : Object.freeze({
+  catburglar: 'Clear 4 vaults in one heist',
+  bentoshift: 'Finish two picnic boxes without a hint',
+  skyhook: 'Land 3 bullseyes on one flight',
+  nightlight: 'Clear a garden with owls without a scare',
+  twintide: 'Solve two pools at par without a hint',
+  starfold: 'Finish three skies at par in one flight',
+  contextwindow: 'Collect the lotuses in six ponds',
+  toomanytabs: 'Finish 10 jobs before the first timeout',
+  scalinglaws: 'Light ten worlds with a single pulse',
+  webscraper: 'Scrape 500 metres in one climb',
+  hotfix: 'Deflect 12 bugs without a breach',
+  finalanswer: 'Defeat two challengers',
+  goinglive: 'Film four perfect close-ups',
+  growthstock: 'Harvest 20 crops with no wild flights',
+  overthinking: 'Balance five mobiles before sunrise',
+  bubblesort: 'Match 10 pearls in a row',
+  realorai: 'Remove 5 edits without using Compare',
+  airgap: 'Win an end by at least five points',
+  mergeagi: 'Fuse 4 cells in a single swipe',
+  packetloss: 'Deliver eight letters without a loss',
+  heartbeat: 'Release four records in one set',
+  cookies: 'Bake a full tray with no scraps',
+  beattheagi: 'Reflect a hit with Mirror',
+  autocomplete: 'Send four perfect telegrams in a row',
+  lastmodel: 'Hijack and erase three bots in a turn',
+  overclock: 'Charge three depots at redline in one trip',
+  rideemagi: 'Pounce onto three kites in a row',
+  notarobot: 'Clear the second floor without a strike',
+  blockchain: 'Break 8 locks without hitting a red spike',
+  gradient: 'Land a double spin on the powder course',
+  robotaxi: 'Deliver three passengers without a scrape',
+  alignment: 'Pass a motion with all six votes',
+  vladrunner2049: 'Knock out Furnace with both partners standing',
+  guardrails: 'Deflect 12 gremlins in one night',
+  stacked: 'Ship five crates in a row without a shuffle',
+  synapse: 'Finish the first reversed melody',
+  scamslayer: 'Catch three crews without a scan',
+  hallucination: 'Solve four cases without a wrong verdict',
+  skybreak: 'Hit four gold cores in one dive',
+  epochs: 'Land 3 jumps dead centre',
+  jaywalk: 'Pick up six stars on successful crossings',
+  jailbreak: 'Clear two blocks without losing a shield',
+  singularity: 'Feed 5 stars without taking damage',
 });
 
 const save = game => gameStore('star:' + game);

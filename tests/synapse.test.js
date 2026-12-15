@@ -480,7 +480,7 @@ test('AGI-1\'s lines: in her voice (lowercase), never money; the share posts', (
 
 test('its files: the intro first, the kit\'s shell with its id, its own styles, nothing from elsewhere', () => {
   const page = read('src/games/synapse/page.js').replace(/\/\/.*$/gm, '');
-  assert.match(page, /^\s*import '\.\.\/intro\.js';\s*import '\.\/game\.js';/);
+  assert.match(page, /^\s*import '\.\.\/intro\.js';\s*import \{ launch \} from '\.\.\/kit\/launch\.js';\s*launch\('synapse', \(\) => import\('\.\/rework\.js'\), \(\) => import\('\.\/game\.js'\)\);/);
   const files = readdirSync(new URL('../src/games/synapse/', import.meta.url)).filter((f) => f.endsWith('.js'));
   const code = files.map((f) => read(`src/games/synapse/${f}`)).join('\n');
   assert.match(code, /createShell\(\{[\s\S]{0,200}game: 'synapse'/);

@@ -32,7 +32,7 @@ export function favorite(id) {
 // Match parts of a title in any order. "star fold", "starfold" and "STAR-FOLD" all work.
 const words = s => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 export function matchesGame(g, query) {
-  const text = words([g.id, g.name, g.genre, g.line, ...g.tags].join(' '));
+  const text = words([g.id, g.name, g.genre, g.line, g.classic, ...g.tags].join(' '));
   const q = words(query);
   return !query.trim() || !!q && q.split(' ').every(word => text.includes(word));
 }

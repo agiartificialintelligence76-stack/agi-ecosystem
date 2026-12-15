@@ -364,7 +364,7 @@ test('its code: the kit\'s shell with its id, its rules free of the page, nothin
     assert.doesNotMatch(code, /fetch\(|XMLHttpRequest|sendBeacon|WebSocket|eval\(|new Function|\.innerHTML\s*=|setAttribute\(\s*['"]style/, f);
     assert.doesNotMatch(code, /https?:\/\/(?!www\.w3\.org)/, f);
   }
-  assert.match(read('src/games/growthstock/page.js').replace(/\/\/.*$/gm, ''), /^\s*import '\.\.\/intro\.js';\s*import '\.\/game\.js';/);
+  assert.match(read('src/games/growthstock/page.js').replace(/\/\/.*$/gm, ''), /^\s*import '\.\.\/intro\.js';\s*import \{ launch \} from '\.\.\/kit\/launch\.js';\s*launch\('growthstock', \(\) => import\('\.\/rework\.js'\), \(\) => import\('\.\/game\.js'\)\);/);
   const css = read('src/games/growthstock/style.css').replace(/\/\*[\s\S]*?\*\//g, '');
   for (const m of css.matchAll(/(^|[\s,>+~(])\.([a-zA-Z][\w-]*)/g)) assert.match(m[2], /^(gs-|ak\b|ak-|is-)/, `style.css: .${m[2]}`);
   assert.doesNotMatch(css, /url\(\s*['"]?https?:|@import/);

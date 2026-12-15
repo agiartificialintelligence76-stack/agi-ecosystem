@@ -40,7 +40,7 @@ export const RUNTIME = ['characters/agi1-high.vsplat', 'environment/launch-plaza
   'motions/manifest.json', 'motions/idle.glb'];
 export const FONTS = ['geist.woff2', 'mono.woff2', 'FONT-LICENSE.txt'];
 // the site's own files in its folder, never written or removed by this tool
-export const OWN = ['page.js', 'site.js', 'guide.js', 'guide.css', 'flight.js', 'aerie.js', 'keyart.webp'];
+export const OWN = ['page.js', 'classic.js', 'rework.js', 'site.js', 'guide.js', 'guide.css', 'flight.js', 'aerie.js', 'keyart.webp'];
 
 // [file, its text now, what it becomes, how many times it's there]
 export const PATCHES = [

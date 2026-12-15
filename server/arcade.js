@@ -18,6 +18,7 @@
 import { createHmac } from 'node:crypto';
 import { rpc } from './limits.js';
 import { readSession, makeSession, needsRecheck, RECHECK_MS } from './session.js';
+import { SHELF } from '../src/games/shelf.js';
 import { isGame, PLAYER, PLAYS, REVIEW, STARS } from '../src/games/list.js';
 
 export const ARCADE = {
@@ -430,9 +431,12 @@ export const LOOK_GAMES = Object.freeze({
   }),
 });
 export function lookSystem(game) {
-  const g = LOOK_GAMES[isGame(game) && Object.hasOwn(LOOK_GAMES, game) ? game : 'rideemagi'];
+  const id = isGame(game) && Object.hasOwn(LOOK_GAMES, game) ? game : 'rideemagi';
+  const g = LOOK_GAMES[id];
+  const tile = SHELF.find(row => row.id === id);
+  const edition = tile?.classic ? ' The player can review either edition. The description above covers Classic. The new game is ' + tile.genre + '. ' + tile.line + '.' : '';
   return 'You check a player\'s review of a video game before it is shown publicly on the game\'s page, on a '
-    + `family-friendly (PG-13) website. The game is ${g.what}. Answer only in `
+    + `family-friendly (PG-13) website. The game is ${g.what}.${edition} Answer only in `
     + 'the JSON asked for. ok: true when the review and the name are fine to show: an honest opinion of the game, positive or '
     + 'negative, in any language, even blunt, short or silly ("too hard", "meh", "10/10", an emoji). False when the review or the '
     + 'name has: sexual content or innuendo; hate, slurs or harassment of anyone; threats or violence against people; insults or '

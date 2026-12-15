@@ -458,6 +458,8 @@ test("the AI's look: one request with its rules, the review and the name in quot
   assert.equal(lookSystem('rideemagi'), LOOK_SYSTEM, 'Ride \'Em, AGI!\'s as it was');
   for (const g of [undefined, null, '', 'nope', '__proto__', 'toString', 'constructor']) assert.equal(lookSystem(g), LOOK_SYSTEM, String(g));
   assert.deepEqual(Object.keys(LOOK_GAMES), Object.keys(GAMES), 'words for every game');
+  assert.ok(lookSystem('starfold').includes('matching stars') && lookSystem('starfold').includes('Fly the crane'));
+  assert.ok(!ts.includes('either edition'), 'the simulator only has its original version');
 });
 
 test("the AI's answers: ok, a no with its reason (an odd one is 'other'), its own filters ('unsafe'); anything else fails closed (nothing kept)", async () => {
@@ -910,7 +912,8 @@ test("TRENCHING SIMULATOR's part (src/games/trenchingsimulator/site.js): the sam
 test('the games live in /api/wallet (Vercel\'s 12 functions are all used) and load light: the AI and her live rules only for a review', () => {
   assert.equal(readdirSync(new URL('../api/', import.meta.url)).filter((f) => f.endsWith('.js')).length, 12);
   const imports = (f) => [...read(f).matchAll(/^import .* from '([^']+)';$/gm)].map((m) => m[1]);
-  assert.deepEqual(imports('server/arcade.js'), ['node:crypto', './limits.js', './session.js', '../src/games/list.js']);
+  assert.deepEqual(imports('server/arcade.js'), ['node:crypto', './limits.js', './session.js', '../src/games/shelf.js', '../src/games/list.js']);
+  assert.deepEqual(imports('src/games/shelf.js'), ['./list.js']);
   const src = read('server/arcade.js');
   for (const m of ['./live.js', './gemini.js', './chain.js', './burn.js']) assert.ok(src.includes(`await import('${m}')`), m);
   const wallet = imports('api/wallet.js');

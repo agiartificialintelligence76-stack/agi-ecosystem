@@ -23,7 +23,7 @@ import './marquee.css';
 import '../star-toast.js';
 import { earned, GOALS } from '../trophies.js';
 import { illustratedTitle } from './marquee.js';
-import { DEMO, REDUCED, TOUCH, CAN_FULLSCREEN, CAN_VIBRATE } from './env.js';
+import { DEMO, QUERY, REDUCED, TOUCH, CAN_FULLSCREEN, CAN_VIBRATE } from './env.js';
 const VIBRATES = CAN_VIBRATE && TOUCH;
 import { gameStore, settings } from './store.js';
 import { createAudio } from './audio.js';
@@ -87,9 +87,12 @@ addEventListener('keydown', (e) => { if (!e.ctrlKey && !e.metaKey) keyboardUser 
 addEventListener('pointerdown', () => { keyboardUser = false; }, { capture: true });
 
 export function createShell(opts) {
-  const { game, name, path = `/games/${game}`, root, howTo = null } = opts;
+  const { game, name, root, howTo = null } = opts;
+  const classic = QUERY.has('classic');
+  const path = (opts.path || '/games/' + game) + (classic ? '?classic' : '');
   if (!root) throw new Error('createShell: no root');
-  const store = gameStore(game);
+  const saveId = opts.saveId || game;
+  const store = gameStore(saveId);
   const audio = createAudio({ latency: opts.audioLatency });
   const site = createSite(game);
   let state = 'boot';                 // boot · title · play · pause · over · menu (a game's own screen)
@@ -98,7 +101,7 @@ export function createShell(opts) {
   // Keep the painting only while the menu is mounted. A demo never needs it.
   let illustration = null;
   document.addEventListener('arcade:star', e => {
-    if (e.detail !== game || DEMO) return;
+    if (e.detail !== game || DEMO || !audio.settings.sound) return;
     [523, 659, 784, 1046].forEach((freq, i) =>
       audio.tone({ freq, at: i * .08, type: 'sine', vol: .13, dur: .35 }));
   });
@@ -304,7 +307,7 @@ export function createShell(opts) {
     state = 'title';
     audio.resume();
     opts.onQuit?.();
-    if (titleOpts) api.title(titleOpts);
+    if (titleOpts && !opts.liveTitle) api.title(titleOpts);
   }
   // (paused with no card showing, e.g. a game’s own card closed over it: the pause card again, to resume from)
   pauseBtn.addEventListener('click', () => { if (state === 'pause' && layer.hidden) pauseCard(); else pause(); });
@@ -366,7 +369,7 @@ export function createShell(opts) {
   // Numeric runs using the kit's own best key can safely be compared.
   function recentScores(o, format) {
     if (DEMO) return null;
-    const attempts = gameStore('attempts:' + game);
+    const attempts = gameStore('attempts:' + saveId);
     const result = addResult(attempts.read().history, o);
     if (!result) return null;
     attempts.write({ history: result.next });
@@ -453,11 +456,11 @@ export function createShell(opts) {
       const keysHint = !TOUCH && o.keysHint !== false ? el('p', 'ak-keys-hint', 'Press ', el('kbd', null, 'Space'), ' to play') : null;
       const art = el('div', { class: 'ak-title-art', 'aria-hidden': 'true' });
       if (o.art) art.append(o.art);
-      if (!DEMO) illustration ??= illustratedTitle(game);
+      if (!DEMO) illustration ??= opts.liveTitle ? null : illustratedTitle(game);
       titleEl.classList.toggle('is-illustrated', Boolean(illustration));
       titleEl.replaceChildren(art, el('div', { class: 'ak-screen-scrim', 'aria-hidden': 'true' }),
         el('div', 'ak-title-body',
-          el('p', 'ak-kicker', 'AGI GAMES', el('b', null, 'Beta')),
+          el('p', 'ak-kicker', o.kicker || 'AGI GAMES', el('b', null, o.badge || (classic ? 'Classic' : 'Beta'))),
           logoOf(o.logo),
           o.tagline ? el('p', 'ak-tagline', o.tagline) : null,
           el('div', 'ak-title-actions', o.hidePlay ? null : playB, modes),

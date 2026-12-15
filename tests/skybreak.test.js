@@ -25,7 +25,7 @@ test('its import: the game\'s modules with only the tool\'s patches, the site\'s
     if (to) assert.ok(page.includes(to), `markup: ${to}`);
     assert.ok(!page.includes(from.trim()), `markup: no ${from.trim()}`);
   }
-  assert.deepEqual(OWN.filter((f) => existsSync(join(ROOT, GAME, f))).sort(), ['aerie.js', 'flight.js', 'guide.css', 'guide.js', 'page.js', 'site.js'], 'the site\'s own files (its key art is in public/images)');
+  assert.deepEqual(OWN.filter((f) => existsSync(join(ROOT, GAME, f))).sort(), ['aerie.js', 'classic.js', 'flight.js', 'guide.css', 'guide.js', 'page.js', 'rework.js', 'site.js'], 'the site\'s own files (its key art is in public/images)');
   for (const f of FONTS) assert.ok(existsSync(join(ROOT, GAME, 'fonts', f)), `fonts/${f}`);
   // its 3D files from /games/skybreak/, never Vite's BASE_URL (the site's pages are at its root)
   const renderer = read(`${GAME}/renderer.js`);
@@ -40,9 +40,9 @@ test('its import: the game\'s modules with only the tool\'s patches, the site\'s
 });
 
 test('its page: the AGI GAMES intro, then the run counter, then the game, loaded after them', () => {
-  const entry = read(`${GAME}/page.js`);
+  const entry = read(`${GAME}/classic.js`);
   const statics = [...entry.matchAll(/^import (?:\{[^}]*\} from )?'([^']+)';$/gm)].map((m) => m[1]);
-  assert.deepEqual(statics, ['../intro.js', '../star-toast.js', './site.js'], 'the intro first, then its counter');
+  assert.deepEqual(statics, ['../star-toast.js', './site.js'], 'the Classic counter after the shared intro');
   assert.match(entry, /await import\('\.\/main\.js'\)/, 'the game\'s engine arrives while the intro plays');
   assert.ok(entry.indexOf("addEventListener('skybreak:run'") < entry.indexOf("import('./main.js')"), 'counting before the game can start a run');
   // its markup between the import tool's markers, after the intro's cover
