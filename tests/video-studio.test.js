@@ -1040,7 +1040,7 @@ test("Owner tools are the video studio's own page now (the team's stay theirs), 
 });
 
 // ---------- MCP server & Studio MCP tab (2026-12-02) ----------
-test('AGI Studio MCP: signed keys, Streamable HTTP protocol, public & authenticated tools, and clean wiring', async () => {
+test('AGI Studio MCP: signed keys, Streamable HTTP protocol, public & authenticated tools, and clean wiring', async (t) => {
   const { makeMcpKey, readMcpKey, extractMcpToken, mcpHandle, MCP_TOOLS, MCP_URL } = await import('../server/vid-mcp.js');
   const { studioWallet } = await import('../server/studio.js');
   const { vidPost } = await import('../server/vid-api.js');
@@ -1304,6 +1304,8 @@ test('AGI Studio MCP: signed keys, Streamable HTTP protocol, public & authentica
     assert.equal(capRes.result.isError, true);
     assert.match(capRes.result.content[0].text, /exceeds your max_credits limit of 50/i);
 
+    // vidPost reads the clock directly. Keep the session and endpoint on the same test date.
+    t.mock.method(Date, 'now', () => NOW);
     // vid-mcp-key Studio endpoint: enforces adult: true and returns signed key
     const session = makeSession(SECRET, { wallet: WALLET, level: 2, checkedAt: NOW }, NOW);
     const noAdult = await vidPost(cfg, new Request('https://www.agi1.app/api/launch', { method: 'POST' }), { action: 'vid-mcp-key', session });
