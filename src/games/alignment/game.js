@@ -5,14 +5,15 @@
 // rules are pure modules (./cards.js, ./engine.js), the drawing ./render.js and ./art.js, the layout ./layout.js, its
 // own player ./ai.js (the `?demo` preview), its sounds ./sound.js. Bests and endings stay on this device.
 import './style.css';
+import { award } from '../trophies.js';
 import { createShell, el } from '../kit/shell.js';
 import { fitCanvas } from '../kit/canvas.js';
 import { createLoop } from '../kit/loop.js';
 import { pointer, keyboard } from '../kit/input.js';
 import { Particles, Shake, rng, clamp, ease, lerp, approach } from '../kit/fx.js';
-import { DEMO, SEED, QUERY, TOUCH } from '../kit/env.js';
+import { DEMO, SEED, QUERY, TOUCH, REDUCED } from '../kit/env.js';
 import { BY_ID, WHO, METERS, METER_NAMES, ENDINGS, ENDING_BY_ID, HELLOS } from './cards.js';
-import { createRun, draw, choose, dots as dotsOf, versionOf, progressOf, inDanger } from './engine.js';
+import { createRun, bind, draw, choose, dots as dotsOf, versionOf, progressOf, inDanger } from './engine.js';
 import { pickSide } from './ai.js';
 import { computeLayout } from './layout.js';
 import * as R from './render.js';
@@ -35,6 +36,7 @@ const shell = createShell({
       ['Swipe the card', 'Drag it left or right and let go past the edge to choose. Or tap one of the two buttons.'],
       ['Read the dots', 'While you lean, dots pop up over the meters that will move: a big dot is a big change. Never which way.'],
       ['Keep it in balance', 'If People, Safety, Compute or Heart runs empty or overflows, the lab is done. Last as many days as you can.'],
+      ['Seal a meter', 'Tap a meter or press 1–4 before choosing. Cancel by tapping again. Its change is blocked today. Half returns tomorrow. A spent seal recharges in four days.'],
       ['Collect the endings', 'There are sixteen ways it can end. Eight are secret, at the end of a story that takes a few choices.'],
     ],
     touch: [['Drag', 'Lean the card; let go past the edge to choose'], ['Tap half the card', 'Preview the affected meters without choosing'], ['Tap a button', 'Choose that side']],
@@ -234,8 +236,10 @@ function pickFromButton(side) {
 
 function commit(side) {
   if (mode !== 'play' || !hand.card || hand.phase !== 'idle') return;
+  const due = run.echo;
   const res = choose(run, side);
   if (!res) return;
+  if (due && !res.ending) award('alignment');
   hint = false;
   outgoing = { face: hand.face.canvas, x: hand.x, side, t: 0, rot: rotOf(hand.x) };
   hand.card = null; hand.phase = 'wait'; hand.t = 0; hand.held = false; hand.pid = null; hand.keyLean = 0;
@@ -333,7 +337,7 @@ function showOver() {
     score: dayN,
     label: dayN === 1 ? 'Day' : 'Days',
     title: ending.kicker,
-    stats: [['Endings found', `${foundCount()}/${ENDINGS.length}`], ['Her version', versionOf(dayN)],
+    stats: [['Echo stories', Object.keys(run.seen).filter(id => id.startsWith('seal-')).length + '/4'], ['Endings found', `${foundCount()}/${ENDINGS.length}`], ['Her version', versionOf(dayN)],
       ['Closest call', closest ? `${METER_NAMES[closest.key]} ${closest.v}` : '—'], ['Most visits', mostVisits()]],
     line: ending.say,
     extra: overExtra(ending, { isNew: e.isNew, found: e.found, total: ENDINGS.length }),
@@ -398,6 +402,11 @@ pointer(canvas, {
   },
   tap(p) {
     if (!p.primary || mode !== 'play' || shell.state !== 'play' || !hand.card || hand.phase !== 'idle' || DEMO) return;
+    const H = L.hud;
+    if (p.y >= H.top && p.y <= H.bottom) {
+      seal(H.meterX.findIndex(x => Math.abs(p.x - x) < H.ms * 0.6));
+      return;
+    }
     const { cx, cy, w, h } = L.card;
     if (Math.abs(p.x - cx) > w / 2 || Math.abs(p.y - cy) > h / 2) return;
     // A steady lean gives touch players as long as they need to read the dots.
@@ -429,9 +438,21 @@ function previewSide(side) {
     METER_NAMES[k] + (dots[k] === 2 ? ' large change' : ' small change'));
   announce(hand.card[side].label + '. ' + (changes.join(', ') || 'No meter changes.'));
 }
-keyboard({ ArrowLeft: 'left', a: 'left', ArrowRight: 'right', d: 'right', Enter: 'go', ' ': 'go', Space: 'go' }, {
+function seal(i) {
+  if (i < 0 || hand.held || hand.phase !== 'idle') return;
+  if (!bind(run, METERS[i])) { shell.toast('Seal returns on day ' + run.ready); return; }
+  hand.side = null;
+  sound.lean();
+  shell.haptic(12);
+  const H = L.hud;
+  parts.burst({ x: H.meterX[i], y: H.iconCy, count: 16, speed: [55, 140], life: [0.3, 0.7], size: [4, 7], colors: ['#feeeb3', '#6ffff0'], shape: 'star' });
+  const text = run.pact ? METER_NAMES[run.pact] + ' sealed. Half returns tomorrow.' : 'Seal removed';
+  announce(text);
+}
+keyboard({ 1: 's0', 2: 's1', 3: 's2', 4: 's3', ArrowLeft: 'left', a: 'left', ArrowRight: 'right', d: 'right', Enter: 'go', ' ': 'go', Space: 'go' }, {
   down(name, e) {
     if (mode === 'ending') { skipEnding(); return; }
+    if (name[0] === 's') { if (mode === 'play' && !DEMO) seal(+name[1]); return; }
     const onChoice = e?.target?.closest?.('.al-choice');
     if (name === 'go' && onChoice && !hand.keyLean) { pickFromButton(onChoice.classList.contains('al-choice-left') ? 'left' : 'right'); return; }
     if (mode !== 'play' || !hand.card) return;
@@ -535,6 +556,7 @@ function drawPlay(ctx) {
   const e = end;
   const zoom = e && e.focus ? focusZoom(e.t) : 0;
   const hudAlpha = e ? 1 - clamp((e.t - 1.1) / 0.5, 0, 1) * 0.55 : 1;
+  if (!e && mode === 'play') R.oracle(ctx, L, REDUCED ? 0 : time, run, meters);
   R.drawMeters(ctx, L, meters, time, { focus: e?.focus || null, zoom, alpha: hudAlpha, skipFocus: Boolean(e?.focus) });
   R.drawDay(ctx, L, day, time, hudAlpha);
   // the deck (it falls away when the lab is done)
@@ -566,9 +588,13 @@ function drawPlay(ctx) {
       const side = lean < 0 ? 'left' : 'right';
       R.drawLean(ctx, L, hand.face.F, { x: C.cx + x, y, rot, scale }, hand.card[side].label, side, a);
     }
-    if (hint && hand.phase === 'idle' && Math.abs(x) < 6) {
+    if (!DEMO && hand.phase === 'idle' && Math.abs(x) < 6) {
       const F = hand.face.F;
-      R.drawHint(ctx, C.cx - C.w / 2 + F.win.x + F.win.w / 2, C.cy - C.h / 2 + F.win.y + 26, time, TOUCH ? 'tap a side to preview' : 'drag it, or use ← →');
+      R.drawHint(ctx, C.cx - C.w / 2 + F.win.x + F.win.w / 2, C.cy - C.h / 2 + F.win.y + 26, REDUCED ? 0 : time,
+        run.echo ? METER_NAMES[run.echo.key] + ' echo ' + (run.echo.amount > 0 ? '+' : '') + run.echo.amount
+          : run.pact ? METER_NAMES[run.pact] + ' · half tomorrow'
+          : run.day >= run.ready ? (TOUCH ? 'Tap a meter to seal it' : 'Seal a meter · 1–4')
+          : hint ? 'Lean to preview' : 'Seal in ' + (run.ready - run.day) + 'd');
     }
   }
   // the lab goes dark around the culprit meter, then the ending's card rises over it

@@ -1,9 +1,10 @@
+import { award } from '../trophies.js';
 import { createShell, el } from '../kit/shell.js';
 import { createLoop } from '../kit/loop.js';
 import { pointer } from '../kit/input.js';
 import { DEMO, SEED, REDUCED } from '../kit/env.js';
 import { fmt } from '../kit/fx.js';
-import { createRun, dailySeed, makeSky, fold, preview, forecast, neighbor, x, y, SIZE, DAILY_SKIES } from './rules.js';
+import { createRun, dailySeed, makeSky, fold, preview, forecast, neighbor, arm, liftsWing, x, y, SIZE, DAILY_SKIES } from './rules.js';
 import { createRenderer } from './render.js';
 import { say, shareText } from './lines.js';
 import { createSound } from './sound.js';
@@ -18,11 +19,13 @@ const shell = createShell({
       ['Fold', 'Drag a star onto another of the same shape, or tap them both. Hold over a twin to see the score. Release over empty sky to cancel.'],
       ['Find the chord', 'The dotted line is your crease. All matching pairs that meet across it disappear together. Everything else unfolds.'],
       ['Save folds', 'Clear a sky to get the next sky’s par in folds. Keep up to three spares. Get one extra on every third sky, space permitting.'],
+      ['Rescue a crane', 'Lift the white-winged star toward its twin. Folding the other way leaves the crane behind. Carry up to three.'],
+      ['Double fold', 'Tap Double before a fold to spend one crane. The next two creases together count as one fold. Tap again to cancel before folding.'],
       ['Score', 'A fold scores 100 × pairs squared. Chain multi-pair folds for a rising bonus. Meet par or better for 250 extra.'],
       ['Daily Run', 'Eight skies, the same worldwide. A new set arrives at midnight UTC. Play as often as you like.'],
     ],
     touch: [['Drag or tap twice', 'Pair two matching stars']],
-    keys: [['Mouse', 'Drag or click two stars'], ['Arrows', 'Move between stars. Left and right wrap across rows.'], ['Space / Enter', 'Select or fold'], ['Backspace', 'Let go'], ['Esc / P', 'Pause']],
+    keys: [['Mouse', 'Drag or click two stars'], ['Arrows', 'Move between stars. Left and right wrap across rows.'], ['Space / Enter', 'Select or fold'], ['D', 'Toggle double fold'], ['Backspace', 'Let go'], ['Esc / P', 'Pause']],
   },
   onPause: cancel,
   onRestart: () => start(run.mode),
@@ -42,7 +45,18 @@ const caption = el('div', { class: 'sf-voice', role: 'status' },
   el('img', { src: '/images/landing/agi1-face.webp', alt: 'AGI-1', width: 41, height: 41 }), hint);
 const keyHint = el('span', 'ak-sr');
 const quote = el('strong', { class: 'sf-quote', hidden: true });
-caption.append(quote, keyHint);
+const double = el('button', { class:'sf-double', type:'button', 'aria-pressed':'false' });
+caption.append(quote, keyHint, double);
+double.addEventListener('click', toggleDouble);
+
+function toggleDouble() {
+  if (!playing() || press || !arm(run)) return;
+  cancel();
+  hud();
+  canvas.focus({preventScroll:true});
+  sound.preview(run.armed ? 3 : 1);
+  hint.textContent = run.armed ? 'two creases for one fold. pick your first pair.' : 'crane saved for later.';
+}
 const panel = el('div', 'sf-panel', el('div', 'sf-table',
   el('div', 'sf-header', skyLabel, par, folds), box, caption));
 shell.stage.append(canvas, panel);
@@ -73,6 +87,10 @@ function title() {
 }
 
 function hud() {
+  double.hidden = DEMO || (!run.cranes && !run.echo);
+  double.disabled = !!run.echo;
+  double.setAttribute('aria-pressed',String(run.armed));
+  double.textContent = run.echo ? '2 of 2' : run.armed ? 'Cancel' : 'Double ×' + run.cranes;
   skyLabel.textContent = run.mode === 'daily' ? 'Daily ' + run.sky + '/' + DAILY_SKIES : 'Sky ' + String(run.sky).padStart(2, '0');
   par.textContent = 'Par ' + run.par;
   folds.textContent = run.folds + (run.folds === 1 ? ' fold' : ' folds');
@@ -112,7 +130,7 @@ function start(mode) {
   } else {
     canvas.focus({ preventScroll: true });
     sound.start();
-    hint.textContent = 'drag a star onto its twin, or tap both.';
+    hint.textContent = 'drag the winged star to its twin to free a crane.';
   }
 }
 
@@ -122,7 +140,7 @@ function end() {
     title: run.won ? 'All eight skies!' : 'Out of folds',
     score: run.score, bestKey: run.mode === 'daily' ? 'daily:' + run.day : 'best',
     label: run.mode === 'daily' ? 'Daily Run · ' + run.day : 'Endless points',
-    stats: [['Skies cleared', run.cleared], ['Perfect skies', run.perfect], ['Pairs', run.pairs], ['Best fold', run.bestFold + (run.bestFold === 1 ? ' pair' : ' pairs')]],
+    stats: [['Skies cleared', run.cleared], ['Cranes freed', run.rescued], ['Perfect skies', run.perfect], ['Pairs', run.pairs], ['Best fold', run.bestFold + (run.bestFold === 1 ? ' pair' : ' pairs')]],
     line: say(run.won ? 'won' : 'over', run.pairs),
     share: shareText(run), onAgain: () => start(run.mode), onMenu: title,
   });
@@ -153,7 +171,7 @@ function aim(i) {
       const next = forecast(run, hits);
       const bonus = next.perfect ? 'perfect clear' : next.clear ? 'sky clear'
         : run.folds === 1 ? 'last fold!' : next.chain > 1 ? 'chain ' + next.chain : 'on release';
-      quote.textContent = '+' + fmt(next.points) + ' pts · ' + bonus;
+      quote.textContent = '+' + fmt(next.points) + ' pts · ' + (liftsWing(run,hits) ? 'crane rescued' : bonus);
     }
     par.textContent = hits.length + (hits.length === 1 ? ' pair' : ' pairs!');
   } else par.textContent = 'Par ' + run.par;
@@ -173,9 +191,12 @@ function drop(i) {
   result.hidden = true;
   result.textContent = (event.perfect ? 'Perfect' : n > 1 ? n + ' pairs' : 'Pair') + '  +' + fmt(event.points);
   if (!DEMO) {
+    if (event.perfect && run.perfect === 3) award('starfold');
     sound.release(n);
     shell.haptic(n > 1 ? [12, 28, 16] : 9);
-    speak(event.perfect ? 'perfect' : event.clear ? 'clear' : run.folds <= 1 ? 'low' : n > 2 ? 'multi' : n === 2 ? 'double' : 'single');
+    if (event.first) hint.textContent = 'one more crease. still the same fold!';
+    else if (event.rescued) hint.textContent = 'one crane freed. tap double for two creases.';
+    else speak(event.perfect ? 'perfect' : event.clear ? 'clear' : run.folds <= 1 ? 'low' : n > 2 ? 'multi' : n === 2 ? 'double' : 'single');
   }
 }
 
@@ -196,8 +217,8 @@ function resolveTurn(dt) {
     if (DEMO) start('run'); else end();
   } else if (DEMO && !botMoves.length) {
     botMoves = makeSky(run.seed, run.sky).moves;
-  } else if (run.sky === 2 && !run.used) {
-    hint.textContent = 'look for two pairs on the same crease.';
+  } else if (run.sky === 2 && !run.used && !run.echo) {
+    hint.textContent = run.cranes ? 'double lets you make two creases for one fold.' : 'start with the winged star to free a crane.';
   }
 }
 
@@ -243,6 +264,11 @@ pointer(canvas, {
 addEventListener('keydown', e => {
   if (e.defaultPrevented || !playing() || press || e.altKey || e.metaKey || e.ctrlKey ||
       e.target.closest?.('a, button, input, select')) return;
+  if (e.key.toLowerCase()==='d' && !e.repeat) {
+    e.preventDefault();
+    toggleDouble();
+    return;
+  }
   const arrow = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key);
   if (!arrow && ![' ', 'Enter', 'Backspace'].includes(e.key)) return;
   e.preventDefault();
@@ -263,7 +289,10 @@ addEventListener('keydown', e => {
 function demo(dt) {
   botTime += dt;
   const [a, b] = botMoves[0];
-  if (botTime >= .22 && focus < 0) select(a);
+  if (botTime >= .22 && focus < 0) {
+    if (run.cranes && !run.used && !run.echo && botMoves.length > 1) arm(run);
+    select(a);
+  }
   if (botTime >= .37) aim(b);
   if (botTime >= .93) {
     botTime = 0;
@@ -289,9 +318,9 @@ createLoop({
     // On the first sky, silently demonstrate the crease until the first press.
     const guide = run && run.sky === 1 && !DEMO && !turn && cursor < 0 && focus < 0 &&
       idle > 1.35 && (REDUCED || idle % 4 < 3);
-    const a = guide ? firstStar() : focus;
+    const a = guide ? run.wing : focus;
     const b = guide ? run.board.lastIndexOf(run.board[a]) : target;
-    art.draw({ t, board: turn?.clear ? empty : run?.board, turn, elapsed, entering,
+    art.draw({ t, run, board: turn?.clear ? empty : run?.board, turn, elapsed, entering,
       focus: a, target: b, cursor, hits: guide ? preview(run.board, a, b) : hits, drag, reduced: REDUCED });
   },
 }).start();

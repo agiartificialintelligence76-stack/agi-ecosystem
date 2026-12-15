@@ -5,7 +5,7 @@
 import { Particles, FloatText, Shake, ease, clamp } from '../kit/fx.js';
 import { REDUCED } from '../kit/env.js';
 import { cropSprite, produceSprite, drawPlot, drawDrop, drawBear, drawBull, drawTuft, INK, rgba, mix } from './art.js';
-import { COLS, ROWS, plotXY, ripe, thirsty, growing, TUNE } from './sim.js';
+import { colony, COLS, ROWS, plotXY, ripe, thirsty, growing, TUNE } from './sim.js';
 import { clockOf } from './seasons.js';
 
 const TAU = Math.PI * 2;
@@ -59,7 +59,7 @@ function background(R, S) {
   const cloudy = S.weather === 'cloud' || S.weather === 'rain' || S.weather === 'frost';
   if (cloudy) { c.fillStyle = 'rgba(255,255,255,0.18)'; c.fillRect(0, 0, L.w, horizon); }
   // Gradient Hills: three rolling layers, each a little darker, under the sky
-  const hills = ['#8fd88a', '#6cc86c', '#58bb5c'];
+  const hills = ['#74b588', '#52a983', '#378964'];
   hills.forEach((col, k) => {
     c.beginPath(); c.moveTo(0, L.h);
     const base = horizon - L.cell * (0.55 - k * 0.22), amp = L.cell * (0.35 - k * 0.07), wl = L.w / (1.3 + k * 0.6);
@@ -68,7 +68,7 @@ function background(R, S) {
   });
   // the meadow
   const gg = c.createLinearGradient(0, horizon, 0, L.h);
-  gg.addColorStop(0, '#5cbf5c'); gg.addColorStop(1, '#4aa952');
+  gg.addColorStop(0, '#6fa94c'); gg.addColorStop(1, '#206944');
   c.fillStyle = gg; c.fillRect(0, horizon + L.cell * 0.18, L.w, L.h);
   c.fillStyle = 'rgba(255,255,255,0.05)';
   for (let y = horizon + L.cell * 0.4; y < L.h; y += L.cell * 0.9) c.fillRect(0, y, L.w, L.cell * 0.45);
@@ -79,6 +79,19 @@ function background(R, S) {
     const x = rnd() * L.w, y = horizon + L.cell * 0.5 + rnd() * (L.h - horizon);
     if (x > L.gx - L.cell * 0.3 && x < L.gx + L.cell * (COLS + 0.3) && y > L.gy - L.cell * 0.3 && y < L.gy + L.cell * (ROWS + 0.3)) continue;
     drawTuft(c, x, y, L.cell * 0.05, rnd() < 0.55 ? 0 : 1 + Math.floor(rnd() * 4));
+  }
+  // Clover beds flank the raised terraces. Fixed world coordinates keep
+  // the flowers in place when daylight and weather refresh the sky.
+  for (let j = 0; j < 120; j++) {
+    const x = rnd() * L.w, y = horizon + rnd() * (L.h - horizon);
+    if (x > L.gx - 4 && x < L.gx + L.cell * COLS + 4 && y > L.gy && y < L.gy + L.cell * ROWS) continue;
+    c.save(); c.translate(x, y); c.rotate(rnd() * TAU); const r = L.cell * (.025 + rnd() * .06);
+    c.fillStyle = '#195f4f';
+    for (let i = 0; i < 3; i++) {
+      c.beginPath(); c.ellipse(r, 0, r, r * .62, 0, 0, TAU); c.fill(); c.rotate(TAU / 3);
+    }
+    c.fillStyle = j % 2 ? '#ffbf65' : '#fff3b5';
+    c.beginPath(); c.arc(0, 0, r * .57, 0, TAU); c.fill(); c.restore();
   }
   // the fence round the field
   const fx0 = L.gx - L.cell * 0.18, fy0 = L.gy - L.cell * 0.18, fw = L.cell * (COLS + 0.36), fh = L.cell * (ROWS + 0.36);
@@ -114,6 +127,15 @@ export function draw(R, S, o = {}) {
         open: p.open, w: p.w, cost: sign ? o.plotCost : null,
         hover: o.hover === i || o.keySel === i || o.confirm?.i === i, flash: fl ? { color: fl.color, a: fl.t / fl.max * 0.5 } : null, comp: p.comp && growing(p), night: dark,
       });
+      if (!p.open) {
+        // Daisies on the meadow edges.
+        for (let f = 0; f < 3; f++) {
+          const px = x + L.cell * (.18 + .33 * f), py = y + L.cell * (.76 + .063 * Math.sin(i * 7 + f * 5));
+          c.fillStyle = '#246a49'; c.fillRect(px, py, 2, L.cell * .09);
+          c.fillStyle = ['#fff7ea', '#ffd7ec', '#ffc842'][(i + f) % 3];
+          c.fillRect(px - 3, py, 7, 3); c.fillRect(px - 1, py - 2, 3, 7);
+        }
+      }
       if (!p.open && !sign && o.plotCost != null) { c.globalAlpha = 0.35; drawLock(c, x + L.cell / 2, y + L.cell / 2, L.cell * 0.12); c.globalAlpha = 1; }
     }
     for (let col = 0; col < COLS; col++) {
@@ -139,6 +161,21 @@ export function draw(R, S, o = {}) {
       if (ripe(p)) ripeGlow(c, sx(L, col + 0.5), sy(L, row + 0.5), L.cell, t + i, p.ripeH / TUNE.rotH);
       if (p.rot) wilted(c, sx(L, col + 0.66), sy(L, row + 0.12), L.cell, t + i);
     }
+  }
+  let staffed = 0;
+  for (const p of S.plots) {
+    const q = plotXY(p.i);
+    if (!colony(S, p)) continue;
+    staffed++;
+    c.save(); c.translate(sx(L, q.x), sy(L, q.y)); c.scale(L.cell, L.cell);
+    c.strokeStyle = '#fff5b6'; c.lineWidth = .045;
+    c.beginPath(); c.roundRect(-.46, -.46, .92, .92, .16); c.stroke();
+    c.restore();
+    bee(c, sx(L, q.x - .29), sy(L, q.y - .29), L.cell, REDUCED ? 0 : t + p.i, true);
+  }
+  if (!staffed) {
+    const a = REDUCED ? 0 : t;
+    bee(c, sx(L, 2.5 + Math.sin(a * .84) * 1.85), sy(L, .57 + Math.cos(a * 2) * .26), L.cell, a, false);
   }
   // the first-time ring round where to start
   if (o.hint != null) {
@@ -335,3 +372,16 @@ export const fx = {
   bull(R, row) { R.bull = { t: 0, dur: 2.1, row }; },
   sparkle(R, at, colors = ['#ffd84a', '#ffffff', '#3ff0c3']) { if (!at) return; R.parts.burst({ x: at.x, y: at.y, count: 18, speed: [80, 260], life: [0.3, 0.7], size: [3, 7], colors, shape: 'star', spin: 6, gravity: 200 }); R.topDirty = true; },
 };
+
+function bee(c, x, y, cell, t, working) {
+  c.save(); c.translate(x + Math.sin(t * 2) * cell * .07, y + Math.sin(t * 5) * cell * .05);
+  c.scale(cell / 68 * (working ? .9 : 1.1), cell / 68);
+  c.lineWidth = 1.6; c.strokeStyle = '#45274a';
+  for (const side of [-1, 1]) {
+    c.fillStyle = '#cffff9'; c.beginPath(); c.ellipse(side * 4, -6, 5, 7 + Math.sin(t * 24), side * .6, 0, TAU);
+    c.fill(); c.stroke();
+  }
+  c.fillStyle = '#ffd848'; c.beginPath(); c.ellipse(0, 0, 10, 7, 0, 0, TAU); c.fill(); c.stroke();
+  c.fillStyle = '#382046'; c.fillRect(-5, -6, 3, 12); c.fillRect(0, -6, 2.5, 12); c.fillRect(6, -3, 2, 3);
+  c.restore();
+}

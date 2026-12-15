@@ -7,6 +7,7 @@ import './style.css';
 import { createShell, el } from '../kit/shell.js';
 import { fitCanvas } from '../kit/canvas.js';
 import { createLoop } from '../kit/loop.js';
+import { award } from '../trophies.js';
 import { pointer } from '../kit/input.js';
 import { DEMO, SEED, TOUCH, QUERY, REDUCED } from '../kit/env.js';
 import { Particles, Shake, FloatText, rng, fmt, fmtTime, clamp } from '../kit/fx.js';
@@ -31,6 +32,7 @@ const shell = createShell({
     intro: 'Connect every pair of matching neurons. Paths never cross, and every cell has to be filled.',
     steps: [
       ['Draw', 'Drag from a neuron to its twin: same color, same shape. Let go and the path stays.'],
+      ['Bloom bonus', 'In Campaign, follow the golden flowers from pair to pair without breaking an earlier connection or using a hint. Earn a hint on each board’s first bloom. Undo restores your chain.'],
       ['Fill the brain', 'A board is solved when every pair is connected and no cell is left empty. Then it fires.'],
       ['Fix it', 'Drag back along a path to shorten it, through another path to cut it, or tap a path to clear it.'],
       ['Twists', 'Bridges carry one path across and one over the top. Gates are crossed the way the arrow points, counted from the neuron with the white dot.'],
@@ -177,6 +179,7 @@ function startScene(pz, info) {
   if (!wasPlaying) shell.started();
   shell.audio.music(music);
   tools.setMode(info.kind);
+  if (info.kind === 'camp' && !wasPlaying) shell.toast('Optional · follow gold petals to earn a hint', '', 3500);
   tools.unsolved();
   tools.setHints(hintsLeft());
   updateChips(true);
@@ -313,6 +316,12 @@ function onRelease(s, res) {
   if (b.solved()) { solved(s); return; }
   if (s.quiet || mode !== 'play') return;
   if (res.connected) {
+    if (run.kind === 'camp' && b.bloom > 0) {
+      const target = b.paths[res.c].at(-1);
+      s.parts.burst({ x: L.x + (target % b.n + .5)*L.C, y: L.y + (Math.floor(target / b.n) + .5)*L.C,
+        count: 13, speed: [35,125], life: [.4,.8], size: [3,6], colors: ['#ffc933','#fff4c8'], shape: 'star', spin: 5, drag: 2 });
+      shell.haptic(10);
+    }
     const st = b.stats();
     announce(`${COLORS[res.c].name} connected. ${st.pairs} of ${st.total} pairs, ${st.pct} percent of cells.`);
     if (st.pairs === st.total && st.filled < st.units) {
@@ -335,6 +344,7 @@ function solved(s) {
   if (s === sc && mode === 'play') {
     bubble.hide();
     commitDrag();
+    if (s.board.moves === s.board.K && s.board.perfect) award('synapse');
     record(s);
     announce(`Solved! The network fires.`);
   }
@@ -387,7 +397,7 @@ function afterBloom(s) {
     const stats = [fmtTime(s.time), `${b.moves} move${b.moves === 1 ? '' : 's'}`];
     if (best != null && best < s.time) stats.push(`best ${fmtTime(best)}`);
     const isLastDaily = run.kind === 'daily' && dailyState().t.every((t) => t != null);
-    tools.solved({ title: perfect ? 'Perfect' : 'Solved', perfect, stats: stats.join(' · '), nextLabel: isLastDaily ? 'Finish' : 'Next' });
+    tools.solved({ title: run.kind === 'camp' && b.bloom === b.K ? 'Full bloom' : perfect ? 'Perfect' : 'Solved', perfect, stats: stats.join(' · '), nextLabel: isLastDaily ? 'Finish' : 'Next' });
     relayout();
     tools.place(L, false);
     if (perfect) {
@@ -409,6 +419,14 @@ function record(s) {
     shell.store.update((d) => {
       d.marks = d.marks || {};
       const k = markKey(run.p, run.i);
+      if (b.bloom === b.K) {
+        d.blooms ||= {};
+        if (!d.blooms[k]) {
+          d.blooms[k] = true;
+          d.bank = (Number(d.bank) || 0) + 1;
+          earned = true;
+        }
+      }
       d.marks[k] = Math.max(d.marks[k] || 0, perfect ? 2 : 1);
       d.times = d.times || {};
       d.times[k] = Math.min(d.times[k] ?? Infinity, Math.round(s.time));
@@ -826,6 +844,7 @@ const loop = createLoop({
       ghostFinger = { x: pa.x + (pz.x - pa.x) * f, y: pa.y + (pz.y - pa.y) * f, down: G.t > 0, alpha: 0.75 };
     }
     renderer.draw(g, {
+      blossom: mode === 'play' && run?.kind === 'camp' && sc.phase === 'play' ? b.petals[b.bloom] : null,
       showGaps: mode === 'play' && !b.drag && sc.phase === 'play' && sc.stats.pairs === sc.stats.total && sc.stats.pct < 100,
       board: b, t: sc.t, drag: finger || (fingerPx && fingerPx.down ? fingerPx : null),
       hoverCell: finger ? hoverCell : fingerPx && fingerPx.down ? b.head : -1,
@@ -837,7 +856,7 @@ const loop = createLoop({
     sc.floats.draw(g);
     if (mode !== 'title') {
       const st = sc.stats;
-      renderer.drawHead(g, { label: (sc.label || '').toUpperCase(), sub: sc.sub, pairs: st.pairs, total: st.total, pct: st.pct, popPairs: sc.popPairs, popPct: sc.popPct, solvedPanel: mode === 'play' && sc.phase === 'done' });
+      renderer.drawHead(g, { label: mode === 'play' && run?.kind === 'camp' && b.bloom >= 0 ? 'BLOOM  ' + b.bloom + '/' + b.K : (sc.label || '').toUpperCase(), sub: sc.sub, pairs: st.pairs, total: st.total, pct: st.pct, popPairs: sc.popPairs, popPct: sc.popPct, solvedPanel: mode === 'play' && sc.phase === 'done' });
     }
     if (mode === 'play' && sc.phase === 'play') updateChips();
   },

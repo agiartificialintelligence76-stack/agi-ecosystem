@@ -1,0 +1,21 @@
+output.arcade-new-star {
+  position: fixed; pointer-events: none; z-index: 10000; box-sizing: border-box;
+  left: 50%; top: calc(64px + env(safe-area-inset-top, 0px)); transform: translateX(-50%);
+  padding: 10px 18px 10px 56px; border-radius: 16px; width: max-content; max-width: 94vw;
+  text-align: left; background: linear-gradient(115deg, #502f80, #130d33 70%); color: white;
+  border: 1px solid #ffe599; box-shadow: 0 6px 24px #10042f66;
+  font: 600 13px/1.3 system-ui,sans-serif; text-transform: none; letter-spacing: normal;
+}
+.arcade-new-star strong { display: block; color: #ffe599; font: 800 11px/1.6 system-ui,sans-serif; letter-spacing: .12em; text-transform: uppercase; }
+.arcade-new-star::before { content: '★'; position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: #ffdc52; text-shadow: 0 0 15px #ffb24b; font-size: 32px; }
+@media (prefers-reduced-motion: no-preference) {
+  output.arcade-new-star { animation: arcade-star-up 3.3s both; }
+  @keyframes arcade-star-up {
+    0%, 100% { translate: 0 -16px; opacity: 0; }
+    10%, 85% { translate: 0 0; opacity: 1; }
+  }
+}
+@media (orientation: landscape) and (max-height: 480px) {
+  output.arcade-new-star { top: calc(50px + env(safe-area-inset-top, 0px)); padding: 3px 10px 3px 27px; font-size: 0; }
+  output.arcade-new-star::before { font-size: 16px; left: 6px; }
+}

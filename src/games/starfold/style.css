@@ -165,3 +165,25 @@
 [data-ak-game="starfold"][data-ak-demo] .sf-panel { inset: 14px; }
 [data-ak-game="starfold"][data-ak-demo] .sf-table { display: block; width: min(100cqw, 100cqh); }
 [data-ak-game="starfold"][data-ak-demo] :is(.sf-header,.sf-voice) { display: none; }
+
+.sf-double {
+  pointer-events: auto;
+  cursor: pointer;
+  flex: none;
+  min-height: 40px;
+  padding: 6px 11px;
+  border: 1px solid #fff1bd;
+  border-radius: 10px;
+  background: #ffd694;
+  box-shadow: 0 3px #8c4d58;
+  font: 800 clamp(12px,2.5cqw,16px) var(--ak-display);
+  color: #17153a;
+}
+.sf-double[aria-pressed="true"],.sf-double:disabled { background: #81f6ea; }
+@container (max-width: 359px) {
+  .sf-voice { padding: 3px 7px; gap: 5px; }
+  .sf-voice img { width: 31px; height: 31px; }
+}
+@media (max-height:420px) and (orientation:landscape) {
+  .sf-voice img {display:none;}
+}

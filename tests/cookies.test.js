@@ -393,3 +393,12 @@ test('a chain on its own: it follows its ends and keeps its length', () => {
   assert.ok(mid > 20, `and hangs down (${mid})`);
   assert.ok(POP_R > COOKIE_R, 'a pop-up is bigger than the cookie it holds');
 });
+
+test('a sugar rush gives one controlled throw per level, ignoring taps and invalid inputs', async () => {
+  const { World, HZ } = await import('../src/games/cookies/physics.js');
+  const { LEVELS } = await import('../src/games/cookies/levels.js');
+  const w = new World(LEVELS[0]);
+  if (w.apply(['flick', 0, 1]) || w.apply(['flick', NaN, 120])) throw Error('tap');
+  if (!w.apply(['flick', 250, 0]) || w.apply(['flick', 90, 0])) throw Error('limit');
+  if (Math.abs((w.c.x - w.c.px) * HZ - 760) > 1e-6) throw Error('velocity');
+});

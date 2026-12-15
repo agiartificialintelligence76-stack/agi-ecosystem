@@ -67,6 +67,11 @@ export function makeFace(card, w, h, kind, dpr, { day = 1, chained = false } = {
   const F = faceLayout(w, h, kind);
   const who = WHO[card.who];
   paperCard(ctx, w, h, F.r);
+  // Gilt edges, with the cast member's colour running through the foil.
+  const foil = ctx.createLinearGradient(0, 0, w, h);
+  [INK, who.bg, '#fff1a6', '#dc9953', INK, who.bg].forEach((c, i) => foil.addColorStop(i / 5, c));
+  roundRect(ctx, 6, 6, w - 12, h - 12, F.r * 0.85);
+  ctx.lineWidth = 4; ctx.strokeStyle = foil; ctx.stroke();
   // the corner glyph and the day in numerals, tarot-style
   ctx.beginPath(); ctx.arc(F.glyph.x, F.glyph.y, F.glyph.r, 0, Math.PI * 2); ctx.fillStyle = who.bg; ctx.fill();
   ctx.lineWidth = 2; ctx.strokeStyle = INK; ctx.stroke();
@@ -74,11 +79,16 @@ export function makeFace(card, w, h, kind, dpr, { day = 1, chained = false } = {
   ctx.font = `800 ${Math.round(F.glyph.r * 0.78)}px ${DISPLAY}`;
   ctx.fillStyle = '#4a3d6e'; ctx.textBaseline = 'middle';
   ctx.textAlign = kind === 'wide' ? 'right' : 'center';
-  ctx.fillText(`DAY · ${roman(day)}`, F.numeral.x, F.numeral.y + 1);
+  const echo = card.id.startsWith('seal-');
+  ctx.fillText((echo ? 'ECHO · ' : 'DAY · ') + roman(day), F.numeral.x, F.numeral.y + 1);
   if (kind !== 'wide') { // the mirrored glyph, top right
     const gx = w - F.glyph.x;
     ctx.beginPath(); ctx.arc(gx, F.glyph.y, F.glyph.r, 0, Math.PI * 2); ctx.fillStyle = who.bg; ctx.fill(); ctx.stroke();
     drawGlyph(ctx, who.glyph, gx, F.glyph.y, F.glyph.r * 0.56, card.who === 'glitch' ? PAPER : INK);
+  }
+  if (echo) {
+    ctx.lineWidth = 3; ctx.strokeStyle = '#008879';
+    roundRect(ctx, 6, 6, w - 12, h - 12, F.r * .85); ctx.stroke();
   }
   // the portrait window
   const { win } = F;
@@ -117,7 +127,10 @@ export function makeFace(card, w, h, kind, dpr, { day = 1, chained = false } = {
 
 function paperCard(ctx, w, h, r) {
   roundRect(ctx, 1.5, 1.5, w - 3, h - 3, r);
-  ctx.fillStyle = PAPER; ctx.fill();
+  const vellum = ctx.createLinearGradient(0, 0, w * .8, h);
+  vellum.addColorStop(0, '#f1cd90'); vellum.addColorStop(.22, '#fff9e0');
+  vellum.addColorStop(.76, '#ffeabf'); vellum.addColorStop(1, '#edc389');
+  ctx.fillStyle = vellum; ctx.fill();
   ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke();
   const ins = Math.max(5, w * 0.022);
   roundRect(ctx, ins, ins, w - ins * 2, h - ins * 2, r * 0.7);
@@ -551,10 +564,10 @@ export function drawHint(ctx, x, y, t, text) {
   ctx.save();
   ctx.globalAlpha = 0.92;
   ctx.font = `800 13px ${DISPLAY}`;
-  const w = ctx.measureText(text).width + 64, h = 32;
+  const w = Math.min(x * 1.85, ctx.measureText(text).width + 64), h = 32;
   roundRect(ctx, x - w / 2, y - h / 2 + 2, w, h, h / 2); ctx.fillStyle = INK; ctx.fill();
   roundRect(ctx, x - w / 2, y - h / 2, w, h, h / 2); ctx.fillStyle = PAPER; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = INK; ctx.stroke();
-  ctx.fillStyle = INK; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(text, x, y + 1);
+  ctx.fillStyle = INK; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(text, x, y + 1, w - 49);
   arrow(ctx, x - w / 2 + 18 + Math.min(0, k) * 4, y, 14, -1, VIOLET, 2.6);
   arrow(ctx, x + w / 2 - 18 + Math.max(0, k) * 4, y, 14, 1, VIOLET, 2.6);
   ctx.restore();
@@ -599,3 +612,38 @@ export function makeMini(who, w, h, dpr) {
   return { canvas: c, w, h };
 }
 
+
+// The astrolabe follows the four seals. A broken seal leaves an amber debt.
+export function oracle(c, L, t, run, meters) {
+  c.save();
+  const h = L.hud, cy = L.card.cy, r = Math.max(L.card.h * .52, L.card.w * .58);
+  const fog = c.createRadialGradient(h.dayX, cy, 0, h.dayX, cy, r * 1.8);
+  fog.addColorStop(0, '#ffc074'); fog.addColorStop(.67, run.pact ? '#157a76' : '#702149');
+  fog.addColorStop(1, '#150e2100');
+  c.fillStyle = fog; c.fillRect(0, 0, L.W, L.H);
+  c.translate(h.dayX, cy);
+  for (let j = 0; j < 3; j++) {
+    c.save(); c.rotate(t * (j % 2 ? -.08 : .04));
+    c.strokeStyle = '#ffdab180'; c.lineWidth = j === 1 ? 2 : 1;
+    const rr = r * (.88 + .16 * j);
+    c.beginPath(); c.arc(0, 0, rr, 0, Math.PI * 2); c.stroke();
+    for (let k = 0; k < 48; k++) {
+      c.rotate(Math.PI / 24);
+      c.fillStyle = k % 6 ? '#ffd57d80' : '#fff6c9';
+      c.fillRect(-1, rr - 1, 2, k % 6 ? 5 : 16);
+    }
+    c.restore();
+  }
+  c.restore();
+  meters.forEach(({ key }, i) => {
+    c.save(); c.translate(h.meterX[i], h.iconCy);
+    const active = run.pact === key, due = run.echo?.key === key;
+    c.fillStyle = active ? '#008674' : '#1e113e';
+    c.strokeStyle = active ? '#7dfff5' : due ? '#ff655c' : run.ready <= run.day ? '#ffdb83' : '#755579';
+    c.lineWidth = active ? 4 : 1.5;
+    c.rotate(t * .45);
+    c.beginPath(); c.arc(0, 0, h.ms * .59, 0, Math.PI * 2); c.fill();
+    if (!active) c.setLineDash([3, 3]);
+    c.stroke(); c.restore();
+  });
+}

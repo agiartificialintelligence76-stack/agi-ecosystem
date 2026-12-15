@@ -413,3 +413,19 @@ test('its code: pure rules (no DOM, clock or Math.random), the site\'s CSP (no i
   // its pictures are its own: AGI-1's 2D art from the site, nothing from elsewhere
   assert.match(code('art.js'), /'\/images\/agi1-live-2d\.webp'/);
 });
+
+test('lunar tides wake the pile, bend gravity, expire and recharge on merges', async () => {
+  const { createGame, step, tilt } = await import('../src/games/mergeagi/rules.js');
+  const game = createGame();
+  if (tilt(game, 1)) throw Error('no orbs');
+  const o = game.world.add(1, 200, 260);
+  if (!tilt(game, -1) || tilt(game, 1)) throw Error('charge');
+  for (let i = 0; i < 72; i++) step(game);
+  if (game.tide || o.x >= 150) throw Error('tilt');
+  for (let i = 0; i < 4; i++) {
+    game.world.add(1, 170, 70 + i * 90);
+    game.world.add(1, 200, 70 + i * 90);
+  }
+  step(game);
+  if (!tilt(game, 1)) throw Error('refill');
+});

@@ -65,8 +65,13 @@ export function createRenderer() {
     const g = bg.getContext('2d');
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     const grd = g.createRadialGradient(w / 2, h * 0.4, 10, w / 2, h / 2, Math.max(w, h) * 0.75);
-    grd.addColorStop(0, '#2a1640'); grd.addColorStop(1, '#150a20');
+    grd.addColorStop(0, '#347678'); grd.addColorStop(1, '#071936');
     g.fillStyle = grd; g.fillRect(0, 0, w, h);
+    g.strokeStyle = '#8edcec2b';
+    g.beginPath();
+    for (let x = 0; x < w; x += 28) { g.moveTo(x, 0); g.lineTo(x, h); }
+    for (let y = 0; y < h; y += 28) { g.moveTo(0, y); g.lineTo(w, y); }
+    g.stroke();
     // faint doodles: little circles, hearts, stars, squiggles and pencil dashes
     let s = 1234567;
     const rnd = () => { s = (Math.imul(s, 1103515245) + 12345) >>> 0; return s / 4294967296; };
@@ -137,6 +142,25 @@ export function createRenderer() {
   function overlays(ctx, G, L, i, P, now) {
     const k = P.w / W, sc = G.sc;
     if (!sc) return;
+    if (G.mode !== 'title' && G.phase.kind === 'play' && G.trail?.target >= 0) {
+      const sector = G.trail.target;
+      const w = P.w / 2, h = P.h / 2;
+      ctx.save();
+      ctx.translate(P.x + sector % 2 * w, P.y + (sector >> 1) * h);
+      const pulse = REDUCED ? 0 : Math.sin(now * 4);
+      ctx.strokeStyle = '#442e4c';
+      ctx.beginPath();
+      for (const x of [1, w - 1]) for (const y of [1, h - 1]) {
+        const r = (14 + pulse * 2) * k;
+        ctx.moveTo(x + (x === 1 ? r : -r), y); ctx.lineTo(x, y); ctx.lineTo(x, y + (y === 1 ? r : -r));
+      }
+      ctx.lineWidth = 5; ctx.stroke(); ctx.strokeStyle = '#ffc526'; ctx.lineWidth = 3; ctx.stroke();
+      if (!REDUCED) {
+        const t = now * .32 % 1;
+        ctx.fillStyle = '#ffcc3424'; ctx.fillRect(1, t * (h - 4), w - 2, 4);
+      }
+      ctx.restore();
+    }
     // the hint: a honey pulse around the one she confessed
     if (G.hint && !G.found.some((f) => f.i === G.hint.i)) {
       const d = sc.diffs[G.hint.i], R = ringOf(d.region, P, k);
@@ -221,7 +245,8 @@ export function createRenderer() {
       setSpacing(ctx, size * 0.12);
       ctx.fillText('MEMORY', x + size * 1.45, y + 0.5);
       setSpacing(ctx, 0);
-      if (G.capLeft) { ctx.textAlign = 'right'; ctx.font = `700 ${size * 0.92}px ${MONO}`; ctx.fillStyle = C.ink2; ctx.fillText(G.capLeft, c.x + c.w - L.f - 2, y + 0.5); }
+      if (G.capLeft) { ctx.textAlign = 'right'; ctx.font = `700 ${size * 0.92}px ${MONO}`; ctx.fillStyle = C.ink2; const trail = G.mode === 'play' && G.trail.target >= 0;
+        ctx.fillText(trail ? 'GOLD TRAIL  ' + G.trail.count + '/3  →  +1 BLINK' : G.capLeft, c.x + c.w - L.f - 2, y + 0.5, c.w * .58); }
     } else {
       const fr = Math.min(fb * 0.86, 30), fx = c.x + c.w - L.f - fr + 2, fy = c.y + c.h - fb / 2 - 1;
       const talk = G.say && now - G.say.t0 < G.say.dur ? G.say : null;

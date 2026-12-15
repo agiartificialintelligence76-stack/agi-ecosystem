@@ -3,6 +3,8 @@
 // for the spinner, capacitors for posts, a ribbon for the PCIe ramp, a chrome ball. Everything that never moves is
 // drawn once into three layers at the screen's scale (the board and its traces · the traces running hot · the parts);
 // a frame draws those three pictures, then what moves.
+import { starfield } from './orbit.js';
+import { REDUCED } from '../kit/env.js';
 import { BALL_R } from './physics.js';
 import {
   W, H, ARCH, GATE_A, FLIPPERS, BUMPERS, LANES, LANE_GUIDES, TARGETS, TARGET_HALF, TARGET_TILT, SOCKET, SPINNER, SLINGS, GUIDES,
@@ -358,6 +360,7 @@ export function createRenderer() {
     if (v.heat > 0.01) { ctx.globalAlpha = Math.min(1, v.heat); ctx.drawImage(L.hot, 0, 0); ctx.globalAlpha = 1; }
     ctx.drawImage(L.p, 0, 0);
     ctx.restore();
+    starfield(ctx, S.orbit, BUMPERS, REDUCED ? 0 : v.t);
     drawLive(ctx, S, v, R);
   };
 
@@ -490,7 +493,7 @@ function drawLive(ctx, S, v, R) {
     ctx.beginPath(); ctx.arc(b.x, b.y, r, 0, TAU); ctx.fill();
     ctx.fillStyle = 'rgba(255,255,255,.5)'; ctx.beginPath(); ctx.arc(b.x - r * 0.32, b.y - r * 0.36, r * 0.32, 0, TAU); ctx.fill();
     ctx.font = disp(9); ctx.fillStyle = C.ink; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(String(i), b.x + 0.5, b.y + 1);
+    ctx.fillText(String(i + 1), b.x + 0.5, b.y + 1);
   });
   // slingshot rubbers bow out when they kick
   SLINGS.forEach((s, i) => {

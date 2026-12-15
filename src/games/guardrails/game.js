@@ -4,6 +4,7 @@
 // layout (a tall phone sees the map turned on its side), touch, mouse and keys, the sim (./sim.js), the picture
 // (./render.js), the page's own buttons (./ui.js) and sound (./sound.js). ?demo plays a mid-game wave by itself.
 import './style.css';
+import { award } from '../trophies.js';
 import { createShell, el } from '../kit/shell.js';
 import { fitCanvas } from '../kit/canvas.js';
 import { createLoop } from '../kit/loop.js';
@@ -27,6 +28,7 @@ const shell = createShell({
     intro: "Trick prompts are marching on AGI-1's core. Build guardrails beside their path and keep every one of them out.",
     steps: [
       ['Build', 'Tap an empty tile for the build menu, or drag a guardrail from the tray onto the map. Mint lines mark the path in range. Gold shows extra reach on upgrade.'],
+      ['Link a circuit', 'Build side by side or directly across a lane for 8% faster fire. Link three for 16% and a damaging pulse across every bridged lane.'],
       ['Counter the tricks', 'Disguised ones need a Classifier. Shielded ones need splash (Red Team). Sudo walks past honeypots.'],
       ['Upgrade', 'Tap a guardrail to upgrade it, pick what it aims at, or remove it. At tier 3, choose one of two specialties.'],
       ['Hold 30 waves', 'Stopping them earns compute. Send a wave early for bonus compute. A boss every 10 waves.'],
@@ -197,7 +199,7 @@ function newRun(id = mapId) {
   mapId = id;
   store.update((d) => { d.last = id; });
   runN++;
-  sim = createSim({ map: id, seed: SEED || ((Math.random() * 1e9) >>> 0) });
+  sim = createSim({ circuits: true, map: id, seed: SEED || ((Math.random() * 1e9) >>> 0) });
   ai = null;
   resetRun();
   mode = 'run';
@@ -309,7 +311,7 @@ function attract({ demo = false } = {}) {
   runN++;
   const seed = demo ? (SEED || 7) * 101 + runN : 3000 + runN;
   // (the demo plays THE SERVER ROOM: its spiral wraps around her core, so a small frame sees the whole fight)
-  sim = createSim({ map: demo ? 'server' : 'chat', seed, wave: demo ? 7 : 5, compute: 0 });
+  sim = createSim({ circuits: true, map: demo ? 'server' : 'chat', seed, wave: demo ? 7 : 5, compute: 0 });
   ai = createAI(sim, { sendEarly: demo ? 8 : 5 });
   sim.compute = demo ? 1180 : 760;
   ai.prebuild();
@@ -555,6 +557,10 @@ function onEvents() {
         }
         break;
       }
+      case 'circuit':
+        if (live && e.size === 3) shell.toast('Circuit online · bridges now pulse', 'good');
+        if (live && e.size >= 3) award('guardrails');
+        break;
       case 'build': sound.build(); if (live) shell.haptic(10); break;
       case 'upgrade': sound.upgrade(); if (live) shell.haptic(14); break;
       case 'rebuild': sound.build(); break;

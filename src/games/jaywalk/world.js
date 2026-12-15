@@ -225,6 +225,10 @@ export function createWorld(seed = 1, { base = 0, intro = base === 0, custom = n
     decorate(row, type === T.PARK ? PARK_DECOR : WALK_DECOR, type === T.PARK ? 0.42 : 0.3);
     // a heart now and then (more on a breather), on a free cell you can reach
     if (reach.length && r.chance(breather ? 0.75 : 0.3)) row.hearts.push({ x: r.pick(reach), big: false });
+    // Parcels use reachable free squares without consuming a traffic or pickup roll.
+    const free = reach.filter(x => !row.hearts.some(h => h.x === x));
+    if (i === 1 && intro) row.post = 1;
+    else if (i > 0 && free.length) row.post = free[(i * 5 + (seed >>> 0)) % free.length];
     return row;
   }
 

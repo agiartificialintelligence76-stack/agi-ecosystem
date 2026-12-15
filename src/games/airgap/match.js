@@ -23,7 +23,7 @@ export const SERVE_Y = [760, 240];   // where each side's serve waits
 export const TARGETS = [5, 7, 11];
 const SPLIT_COS = dcos(0.42), SPLIT_SIN = dsin(0.42);   // the two new pucks fan out 24° either side
 
-export function createMatch({ seed = 1, to = 7, powerups = true, turbo = false, score = [0, 0], serveTo = 0, chipFirst = CHIP_FIRST } = {}) {
+export function createMatch({ seed = 1, to = 7, powerups = true, turbo = false, score = [0, 0], serveTo = 0, chipFirst = CHIP_FIRST, bumpers = false } = {}) {
   const M = {
     seed, rng: makeRng(seed >>> 0 || 1), to, powerups, turbo,
     puckMax: turbo ? TURBO_MAX : PUCK_MAX, drag: turbo ? TURBO_DRAG : DRAG,
@@ -35,11 +35,12 @@ export function createMatch({ seed = 1, to = 7, powerups = true, turbo = false, 
     stall: { side: -1, t: 0, warned: 0 },
     chip: null, chipT: chipFirst, lastKind: null,
     active: [null, null],          // each side's power-up: { kind, t, dur }
-    walls: buildWalls(), wallsKey: '0000',
+    bumpers, flashes: [-1, -1], walls: buildWalls({ bumpers }), wallsKey: '0000',
     ev: [],
     stats: { rally: 0, longest: 0, fastest: [0, 0], powerups: [0, 0], hits: [0, 0], shots: [0, 0], goals: [] },
     winner: -1,
   };
+  for (const m of M.mallets) m.bumpers = bumpers;
   for (const m of M.mallets) m.max = MALLET_MAX * (turbo ? 1.08 : 1);
   serve(M, serveTo, { quiet: true });
   return M;
@@ -81,7 +82,7 @@ export function goalThreat(M, puck) {
 function refreshWalls(M) {
   const patch = [isOn(M, 0, 'patch'), isOn(M, 1, 'patch')], fw = [isOn(M, 0, 'firewall'), isOn(M, 1, 'firewall')];
   const key = `${+patch[0]}${+patch[1]}${+fw[0]}${+fw[1]}`;
-  if (key !== M.wallsKey) { M.wallsKey = key; M.walls = buildWalls({ patch, firewall: fw }); }
+  if (key !== M.wallsKey) { M.wallsKey = key; M.walls = buildWalls({ patch, firewall: fw, bumpers: M.bumpers }); }
   for (const m of M.mallets) {
     m.rt = isOn(M, m.side, 'big') ? MALLET_R * BIG : MALLET_R;
     m.lag = lagged(M, m.side) ? 1 : 0;
@@ -175,7 +176,17 @@ export function stepMatch(M, dt) {
   // who touched it last, the rally, the fastest shots
   for (let i = evStart; i < M.ev.length; i++) {
     const e = M.ev[i];
+    // Credit a bank to the last striker of this puck only, including in split rallies.
+    if (e.type === 'bumper') {
+      M.flashes[e.side] = M.t;
+      const p = M.pucks.find(puck => puck.id === e.puck);
+      if (p) p.banked = true;
+    }
     if (e.type !== 'hit') continue;
+    if (M.bumpers) {
+      const puck = M.pucks.find(p => p.id === e.puck);
+      if (puck) { puck.striker = e.side; puck.banked = false; }
+    }
     if (M.phase === 'serve') { M.phase = 'play'; M.phaseT = 0; }
     const s = e.side;
     if (!e.soft && (s !== M.rallySide || M.t - M.lastHit[s] > 0.4)) { M.stats.rally++; M.stats.longest = Math.max(M.stats.longest, M.stats.rally); M.stats.hits[s]++; }
@@ -216,7 +227,7 @@ function goal(M, by, p) {
   const speed = len(p.vx, p.vy);
   M.stats.goals.push({ by, t: M.t, speed, rally: M.stats.rally });
   const won = M.score[by] >= M.to;
-  M.ev.push({ type: 'goal', side: by, x: p.x, y: p.y, speed, split: M.pucks.length > 0 && !won, score: M.score.slice(), last: M.last });
+  M.ev.push({ type: 'goal', bank: Boolean(p.banked && p.striker === by), side: by, x: p.x, y: p.y, speed, split: M.pucks.length > 0 && !won, score: M.score.slice(), last: M.last });
   M.serveTo = 1 - by;
   if (won) {
     M.winner = by;

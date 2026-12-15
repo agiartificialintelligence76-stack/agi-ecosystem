@@ -24,6 +24,7 @@ export function createGame({ seed = 1, pick = null } = {}) {
     top: 0,                      // the biggest tier seen this run (dropped or made); 12 once there was a SINGULARITY
     biggest: 0,                  // the biggest tier made by a merge
     singularities: 0,
+    tide: 0, tideTicks: 0, charge: 4,
     current: 0, next: 0, queued: 0, cooldown: 0,
     danger: 0, near: Infinity, overLine: false, over: false,
     events: [],
@@ -58,13 +59,24 @@ export function drop(g, x) {
   return o;
 }
 
+// A lunar tide bends gravity for 72 ticks. One charge, refilled by four fusions.
+export function tilt(g, dir) {
+  if (g.over || !g.world.orbs.length || g.charge < 4 || g.tideTicks || Math.abs(dir) !== 1) return false;
+  g.tide = dir;
+  g.tideTicks = 72;
+  g.charge = 0;
+  return true;
+}
+
 // one physics tick (1/120 s of the run's own time). Its events are appended to g.events (the game reads and clears them).
 export function step(g) {
   if (g.over) return g.events;
   g.time += TICK;
   g.ticks++;
   if (g.cooldown > 0) g.cooldown = Math.max(0, g.cooldown - TICK);
-  const evs = g.world.step();
+  if (g.tideTicks) g.world.wakeAll();
+  const evs = g.world.step(g.tide * (g.tideTicks / 72) * 1.65);
+  if (g.tideTicks && --g.tideTicks === 0) g.tide = 0;
   for (const e of evs) {
     if (e.type === 'merge' || e.type === 'singularity') score(g, e);
     g.events.push(e);
@@ -97,6 +109,7 @@ function score(g, e) {
   e.points = points(e.tier) * g.chain;
   g.score += e.points;
   g.merges++;
+  g.charge = Math.min(4, g.charge + 1);
   if (g.chain > g.longestChain) g.longestChain = g.chain;
   const made = e.type === 'singularity' ? SINGULARITY : e.tier;
   if (e.type === 'singularity') g.singularities++;

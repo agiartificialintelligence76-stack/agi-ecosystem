@@ -61,7 +61,7 @@ export function createRun(world, { t = 0, best = 0 } = {}) {
     maxRow: 0, best,
     idle: 0, droneWarn: false,
     alive: true, death: null,
-    hearts: 0, got: new Set(),
+    hearts: 0, got: new Set(), carrying: 0, delivered: new Set(),
     hops: 0, bumps: 0, near: 0,
     facing: 'up',
     events: [],
@@ -121,6 +121,20 @@ function start(run, dir) {
   run.events.push({ type: 'hop', dir, from: run.row, to: p.toRow, raft: Boolean(p.raft) });
 }
 
+// The next reachable post becomes a mailbox. Backtracking cannot farm a completed delivery.
+export function visitPost(run, row) {
+  if (row.post == null || row.post !== run.x || run.delivered.has(row.i)) return;
+  if (!run.carrying) {
+    run.carrying = row.i;
+    run.events.push({ type: 'parcel' });
+  } else if (row.i > run.carrying) {
+    run.carrying = 0;
+    run.delivered.add(row.i);
+    run.hearts += 5;
+    run.events.push({ type: 'delivered' }, { type: 'heart', row: row.i, x: row.post, big: true });
+  }
+}
+
 function land(run) {
   const w = run.world, h = run.hop;
   run.hop = null;
@@ -136,6 +150,7 @@ function land(run) {
     run.ride = null;
     run.x = h.toX;
   }
+  visitPost(run, row);
   for (const ht of row.hearts) {
     if (Math.abs(ht.x - run.x) > 0.5) continue;
     const key = `${row.i}:${ht.x}`;

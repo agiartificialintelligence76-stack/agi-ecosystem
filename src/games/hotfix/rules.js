@@ -147,7 +147,7 @@ export function createRun({ mode = 'run', seed = 1 } = {}) {
   const run = {
     mode, seed, rnd: rng(seed * 747796405 + 1), nextId: 1, floor: 1, uptime: TUNE.uptime, max: TUNE.uptime,
     patches: {}, bugs: [], target: 0, score: 0, damage: 0, turns: 0, bestCombo: 0, over: false, cause: null,
-    offer: null, slow: 0, duck: false, seen: new Set(), lab: mode === 'lab' ? 10 : 0, moves: 0,
+    circuits: 0, offer: null, slow: 0, duck: false, seen: new Set(), lab: mode === 'lab' ? 10 : 0, moves: 0,
   };
   run.cells = fillBoard(run);
   if (mode !== 'lab') enterFloor(run);
@@ -172,10 +172,39 @@ export function groupPower(run, g, combos) {
   return v * kindBoost * comboMul;
 }
 
+// Three stationary sockets per turn. Drag through IN, then the output of
+// your choice. Re-crossing the other output switches modes until release.
+// Routing never consumes the random sequence used for chip refills.
+export function circuit(run, path = []) {
+  const phase = run.turns % 4;
+  const inputs = [14,15,8,21];
+  const outputs = [0,5,29,24];
+  const used = new Set();
+  function socket(start) {
+    for (let n=0;n<CELLS;n++) {
+      const i=(start+n)%CELLS;
+      if (!used.has(i) && !run.cells[i].lock) { used.add(i); return i; }
+    }
+    return -1;
+  }
+  const input=socket(inputs[phase]);
+  const power=socket(outputs[phase]);
+  const patch=socket(outputs[(phase+2)%4]);
+  let armed=false, mode=null;
+  for (const [i, cell] of path.entries()) {
+    if (!run.cells[cell] || run.cells[cell].lock || (i && !adjacent(path[i-1],cell))) break;
+    if (cell === input) armed=true;
+    if (armed && cell === power) mode='power';
+    if (armed && cell === patch) mode='patch';
+  }
+  return { input, power, patch, armed, mode };
+}
+
 // one turn, resolved in full → a timeline for the page to play: drag, match, fall (repeated), hits, bites, end
 export function turn(run, path) {
   if (run.over || run.offer) return [];
   const T = [];
+  const wiring = circuit(run,path);
   run.turns++;
   applyPath(run.cells, path);
   T.push({ kind: 'drag', path: [...path], cells: snap(run.cells) });
@@ -220,8 +249,16 @@ export function turn(run, path) {
   const hits = [];
   let heal = 0;
   const n = combos.length;
+  const active = n > 0 && wiring.mode;
+  if (active) run.circuits++;
+  if (active === 'patch') {
+    if (run.mode === 'lab') {
+      run.damage += 50;
+      hits.push({ t: DEBUG, amount: 50, uid: null });
+    } else heal += 15;
+  }
   for (const c of combos) {
-    const power = groupPower(run, c, n);
+    const power = groupPower(run, c, n) * (active === 'power' ? 2 : 1);
     if (c.t === DEBUG) { heal += TUNE.heal * (1 + TUNE.sizeStep * (c.n - 3)) * (1 + 0.6 * (run.patches.debug || 0)) * (1 + 0.15 * (n - 1)); continue; }
     if (run.mode === 'lab') { run.damage += power; hits.push({ t: c.t, amount: Math.round(power), uid: null }); continue; }
     let left = power;
@@ -249,7 +286,7 @@ export function turn(run, path) {
   heal = Math.round(heal);
   if (heal) run.uptime = Math.min(run.max, run.uptime + heal);
   run.score += Math.round(hits.reduce((s, h) => s + h.amount, 0)) + n * n * 5;
-  T.push({ kind: 'hits', hits, heal, combos: n, junk });
+  T.push({ kind: 'hits', hits, heal, combos: n, junk, circuit: active || null });
   run.slow = 0;
   for (const b of run.bugs) b.dodged = false;
   for (const c of run.cells) if (c.lock) c.lock--;
@@ -320,7 +357,7 @@ export function startAt(run, floor) { run.floor = floor; enterFloor(run); }
 export function setTarget(run, i) { if (run.bugs[i] && run.bugs[i].hp > 0) { run.target = i; return true; } return false; }
 
 export function dailySeed(date = new Date()) {
-  const k = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  const k = date.toISOString().slice(0, 10);
   let h = 2166136261;
   for (const ch of `hotfix:${k}`) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); }
   return { key: k, seed: (h >>> 0) || 1 };

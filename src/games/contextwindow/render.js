@@ -135,32 +135,82 @@ export function draw(R, S, alpha, dt, { trail = 'sticker', time = 0, attract = f
   if (!L) return;
   R.t = time;
   ctx.setTransform(L.dpr, 0, 0, L.dpr, 0, 0);
-  // the background: night violet, a few slow glyphs drifting up
-  ctx.fillStyle = PAL.bg; ctx.fillRect(0, 0, L.w, L.h);
-  const g = ctx.createRadialGradient(L.w / 2, L.h * 0.45, 0, L.w / 2, L.h * 0.45, Math.max(L.w, L.h) * 0.7);
-  g.addColorStop(0, '#2a1660'); g.addColorStop(1, PAL.bg);
-  ctx.fillStyle = g; ctx.fillRect(0, 0, L.w, L.h);
-  ctx.globalAlpha = 0.07;
-  for (let i = 0; i < 14; i++) {
-    const gx = ((i * 97.3) % 1) * L.w + ((i * 211) % L.w), gy = L.h - (((time * (10 + (i % 5) * 4)) + i * 131) % (L.h + 60)) + 30;
-    glyph(ctx, i % 5, gx % L.w, gy, 8 + (i % 3) * 5);
-  }
-  ctx.globalAlpha = 1;
-
+  ctx.fillStyle = '#072a42'; ctx.fillRect(0, 0, L.w, L.h);
   ctx.save();
   R.shake.apply(ctx, L.w / 2, L.h / 2);
   // the board
   const { bx, by, bw, bh, cell } = L;
-  const edge = S.level >= 2 ? [PAL.honey, PAL.pink, PAL.mint, PAL.sky, PAL.violet][(S.level - 1) % 5] : PAL.ink;
+  const edge = S.level >= 2 ? [PAL.honey, PAL.pink, PAL.mint, PAL.sky, PAL.violet][(S.level - 1) % 5] : '#6dcec2';
   ctx.fillStyle = PAL.ink; roundRect(ctx, bx - 5, by - 5 + 6, bw + 10, bh + 10, 16); ctx.fill();
-  ctx.fillStyle = PAL.board; roundRect(ctx, bx - 5, by - 5, bw + 10, bh + 10, 16); ctx.fill();
-  ctx.fillStyle = PAL.cell;
-  for (let y = 0; y < S.H; y++) for (let x = (y % 2); x < S.W; x += 2) ctx.fillRect(bx + x * cell, by + y * cell, cell, cell);
+  const water = ctx.createLinearGradient(bx, by, bx + bw, by + bh);
+  water.addColorStop(0, '#126474'); water.addColorStop(.55, '#104059'); water.addColorStop(1, '#141e40');
+  ctx.fillStyle = water; roundRect(ctx, bx - 5, by - 5, bw + 10, bh + 10, 16); ctx.fill();
+  ctx.save(); ctx.clip();
+  const tideTime = REDUCED ? 0 : time;
+  for (let i = 0; i < 4; i++) {
+    const a = i * 1.9 + tideTime * .24;
+    const x = bx + bw * (.5 + .39 * Math.cos(a)), y = by + bh * (.5 + .37 * Math.sin(a * 1.3));
+    ctx.save(); ctx.translate(x, y); ctx.scale(cell, cell);
+    ctx.rotate(Math.atan2(bh * 1.23 * Math.cos(a * 1.3), -bw * Math.sin(a)));
+    ctx.globalAlpha = .24;
+    ctx.fillStyle = i % 2 ? '#ffbd77' : '#8df7e5';
+    ctx.beginPath(); ctx.ellipse(0, 0, 1.08, .4, 0, 0, TAU); ctx.fill();
+    ctx.save(); ctx.translate(-.9, 0); ctx.rotate(.4 * Math.sin(tideTime * 4 + i));
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-.7, -.46); ctx.lineTo(-.5, 0); ctx.lineTo(-.7, .46); ctx.fill(); ctx.restore();
+    for (const d of [-1, 1]) {
+      ctx.beginPath(); ctx.ellipse(.2, d * .44, .33, .16, d * -.5, 0, TAU); ctx.fill();
+      ctx.fillStyle = '#052353'; ctx.beginPath(); ctx.arc(.74, d * .2, .06, 0, TAU); ctx.fill();
+      ctx.fillStyle = i % 2 ? '#ffbd77' : '#8df7e5';
+    }
+    ctx.fillStyle = '#df634f';
+    for (const u of [-.45, .14, .53]) { ctx.beginPath(); ctx.arc(u, .12 * Math.sin(u * 7), .19, 0, TAU); ctx.fill(); }
+    ctx.restore();
+  }
+  ctx.lineWidth = 1; ctx.strokeStyle = '#94fff923';
+  ctx.beginPath();
+  for (let x = 1; x < S.W; x++) { ctx.moveTo(bx + x * cell, by); ctx.lineTo(bx + x * cell, by + bh); }
+  for (let y = 1; y < S.H; y++) { ctx.moveTo(bx, by + y * cell); ctx.lineTo(bx + bw, by + y * cell); }
+  ctx.stroke();
+  for (let i = 0; i < 24; i++) {
+    const k = (i * .37 + tideTime * .21) % 1;
+    ctx.beginPath(); ctx.ellipse(bx + ((i * .618) % 1) * bw, by + ((i * .31) % 1) * bh, k * cell, k * cell * .5, 0, 0, TAU);
+    ctx.strokeStyle = 'rgba(166,246,253,' + (.24 * (1 - k)) + ')'; ctx.stroke();
+  }
+  ctx.restore();
   ctx.lineWidth = 3; ctx.strokeStyle = edge; roundRect(ctx, bx - 5, by - 5, bw + 10, bh + 10, 16); ctx.stroke();
   if (S.cfg.wrap) {   // Zen: the edges are open (dashed)
     ctx.setLineDash([6, 8]); ctx.lineWidth = 2; ctx.strokeStyle = rgba(PAL.mint, 0.6); roundRect(ctx, bx - 1, by - 1, bw + 2, bh + 2, 12); ctx.stroke(); ctx.setLineDash([]);
   }
 
+  if (S.tides) {
+    for (const side of [-1, 1]) for (const copy of [true, false]) {
+      const p = cellCenter(R, copy ? (side > 0 ? S.W - 1 : 0) : Math.floor(S.W / 2),
+        copy ? Math.floor(S.H / 2) : (side > 0 ? S.H - 1 : 0));
+      ctx.save(); ctx.translate(p.x, p.y); ctx.rotate((copy ? 0 : Math.PI / 2) + (side < 0 ? Math.PI : 0));
+      const col = copy ? '#67edff' : '#ff80ab';
+      ctx.strokeStyle = col; ctx.fillStyle = '#0c2445'; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.ellipse(cell * .24, 0, cell * .34, cell * .59, 0, 0, TAU); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = S.tides.ready ? col : '#ffffff60';
+      ctx.beginPath(); ctx.moveTo(.42 * cell, 0); ctx.lineTo(.04 * cell, -.24 * cell); ctx.lineTo(.04 * cell, .24 * cell); ctx.fill();
+      if (S.tides.ready) {
+        ctx.fillStyle = '#fff4ce';
+        for (let i = 0; i < 3; i++) {
+          const a = i * TAU / 3 + tideTime * 2;
+          ctx.beginPath(); ctx.arc((.24 + .34 * Math.cos(a)) * cell, .59 * cell * Math.sin(a), 2, 0, TAU); ctx.fill();
+        }
+      }
+      ctx.restore();
+      if (S.tides.ready && S.body.length && !attract && !DEMO) {
+        const text = copy ? 'COPY' : 'SHED';
+        const size = clamp(cell * .34, 9, 13);
+        ctx.font = '900 ' + size + 'px ' + DISPLAY; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        const tx = copy ? p.x - side * size * .7 : p.x + cell * 1.48;
+        const ty = copy ? p.y + cell * .58 : p.y - side * cell * .08;
+        ctx.strokeStyle = '#07102a'; ctx.lineWidth = 3; ctx.strokeText(text, tx, ty);
+        ctx.fillStyle = col; ctx.fillText(text, tx, ty);
+      }
+    }
+  }
   // firewalls
   for (const piece of S.wallList) for (const c of piece) {
     const x = bx + c.x * cell, y = by + c.y * cell;
@@ -317,6 +367,11 @@ function drawStrip(R, S, time) {
 // ---------- effects for the rules' events ----------
 const FONT = `900 1em ${DISPLAY}`;
 export const fx = {
+  tide(R, e) {
+    const p = cellCenter(R, e.x, e.y);
+    R.parts.burst({ x: p.x, y: p.y, count: 22, speed: [50, 170], life: [.28, .6], size: [2, 6], colors: [PAL.sky, PAL.pink, PAL.paper], shape: 'star' });
+    R.floats.add({ x: clamp(p.x, 46, R.L.w - 46), y: Math.max(p.y, R.L.by + 50), text: e.effect, color: PAL.paper, size: 18, life: 1, rise: 34, font: FONT });
+  },
   eat(R, e) {
     const p = cellCenter(R, e.x, e.y);
     R.parts.burst({ x: p.x, y: p.y, count: 8, speed: [40, 150], life: [0.25, 0.5], size: [3, 6], colors: [e.c === SPAM || e.c == null ? PAL.paper : colorOf(e.c)], drag: 4 });

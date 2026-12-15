@@ -149,3 +149,17 @@ test('TWIN TIDE · mute blocks every game sound', () => {
   sound.move(false);
   assert.ok(calls > 0);
 });
+
+test('TWIN TIDE · a lantern can save only one crash and a missed charm costs nothing', () => {
+  const s = createRun();
+  reach(s, true);
+  assert.equal(s.ward, true);
+  const event = reach(s, true);
+  assert.equal(event.saved, true);
+  assert.equal(s.hearts, HEARTS);
+  assert.equal(s.ward, false);
+  const miss = createRun();
+  reach(miss, false);
+  assert.equal(miss.lanterns, 0);
+  assert.equal(miss.hearts, HEARTS - 1);
+});

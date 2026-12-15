@@ -336,3 +336,11 @@
 .gs-title-links { display: flex; justify-content: center; }
 .gs-link { font-weight: 650; font-size: 14px; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; color: var(--ak-fg); }
 .gs-link:hover { color: var(--ak-honey); }
+
+.gs-ui .gs-trade {
+  background: repeating-linear-gradient(0deg, #fdf7d900 0 22px, #b2beab55 22px 23px), #fff9df;
+  border-radius: 10px; border-color: #52302a; box-shadow: 0 4px 0 #613128;
+}
+.gs-ui .gs-chip { border-radius: 9px; border-color: #423021; }
+.gs-ui .gs-chip.is-on { background: linear-gradient(140deg,#fff2a7,#ffca45); }
+.gs-ui .gs-ticker { background: #173f36; }

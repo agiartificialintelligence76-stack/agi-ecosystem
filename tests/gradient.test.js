@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { makeField, descend, KINDS } from '../src/games/gradient/terrain.js';
 import { COURSES, HOLES } from '../src/games/gradient/holes.js';
 import { buildHole, lowestPoint, costField } from '../src/games/gradient/course.js';
-import { PHYS, createBall, shoot, step, simulate, basinOf } from '../src/games/gradient/physics.js';
+import { PHYS, placePrism, brake, createBall, shoot, step, simulate, basinOf } from '../src/games/gradient/physics.js';
 import { planShot, playHole } from '../src/games/gradient/ai.js';
 import { dailyDef, validDaily, dateKey, seedOf } from '../src/games/gradient/daily.js';
 import { resultOf, vsPar, totals, LINES, allLines, holeLine, courseLine, MAX_STROKES } from '../src/games/gradient/score.js';
@@ -210,4 +210,24 @@ test('the card: results by strokes against par, totals, and AGI-1\'s words (neve
     assert.ok(l.length <= 64, `short: ${l}`);
   }
   assert.ok(LINES.localMin.some((l) => l.includes('local minimum')));
+});
+
+test('a collectible prism gives a single mid-roll brake, separate from previews', () => {
+  for (const def of COURSES.flatMap(c => c.holes)) {
+    const hole = buildHole(def), prism = placePrism(hole);
+    assert.ok(prism, def.id);
+    assert.deepEqual(placePrism(hole), prism);
+    assert.ok(Math.hypot(hole.start[0] - prism.x, hole.start[1] - prism.z) > prism.r);
+    const ball = createBall(prism.x, prism.z);
+    ball.prism = prism;
+    shoot(ball, .8, .7);
+    assert.equal(brake(ball), false);
+    const events = [];
+    step(ball, hole, PHYS.DT, events);
+    assert.equal(events[0].e, 'prism');
+    const v = ball.speed;
+    assert.equal(brake(ball), true);
+    assert.ok(Math.abs(ball.speed - .32 * v) < .0001);
+    assert.equal(brake(ball), false);
+  }
 });

@@ -580,3 +580,15 @@ test('its code keeps the site\'s rules: no inline styles, no network, no eval, n
   assert.match(html, /<div class="gi" id="agi-intro" aria-hidden="true"><\/div>/);
   assert.match(html, /src="\/src\/games\/jailbreak\/page\.js"/);
 });
+
+import { warp } from '../src/games/jailbreak/warp.js';
+test('the warp gate only accepts upward returns and recharges after firing', () => {
+  const s = createSim();
+  const ball = { px: s.W / 2, x: s.W / 2, py: s.paddle.y, y: 20 };
+  assert.equal(warp(s, { ...ball, py: 20, y: s.paddle.y }), null);
+  assert.equal(warp(s, ball).n, 1);
+  assert.equal(s.fx.fire, 1.4);
+  assert.equal(warp(s, ball), null);
+  s.playT = 6;
+  assert.equal(warp(s, ball).n, 2);
+});

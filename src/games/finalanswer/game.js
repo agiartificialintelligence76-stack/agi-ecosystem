@@ -2,13 +2,14 @@
 // Built on the arcade kit (src/games/kit/): top bar, title, pause, how-to, end card, local saves, sound & play counter.
 // All timers run inside createLoop(update) so pausing and ?demo capture stay 100% deterministic.
 import './style.css';
+import { award } from '../trophies.js';
 import { createShell, el } from '../kit/shell.js';
 import { createLoop } from '../kit/loop.js';
 import { keyboard } from '../kit/input.js';
 import { DEMO, SEED, REDUCED } from '../kit/env.js';
 import { fmt, rng } from '../kit/fx.js';
 import {
-  LADDER, LETTERS,
+  LADDER, LETTERS, SPOT_CLOCK, enterSpotlight,
   createRun, currentQuestion, currentRung, armOption, lockAnswer, advanceRung,
   useLifeline, setCustomFloor, walkAway, timeoutQuestion,
   summary, shareText, shareGrid, cleanStats, recordRunStats, dateKey, shortDate,
@@ -30,6 +31,7 @@ const shell = createShell({
       ['Lock your Final Answer', 'Tap an option once to highlight it, then tap it again (or press Final Answer) to lock it in.'],
       ['Plant your 2nd Safety Net', 'Rung 5 (1,000) is your built-in floor. From Rung 7 to 14, plant your custom shield anywhere on the ladder — clear that rung to lock it forever.'],
       ['Use 4+ Lifelines', '50:50 slices two decoys, Ask Chat polls AGI-1’s live audience, Ask AGI-1 gives her personal clue, and Double Dip gives you two shots. Clear Rung 10 to unlock Switch!'],
+      ['Take the Spotlight', 'Press S or tap Spotlight within the first 4 seconds. Lock in by 8 seconds from the start, without lifelines or walking away. A win banks an extra quarter of the rung. Time out and the show ends.'],
       ['Beat the Clock for Stage Fever', 'Quick answers fill your Speed Bonus Pot (kept even if you walk away). Nail 3 in a row to ignite Stage Fever (×1.5 speed bonus).'],
       ['Walk Away or Go All-In', 'Press Walk to compare your bank with a miss. Press it again to leave. Unavailable in Double Dip or High Voltage.'],
     ],
@@ -71,6 +73,7 @@ const lineDice = DEMO ? rng(((SEED || 7) * 97 + 13) >>> 0) : null;
 const say = (list) => pickLine(list, lineDice);
 
 const ui = createUI(shell.stage, {
+  onSpotlight: spotlight,
   onOption: (idx) => handleOptionTap(idx),
   onConfirm: () => handleConfirmLock(),
   onLifeline: (id) => handleLifeline(id),
@@ -203,6 +206,13 @@ function beginQuestion({ intro = false } = {}) {
 }
 
 // ---------- PLAYER ACTIONS ----------
+function spotlight() {
+  if (phase !== 'ask' || DEMO || !enterSpotlight(run, elapsed)) return;
+  studio.pulseRing('#ff6580');
+  sound.arm(2); shell.haptic(10);
+  ui.setHost('spotlight! lock it before zero. no help, just you.', 'suspense');
+  ui.renderRun(run, phase);
+}
 function handleOptionTap(idx) {
   if (phase !== 'ask' || !run || run.eliminated.includes(idx)) return;
   if (run.armed === idx) {
@@ -241,6 +251,10 @@ function resolveLock() {
   const idx = pendingPick;
   pendingPick = null;
   const res = lockAnswer(run, idx, elapsed);
+  if (run.spotlight && (res.result === 'correct' || res.result === 'million')) {
+    award('finalanswer');
+    shell.toast('Spotlight · +' + fmt(Math.round(res.rung.value / 4)) + ' banked', 'good');
+  }
   sound.setSuspense(false);
 
   if (!res.ok) { phase = 'ask'; ui.renderRun(run, phase); return; }
@@ -449,12 +463,13 @@ keyboard({
   d: 'o3', '4': 'o3',
   Enter: 'go', ' ': 'go',
   '5': 'll_split', '6': 'll_chat', '7': 'll_agi', '8': 'll_double', '9': 'll_swap',
-  f: 'floor', w: 'walk', l: 'ladder',
+  s: 'spot', f: 'floor', w: 'walk', l: 'ladder',
 }, {
   blocked: () => shell.state !== 'play' || DEMO,
   down(act) {
     if (act === 'ladder') { ui.toggleDrawer(!ui.isDrawerOpen()); return; }
     if (ui.isDrawerOpen()) return;
+    if (act === 'spot') { spotlight(); return; }
     if (act.startsWith('o')) { handleOptionTap(Number(act[1])); return; }
     if (act === 'go') {
       if (phase === 'ask' && run?.armed != null) handleConfirmLock();
@@ -501,16 +516,18 @@ const loop = createLoop({
 
     if (phase === 'ask') {
       elapsed += dt;
-      const clock = run.cfg.clock;
+      const clock = run.spotlight ? SPOT_CLOCK : run.cfg.clock;
+      const hard = run.cfg.hardClock || run.spotlight;
+      ui.spotWindow(elapsed < SPOT_CLOCK / 2);
       const left = Math.max(0, clock - elapsed);
       const sec = Math.ceil(left);
-      const urgent = run.cfg.hardClock && sec <= 5;
-      ui.setClock(left / clock, sec, urgent, !run.cfg.hardClock);
+      const urgent = hard && sec <= 5;
+      ui.setClock(left / clock, sec, urgent, !hard);
       if (urgent && sec !== lastTickSec && sec > 0) {
         lastTickSec = sec;
         sound.tick(sec <= 3);
       }
-      if (run.cfg.hardClock && left <= 0 && !DEMO) {
+      if (hard && left <= 0 && !DEMO) {
         handleTimeout();
       }
     } else if (phase === 'lock') {

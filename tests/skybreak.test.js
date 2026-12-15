@@ -25,7 +25,7 @@ test('its import: the game\'s modules with only the tool\'s patches, the site\'s
     if (to) assert.ok(page.includes(to), `markup: ${to}`);
     assert.ok(!page.includes(from.trim()), `markup: no ${from.trim()}`);
   }
-  assert.deepEqual(OWN.filter((f) => existsSync(join(ROOT, GAME, f))).sort(), ['guide.css', 'guide.js', 'page.js', 'site.js'], 'the site\'s own files (its key art is in public/images)');
+  assert.deepEqual(OWN.filter((f) => existsSync(join(ROOT, GAME, f))).sort(), ['aerie.js', 'flight.js', 'guide.css', 'guide.js', 'page.js', 'site.js'], 'the site\'s own files (its key art is in public/images)');
   for (const f of FONTS) assert.ok(existsSync(join(ROOT, GAME, 'fonts', f)), `fonts/${f}`);
   // its 3D files from /games/skybreak/, never Vite's BASE_URL (the site's pages are at its root)
   const renderer = read(`${GAME}/renderer.js`);
@@ -42,7 +42,7 @@ test('its import: the game\'s modules with only the tool\'s patches, the site\'s
 test('its page: the AGI GAMES intro, then the run counter, then the game, loaded after them', () => {
   const entry = read(`${GAME}/page.js`);
   const statics = [...entry.matchAll(/^import (?:\{[^}]*\} from )?'([^']+)';$/gm)].map((m) => m[1]);
-  assert.deepEqual(statics, ['../intro.js', './site.js'], 'the intro first, then its counter');
+  assert.deepEqual(statics, ['../intro.js', '../star-toast.js', './site.js'], 'the intro first, then its counter');
   assert.match(entry, /await import\('\.\/main\.js'\)/, 'the game\'s engine arrives while the intro plays');
   assert.ok(entry.indexOf("addEventListener('skybreak:run'") < entry.indexOf("import('./main.js')"), 'counting before the game can start a run');
   // its markup between the import tool's markers, after the intro's cover
@@ -50,7 +50,7 @@ test('its page: the AGI GAMES intro, then the run counter, then the game, loaded
   const start = page.indexOf('<!-- game:start'), end = page.indexOf('<!-- game:end -->');
   assert.ok(page.indexOf('id="agi-intro"') < start && start < end, 'the cover first, then the game');
   // every element its code asks for by id is in its markup (main.js's $('…') and getElementById, input.js's too)
-  const code = ['main.js', 'input.js', 'hud.js', 'guide.js', 'renderer.js'].map((f) => read(`${GAME}/${f}`)).join('\n');
+  const code = ['main.js', 'input.js', 'hud.js', 'guide.js', 'aerie.js', 'renderer.js'].map((f) => read(`${GAME}/${f}`)).join('\n');
   const asked = new Set([...code.matchAll(/\$\('([a-z0-9-]+)'\)|getElementById\('([a-z0-9-]+)'\)|querySelector\('#([a-z0-9-]+)'\)/g)].map((m) => m[1] || m[2] || m[3]));
   const made = new Set(['qa-replay', 'qa-info', 'continue']);   // made by its own code (its QA panel, its Continue button)
   const ids = new Set([...page.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]));
@@ -187,4 +187,42 @@ test('the compass tracks live platforms and relative camera bearings, including 
   guide.land(bridge.id);
   guide.land(bridge.id);
   assert.equal(guide.read(bridge, 0).distance, distance(bridge, byId(path.returnTo)));
+});
+
+test('Sunwing scores forward crossings while gliding, including the first real jump', async () => {
+  const { createWorld } = await import('../src/games/skybreak/world.js');
+  const { SkyPhysics } = await import('../src/games/skybreak/physics.js');
+  const { Flight, FLIGHT_SECONDS, crossing } = await import('../src/games/skybreak/flight.js');
+  const world = createWorld(1);
+  const physics = await SkyPhysics.create(world.platforms,{ spawn:world.spawn });
+  try {
+    const flight = new Flight(world);
+    const gate = flight.gates[0];
+    const a = { x:gate.x,y:gate.y-.92,z:gate.z+.2 };
+    const b = { ...a,z:gate.z-.2 };
+    assert.equal(crossing(gate,a,b),true);
+    assert.equal(crossing(gate,b,a),false);
+    assert.equal(crossing(gate,{...a,x:3},{...b,x:3}),false);
+    const run = (glide, fold) => {
+      physics.reset(world.spawn);
+      flight.reset();
+      const events = [];
+      for (let i=0;i<115;i++) {
+        const event = flight.step(physics,1/60,{z:i>10&&i<84?-1:0,jump:i>=35&&i<43,
+          jumpPressed:i===35||(glide&&i===48)||(fold&&i===53)});
+        if (event) events.push(event);
+        if (i===54 && fold) assert.equal(flight.open,false);
+      }
+      return events;
+    };
+    assert.deepEqual(run(false,false),[]);
+    assert.deepEqual(run(true,true),['open']);
+    assert.deepEqual(run(true,false),['open',gate]);
+    assert.equal(physics.player.supportId,'step-1');
+    assert.equal(flight.fuel,FLIGHT_SECONDS);
+    flight.reset(true);
+    assert.equal(flight.taken.size,1);
+    flight.reset();
+    assert.equal(flight.taken.size,0);
+  } finally { physics.dispose(); }
 });

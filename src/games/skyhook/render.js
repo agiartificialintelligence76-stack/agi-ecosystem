@@ -1,6 +1,6 @@
 import { fitCanvas } from '../kit/canvas.js';
 import { REDUCED, DEMO } from '../kit/env.js';
-import { R, GOLD as BONUS_RADIUS, DOCK, HZ, position, aim, stop } from './rules.js';
+import { R, GOLD as BONUS_RADIUS, DOCK, HZ, position, aim, stop, relayCenter, atRelay } from './rules.js';
 
 const TAU = 2 * Math.PI;
 const MINT = '#53ffcd', GOLD = '#ffcf4c', INK = '#10152e', PAPER = '#fff9de';
@@ -106,6 +106,70 @@ function planet(c, p) {
     c.strokeStyle = light; c.lineWidth = 4; c.stroke();
     ellipse(c, 61, 8, 5, 5, '#fff5ca');
   }
+  c.restore();
+}
+
+// Raised city skylines and revolving docks give each stop a silhouette.
+function station(c, p, t) {
+  c.save();
+  c.translate(p.x,p.y);
+  c.rotate(p.phase + t*.025*p.spin);
+  const accent = planets[p.kind][0];
+  for (let i=0;i<21;i++) {
+    c.rotate(TAU/21);
+    if ((i+p.kind)%5<2) continue;
+    const h = 7 + ((i*41+p.id*7)%14);
+    c.fillStyle = '#182142';
+    c.fillRect(-5,-p.radius-h,10,h+5);
+    c.fillStyle = planets[p.kind][2];
+    c.fillRect(-5,-p.radius-h,4,h);
+    c.fillStyle = accent;
+    for (let j=0;j<h/6;j++) c.fillRect(-2,-p.radius-h+2+5*j,5,2);
+    if (i%3===0) {
+      c.fillRect(0,-p.radius-h-6,1,7);
+      ellipse(c,0,-p.radius-h-6,1.8,1.8,'#ff87a3');
+    }
+  }
+  c.rotate(t*.26*p.spin);
+  ellipse(c,0,0,81,81,null,accent+'47',.8);
+  c.translate(81,0);
+  c.fillStyle = '#a7c9ff';
+  c.fillRect(-2,-13,4,26);
+  for (const y of [-10,5]) {
+    c.fillStyle = '#5186cc';
+    c.fillRect(-5,y,10,6);
+    c.fillStyle = '#d3edff';
+    c.fillRect(-3,y,2,6);
+  }
+  ellipse(c,0,0,4,4,PAPER);
+  c.restore();
+}
+
+function relayGate(c,s,path,t) {
+  const d = path.length * relayCenter(s);
+  const active = atRelay(s);
+  const tint = path.boost ? '#fff576' : path.boost === false ? '#8c7397' : '#ff60bb';
+  c.save();
+  c.translate(path.x+d*path.vx,path.y+d*path.vy);
+  c.rotate(Math.atan2(path.vy,path.vx));
+  c.globalAlpha = active || s.flight ? 1 : .8;
+  glow(c,0,0,64, tint+'72');
+  for (const side of [-1,1]) {
+    c.save();
+    c.scale(1,side);
+    const y = active ? 41 : 34;
+    shape(c, INK, -22,y+4,-14,y-10,14,y-10,22,y+4,0,y+10);
+    shape(c, tint, -19,y+3,-12,y-7,12,y-7,19,y+3,0,y+7);
+    shape(c, PAPER, -7,y-3,7,y-3,0,y+3);
+    c.restore();
+  }
+  ellipse(c,0,0,14,32, tint+'30',tint,4);
+  ellipse(c,0,0,11,31,null,PAPER,1.3);
+  for(let j=0;j<8;j++) {
+    const a = j*TAU/8+t*3;
+    star(c,Math.cos(a)*15,Math.sin(a)*31,3.5,PAPER);
+  }
+  if (active) ellipse(c,0,0,44,44,null,'#fffacd',3);
   c.restore();
 }
 
@@ -237,6 +301,8 @@ export function createRenderer(canvas, field) {
 
     const p = position(s), shot = s.flight || aim(s);
     const color = shot.perfect ? GOLD : shot.hit ? MINT : '#a0c9ff';
+    station(c,anchor,t);
+    station(c,goal,t);
     planet(c, anchor);
     planet(c, goal);
     ellipse(c, anchor.x, anchor.y, R, R, null, '#b3e4ff9e', 2);
@@ -260,6 +326,9 @@ export function createRenderer(canvas, field) {
       c.lineWidth = shot.hit ? 4 : 2; c.stroke();
       c.setLineDash([]);
     }
+    if (s.phase !== 'dock' && (shot.hit || !s.flight)) {
+      relayGate(c,s,shot.hit ? shot : aim(s,s.gold.center),t);
+    }
     if (!s.flight) {
       c.beginPath(); c.moveTo(anchor.x, anchor.y); c.lineTo(p.x, p.y);
       c.strokeStyle = '#ffdb9d'; c.lineWidth = 2.2; c.stroke();
@@ -276,6 +345,13 @@ export function createRenderer(canvas, field) {
       }
     } else if (!REDUCED) {
       c.save(); c.translate(p.x, p.y); c.rotate(Math.atan2(p.vy, p.vx));
+      if (shot.boost) {
+        glow(c,0,0,67,'#ff60bbb5');
+        for(let i=0;i<22;i++) {
+          const dx = (t*370 + i*17)%125;
+          star(c,-dx,Math.sin(i*54)*dx*.32,6-dx*.04,i%2 ? '#ff8ce0' : GOLD);
+        }
+      }
       shape(c, '#ff765ec0', -10, 11, -93, 0, -10, -11);
       shape(c, '#ffe89a', -11, 6, -62, 0, -11, -6);
       c.restore();
@@ -313,7 +389,7 @@ export function createRenderer(canvas, field) {
       }
       c.font = '900 23px Anybody, sans-serif';
       c.textAlign = 'center'; c.lineWidth = 6;
-      const label = event.hit ? '+' + event.points : '−1 STAMP';
+      const label = event.hit ? (event.relay ? 'EXPRESS +' : '+') + event.points : '−1 STAMP';
       const y = 6 - (REDUCED ? 0 : age * 48);
       c.strokeStyle = INK; c.strokeText(label, 0, y);
       c.fillStyle = ink; c.fillText(label, 0, y);

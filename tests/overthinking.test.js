@@ -734,3 +734,22 @@ test('its code: the kit\'s shell with its id, its rules free of the page, nothin
   assert.match(html, /__SITE__\/cards\/games\/overthinking\.jpg/);
   void penCancel; void closable;
 });
+
+test('lanterns need clean captures, reset on timeout and pay once for each constellation', () => {
+  const S = quiet({ cfg: { ...night(), constellations: true } });
+  const stars = S.constellation.nodes;
+  const grab = ({ u, v }) => {
+    spawn(S, 'heart', u * S.W, v * S.H);
+    circle(S, u * S.W, v * S.H, 2);
+  };
+  circle(S, stars[0].u * S.W, stars[0].v * S.H, 2);
+  assert.equal(stars[0].lit, false);
+  grab(stars[0]);
+  assert.equal(stars[0].lit, true);
+  run(S, 17);
+  assert.equal(stars[0].lit, false);
+  for (const s of stars) grab(s);
+  assert.equal(S.constellation.round, 1);
+  assert.equal(S.hold, 4);
+  assert.equal(events(S, 'wish')[0].bonus, 300);
+});

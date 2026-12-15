@@ -456,3 +456,17 @@
 .ak[data-ak-demo] .gl-ui { padding: 0; }
 .ak[data-ak-demo] .gl-tray .gl-ideas, .ak[data-ak-demo] .gl-refresh, .ak[data-ak-demo] .gl-zoom, .ak[data-ak-demo] .gl-dock { display: none; }
 .ak[data-ak-demo] .gl-ui * { pointer-events: none !important; }
+
+.gl-ui .gl-tray { background: linear-gradient(145deg,#30204c,#291945); border-color: #8754dc; }
+.gl-ui .gl-idea { border-radius: 7px; box-shadow: 0 3px 0 #9071da; }
+.gl-ui .gl-idea.is-hot { background: linear-gradient(#fff1be,#ffcea5); }
+.gl-cut {
+  display: flex; gap: 10px; align-items: center; width: 100%; min-height: 42px;
+  padding: 5px 9px; color: #fff0db; border-radius: 6px; border: 2px solid #ff6185;
+  background: #321233; font: 800 13px var(--ak-display); cursor: pointer;
+}
+.gl-cut[hidden], .ak[data-ak-demo] .gl-cut { display: none; }
+.gl-cut:active { transform: scale(.97); }
+.gl-wave { flex: 1; position: relative; height: 21px; background: repeating-linear-gradient(90deg,#b678ff 0 2px,#221544 2px 5px); }
+.gl-cut-goal { position: absolute; top: 0; bottom: 0; width: 32%; background: linear-gradient(90deg,#40e5bb 29%,#ffbd32 29% 71%,#40e5bb 71%); }
+.gl-needle { position: absolute; top: -4px; bottom: -4px; width: 4px; margin-left: -2px; background: white; box-shadow: 0 0 0 2px #1c1236; }

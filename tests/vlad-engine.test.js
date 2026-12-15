@@ -503,3 +503,50 @@ test('action meters follow the current runner and the upgraded dodge timer', () 
   p.energy = 7;
   assert.equal(actionMeters(s).special, .2);
 });
+
+test('Echo Strike sweeps back along the dodge, breaks guard and cannot hit the same enemy twice', () => {
+  const {s,p,e} = target('shield');
+  e.x = p.x+28;
+  const start = p.x;
+  stepGame(s,[{dodge:true}]);
+  run(s,.1);
+  assert.equal(p.echo.x,start);
+  stepGame(s,[{heavy:true}]);
+  run(s,.58);
+  assert.ok(e.x<p.x,'the strike reaches behind the runner');
+  assert.equal(s.stats.echoStrikes,1);
+  assert.equal(s.stats.hits,1);
+  assert.equal(s.stats.damageDealt,34);
+  assert.equal(s.events.filter(e=>e.type==='echoHit').length,1);
+  assert.equal(p.echo,null);
+  assert.ok(e.guardBreak>0);
+});
+
+test('Echo Strike converts shots on its trail into Duo charge, leaving other lanes intact', () => {
+  const s = createGame({ seed:'deflect' });
+  const p = s.players[0];
+  stepGame(s,[{dodge:true}]);
+  run(s,.26);
+  const shot = {x:p.echo.x, y:p.echo.y, z:38, vx:0, vy:0, vz:0, life:3, damage:5};
+  s.projectiles = [shot,{...shot,y:shot.y+94}];
+  stepGame(s,[{heavy:true}]);
+  run(s,.25);
+  assert.equal(s.stats.echoDeflects,1);
+  assert.equal(s.stats.echoStrikes,0);
+  assert.equal(s.duo,6);
+  assert.equal(s.projectiles.length,1);
+});
+
+test('a faded echo cannot be triggered by a later heavy or the other co-op player', () => {
+  const s = createGame({seed:'two',coop:true});
+  stepGame(s,[{dodge:true},{}]);
+  run(s,.26);
+  stepGame(s,[{},{heavy:true}]);
+  assert.ok(!s.players[1].attack.echo);
+  assert.ok(s.players[0].echo);
+  run(s,1);
+  assert.equal(s.players[0].echo,null);
+  stepGame(s,[{heavy:true},{}]);
+  assert.ok(!s.players[0].attack.echo);
+  assert.equal(s.events.filter(e=>e.type==='echoCast').length,0);
+});

@@ -375,3 +375,27 @@ test('its code: the kit\'s shell with its id, its rules free of the page, nothin
   assert.doesNotMatch(html, /\bbuy\b|style=|<style|onclick/i);
   assert.match(html, /__SITE__\/cards\/games\/growthstock\.jpg/);
 });
+
+test('bee beds need two distinct living neighbours and never wrap rows', async () => {
+  const { colony } = await import('../src/games/growthstock/sim.js');
+  const s = sim();
+  const p = s.plots;
+  p[10].crop = 'gme'; p[9].crop = 'ko'; p[11].crop = 'tsla';
+  assert.equal(colony(s, p[10]), false);
+  p[15].crop = 'ko';
+  assert.equal(colony(s, p[10]), true);
+  p[15].rot = true;
+  assert.equal(colony(s, p[10]), false);
+});
+
+test('every third successful bee harvest feeds the next two seedlings', async () => {
+  const { act } = await import('../src/games/growthstock/sim.js');
+  const s = sim();
+  s.plots[11].crop = 'ko'; s.plots[13].crop = 'tsla';
+  for (let i = 0; i < 3; i++) {
+    Object.assign(s.plots[12], { crop: 'gme', g: 1 });
+    act(s, 12);
+  }
+  assert.equal(s.stats.pollinated, 3);
+  assert.equal(s.compost, 2);
+});

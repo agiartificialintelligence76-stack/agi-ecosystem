@@ -121,3 +121,6 @@
   [data-ak-game="skyhook"] .ak-tagline { font-size: 15px; }
   [data-ak-game="skyhook"] .ak-title { padding-top: calc(50px + var(--ak-safe-t)); }
 }
+
+.sh-footer [data-cue="relay"], .sh-footer [data-cue="approach"] {color:#ff8fe1;}
+.sh-footer [data-cue="boosted"] {color:#fce585;}

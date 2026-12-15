@@ -460,3 +460,14 @@ test('a flick gets one direction even when the only motion sample is on release'
   assert.equal(swipeDirection(19, 44), 'down');
   assert.equal(swipeDirection(-6, -26), 'up');
 });
+
+import { visitPost } from '../src/games/jaywalk/rules.js';
+test('courier deliveries require a different forward post and cannot repeat', () => {
+  const r = { x: 1, carrying: 0, delivered: new Set(), events: [], hearts: 0 };
+  visitPost(r, { i: 1, post: 1 });
+  visitPost(r, { i: 1, post: 1 });
+  assert.equal(r.hearts, 0);
+  visitPost(r, { i: 3, post: 1 });
+  visitPost(r, { i: 3, post: 1 });
+  assert.deepEqual([r.hearts, r.carrying, r.delivered.size], [5, 0, 1]);
+});

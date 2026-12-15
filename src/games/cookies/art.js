@@ -26,6 +26,7 @@ const make = (w, h) => {
 };
 
 // ---------- the cookie: drawn once, as big as it shows ----------
+import { bakery } from './bakery.js';
 export function cookieSprite(px) {
   const pad = 6, R = px / 2;
   const c = make(px + pad * 2, px + pad * 2);
@@ -348,7 +349,7 @@ export function windowLayer(site, scale, dpr) {
   // the page
   roundRect(g, 0, 0, 600, 900, 12);
   g.fillStyle = C.page; g.fill();
-  g.save(); roundRect(g, 0, 0, 600, 900, 12); g.clip(); doodles(g, site.key); g.restore();
+  g.save(); roundRect(g, 0, 0, 600, 900, 12); g.clip(); bakery(g, site.key); g.globalAlpha = .16; doodles(g, site.key); g.restore();
   // ink lines
   g.lineWidth = 3; g.strokeStyle = C.ink;
   roundRect(g, 0, 0, 600, 900, 12); g.stroke();
@@ -432,7 +433,7 @@ function doodles(g, key) {
   if (key === 'recipes') {
     // a recipe blog: its title, a hero photo with a whisk and a rolling pin, the life story, the ingredients, "jump to recipe"
     g.fillStyle = D2; g.font = `900 46px ${FONT.display}`; g.textBaseline = 'top'; g.textAlign = 'left';
-    g.globalAlpha = 0.55; g.fillText('SUGAR COOKIES', 34, 28); g.globalAlpha = 1;
+    g.fillText('SUGAR COOKIES', 34, 28);
     g.fillStyle = D; bar(36, 88, 230); bar(36, 104, 170);
     roundRect(g, 36, 136, 528, 210, 18); g.fillStyle = '#ebe2fc'; g.fill();
     g.strokeStyle = D2; g.lineWidth = 5;
@@ -446,15 +447,15 @@ function doodles(g, key) {
     g.fillStyle = D;
     for (let i = 0; i < 9; i++) bar(36, 378 + i * 22, 300 + ((i * 97) % 220));
     roundRect(g, 36, 590, 250, 210, 16); g.lineWidth = 4; g.strokeStyle = D; g.stroke();
-    g.fillStyle = D2; g.font = `900 20px ${FONT.display}`; g.globalAlpha = 0.6; g.fillText('INGREDIENTS', 54, 606); g.globalAlpha = 1;
+    g.fillStyle = D2; g.font = `900 20px ${FONT.display}`; g.fillText('INGREDIENTS', 54, 606);
     for (let i = 0; i < 6; i++) { g.strokeStyle = D2; g.lineWidth = 3; g.strokeRect(56, 644 + i * 24, 12, 12); g.fillStyle = D; bar(78, 646 + i * 24, 120 + ((i * 53) % 70), 8); }
     roundRect(g, 330, 610, 220, 46, 23); g.fillStyle = '#e8ddfc'; g.fill();
-    g.fillStyle = D2; g.font = `900 16px ${FONT.display}`; g.globalAlpha = 0.7; g.fillText('JUMP TO RECIPE ↓', 352, 624); g.globalAlpha = 1;
+    g.fillStyle = D2; g.font = `900 16px ${FONT.display}`; g.fillText('JUMP TO RECIPE ↓', 352, 624);
     g.fillStyle = D; for (let i = 0; i < 4; i++) bar(330, 690 + i * 22, 200 - i * 30);
   } else if (key === 'news') {
     // a news site: the masthead, column rules, headlines, a photo, a ticker
     g.fillStyle = D2; g.font = `900 40px ${FONT.display}`; g.textBaseline = 'top'; g.textAlign = 'center';
-    g.globalAlpha = 0.55; g.fillText('THE DAILY CRUMB', 300, 26); g.globalAlpha = 1;
+    g.fillText('THE DAILY CRUMB', 300, 26);
     g.strokeStyle = D2; g.lineWidth = 3;
     g.beginPath(); g.moveTo(30, 80); g.lineTo(570, 80); g.moveTo(30, 88); g.lineTo(570, 88); g.stroke();
     g.fillStyle = D; g.textAlign = 'left';

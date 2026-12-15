@@ -84,3 +84,6 @@
   text-transform: none; letter-spacing: 0; font-family: var(--ak-serif); font-style: italic; font-weight: 400; font-size: 17px;
   background: var(--ak-paper); color: var(--ak-ink); border: 2px solid var(--ak-ink); box-shadow: 0 3px 0 var(--ak-ink);
 }
+
+.al-choices .al-choice { color: #ffeabe; background: linear-gradient(120deg,#381b3c,#212043); border: 2px solid #d8ad66; }
+.al-choices .al-choice.is-lean { color: #24123f; background: linear-gradient(#ffedb0,#ffd05d); }

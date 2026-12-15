@@ -19,6 +19,8 @@ export class Run {
     this.passed = passed;
     this.score = score;
     this.sus = suspicion;
+    this.turboChain = 0;
+    this.turboWins = 0;
     this.bosses = 0;
     this.fastest = Infinity;
     this.streak = 0;
@@ -44,6 +46,17 @@ export class Run {
 
   emit(type, data = {}) { this.events.push({ type, ...data }); }
   setPhase(name, dur = 0) { this.phase = name; this.pt = 0; this.pd = dur; }
+  // Time-sensitive and hold-to-release checks keep their authored fuse.
+  get canTurbo() {
+    return Boolean(this.playing && !this.demo && !this.boss && this.left > .65 && !this.cur.turbo &&
+      !this.cur.def.noBonus && !['now', 'hold', 'steady', 'sign'].includes(this.cur.def.id));
+  }
+  turbo() {
+    if (!this.canTurbo) return false;
+    this.cur.turbo = true;
+    this.cur.T *= .75;
+    return true;
+  }
   get T() { return this.boss ? this.boss.T : this.cur ? this.cur.T : 1; }
   get el() { return this.boss ? this.boss.el : this.cur ? this.cur.el : 0; }
   // the fuse: 1 → 0 while a check runs
@@ -169,6 +182,16 @@ export class Run {
         ({ bonus, label } = TP.speedBonus(c.el, c.T));
         this.fastest = Math.min(this.fastest, c.el);
       }
+      if (c.turbo) {
+        bonus += TP.PASS_POINTS;
+        label = 'TURBO';
+        this.turboWins++;
+        if (++this.turboChain === 3) {
+          this.turboChain = 0;
+          if (this.sus > 0) { this.sus--; repaired = true; }
+          else bonus += TP.PASS_POINTS;
+        }
+      }
       const points = TP.PASS_POINTS + bonus;
       this.score += points;
       this.last = { pass: true, bonus, label, points, boss, repaired };
@@ -177,6 +200,7 @@ export class Run {
       if (this.passed % TP.BOSS_EVERY === 0 && !boss) this.queue.push('boss');
     } else {
       this.sus++;
+      this.turboChain = 0;
       this.fails++;
       this.streak = 0;
       this.last = { pass: false, why, boss, points: 0, bonus: 0, label: '' };

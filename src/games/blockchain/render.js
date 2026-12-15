@@ -11,6 +11,7 @@ import {
 } from './art.js';
 import { roundRect, ease, clamp, lerp, fmt } from '../kit/fx.js';
 import { REDUCED } from '../kit/env.js';
+import { backplane, sockets } from './circuit.js';
 import { T } from './session.js';
 
 // sizes in cells (C, the board's cell pitch)
@@ -120,7 +121,7 @@ export function createRenderer() {
 
   function draw(g, se, { title = false, bot = null, keys = false, hover = -1 } = {}) {
     const W = L.W, H = L.H, now = se.time;
-    g.drawImage(bg, 0, 0, W, H);
+    backplane(g, L, REDUCED ? 0 : now);
     g.save();
     if (title) {
       // the title screen: the little board plays behind the logo, tilted (and veiled below), the board and its tray
@@ -204,6 +205,7 @@ export function createRenderer() {
   function drawBoard(g, se, now) {
     const C = L.C, b = se.s.board, fr = L.frame;
     g.drawImage(board.c, board.ox, board.oy, board.w, board.h);
+    sockets(g, L, se, REDUCED ? 0 : now);
     // its edge: a pulse of coral when the room runs out, a flash of the clear's color
     const edge = (color, a, w) => {
       g.globalAlpha = a;

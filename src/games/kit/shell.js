@@ -19,6 +19,10 @@
 //
 // Everything visible is made with DOM methods and textContent; styles are in kit.css (the CSP allows no inline styles).
 import './kit.css';
+import './marquee.css';
+import '../star-toast.js';
+import { earned, GOALS } from '../trophies.js';
+import { illustratedTitle } from './marquee.js';
 import { DEMO, REDUCED, TOUCH, CAN_FULLSCREEN, CAN_VIBRATE } from './env.js';
 const VIBRATES = CAN_VIBRATE && TOUCH;
 import { gameStore, settings } from './store.js';
@@ -91,6 +95,24 @@ export function createShell(opts) {
   let state = 'boot';                 // boot · title · play · pause · over · menu (a game's own screen)
   let titleOpts = null, overOpts = null;
   let lastFocus = null;
+  // Keep the painting only while the menu is mounted. A demo never needs it.
+  let illustration = null;
+  document.addEventListener('arcade:star', e => {
+    if (e.detail !== game || DEMO) return;
+    [523, 659, 784, 1046].forEach((freq, i) =>
+      audio.tone({ freq, at: i * .08, type: 'sine', vol: .13, dur: .35 }));
+  });
+  function objective(link = false) {
+    if (!GOALS[game] || DEMO) return null;
+    const lit = earned(game);
+    return el(link ? 'a' : 'p', {
+      class: 'ak-objective' + (lit ? ' is-lit' : ''),
+      href: link ? '/games#stars-' + game : null,
+      title: link ? 'Open star map' : null,
+    }, el('span', { 'aria-hidden': true }, lit ? '★' : '☆'),
+    el('span', 'ak-sr', lit ? 'Star earned. ' : 'Star challenge. '),
+    GOALS[game], link ? el('b', { 'aria-hidden': true }, '↗') : null);
+  }
 
   document.documentElement.classList.add('ak-page');
   root.classList.add('ak');
@@ -110,7 +132,8 @@ export function createShell(opts) {
   saveBtn.addEventListener('click', () => {
     const added = favorite(game);
     drawSave();
-    toast(added ? 'Added to favorites' : 'Removed from favorites', added ? 'good' : '');
+    toasts.querySelector('.ak-save-note')?.remove();
+    toast(added ? 'Added to favorites' : 'Removed from favorites', added ? 'good' : '').classList.add('ak-save-note');
   });
   addEventListener('storage', e => { if (!e.key || e.key === 'agi_arcade:collection') drawSave(); });
   addEventListener('pageshow', e => { if (e.persisted) drawSave(); });
@@ -254,7 +277,7 @@ export function createShell(opts) {
     help.addEventListener('click', () => showLayer(howToCard({ fromPause: true }), { label: `How to play ${name}` }));
     const quit = el('button', { class: 'ak-btn ak-btn-sm ak-btn-ghost', type: 'button' }, 'Quit to menu');
     quit.addEventListener('click', () => { hideLayer(); quitToTitle(); });
-    put(card, el('p', 'ak-card-kicker', name), el('h2', 'ak-card-title', 'Paused'), switches(),
+    put(card, el('p', 'ak-card-kicker', name), el('h2', 'ak-card-title', 'Paused'), objective(), switches(),
       el('div', 'ak-card-actions', resumeB, el('div', 'ak-card-row', opts.onRestart ? restart : null, howTo ? help : null), quit),
       el('p', 'ak-fine', null, el('a', { class: 'ak-link', href: '/games' }, 'Back to all AGI games')));
     showLayer(card, { label: 'Paused' });
@@ -337,6 +360,7 @@ export function createShell(opts) {
     toasts.append(t);
     while (toasts.childElementCount > 3) toasts.firstElementChild.remove();
     setTimeout(() => { t.classList.add('is-out'); setTimeout(() => t.remove(), 260); }, ms);
+    return t;
   }
 
   // Numeric runs using the kit's own best key can safely be compared.
@@ -429,6 +453,8 @@ export function createShell(opts) {
       const keysHint = !TOUCH && o.keysHint !== false ? el('p', 'ak-keys-hint', 'Press ', el('kbd', null, 'Space'), ' to play') : null;
       const art = el('div', { class: 'ak-title-art', 'aria-hidden': 'true' });
       if (o.art) art.append(o.art);
+      if (!DEMO) illustration ??= illustratedTitle(game);
+      titleEl.classList.toggle('is-illustrated', Boolean(illustration));
       titleEl.replaceChildren(art, el('div', { class: 'ak-screen-scrim', 'aria-hidden': 'true' }),
         el('div', 'ak-title-body',
           el('p', 'ak-kicker', 'AGI GAMES', el('b', null, 'Beta')),
@@ -437,14 +463,17 @@ export function createShell(opts) {
           el('div', 'ak-title-actions', o.hidePlay ? null : playB, modes),
           o.extra || null,
           el('div', 'ak-title-meta', best, help),
+          objective(true),
           keysHint,
           el('p', 'ak-fine', o.fine || 'Free to play · no wallet needed · your scores stay on this device')));
+      if (illustration) titleEl.prepend(illustration);
       titleEl.hidden = false;
       if (!DEMO && keyboardUser) requestAnimationFrame(() => playB.focus({ preventScroll: true }));
     },
 
     // a run began: counted (once per run), the title away, the pause button in the bar
     started({ count = true } = {}) {
+      toasts.querySelector('.ak-save-note')?.remove();
       titleEl.hidden = true;
       hideLayer();
       hud.hidden = false;
@@ -494,7 +523,7 @@ export function createShell(opts) {
           isBest ? el('p', 'ak-newbest', 'New best!') : null,
           // (a best of 0, a first run that scored nothing, isn't worth showing)
           !isBest && best != null && !(best === 0 && !o.lower) ? el('p', 'ak-bestline', 'Your best ', el('b', null, show(best))) : null,
-          recentScores(o, show), stats),
+          recentScores(o, show), stats, objective(true)),
         el('div', 'ak-over-side',
           line, o.extra || null,
           el('div', 'ak-card-actions', again, el('div', 'ak-card-row ak-score-actions', share, copyButton(scoreText({ text: shareText, path })), menu)),

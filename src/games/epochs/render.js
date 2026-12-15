@@ -7,6 +7,7 @@ import { REDUCED } from '../kit/env.js';
 import { WALL, EXIT, PLATE, TOGGLE, TIMER, DOOR, EMIT, ARROW, VOID, neighbor } from './engine.js';
 import { createSprites, TINTS, BOX } from './sprite.js';
 
+import { hourglass } from './tower.js';
 export const C = {
   bg: '#120f26', bg2: '#0c0a1c', floor: '#1b1742', floorEdge: '#2a2560', grid: 'rgba(150,170,255,0.09)', mark: 'rgba(170,185,255,0.22)',
   ink: '#170a36', wallTop: '#cdb8ff', wallTop2: '#e4d9ff', wallFront: '#6c56c8', wallFront2: '#4b3a9c',
@@ -396,6 +397,9 @@ export class Scene {
       else if (k === ARROW) this.drawArrow(g2, x, y, s, L.arg[p], t);
     }
 
+    for (const p of this.relics || []) {
+      if (!this.found.includes(p)) hourglass(g2, this.center(p % L.w, Math.floor(p / L.w)), s, REDUCED ? 0 : t);
+    }
     // row by row: walls, doors, boxes, beams, then whoever stands in that row
     const order = this._order || (this._order = []);
     for (let row = 0; row < L.h; row++) {

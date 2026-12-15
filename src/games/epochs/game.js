@@ -8,6 +8,9 @@ import './style.css';
 import { createShell, el } from '../kit/shell.js';
 import { fitCanvas } from '../kit/canvas.js';
 import { createLoop } from '../kit/loop.js';
+import { award } from '../trophies.js';
+import { RELICS, recovered } from './relics.js';
+import { clocktower } from './tower.js';
 import { pointer } from '../kit/input.js';
 import { DEMO, TOUCH, REDUCED, QUERY, SEED } from '../kit/env.js';
 import { clamp, rng } from '../kit/fx.js';
@@ -30,6 +33,7 @@ const shell = createShell({
       ['Move', 'Each move is one tick. Waiting is a move too.'],
       ['Start a new epoch', 'The world resets and your last try becomes an echo: v1, v2… Each echo badge shows her next recorded input. A dot means wait.'],
       ['Let your echoes help', 'Echoes hold plates, push boxes and even take a laser hit for you. You reach the exit.'],
+      ['Lost minutes', 'Collect both hourglasses before solving a room to earn its diamond. Each recording banks its own finds. Undo rewinds them. The par route may miss one.'],
       ['Stars', 'Solve it, then try it in fewer epochs and fewer moves (par).'],
     ],
     touch: [['Swipe', 'Move'], ['Tap AGI-1', 'Wait a tick'], ['D-pad', 'Move (on by default)'], ['Buttons', 'Undo, retry, new epoch']],
@@ -159,6 +163,8 @@ function loadLevel(d, { epochs = null } = {}) {
   // (the title and the demo can start in a later epoch, its earlier ones already played)
   if (epochs) for (let e = 0; e < epochs.length; e++) { for (const ch of epochs[e]) run.step(codeOf(ch)); run.newEpoch(); }
   scene.load(L, run.world, view.dpr);
+  scene.relics = RELICS[d.id];
+  scene.found = [];
   celebrate = -1; pendingEpoch = -1; queued = null;
   relayout();
 }
@@ -174,6 +180,7 @@ function startLevel(d) {
   shell.audio.music(music);
   store.update((s) => { s.last = d.id; });
   con.level(d);
+  if (!progress()[d.id]?.diamond) shell.toast('Bonus · bank both hourglasses across your epochs', '', 3000);
   syncHud();
   relayout();
   announce(`Level ${d.id}, ${d.name}. ${d.tip || ''}`);
@@ -182,6 +189,7 @@ function startLevel(d) {
 function syncHud() {
   if (!run) return;
   const st = run.status;
+  scene.found = recovered(run, def.id);
   chipLevel.set(def.id);
   chipEpoch.set(`${run.epoch}/${L.K}`);
   chipTicks.set(`${run.t}/${L.T}`);
@@ -217,6 +225,16 @@ function step(ch) {
   if (!ev) return;
   scene.sync(run.world);
   scene.react(ev);
+  if (mode === 'play') {
+    const found = recovered(run, def.id);
+    for (const p of found) if (!scene.found.includes(p)) {
+      const c = scene.center(p % L.w, Math.floor(p / L.w));
+      scene.parts.burst({ ...c, count: 14, speed: [40, 150], life: [.35, .75], size: [3, 6], colors: [C.mint, C.paper], gravity: 160 });
+      scene.floats.add({ ...c, text: found.length + '/2', color: C.mint, size: 16, life: .9, rise: 30 });
+      sfx.star(found.length);
+    }
+    scene.found = found;
+  }
   sounds(ev, before, ch);
   afterTick(ev);
 }
@@ -329,6 +347,8 @@ function win() {
   const g0 = scene.geo, fx = clamp(c.x, g0.x0 + g0.s * 2.6, g0.x0 + g0.bw - g0.s * 2.6);
   scene.floats.add({ x: fx, y: c.y - scene.geo.s * 1.6, text: 'SOLVED', color: C.honey, size: clamp(scene.geo.s * 0.75, 22, 46), life: 1.2, rise: scene.geo.s * 0.6 });
   if (mode !== 'play') return;
+  if (run.epoch > 1) award('epochs');
+  const diamond = recovered(run, def.id).length === 2;
   const stars = run.stars(def.par);
   const prev = progress()[def.id] || null;
   const isBetter = !prev || stars > (prev.stars || 0) || run.ticks < (prev.ticks ?? Infinity);
@@ -336,6 +356,7 @@ function win() {
     s.levels ||= {};
     const o = s.levels[def.id] || {};
     s.levels[def.id] = {
+      diamond: diamond || Boolean(o.diamond),
       stars: Math.max(o.stars || 0, stars),
       epochs: Math.min(o.epochs ?? Infinity, run.epoch),
       ticks: Math.min(o.ticks ?? Infinity, run.ticks),
@@ -344,7 +365,7 @@ function win() {
   const worldLevels = LEVELS.filter((l) => l.world === def.world);
   const worldDone = worldLevels.every((l) => progress()[l.id]?.stars > 0) && !(prev?.stars > 0) && def.id === worldLevels[worldLevels.length - 1].id;
   const allDone = LEVELS.every((l) => progress()[l.id]?.stars > 0) && !(prev?.stars > 0);
-  const info = { stars, epochs: run.epoch, ticks: run.ticks, best: prev && isBetter && prev.stars > 0 ? (stars > prev.stars ? 'More stars!' : 'New best!') : null, worldDone, allDone };
+  const info = { diamond, stars, epochs: run.epoch, ticks: run.ticks, best: prev && isBetter && prev.stars > 0 ? (stars > prev.stars ? 'More stars!' : 'New best!') : null, worldDone, allDone };
   announce(`Solved in ${run.epoch} epochs and ${run.ticks} moves. ${stars} of 3 stars.`);
   setTimeout(() => { if (mode === 'play' && run && run.status === 'won') showSolved(info); }, REDUCED ? 450 : 1150);
 }
@@ -567,6 +588,7 @@ const loop = createLoop({
     // the room around the board: deep navy, a big faint blueprint grid, a vignette
     g.fillStyle = C.bg; g.fillRect(0, 0, view.w, view.h);
     drawBackdrop(g);
+    clocktower(g, view, scene.geo, def?.world || 1, REDUCED ? 0 : scene.time, run?.t || 0);
     if (!L) return;
     if (!scene.geo) relayout();
     if (mode === 'title' || mode === 'demo') {

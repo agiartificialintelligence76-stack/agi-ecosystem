@@ -5,6 +5,8 @@
 // playing itself, and `?demo` (the arcade's preview: its own player, seeded, silent, forever).
 import './style.css';
 import { createShell, el } from '../kit/shell.js';
+import { award } from '../trophies.js';
+import { wire } from './run.js';
 import { fitCanvas } from '../kit/canvas.js';
 import { createLoop } from '../kit/loop.js';
 import { pointer } from '../kit/input.js';
@@ -27,6 +29,7 @@ const shell = createShell({
     steps: [
       ['Drag a piece', 'Pick any of your three pieces and drop it on the board. Watch its empty slot for the points you would earn. Red warns of a broken chain.'],
       ['Clear lines', 'A full row or column clears. Clear several in one drop for a much bigger score.'],
+      ['Complete the circuit', 'Cover both lightning sockets before the tray runs out. The last piece splits off a single block you can tuck into any gap. New tray, new circuit.'],
       ['Keep the chain alive', 'Every clear adds a link and multiplies your points. Three drops in a row without a clear break it.'],
       ['Mind the room', 'When none of your pieces fits anywhere, the run is over. A new tray comes once all three are placed.'],
     ],
@@ -90,6 +93,11 @@ const hooks = {
   sfx: (name, ...a) => sfx[name]?.(...a),
   haptic: (ms) => shell.haptic(ms),
   over: (s) => endRun(s),
+  drop: (r) => {
+    if (mode !== 'play') return;
+    if (r.lines >= 2) award('blockchain');
+    if (r.bonus) shell.toast('Circuit complete · bonus block!');
+  },
   pick,
 };
 function newRun() {
@@ -99,10 +107,12 @@ function newRun() {
   const kept = shell.store.read();
   se = new Session({ seed, best: shell.store.best(), ticker: Number(kept.confirmed) || 0, hooks });
   se.L = L;
+  se.s.sockets = wire(se.s);
   runs++;
   mode = 'play';
   shell.started();
   shell.audio.music(music);
+  shell.toast('Cover both bolts this tray for a bonus block', '', 3600);
   bestChip.set(shell.store.best() ?? 0);
   if (runs === 1) setTimeout(() => { if (se && se.time < 3 && !se.cleared) se.speak('start', 0, { force: true }); }, 700);
   // a first run ever: a ghost finger shows the first drop, until the player makes one

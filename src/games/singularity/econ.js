@@ -305,3 +305,14 @@ export function options(s, r, { tapsPerSecond = 0 } = {}) {
 export function clone(s) {
   return { ...s, owned: s.owned.slice(), up: new Set(s.up), perks: new Set(s.perks), firsts: new Set(s.firsts) };
 }
+
+// The first tap each orbit is the attempt. Extra taps still produce as usual.
+export function syncPulse(p) {
+  const lap = Math.floor(p.time / 2);
+  if (lap === p.attempt) return false;
+  if (p.combo === 3 || lap !== p.attempt + 1) p.combo = 0;
+  p.attempt = lap;
+  if (Math.abs(p.time / 2 - lap - .5) > .13) { p.combo = 0; return false; }
+  p.combo++;
+  return true;
+}

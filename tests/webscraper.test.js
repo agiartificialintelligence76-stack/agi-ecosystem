@@ -88,3 +88,17 @@ test('her lines', () => {
   assert.match(shareText({ mode: 'battle', rank: 1, score: 5000 }), /#1 in WEB SCRAPER with 5,000 data on agi1\.app/);
   assert.ok(TYPE_IDS.length >= 20);
 });
+
+test('couriers grant a temporary pull without changing the size needed to eat', () => {
+  const S = createRound({ mode: 'solo', seed: 27, couriers: true });
+  update(S, 0, () => null);
+  const d = S.drones[0];
+  Object.assign(S.me, { x: d.x, y: d.y });
+  update(S, .01, () => null);
+  assert.equal(S.catches, 1);
+  assert.equal(S.magnet, 5);
+  assert.ok(d.cool > S.magnet);
+  for (let i = 0; i < 310; i++) update(S, 1 / 60, () => null);
+  assert.equal(S.magnet, 0);
+  assert.equal(S.catches, 1);
+});

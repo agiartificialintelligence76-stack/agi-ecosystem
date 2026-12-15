@@ -9,7 +9,7 @@ import { REDUCED } from '../kit/env.js';
 import { shareUrl } from '../kit/share.js';
 import { TOPICS, topicOf, KINDS, ITEMS, itemOf, pointsOf, HOMES, PERKS, RIVALS, AWARDS, SETS, RARITIES, rarityOf, boxOf, TUNE } from './data.js';
 import {
-  openTopics, nextTopic, trendsOf, trendLeft, expected, expectedFollowers, makeTime, slotsOf, uploadLeft, xpNeed, scores, shopItems,
+  openTopics, nextTopic, trendsOf, trendLeft, expected, expectedFollowers, makeTime, cutPosition, cutTarget, slotsOf, uploadLeft, xpNeed, scores, shopItems,
   canBuy, deliverTime, nextHome, canMoveHome, canPerk, perkRank, perkCost, liveNeed, liveReady, ideasReady, rankOf, idleRate, invCount, boxLeft, gotCount,
 } from './econ.js';
 import { itemSprite, mysterySprite, boxSprite } from './pixel.js';
@@ -70,7 +70,11 @@ export function createUI(stage, on) {
   const uploads = el('div', { class: 'gl-uploads', 'aria-live': 'polite' });
   const ideasList = el('div', { class: 'gl-ideas', role: 'list' });
   const refresh = el('button', { class: 'gl-refresh', type: 'button', 'aria-label': 'New ideas', onclick: () => on.newIdeas() }, '🔄');
-  const tray = el('div', 'gl-tray', el('div', 'gl-tray-top', uploads, refresh), ideasList);
+  const needle = el('i', 'gl-needle');
+  const goal = el('span', 'gl-cut-goal');
+  const cut = el('button', { class: 'gl-cut', type: 'button', hidden: true, onclick: on.cut, 'aria-label': 'Cut on gold for bonus views and followers' },
+    el('b', null, '✂ CUT'), el('span', 'gl-wave', goal, needle));
+  const tray = el('div', 'gl-tray', el('div', 'gl-tray-top', uploads, refresh), cut, ideasList);
   // decorating: what to do, and Done
   const editText = el('span', null, 'Tap a thing to move it.');
   const editBar = el('div', { class: 'gl-bar gl-editbar', hidden: true }, editText, el('button', { class: 'gl-bbtn is-go', type: 'button', onclick: () => on.editDone() }, 'Done'));
@@ -292,6 +296,13 @@ export function createUI(stage, on) {
       if (m !== 'hub') { editBar.hidden = true; placeBar.hidden = true; }
       root.hidden = m === 'title';
       upKey = ''; ideaKey = ''; boxKey = ''; last.tr = null; last.lvl = null;
+    },
+    cutFrame(c) {
+      const u = c.uploads.find(v => !v.cut);
+      if (cut.hidden === Boolean(u)) cut.hidden = !u;
+      if (!u) return;
+      needle.style.setProperty('left', cutPosition(c, u) * 100 + '%');
+      goal.style.setProperty('left', (cutTarget(u) - .16) * 100 + '%');
     },
     hub: hubRender,
     // how much of her room the HUD covers (CSS pixels): her room fits between its bars. (Kept while a thing’s being

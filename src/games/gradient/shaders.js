@@ -9,17 +9,17 @@ float hash12(vec2 p) {
   return fract((p3.x + p3.y) * p3.z);
 }`;
 
-// the height colour map: deep indigo at the bottom, through violet and teal, to honey and hot pink at the top
+// Bathymetric chart: midnight water through jade to rose and coral.
 const CMAP = /* glsl */ `
 vec3 cmap(float t) {
   t = clamp(t, 0.0, 1.0);
-  vec3 c0 = vec3(0.090, 0.047, 0.290);
-  vec3 c1 = vec3(0.196, 0.157, 0.627);
-  vec3 c2 = vec3(0.078, 0.506, 0.659);
-  vec3 c3 = vec3(0.200, 0.835, 0.690);
-  vec3 c4 = vec3(1.000, 0.788, 0.200);
-  vec3 c5 = vec3(1.000, 0.545, 0.369);
-  vec3 c6 = vec3(1.000, 0.302, 0.651);
+  vec3 c0 = vec3(0.010, 0.083, 0.195);
+  vec3 c1 = vec3(0.036, 0.217, 0.424);
+  vec3 c2 = vec3(0.025, 0.515, 0.606);
+  vec3 c3 = vec3(0.388, 0.838, 0.799);
+  vec3 c4 = vec3(0.938, 0.824, 0.799);
+  vec3 c5 = vec3(0.932, 0.433, 0.535);
+  vec3 c6 = vec3(0.651, 0.224, 0.660);
   if (t < 0.18) return mix(c0, c1, t / 0.18);
   if (t < 0.38) return mix(c1, c2, (t - 0.18) / 0.2);
   if (t < 0.55) return mix(c2, c3, (t - 0.38) / 0.17);
@@ -48,6 +48,7 @@ uniform float uHMax;
 uniform float uStep;
 uniform float uTime;
 uniform vec2 uCup;
+uniform vec3 uPrism;
 uniform float uCupR;
 uniform vec3 uPits[6];
 uniform int uPitN;
@@ -88,9 +89,21 @@ void main() {
   float cv = h / uStep;
   float minor = lineAt(cv, uLinePx * 0.62);
   float major = lineAt(cv / 4.0, uLinePx * 0.95);
-  col = mix(col, col * 0.22, minor * 0.78);
-  col = mix(col, vec3(0.06, 0.03, 0.16), major * 0.82);
-
+  // Striations etched into polished stone, with a light running down the chart.
+  float striae = sin(10.0 * cv + .46 * sin(5.0 * p.x) + .24 * sin(7.0 * p.y));
+  col += .018 * striae + .024 * sin(2.7 * cv + uTime * 1.7);
+  col = mix(col, vec3(.36, .96, .93), minor * .46);
+  col = mix(col, vec3(.93, 1.0, .95), major * .76);
+  float flow = pow(.5 + .5 * sin(.72 * cv + uTime * 1.2), 8.0);
+  col += vec3(.1, .25, .22) * minor * flow;
+  if (uPrism.z > 0.0) {
+    vec2 off = p - uPrism.xy;
+    float r = length(off) / uPrism.z;
+    float ring = 1.0 - smoothstep(.015, .052, abs(r - 1.0));
+    float arc = sin(atan(off.y, off.x) * 8.0 + uTime * 3.0);
+    col = mix(col, vec3(.23, .12, .6), .47 * (1.0 - smoothstep(.93, 1.0, r)));
+    col = mix(col, vec3(.97, .85, 1.0), ring * smoothstep(-.58, -.2, arc));
+  }
   // weight decay: hatching inside the patch, a dashed edge
   for (int i = 0; i < 4; i++) {
     if (i >= uStickyN) break;
@@ -338,4 +351,38 @@ void main() {
   vec4 c = texture2D(uMap, vUv);
   if (c.a < 0.04) discard;
   gl_FragColor = vec4(c.rgb, c.a * uAlpha);
+}`;
+
+export const SKY_VERT = /* glsl */ `
+varying vec3 vDir;
+void main() {
+  vDir = position;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}`;
+export const SKY_FRAG = /* glsl */ `
+varying vec3 vDir;
+${HASH}
+void main() {
+  vec3 n = normalize(vDir);
+  vec2 uv = vec2(atan(n.z, n.x), asin(clamp(n.y, -1.0, 1.0)));
+  float line = uv.y + .052 * sin(uv.x * 5.0) + .031 * sin(uv.x * 11.0);
+  vec3 col = mix(vec3(.087,.067,.21), vec3(.85,.392,.57), exp(-3.8 * abs(line)));
+  col += .32 * vec3(.28,.74,.94) * exp(-8.0 * abs(line + .24));
+  vec2 tile = uv * 117.0;
+  float star = hash12(floor(tile));
+  col += smoothstep(.96, 1.0, star) * (1.0 - smoothstep(.06, .19, length(fract(tile)-.5)));
+  gl_FragColor = vec4(col, 1.0);
+}`;
+export const PRISM_VERT = /* glsl */ `
+varying vec3 vN;
+void main() {
+  vN = normalMatrix * normal;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}`;
+export const PRISM_FRAG = /* glsl */ `
+varying vec3 vN;
+void main() {
+  vec3 n = normalize(vN);
+  vec3 c = mix(vec3(.38, .03, .85), vec3(.63, 1., 1.), .5 + .5 * n.x);
+  gl_FragColor = vec4(c + .38 * n.y, 1.);
 }`;

@@ -240,7 +240,13 @@ export function drawPlot(c, x, y, s, { open, w, locked, cost, hover, flash, comp
   c.save(); c.translate(x, y);
   if (!open) {
     c.beginPath(); c.roundRect(pad, pad, s - pad * 2, s - pad * 2, r);
-    c.fillStyle = hover ? '#6fd06a' : '#5cc25c'; c.fill();
+    c.fillStyle = hover ? '#87d473' : '#3d994d'; c.fill();
+    c.fillStyle = hover ? '#afea77' : '#89cb58';
+    c.beginPath(); c.roundRect(pad, pad, s - pad * 2, s - pad * 3.4, r); c.fill();
+    c.fillStyle = '#c0e67e';
+    for (const [u, v] of [[.26,.63],[.71,.19],[.74,.51],[.2,.15]]) {
+      c.fillRect(s*u, s*v, s*.038, s*.061); c.fillRect(s*(u+.038), s*(v-.025), s*.032, s*.047);
+    }
     c.setLineDash([s * 0.06, s * 0.05]); c.lineWidth = Math.max(1, s * 0.022); c.strokeStyle = rgba(INK, 0.35); c.stroke(); c.setLineDash([]);
     if (cost != null) {
       const pw = s * 0.06;
@@ -254,7 +260,12 @@ export function drawPlot(c, x, y, s, { open, w, locked, cost, hover, flash, comp
   const dry = 1 - Math.min(1, w * 1.3), wet = Math.max(0, (w - 0.55) / 0.45);
   const soil = mix(mix(mix('#6b4428', '#4b2c17', wet), '#b98a58', dry), '#2a2a52', night * 0.35);
   c.beginPath(); c.roundRect(pad, pad, s - pad * 2, s - pad * 2, r);
-  c.fillStyle = soil; c.fill();
+  c.fillStyle = '#713e37'; c.fill();
+  c.beginPath(); c.roundRect(pad, pad, s - pad * 2, s - pad * 3.6, r);
+  const bed = c.createLinearGradient(pad, pad, pad, s);
+  bed.addColorStop(0, wet > .2 ? '#976146' : '#e2a36b');
+  bed.addColorStop(.84, soil); bed.addColorStop(1, '#694436');
+  c.fillStyle = bed; c.fill();
   c.lineWidth = Math.max(1.4, s * 0.034); c.strokeStyle = INK; c.stroke();
   c.save(); c.clip();
   c.strokeStyle = rgba('#2a160a', 0.28 - dry * 0.12); c.lineWidth = Math.max(1, s * 0.03);

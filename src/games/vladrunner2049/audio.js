@@ -345,6 +345,14 @@ export function createAudio(initial = {}) {
         sample('body', .56, { at: t, rate: .68, cutoff: 1300, pan }); sample('cloth', .18, { at: t + .06, rate: .8, cutoff: 2000, pan }); break;
       case 'dodge':
         sample('swing', .17, { at: t, rate: .76, cutoff: 2500, duration: .23, pan }); sample('cloth', .13, { at: t, rate: 1.05, cutoff: 2000, pan }); break;
+      case 'echoCast':
+        tone(145,t,.24,.055,{end:672,attack:.02,cutoff:1600,pan,wet:.35});
+        tone(296,t+.06,.16,.045,{end:1005,cutoff:1900,pan,wet:.28}); break;
+      case 'echoDeflect':
+      case 'echoHit':
+        if (!allow('echo',.18)) break;
+        for (const [i,n] of [62,69,74].entries()) tone(note(n),t+i*.064,.3,.045,{attack:.009,cutoff:1800,pan,wet:.32});
+        break;
       case 'perfectDodge':
         if (!allow(`perfect:${ev.player ?? 0}`, .3)) break;
         sample('swing', .12, { at: t, rate: .64, duration: .22, cutoff: 2400, pan });

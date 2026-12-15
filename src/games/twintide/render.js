@@ -193,6 +193,39 @@ function pearl(c, x, y, gold, pulse) {
   c.restore();
 }
 
+// A floating shrine. The roof and posts sit below the water, the paper
+// lanterns and their broken reflections move downstream with the course.
+function lantern(c, x, y, size, t) {
+  c.save();
+  c.translate(x, y);
+  c.scale(size, size);
+  for (let j = 1; j < 7; j++) {
+    dot(c, Math.sin(t * 3 + j) * 4, 26 + j * 6, 19 - j * 2, '#ff897778', 1.9);
+  }
+  for (let j = 3; j; j--) dot(c, 0, 0, j * 17, '#ff886124');
+  shape(c, 'M-10-24H10V20H-10Z M-2 19H2V35H-2Z', '#461733');
+  dot(c, 0, 0, 17, '#ff3866', 21);
+  dot(c, 0, 0, 13, '#ff819a', 20);
+  shape(c, 'M-14-12H14M-16-6H16M-16 0H16M-16 6H16M-14 12H14', null, '#8e2b5c6e', 2);
+  shine(c, 0, 0, 14, '#fff5ab');
+  c.restore();
+}
+
+function shrine(c, y, t) {
+  c.save();
+  c.translate(0, y);
+  for (const s of [-1, 1]) {
+    dot(c, s * 194, 124, 28, '#111e3dcc', 10);
+    shape(c, s === 1 ? 'M180 126L176 0H195L205 126Z' : 'M-180 126L-176 0H-195L-205 126Z', '#d84836', '#441934', 4);
+  }
+  shape(c, 'M-230-22Q0 7 230-22L214 0Q0 25-214 0Z M-205 20H205V30H-205Z', '#e95e3c', '#451732', 4);
+  shape(c, 'M-230-25Q0 4 230-25', null, '#ffbe62', 4);
+  shape(c, 'M-14-4H14V36H-14Z', '#2d1637', '#ffbc6a', 3);
+  shine(c, 0, 16, 11, '#ffc568');
+  for (const s of [-1, 1]) lantern(c, s * 208, 57, .82, t);
+  c.restore();
+}
+
 export function createRenderer(canvas) {
   const c = canvas.getContext('2d', { alpha: false });
   let w, h, ratio, bed, wasTitle, scale, t = 0, tilt = 0, lastX = 0;
@@ -225,12 +258,30 @@ export function createRenderer(canvas) {
       }
       c.setTransform(ratio, 0, 0, ratio, 0, 0);
       c.drawImage(bed, 0, 0, w, h);
+      if (!title) {
+        const gradient = c.createLinearGradient(0, 0, 0, h);
+        gradient.addColorStop(0, ['#281344d9', '#8e2448b0', '#151c52cf', '#521b42bd'][Math.floor(run.gates / 10) % 4]);
+        gradient.addColorStop(.65, '#10346b77');
+        gradient.addColorStop(1, '#140e43dc');
+        c.fillStyle = gradient;
+        c.fillRect(0, 0, w, h);
+      }
       c.lineCap = c.lineJoin = 'round';
       c.save();
       c.translate(w / 2, 0);
       c.scale(scale, scale);
       const high = h / scale;
       const flow = title ? 0 : run.tick;
+      if (!title) {
+        const period = Math.max(high * 1.4, 980);
+        c.globalAlpha = .71;
+        shrine(c, (flow * .78 + high * .16 + 160) % period - 160, t);
+        c.globalAlpha = 1;
+        for (let i = -2; i < 5; i++) {
+          const y = (flow * .38 + i * 255 + 1020) % 1785 - 90;
+          for (const s of [-1,1]) lantern(c, s * 221, y + 46 * s, .64, t);
+        }
+      }
       for (let i = 0; i < 64; i++) {
         const x = (i * 141.5 % 430) - 215 + Math.sin(t + i) * 4;
         const y = ((i * 287 + flow * .83) % (high + 110)) - 55;
@@ -290,6 +341,14 @@ export function createRenderer(canvas) {
         }
         c.restore();
       }
+      for (const charm of run.charms) {
+        const y = (run.tick - charm.tick) * pace;
+        if (y < -high * .695 - 60) continue;
+        for (const s of [-1, 1]) {
+          lantern(c, s * charm.target, y, 1.15, t);
+          ring(c, s * charm.target, y, 31, '#ffedc0', 2);
+        }
+      }
       for (const row of run.rows) {
         const y = (run.tick - row.tick) * pace;
         if (y < -high * .695 - 64) break;
@@ -303,6 +362,21 @@ export function createRenderer(canvas) {
         tilt += (lean - tilt) * (1 - Math.exp(-16 * dt));
       }
       lastX = x;
+      for (const s of [-1, 1]) {
+        c.save();
+        c.translate(s * x, 0);
+        if (run.ward) {
+          ring(c, 0, 51, 33, '#ff79a7', 7, 65);
+          ring(c, 0, 51, 33, '#ffef99', 2.5, 65);
+          const age = run.tick - run.lit;
+          if (!REDUCED && age < 60) ring(c, 0, 0, 26 + age, '#ffe687', 3 * (1 - age / 60));
+        }
+        for (let j = 0; j < 23; j++) {
+          c.globalAlpha = (23 - j) / 33;
+          dot(c, Math.sin(t*5 - j*.4) * (8 + j) + s*tilt*55, 85 + 5*j, 14 - j*.55, s === 1 ? '#72eaff' : '#ff9684', 10);
+        }
+        c.restore();
+      }
       for (const side of [-1, 1]) koi(c, side * x, 0, 1.14, side * tilt, side === -1, t * 8 * side);
       for (const e of waves) {
         const age = (run.tick - e.row.tick) / 71;
@@ -318,7 +392,7 @@ export function createRenderer(canvas) {
         }
         c.font = '900 24px Anybody, sans-serif';
         c.textAlign = 'center';
-        const text = e.hit ? '−1 ♥' : e.heal ? '+1 ♥' : '+' + e.points;
+        const text = e.saved ? 'SHIELDED' : e.hit ? '−1 ♥' : e.heal ? '+1 ♥' : '+' + e.points;
         const offset = -43 - (REDUCED ? 0 : age * 47);
         c.lineWidth = 5;
         c.strokeStyle = ink;

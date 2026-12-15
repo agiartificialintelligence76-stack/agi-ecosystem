@@ -60,13 +60,13 @@ export function pointAt(path, d, hint = 0) {
   return { x: s.ax + s.dx * k, y: s.ay + s.dy * k, seg: i, dx: s.dx, dy: s.dy };
 }
 
-export function createSim({ map = 'chat', seed = 1, compute = null, hearts = START_HEARTS, wave = 0 } = {}) {
+export function createSim({ map = 'chat', seed = 1, compute = null, hearts = START_HEARTS, wave = 0, circuits = false } = {}) {
   const M = buildMap(map);
   const def = M.def;
   const r = rng((seed * 2654435761) >>> 0);
   const occ = new Int32Array(COLS * ROWS);               // tower id on each tile (0: none)
   const S = {
-    map: M, mapId: map, seed, t: 0,
+    circuits, links: [], pulseT: 0, map: M, mapId: map, seed, t: 0,
     wave, hearts, compute: compute ?? def.compute,
     towers: [], creatures: [], shots: [], spawns: [],
     nextIn: null, started: wave > 0, waves: new Map(), cleared: wave, victory: false, unlocked: false,
@@ -75,6 +75,47 @@ export function createSim({ map = 'chat', seed = 1, compute = null, hearts = STA
   };
 
   const ev = (e) => { S.events.push(e); };
+
+  // Towers share an edge, or face each other across a single strip of path.
+  // Rebuild only when the topology changes, never in the per-frame renderer.
+  function connects(a, b) {
+    if (!circuits || a.broken || b.broken) return false;
+    const dx = Math.abs(a.tx - b.tx), dy = Math.abs(a.ty - b.ty);
+    return dx + dy === 1 || (dx + dy === 2 && dx * dy === 0 &&
+      tileAt((a.tx + b.tx) / 2, (a.ty + b.ty) / 2) === TILE.PATH);
+  }
+  function wire(added) {
+    if (!circuits) return;
+    S.links.length = 0;
+    for (const t of S.towers) t.network = 0;
+    const todo = new Set(S.towers.filter(t => !t.broken));
+    for (const start of todo) {
+      const group = [start];
+      todo.delete(start);
+      for (const t of group) {
+        for (const o of S.towers) {
+          if (!connects(t, o)) continue;
+          if (t.id < o.id) S.links.push({ a: t, b: o, bridge: Math.abs(t.tx - o.tx) + Math.abs(t.ty - o.ty) === 2 });
+          if (todo.delete(o)) group.push(o);
+        }
+      }
+      for (const t of group) t.network = group.length;
+    }
+    if (added?.network > 1) ev({ type: 'circuit', x: added.x, y: added.y, size: added.network });
+  }
+  function discharge() {
+    for (const { a, b, bridge } of S.links) {
+      if (!bridge || a.network < 3) continue;
+      const x = (a.x + b.x) / 2, y = (a.y + b.y) / 2;
+      let live = false;
+      for (const c of S.creatures) {
+        if (!targetable(c) || (x - c.x) ** 2 + (y - c.y) ** 2 > .78 ** 2) continue;
+        hurt(c, 3 + a.tier + b.tier, 'pulse', a);
+        live = true;
+      }
+      if (live) ev({ type: 'arc', x, y });
+    }
+  }
 
   // ---------- gremlins ----------
   function spawn(kind, path, w, d = 0, from = null) {
@@ -195,6 +236,7 @@ export function createSim({ map = 'chat', seed = 1, compute = null, hearts = STA
   }
   function breakHoney(h) {
     h.broken = true;
+    wire();
     h.hp = 0;
     for (const c of S.creatures) if (c.argue === h) release(c);
     h.arguers = 0;
@@ -476,7 +518,11 @@ export function createSim({ map = 'chat', seed = 1, compute = null, hearts = STA
     if (S.auraT <= 0) { S.auraT += AURA_EVERY; auras(); }
     const list = S.creatures;
     for (let i = 0; i < list.length; i++) { const c = list[i]; if (!c.dead && !c.out) move(c, dt); }
-    for (const t of S.towers) towerStep(t, dt);
+    if (S.links.length) {
+      S.pulseT -= dt;
+      if (S.pulseT <= 0) { S.pulseT = 1; discharge(); }
+    }
+    for (const t of S.towers) towerStep(t, dt * (t.network >= 3 ? 1.16 : t.network === 2 ? 1.08 : 1));
     let k = 0;
     for (let i = 0; i < S.shots.length; i++) { const s = S.shots[i]; if (shotStep(s, dt)) S.shots[k++] = s; }
     // (a bomb that bursts adds its bomblets at the end of the list: this same pass steps and keeps them)
@@ -544,6 +590,7 @@ export function createSim({ map = 'chat', seed = 1, compute = null, hearts = STA
     S.towers.push(t);
     occ[y * COLS + x] = t.id;
     S.built++;
+    wire(t);
     S.honeys = S.towers.filter((o) => o.type === 'honeypot').length;
     ev({ type: 'build', tower: type, id: t.id, x: t.x, y: t.y });
     return t;
@@ -578,6 +625,7 @@ export function createSim({ map = 'chat', seed = 1, compute = null, hearts = STA
     S.towers.splice(S.towers.indexOf(t), 1);
     occ[t.ty * COLS + t.tx] = 0;
     S.compute += back;
+    wire();
     S.honeys = S.towers.filter((o) => o.type === 'honeypot').length;
     ev({ type: 'sell', tower: t.type, id: t.id, x: t.x, y: t.y, back });
     return back;
@@ -589,6 +637,7 @@ export function createSim({ map = 'chat', seed = 1, compute = null, hearts = STA
     if (S.compute < cost) return false;
     S.compute -= cost;
     t.broken = false;
+    wire(t);
     t.hp = t.maxHp;
     ev({ type: 'rebuild', tower: t.type, id: t.id, x: t.x, y: t.y });
     return true;
@@ -603,7 +652,7 @@ export function createSim({ map = 'chat', seed = 1, compute = null, hearts = STA
 
   S.honeys = 0;
   Object.assign(S, {
-    update, sendWave, canSend, canBuild, build, canUpgrade, upgrade, sell, sellValue, rebuild, setMode, towerAt, byId, tileAt, drain,
+    connects, update, sendWave, canSend, canBuild, build, canUpgrade, upgrade, sell, sellValue, rebuild, setMode, towerAt, byId, tileAt, drain,
     // for the AI, the tests and the balance tool
     _hurt: hurt, _spawn: spawn, rng: r,
   });

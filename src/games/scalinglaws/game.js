@@ -2,6 +2,7 @@
 // between levels, and what each of the rules' events looks and sounds like. The rules are ./rules.js (pure), the demo's
 // player ./ai.js, the picture ./render.js, the sound ./sound.js, her words ./lines.js.
 import './style.css';
+import { award } from '../trophies.js';
 import { createShell, el } from '../kit/shell.js';
 import { createLoop } from '../kit/loop.js';
 import { pointer, keyboard } from '../kit/input.js';
@@ -24,6 +25,7 @@ const shell = createShell({
       ['Pick the gate', 'The gold underline follows the center of your crowd. Aim it at the better gate. + and × grow the crowd, − and ÷ shrink it.'],
       ['Mind the track', 'Saws, walls with a gap and 404 holes knock parameters off. Gold arrows warn when you’re near the edge.'],
       ['Rival models', 'Red crowds block the road and trade parameters one for one. Arrive bigger.'],
+      ['Choose a pad', 'Blue guards against rails, pits, saws and walls. Gold triples crystals. Choose again at each pair.'],
       ['The benchmark', 'At the end, each step of the staircase needs a few parameters. The highest step multiplies your score.'],
       ['Upgrades', 'Compute crystals pay for Pretraining, Clean data and Robustness between runs.'],
     ],
@@ -107,6 +109,10 @@ function speak(kind, { force = false, every = 0 } = {}) {
 function handle(e) {
   const quiet = run.attract;
   switch (e.type) {
+    case 'fork':
+      if (!quiet) { snd.beat(); shell.haptic(14); }
+      fx.fork(R, S, e);
+      break;
     case 'gate': {
       fx.gate(R, S, e);
       if (quiet) break;
@@ -126,7 +132,9 @@ function handle(e) {
     case 'fight': if (!quiet) { speak('fight', { force: true }); her.mood('worried'); } break;
     case 'clash': fx.clash(R, S); if (!quiet) { snd.clash(); nChip.set(params(S.n)); } break;
     case 'beat': fx.beat(R); if (!quiet) { snd.beat(); speak('beat', { force: true }); her.mood('happy'); shell.haptic(14); } break;
-    case 'gem': fx.gem(R, S, e); if (!quiet) { snd.gem(); gemChip.set(S.gems, { pop: true }); } break;
+    case 'gem':
+      if (!quiet && S.fork?.surge) award('scalinglaws');
+      fx.gem(R, S, e); if (!quiet) { snd.gem(); gemChip.set(S.gems, { pop: true }); } break;
     case 'finale': if (!quiet) { speak('finale', { force: true }); coach('bench'); } break;
     case 'step': fx.step(R, S, e); if (!quiet) { snd.step(e.step); nChip.set(params(S.n)); shell.haptic(8); } break;
     case 'won':
@@ -149,7 +157,7 @@ function begin(mode, level = save.level) {
   const lv = mode === 'daily' ? DAILY_LEVEL : level;
   const seed = daily ? daily.seed : mode === 'endless' ? (SEED || (Math.random() * 2 ** 31) >>> 0) : 1000 + lv * 7;
   run = { mode, level: lv, daily, attract: false };
-  S = createRun({ level: lv, seed, mode: mode === 'daily' ? 'campaign' : mode, upgrades: DEMO ? { pretrain: 3 } : save.up });
+  S = createRun({ forks: true, level: lv, seed, mode: mode === 'daily' ? 'campaign' : mode, upgrades: DEMO ? { pretrain: 3 } : save.up });
   bot = DEMO || AUTO ? createBot('expert', SEED || 7) : null;
   fx.reset(R);
   tx = 0; endAt = 0; drag = null;

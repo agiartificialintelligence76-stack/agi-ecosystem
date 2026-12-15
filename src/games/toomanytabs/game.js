@@ -2,13 +2,14 @@
 // of the rules' events looks and sounds like. The rules are ./rules.js (pure), the demo's player ./ai.js, the picture
 // ./render.js and ./art.js, the sound ./sound.js, her words ./lines.js.
 import './style.css';
+import { award } from '../trophies.js';
 import { createShell, el } from '../kit/shell.js';
 import { createLoop } from '../kit/loop.js';
 import { pointer, keyboard } from '../kit/input.js';
 import { DEMO, SEED, QUERY } from '../kit/env.js';
 import { fmt, fmtTime, clamp } from '../kit/fx.js';
 import { createHer } from '../kit/her.js';
-import { createLevel, pick, settle, undo, shuffle, tabOut, revive, update, drain, isFree, freeTiles, starsOf, dailySeed, paramsFor, DAILY_LEVEL, rushLevel, TUNE, TRAY, WALLPAPERS } from './rules.js';
+import { createLevel, pick, fetchThird, settle, undo, shuffle, tabOut, revive, update, drain, isFree, freeTiles, starsOf, dailySeed, paramsFor, DAILY_LEVEL, rushLevel, TUNE, TRAY, WALLPAPERS } from './rules.js';
 import { createBot, choose } from './ai.js';
 import { createRenderer, layout as layoutBoard, draw, fx, hit, tilePos, recount } from './render.js';
 import { createSound } from './sound.js';
@@ -23,11 +24,12 @@ const shell = createShell({
       ['Tap a tab', 'Only tabs with nothing on top of them can be tapped. It drops into her taskbar at the bottom.'],
       ['Three alike close', 'Three of the same tab in the taskbar close together. The gold bar shows how long you have to chain another triple.'],
       ['Seven is too many', 'Seven without a match freezes the browser. At five or six, gold checks mark tabs that complete a triple.'],
+      ['Fetch!', 'Tap either tab in a glowing taskbar pair. The pup retrieves a third even from a buried layer. Close two ordinary triples to refill both biscuits.'],
       ['Helpers', 'Undo takes back a tab, Shuffle mixes the pile, Tab out parks three taskbar tabs on a shelf. One of each per board.'],
       ['Stars', 'Close every tab fast for three stars. Stars open new wallpapers.'],
     ],
     touch: [['Tap', 'Take a tab']],
-    keys: [['Click', 'Take a tab'], ['← → + Enter', 'Pick with the keys'], ['U · S · O', 'Undo · Shuffle · Tab out'], ['Esc / P', 'Pause']],
+    keys: [['Click', 'Take a tab'], ['1–7', 'Fetch for this taskbar slot'], ['← → + Enter', 'Pick with the keys'], ['U · S · O', 'Undo · Shuffle · Tab out'], ['Esc / P', 'Pause']],
   },
   onRestart() { if (run && !run.attract) begin(run.mode, run.level); },
   onQuit() { queueMicrotask(toTitle); },
@@ -102,16 +104,41 @@ function tapTile(t) {
   const from = t.where === 'board' ? tilePos(R, t) : R.vis.get(t.id);
   if (pick(S, t.id)) { flush(from); settleAt = clock + 0.17; }
 }
+function fetchPair(index) {
+  if (!playing() && !(DEMO && bot)) return;
+  const id=S.tray[index];
+  if (!fetchThird(S,id)) {
+    flush();
+    if (!S.over) shell.toast(S.treats<2 ? 'Two triples refill Fetch' : 'Tap a matching pair to fetch');
+    return;
+  }
+  const t=S.tiles[S.fetchId-1];
+  const from=R.vis.get(t.id) || tilePos(R,t);
+  fx.fetch(R,from);
+  flush(from);
+  settleAt=clock+.25;
+  if (!DEMO) shell.haptic([10,35,10]);
+}
 pointer(canvas, {
-  tap(p) { tapTile(hit(R, S, p.x, p.y)); },
+  tap(p) {
+    if (!p.primary || !playing()) return;
+    const {tray,ss,gap}=R.L;
+    if (p.y>=tray.y && p.y<tray.y+tray.h && p.x>=tray.x && p.x<tray.x+tray.w) {
+      const i=Math.floor((p.x-tray.x-10+gap/2)/(ss+gap));
+      if (i>=0 && i<S.tray.length) fetchPair(i);
+      return;
+    }
+    tapTile(hit(R,S,p.x,p.y));
+  },
   hover(p) { if (p.type === 'mouse' && S) { const t = hit(R, S, p.x, p.y); hover = t && isFree(S, t) ? t : null; canvas.classList.toggle('is-hot', Boolean(hover) && playing()); } },
 });
 canvas.addEventListener('pointerleave', () => { hover = null; canvas.classList.remove('is-hot'); });
 function choices() { return freeTiles(S).concat(S.shelf.map((id) => S.tiles[id - 1])).sort((a, b) => a.y - b.y || a.x - b.x); }
-keyboard({ ArrowLeft: 'prev', ArrowUp: 'prev', ArrowRight: 'next', ArrowDown: 'next', Enter: 'take', ' ': 'take', u: 'undo', s: 'shuffle', o: 'out', z: 'undo' }, {
+keyboard({ 1:'f0',2:'f1',3:'f2',4:'f3',5:'f4',6:'f5',7:'f6', ArrowLeft: 'prev', ArrowUp: 'prev', ArrowRight: 'next', ArrowDown: 'next', Enter: 'take', ' ': 'take', u: 'undo', s: 'shuffle', o: 'out', z: 'undo' }, {
   blocked: () => shell.state !== 'play',
   down(name) {
     if (!playing()) return;
+    if (name[0] === 'f') { fetchPair(Number(name[1])); return; }
     if (name === 'undo' || name === 'shuffle' || name === 'out') { useHelper(name); return; }
     const list = choices();
     if (!list.length) return;
@@ -168,11 +195,13 @@ function handle(e, from) {
     case 'triple':
       fx.triple(R, e);
       if (!quiet) {
+        if (e.combo >= 3) award('toomanytabs');
         snd.triple(e.combo);
         scoreChip.set(run.base + S.score, { pop: true });
         shell.haptic(e.combo >= 3 ? [10, 30, 14] : 10);
         her.mood(e.combo >= 3 ? 'wow' : 'happy');
-        if (e.combo >= 3) speak('streak'); else if (Math.random() < 0.3) speak('triple');
+        if (e.fetched) speak('fetch',{force:true});
+        else if (e.combo >= 3) speak('streak'); else if (Math.random() < 0.3) speak('triple');
       }
       break;
     case 'undo': if (!quiet) { snd.undo(); speak('undo'); } R.vis.delete(e.id); recount(R, S); break;
@@ -343,6 +372,11 @@ createLoop({
         botT -= dt;
         if (botT <= 0) {
           botT = run.attract ? 0.85 : 0.3;
+          if (DEMO && S.treats === 2) {
+            const pair = S.tray.findIndex(id => S.tray.some(other =>
+              other !== id && S.tiles[other-1].kind === S.tiles[id-1].kind));
+            if (pair >= 0) { fetchPair(pair); return; }
+          }
           const c = choose(bot, S);
           if (c === 'out' || c === 'shuffle' || c === 'undo') { (c === 'out' ? tabOut : c === 'shuffle' ? shuffle : undo)(S); flush(); }
           else if (c != null) {
@@ -366,7 +400,7 @@ createLoop({
     if (!S || !R.L) return;
     const dt = Math.min(0.05, frameDt);
     if (shell.state !== 'pause') fx.update(R, dt);
-    draw(R, S, dt, { time: clock, wallpaperId: run?.attract ? 'grid' : save.wall, hover: playing() ? hover : null, guides: playing(), attract: run?.attract, rush: run?.mode === 'rush' && !run.attract ? Math.max(0, run.rushLeft) : null });
+    draw(R, S, dt, { time: clock, wallpaperId: run?.attract ? 'grid' : save.wall, hover: playing() ? hover : null, guides: DEMO || playing(), attract: run?.attract, rush: run?.mode === 'rush' && !run.attract ? Math.max(0, run.rushLeft) : null });
   },
   paused: () => shell.state === 'pause',
 }).start();

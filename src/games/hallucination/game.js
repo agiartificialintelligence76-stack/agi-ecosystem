@@ -5,6 +5,7 @@
 // and the four ways it runs: an endless run, the daily scene (timed: lower is better), the title's two pictures
 // circling themselves, and `?demo` (the arcade's preview: its own player, seeded, silent, forever).
 import './style.css';
+import { award } from '../trophies.js';
 import { createShell, el } from '../kit/shell.js';
 import { fitCanvas } from '../kit/canvas.js';
 import { createLoop } from '../kit/loop.js';
@@ -16,7 +17,7 @@ import { TEMPLATE_IDS } from './templates.js';
 import { renderPicture } from './draw.js';
 import { computeLayout, pickPicture } from './layout.js';
 import { createRenderer, makeScribble, ringOf, IN_DUR, CLEAR_DUR, MISS_DUR, C } from './render.js';
-import { RULES, createRun, startScene, tick, tap, clearScene, useHint, useBlink, sceneSeed, templateOrder, dateKey, dailySeed, dailyTemplate, fmtSecs } from './rules.js';
+import { RULES, traceSector, advanceTrace, createRun, startScene, tick, tap, clearScene, useHint, useBlink, sceneSeed, templateOrder, dateKey, dailySeed, dailyTemplate, fmtSecs } from './rules.js';
 import { planDemo, PREVIEW_TIMES } from './ai.js';
 import { LINES, confess, endLine, shareText, dailyShare, DAILY_DONE, DAILY_BEST } from './lines.js';
 import { createSfx, createMusic } from './sound.js';
@@ -38,6 +39,7 @@ function start() {
       steps: [
         ['Compare the two', 'One picture is the memory, the other is her redraw. Five little things are different.'],
         ['Tap what changed', 'On either picture. Every find is circled on both. A wrong tap costs 3 seconds.'],
+        ['Follow the trail', 'The amber corners point to a quarter of the drawing. Find three differences in the marked zones in a row for an extra Blink. A bad tap or an off-trail discovery resets the chain.'],
         ['Be quick', 'Finds close together build a combo. Time left when a scene is done turns into points.'],
         ['Ask her, or blink', 'Ask her and she confesses one. Blink flicks the redraw over the memory: whatever changed jumps.'],
       ],
@@ -145,6 +147,7 @@ function start() {
   // ---------- scenes ----------
   function setScene(sc, { intro = true } = {}) {
     G.sc = sc;
+    G.trail = { count: 0, target: traceSector(sc, []) };
     G.found = []; G.marks = []; G.hint = null; G.missed = null; G.sweep = 0; G.clearFade = 1; G.blink = null; G.lastWrong = null;
     shell.stage.classList.remove('hl-blinking');
     G.missSc = sc.diffs.map(() => makeScribble());
@@ -234,6 +237,12 @@ function start() {
   }
   function onFind(res, x, y, pic) {
     const d = G.sc.diffs[res.i];
+    if (G.mode === 'play' && advanceTrace(G.trail, G.sc, res.i, G.run.sceneFound)) {
+      G.run.blinks++;
+      award('hallucination');
+      shell.toast('Trail complete · +1 Blink', 'good');
+      shell.haptic([8, 30, 15]);
+    }
     G.found.push({ i: res.i, t0: G.now, sc: makeScribble() });
     if (G.hint && G.hint.i === res.i) G.hint = null;
     sfx.find(G.found.length - 1, res.combo);
@@ -253,6 +262,7 @@ function start() {
     else if (G.mode === 'demo' && G.found.length === 3) speak(pick(LINES.find));
   }
   function onWrong(x, y, pic) {
+    G.trail.count = 0;
     G.marks.push({ pic: pic === 2 ? 1 : pic, x, y, t0: G.now });
     if (G.marks.length > 6) G.marks.shift();
     G.lastWrong = { t: G.now, x, y };

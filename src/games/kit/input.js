@@ -103,6 +103,7 @@ export function keyboard(map, { down, up, blocked = () => false } = {}) {
 
 // A light buzz on phones that have one (Android; iPhones have none for the web), when the player has it on
 export function vibrate(pattern, enabled = true) {
-  if (!enabled) return;
+  // A title-screen demonstration can reach the same event as a player.
+  if (!enabled || (typeof navigator !== 'undefined' && navigator.userActivation?.hasBeenActive === false)) return;
   try { navigator.vibrate?.(pattern); } catch { /* not allowed */ }
 }

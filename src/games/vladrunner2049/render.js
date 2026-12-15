@@ -1,5 +1,6 @@
 import { heroAnimation, enemyAnimation, animationSheet } from './animation.js';
 import { ANIMATION_META } from './animation-meta.js';
+import { districtSet, printBorder, echoPath, echoImpact, impactLettering } from './electric.js';
 
 // Original canvas staging for VLAD RUNNER 2049. Coordinates are world pixels; y is the feet's ground lane.
 // Heroes: four columns / two rows: idle, run A/B, punch, kick, jump, hurt, special.
@@ -56,6 +57,31 @@ export function createRenderer(canvas, assets = {}, options = {}) {
   let pixelW = 0, pixelH = 0, scale = 1, offsetX = 0, offsetY = 0, shakeTime = 0, shakePower = 0;
   let lastEvent = 0, lastElapsed = -1, shakeClock = 0;
   const sprites = new WeakMap();
+  let viewWidth = W, viewLeft = 0;
+  function frameArena(state, camera, dt) {
+    if (pixelH <= pixelW || !state?.players?.length) return;
+    // Frame the whole encounter, but let the player fill the street when
+    // running alone. Include live incoming shots and both co-op partners.
+    const targets = [...state.players,...(state.enemies||[]),...(state.projectiles||[])].filter(e=>!e.dead);
+    const lead = state.players[0].x-camera;
+    let left = lead, right = lead;
+    for (const e of targets) {
+      left = Math.min(left, e.x-camera);
+      right = Math.max(right, e.x-camera);
+    }
+    const width = Math.min(W, Math.max(860, right-left+300, pixelW*H/(pixelH*.395)));
+    const snap = !state.elapsed || settings.reducedMotion;
+    const k = snap ? 1 : 1-Math.exp(-dt*7);
+    viewWidth += (width-viewWidth)*k;
+    // Keep an existing threat visible immediately while easing in on empty space.
+    viewWidth = Math.min(W,Math.max(viewWidth,right-left+140));
+    const desired = clamp(lead-viewWidth*.38,right-viewWidth+124,left-124);
+    viewLeft += (desired-viewLeft)*k;
+    viewLeft = clamp(clamp(viewLeft,right-viewWidth+60,left-60),0,W-viewWidth);
+    scale = pixelW/viewWidth;
+    offsetX = -viewLeft*scale;
+    offsetY = (pixelH-H*scale)/2;
+  }
   function resize() {
     if (dead) return;
     const rect = canvas.getBoundingClientRect();
@@ -393,6 +419,12 @@ export function createRenderer(canvas, assets = {}, options = {}) {
     const sheet=spriteInfo(img,selection.rows,selection.cols,assets.animationMeta?.[selection.key]||ANIMATION_META[selection.key]);
     const face=selection.mirror?-1:1,anatomicalFace=e.face<0?-1:1;
     g.save();g.translate(e.x-camera,e.y-finite(e.z));
+    if(e.isPlayer && !e.dead) {
+      // A narrow colored key light keeps the runner readable inside a crowd.
+      g.shadowColor=e.kind==='agi'?'#fe9dff':'#62f7ff';
+      g.shadowBlur=Math.max(2,scale*4);
+      g.shadowOffsetX=-e.face*Math.max(1,scale*2);
+    }
     if(e.counterReady&&finite(e.counterTime)>0){
       g.save();g.globalAlpha=.65;g.strokeStyle='#fff2ae';g.lineWidth=2.5;
       const pulse=.8+Math.sin(time*13)*.2;
@@ -633,10 +665,13 @@ export function createRenderer(canvas, assets = {}, options = {}) {
     const delta=clamp(finite(dt,1/60),0,.08);time=state?finite(state.simulationTime,state.elapsed):time+delta;
     readEvents(state);shakeTime=Math.max(0,shakeTime-delta);shakeClock+=delta;
     g.setTransform(1,0,0,1,0,0);g.fillStyle='#050914';g.fillRect(0,0,canvas.width,canvas.height);
+    const stage=clamp(Math.floor(finite(state?.stage)),0,2),camera=finite(state?.cameraX),clock=settings.reducedMotion?0:time;
+    frameArena(state,camera,delta);
+    printBorder(g,pixelW,pixelH,offsetX,offsetY,W*scale,H*scale,stage,assets,state?.players?.[0]);
     g.setTransform(scale,0,0,scale,offsetX,offsetY);g.save();g.beginPath();g.rect(0,0,W,H);g.clip();
     if(settings.shake&&!settings.reducedMotion&&shakeTime>0){const decay=clamp(shakeTime/.12,0,1);g.translate(Math.sin(shakeClock*125)*shakePower*decay,Math.cos(shakeClock*94)*shakePower*decay*.42);}
-    const stage=clamp(Math.floor(finite(state?.stage)),0,2),camera=finite(state?.cameraX),clock=settings.reducedMotion?0:time;
     backdrop(stage,camera,clock);
+    districtSet(g,stage,camera,clock);
     const actors=[...(state?.enemies||[]),...(state?.players||[])].filter(e=>finite(e.x)-camera>-220&&finite(e.x)-camera<W+220);
     const partner=duoPartner(state,camera);if(partner)actors.push(partner);
     const platforms=state?.platforms||[],props=state?.props||[];
@@ -647,13 +682,21 @@ export function createRenderer(canvas, assets = {}, options = {}) {
       if(type==='platform'||type==='prop'){worldObject(e,camera,stage,type==='prop');continue;}
       if(type==='pickup'){pickup(e,camera);continue;}
       if(e.hologram){partnerHologram(e,camera);continue;}
-      groundMark(e,camera,clock);trails(e,camera);
+      groundMark(e,camera,clock);
+      if(e.isPlayer) echoPath(g,e,camera,hero,clock,settings.reducedMotion);
+      trails(e,camera);
       if(e.kind==='vlad'||e.kind==='agi')hero(e,camera);else enemy(e,camera);bars(e,camera);
     }
     for(const e of state?.hazards||[])hazard(e,camera,stage,true);
     if(partner)duoTrails(partner,camera);
     for(const p of state?.projectiles||[]){g.save();g.globalCompositeOperation='screen';const x=p.x-camera,y=p.y-finite(p.z);g.strokeStyle='#ff789f';g.lineWidth=5;g.beginPath();g.moveTo(x-Math.sign(p.vx||1)*28,y);g.lineTo(x,y);g.stroke();ellipse(g,x,y,8,5,'#fff2bd');g.restore();}
-    for(const e of state?.effects||[])particle(e,camera);
+    for(const e of state?.effects||[]) {
+      if(e.kind==='echo') echoImpact(g,e,camera,settings.reducedMotion);
+      else {
+        particle(e,camera);
+        impactLettering(g,e,camera,settings.reducedMotion);
+      }
+    }
     if(!state){const titleHeroes=[{id:1,kind:'vlad',x:515,y:610,z:0,pose:'idle',face:1,hp:100,maxHp:100},{id:2,kind:'agi',x:745,y:610,z:0,pose:'idle',face:-1,hp:100,maxHp:100}];for(const e of titleHeroes){groundMark(e,0,clock);hero(e,0);}}
     foreground(stage,camera);rain(stage,clock);
     const shade=g.createLinearGradient(0,0,0,H);shade.addColorStop(0,'#05091770');shade.addColorStop(.17,'#05091700');shade.addColorStop(.84,'#05091700');shade.addColorStop(1,'#05091760');g.fillStyle=shade;g.fillRect(0,0,W,H);

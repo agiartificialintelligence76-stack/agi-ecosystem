@@ -1,8 +1,9 @@
+import { award } from '../trophies.js';
 import { createShell, el } from '../kit/shell.js';
 import { createLoop } from '../kit/loop.js';
 import { DEMO, SEED, REDUCED, TOUCH } from '../kit/env.js';
 import { fmt } from '../kit/fx.js';
-import { createRun, dailySeed, hold, release, cancel, aim, tick, pilot, DAILY, HZ } from './rules.js';
+import { createRun, dailySeed, hold, release, cancel, aim, atRelay, relayCenter, boost, tick, pilot, DAILY, HZ } from './rules.js';
 import { createRenderer } from './render.js';
 import { say, shareText } from './lines.js';
 import './style.css';
@@ -16,10 +17,11 @@ const shell = createShell({
       ['Swing', 'Hold anywhere on the sky. The cat swings around the planet. You can take as many laps as you like.'],
       ['Let go on mint', 'The dotted line shows your launch path. Release when it turns mint to catch the next orbit. A miss costs a stamp.'],
       ['Thread the gold', 'Line up the parcel for a gold delivery. Three gold in a row restore a stamp, up to three.'],
+      ['Relay boost', 'After launch, tap again inside the pink gate. One try per flight, worth 100 extra points. Link gates to add 25 each, up to 200. A missed gate costs no stamp.'],
       ['Score', 'Each delivery earns 100, plus 100 for gold and 25 on your first lap. Each previous gold in your streak adds 20, up to 100.'],
       ['Daily Run', 'Deliver to 12 planets on the same route as everyone else. A fresh route starts at midnight UTC.'],
     ],
-    touch: [['Hold', 'Swing'], ['Release', 'Launch']],
+    touch: [['Hold', 'Swing'], ['Release', 'Launch'], ['Tap in flight', 'Boost at the pink gate']],
     keys: [['Mouse / Space', 'Hold to swing, release to launch'], ['Esc / P', 'Pause']],
   },
   onPause: abort,
@@ -78,7 +80,7 @@ function start(mode) {
   guide();
   if (!DEMO) {
     canvas.focus({ preventScroll: true });
-    voice.textContent = 'let go on the mint stripe. gold is a bonus!';
+    voice.textContent = 'release on mint. tap again at the pink gate!';
     jingle([392, 587, 784]);
   }
 }
@@ -89,7 +91,7 @@ function end() {
     title: run.won ? 'Route complete!' : 'Out of stamps',
     score: run.score, bestKey: run.mode === 'daily' ? 'daily:' + run.day : 'best',
     label: run.mode === 'daily' ? 'Daily Run · ' + run.day : 'Endless points',
-    stats: [['Delivered', run.delivered], ['Gold', run.perfect], ['Best gold chain', run.bestChain]],
+    stats: [['Delivered', run.delivered], ['Gold', run.perfect], ['Relays', run.relays], ['Best gold chain', run.bestChain]],
     line: say(run.won ? 'won' : 'over', run.seed + run.score),
     share: shareText(run), onAgain: () => start(run.mode), onMenu: title,
   });
@@ -97,6 +99,19 @@ function end() {
 
 function begin(id) {
   if (DEMO || input != null || shell.state !== 'play') return false;
+  if (run.phase === 'flight') {
+    const result = boost(run);
+    if (result === null) return false;
+    if (result) {
+      shell.haptic([16,25,8]);
+      jingle([740,988,1480]);
+      voice.textContent = 'express delivery. hang on to your whiskers!';
+    } else {
+      tone(220,140,.15);
+      voice.textContent = 'gate missed. your parcel is still safe.';
+    }
+    return true;
+  }
   input = id;
   if (hold(run)) tone(190, 430, .19);
   return true;
@@ -141,6 +156,10 @@ const cues = {
   hit: 'Release now!',
   gold: 'Release for gold!',
   flight: 'In flight',
+  approach: 'Tap at the pink gate',
+  relay: TOUCH ? 'Tap now!' : 'Tap or press Space!',
+  boosted: 'Express boost!',
+  passed: 'Gate passed',
   dock: 'Delivered!',
   early: 'Too early',
   late: 'Too late',
@@ -153,6 +172,11 @@ function guide() {
     const path = aim(run);
     if (path.hit) next = path.perfect ? 'gold' : 'hit';
   }
+  if (next === 'flight' && run.flight.hit) {
+    next = run.flight.boost ? 'boosted' : run.flight.boost === false ? 'passed' :
+      atRelay(run) ? 'relay' : run.elapsed > run.duration * (relayCenter(run) + .16) ? 'passed' : 'approach';
+  }
+  if (next === 'relay' && cue !== next) tone(880,1175,.13);
   if (next === 'dock' && !event.hit) next = event.miss;
   if (next === 'dock' && event.refund) next = 'refund';
   if (next === cue) return;
@@ -178,6 +202,7 @@ createLoop({
     }
     const result = DEMO ? pilot(run) : tick(run);
     if (result) {
+      if (run.chain === 3) award('skyhook');
       event = { ...result, at: run.time };
       if (run.over) return end();
       if (!DEMO) {

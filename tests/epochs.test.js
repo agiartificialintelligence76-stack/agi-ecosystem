@@ -314,3 +314,47 @@ test('AGI-1\'s lines: lowercase, short, never money', () => {
     assert.doesNotMatch(line, /\$AGI|\binvest|\bprofit|\bprice\b|\bpump\b|\bdump\b|\bbuy\b|\bsell\b/i);
   }
 });
+
+test('both hourglasses can be banked in each of the 30 rooms, even with the clock running', async () => {
+  const { recovered } = await import('../src/games/epochs/relics.js');
+  const { LEVELS } = await import('../src/games/epochs/levels.js');
+  const { parseLevel, playSolution } = await import('../src/games/epochs/engine.js');
+  const routes = {
+    '1-1': ["DD","RRDDLURRRR"],
+    '1-2': ["UURRRRRR","WWWWWWRRRRR"],
+    '1-3': ["DD","RRDDLURRRR"],
+    '1-4': ["WRRRRRRRLL","DDRRRRRRR"],
+    '1-5': ["RRRRRRRWLLLL","WWWWDDRRRRRRRRD"],
+    '1-6': ["RRDRRURR","WRRWWWDLDDRRRRRR"],
+    '2-1': ["LDRURRRRRR","RRDRDLLRRRRR"],
+    '2-2': ["DDLLRR","DRRRRDRRDDLLLLLL"],
+    '2-3': ["RRRLLLDDRR","WWWWDDRRRRRR"],
+    '2-4': ["RRRDRRRDU","WWRDWRDDDRRRR"],
+    '2-5': ["DDDLLRR","WDRRRRURDRDDD"],
+    '2-6': ["DDD","RRRDRRULDRURDDLDRLDD"],
+    '3-1': ["RDRDDLLRR","RRDWWRRR"],
+    '3-2': ["WWWDD","RRRDDDD"],
+    '3-3': ["WRRRRRR","RRRRDDDDRLLLLL"],
+    '3-4': ["WWWRRRRR","DDDRRRRRDD"],
+    '3-5': ["WWRRRRR","RDRRRDRRDDD"],
+    '3-6': ["RRRRRRDLDRRLL","WWWWWDDDDRRRRRR"],
+    '4-1': ["RRRRRR","WWDDRRRRRRD"],
+    '4-2': ["RRRRRR","WWDDRRRRRR"],
+    '4-3': ["WRRRRRRR","DDRRWWWRRRRR"],
+    '4-4': ["RRRRRR","RRRRRRDDLLLLLL"],
+    '4-5': ["UUURRRRRRL","WWUUDRRRRRRD"],
+    '4-6': ["WWRRRRRRRRRL","DDRRRWWRRRRRR"],
+    '5-1': ["RRR","LLLDDUU","RRRDDLLLDD"],
+    '5-2': ["DDLLRR","RRRDRRR","RRRDRRRDDD"],
+    '5-3': ["RRRUU","LLLDUUULLRR","WDLLRRRDD"],
+    '5-4': ["WWWWWWDD","WWWWRRDDDD","RRRRRRDDDDDDLLLLLL"],
+    '5-5': ["WRRRDRRRRDDL","RRRDRRURRURDL","WWWWWWWWRRDDDD"],
+    '5-6': ["LLLLUUDD","RRRR","DDWWDDLLLL","DDWWDDRRRRDD"],
+  };
+  for (const def of LEVELS) {
+    const { run, won } = playSolution(parseLevel(def), routes[def.id]);
+    if (!won || recovered(run, def.id).length !== 2) throw Error(def.id);
+    run.restartLevel();
+    if (recovered(run, def.id).length) throw Error('reset');
+  }
+});

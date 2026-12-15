@@ -346,3 +346,13 @@
   .rai-v-title { padding-right: 44px; }
   .rai-v-close { top: 12px; right: 12px; }
 }
+
+.rai-scan {
+  justify-self: center; max-width: 100%; min-height: 36px; padding: 6px 15px;
+  color: #b4fff1; border: 1px solid #73ffdc; border-radius: 5px; background: #0b2434;
+  font: 750 12px var(--ak-mono); letter-spacing: .035em; text-transform: uppercase; cursor: pointer;
+  box-shadow: inset 0 -4px #061322, 0 0 18px #18dfcb28;
+}
+.rai-scan[aria-pressed='true'] { background: #77efd3; color: #091432; box-shadow: inset 0 -4px #36636d; }
+.rai-scan:active { transform: translateY(2px); }
+@media (max-height: 690px) { .rai-ask .rai-hint { display: none; } }

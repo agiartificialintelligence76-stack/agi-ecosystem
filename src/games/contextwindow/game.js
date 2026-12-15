@@ -2,6 +2,7 @@
 // and what each of the rules' events looks and sounds like. The rules are ./rules.js (pure), the demo's player ./ai.js,
 // the picture ./render.js, the sound ./sound.js, her words ./lines.js.
 import './style.css';
+import { award } from '../trophies.js';
 import { createShell, el } from '../kit/shell.js';
 import { createLoop } from '../kit/loop.js';
 import { pointer, keyboard } from '../kit/input.js';
@@ -23,9 +24,10 @@ const shell = createShell({
       ['Hold a thought', 'Eat three or more of one color in a row. Mint corners mark a third match. Her tail glows when she’s holding a thought.'],
       ['Commit it', 'Eat a different color in a gold ring for 10 × n × n points, or extend the run. Six in a row is worth four times three.'],
       ['Chain', 'Commit again within 8 seconds to build a chain, up to ×5.'],
+      ['Ride the tide', 'Cross a blue gate to copy your latest color or a pink gate to shed your oldest token. Both wrap to the opposite side. Each commit recharges them.'],
       ['Mind the junk', 'Grey spam never matches. Commit a thought right in front of it to shatter it, and the two sides join.'],
       ['Don’t overflow', 'Her context holds 24. Past that she forgets her oldest token and loses a heart. Three hearts.'],
-      ['Don’t bonk', 'The edges, the red firewalls and her own tail end the run (not in Zen).'],
+      ['Don’t bonk', 'Closed edges, the red firewalls and her own tail end the run (not in Zen).'],
     ],
     touch: [['Swipe or drag', 'Steer (you can keep your finger down)']],
     keys: [['Arrows / WASD', 'Steer'], ['Esc / P', 'Pause']],
@@ -120,7 +122,12 @@ function handle(e) {
       if (loud && frontRun(S) >= 3) { coach('commit'); if (frontRun(S) >= 4 && Math.random() < 0.35) speak('holding'); }
       if (loud && S.stats.eaten === 1) coach('three');
       break;
+    case 'tide':
+      fx.tide(R, e);
+      if (loud) { snd.chain(2); shell.haptic(15); }
+      break;
     case 'commit':
+      if (loud && e.n >= 4) award('contextwindow');
       fx.commit(R, e);
       if (!quiet) {
         snd.commit(e.n, e.chain);
@@ -183,7 +190,7 @@ function newState(mode, seed, level = 1) {
   const box = shell.stage.getBoundingClientRect();
   // (the preview: a smaller board, bigger tiles, a few more tokens on it)
   const { W, H } = DEMO ? { W: 12, H: 11 } : dimsFor(box.width / Math.max(1, box.height - 150));
-  S = createRun({ mode, seed, W, H, level, extra: DEMO ? 3 : 0 });
+  S = createRun({ mode, seed, tides: true, W, H, level, extra: DEMO ? 3 : 0 });
   fx.clear_all(R);
   layout();
 }

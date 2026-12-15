@@ -6,6 +6,7 @@
 // match.js), her brain (ai.js), her ladder (ladder.js), the table's place on the screen (layout.js), its looks
 // (render.js), its sounds (sound.js), her words (lines.js), its cards (ui.js) and the demo (demo.js).
 import './style.css';
+import { award } from '../trophies.js';
 import { createShell, el } from '../kit/shell.js';
 import { fitCanvas } from '../kit/canvas.js';
 import { createLoop } from '../kit/loop.js';
@@ -28,6 +29,7 @@ const HOWTO = {
   steps: [
     ['Move your mallet', 'It follows your finger (or mouse) anywhere in your half. It can’t cross the air gap in the middle.'],
     ['Hit hard', 'Your mallet’s speed goes into the puck: flick through it for a fast shot, bank it off the rails to get past her.'],
+    ['Bumper banks', 'Glance a shot off a purple spring for a speed boost. Aim just inside the curve. Turn power-ups off for flat rails.'],
     ['Grab a chip', 'A chip slides onto the table now and then. Whoever touched the puck last when it hits the chip gets it.'],
     ['Don’t camp', 'Seven seconds in one half and the puck goes to the other side.'],
     ['Climb her settings', 'Beat Sleepy to unlock Playful, then Competitive, Tryhard and No mercy. Stars for winning big.'],
@@ -135,7 +137,7 @@ function newVs(lv = level) {
   save.level = level; persist();
   const st = settingsNow();
   const seed = visit();
-  D = { M: createMatch({ seed, to: st.to, powerups: st.powerups, turbo: st.turbo, serveTo: 0 }), brains: [null, createBrain(level, seed ^ 0x5bd1e995, 1)], rig: null };
+  D = { M: createMatch({ seed, bumpers: st.powerups, to: st.to, powerups: st.powerups, turbo: st.turbo, serveTo: 0 }), brains: [null, createBrain(level, seed ^ 0x5bd1e995, 1)], rig: null };
   startCommon('vs');
   levelChip.set(SETTINGS[level].name);
   levelChip.hide(false);
@@ -148,7 +150,7 @@ function newVs(lv = level) {
 function newPP() {
   closeCards();
   const st = settingsNow();
-  D = { M: createMatch({ seed: visit(), to: st.to, powerups: st.powerups, turbo: st.turbo, serveTo: ppFirst }), brains: [null, null], rig: null };
+  D = { M: createMatch({ seed: visit(), bumpers: st.powerups, to: st.to, powerups: st.powerups, turbo: st.turbo, serveTo: ppFirst }), brains: [null, null], rig: null };
   startCommon('2p');
   levelChip.hide(true);
   youChip.node.querySelector('.ak-chip-label').textContent = 'P1';
@@ -424,11 +426,20 @@ function events() {
         if (mode === 'vs' && e.side === 0 && !taught) { taught = true; }
         break;
       }
+      case 'bumper':
+        if (loud) { snd.block(); shell.haptic(9); }
+        parts.burst({ x: e.x, y: e.y, count: 18, speed: [100, 370], life: [.15, .42], size: [3, 8], colors: [C.lav, C.honey2, C.paper], shape: 'spark' });
+        toScreen(L, e.x, e.y, sc);
+        floats.add({ x: sc.x, y: sc.y - 14, text: 'BOOST', color: C.honey2, size: 17, life: .58, rise: 36 });
+        break;
       case 'rail': if (loud) snd.rail(e.speed); if (e.speed > 1500) parts.burst({ x: e.x, y: e.y, count: 5, speed: [60, 200], life: [0.15, 0.3], size: [2, 5], colors: [C.honey2, C.paper], drag: 5, shape: 'spark' }); break;
       case 'post': if (loud) snd.post(e.speed); parts.burst({ x: e.x, y: e.y, count: 8, speed: [80, 260], life: [0.2, 0.4], size: [2, 5], colors: [C.paper, SIDE_COL[e.side]], drag: 4, shape: 'spark' }); if (e.speed > 800) shake.kick(0.08); break;
       case 'clink': if (loud) snd.clink(e.speed); break;
       case 'block': if (loud) snd.block(); parts.burst({ x: e.x, y: e.y, count: 12, speed: [100, 320], life: [0.2, 0.45], size: [3, 6], colors: [C.red, C.honey, C.paper], drag: 4, shape: 'square', spin: 8 }); shake.kick(0.1); break;
-      case 'goal': goalFx(e, loud, she); break;
+      case 'goal':
+        if (loud && human(e.side) && e.bank) award('airgap');
+        goalFx(e, loud, she);
+        break;
       case 'matchPoint':
         pushBanner({ text: 'MATCH POINT', sub: mode === '2p' ? (e.side === 0 ? 'P1' : 'P2') : e.side === 0 ? 'YOU' : 'AGI-1', bg: C.honey, life: 1.6, side: -1, delay: 1.0, tilt: -0.03 });
         if (loud) setTimeout(() => snd.matchPoint(), 900);
@@ -482,7 +493,7 @@ function goalFx(e, loud, she) {
   if (loud) shell.haptic(scorer === 0 || mode === '2p' ? [20, 40, 30] : 40);
   const wins = M.score[scorer] >= M.to;
   if (!wins) {
-    const text = mode === '2p' ? `${scorer === 0 ? 'P1' : 'P2'} SCORES` : scorer === 0 ? 'GOAL!' : 'SHE SCORES';
+    const text = e.bank ? who(scorer) + ' · BANK!' : mode === '2p' ? `${scorer === 0 ? 'P1' : 'P2'} SCORES` : scorer === 0 ? 'GOAL!' : 'SHE SCORES';
     pushBanner({ text, sub: `${M.score[0]} – ${M.score[1]}`, bg: SIDE_COL[scorer], life: e.split ? 0.9 : 1.15, side: -1, tilt: scorer === 0 ? -0.04 : 0.04 });
   }
   if (she && !wins) {

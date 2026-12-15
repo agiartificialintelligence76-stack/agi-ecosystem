@@ -1,3 +1,4 @@
+import { award } from '../trophies.js';
 import { createShell, el } from '../kit/shell.js';
 import { createLoop } from '../kit/loop.js';
 import { DEMO, SEED, REDUCED } from '../kit/env.js';
@@ -12,6 +13,7 @@ const shell = createShell({
     intro: 'A sunrise in ten little greenhouses. No clock. Take your time.',
     steps: [
       ['Bend light', 'Tap any silver mirror to turn it a quarter turn. A gold sun shows where the light starts.'],
+      ['Moth gates', 'Light entering a moth flies to its matching twin and continues in the same direction. Gold and violet pairs travel separately.'],
       ['Wake the flowers', 'Light every pink bud at once. Light keeps going through flowers.'],
       ['Split a beam', 'A diamond sends light out to both sides. A beam of any color wakes a flower.'],
       ['Score', 'Each garden earns 1,000 plus 100 per flower. Each turn over par costs 50. A hint makes one correct turn for 150. Reset keeps your turn and hint counts.'],
@@ -84,17 +86,17 @@ function enter() {
   hover = -1;
   timer = 0;
   const guide = [
-    'tap the silver mirror to wake the pink bud.',
+    'tap the mirror. the moths carry light to the bud.',
     'wake both at once. light goes through flowers!',
-    'aim for par. every extra turn costs 50.',
+    'light leaves the other moth in the same direction.',
     'a hint turns one mirror for you.',
     'the diamond splits light sideways!',
   ];
-  hud(guide[run.level] || say('turn', run.level + run.seed));
+  hud(run.board.gates.length === 2 ? 'two moth pairs! follow matching colors and dots.' : guide[run.level] || say('turn', run.level + run.seed));
 }
 
 function begin(daily) {
-  run = createRun({ day: daily ? today() : '', seed: SEED || (DEMO ? 7 : crypto.getRandomValues(new Uint32Array(1))[0]), level: DEMO ? 5 : 0 });
+  run = createRun({ day: daily ? today() : '', seed: SEED || (DEMO ? 7 : crypto.getRandomValues(new Uint32Array(1))[0]), level: DEMO ? 4 : 0 });
   panel.hidden = false;
   shell.started();
   enter();
@@ -118,6 +120,7 @@ function turn(index, assist = false) {
   if (!flip(run, index, assist)) return;
   cursor = index;
   timer = 0;
+  if (run.earned && run.perfect === 3) award('nightlight');
   const opened = run.light.lit.some(cell => !previous.includes(cell));
   if (!DEMO) shell.haptic(run.earned ? [12, 25, 14] : 8);
   if (!DEMO && shell.audio.settings.sound) {

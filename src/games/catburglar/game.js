@@ -1,9 +1,10 @@
+import { award } from '../trophies.js';
 import { createShell, el } from '../kit/shell.js';
 import { createLoop } from '../kit/loop.js';
 import { pointer } from '../kit/input.js';
 import { DEMO, SEED, REDUCED } from '../kit/env.js';
 import { fmt } from '../kit/fx.js';
-import { createRun, dailySeed, hint, legal, route, step, hot, DAILY, SIZE } from './rules.js';
+import { createRun, dailySeed, hint, legal, canLeap, route, step, hot, DAILY, SIZE } from './rules.js';
 import { createRenderer } from './render.js';
 import { say, shareText } from './lines.js';
 import { createSound } from './sound.js';
@@ -15,13 +16,15 @@ const shell = createShell({
     intro: 'Steal the golden fish and get to the green door. Take your time. The floor only moves when you do.',
     steps: [
       ['Sneak', 'Move one square at a time. Red tiles set off the alarm. The red and dark panels swap after each step.'],
+      ['Watch the camera', 'Its red beam rotates clockwise with every move. Orange dots mark the next sweep. The beam stops at displays.'],
+      ['Leap', 'Tap a cyan double arrow to leap two squares once per room. You can jump over a laser or an exhibit. Land on a safe tile.'],
       ['Wait', 'Tap the cat to skip a turn and flip the panels. Never wait on red. Statues block the way.'],
       ['Escape', 'Run out of moves or trip the alarm and you lose a heart. You get three hearts per heist.'],
       ['Score', 'Escape for 500 plus 25 per spare move. Pick up the blue jewel for 350 extra. Match par without hints for 150 more.'],
       ['Daily Run', 'Clear six galleries. The route changes at midnight UTC.'],
     ],
     touch: [['Tap or swipe', 'Move one square'], ['Tap the cat', 'Wait a turn'], ['Hint', 'Show the next step']],
-    keys: [['Click or arrows', 'Move one square'], ['Space', 'Wait a turn'], ['H', 'Show the next step'], ['Esc / P', 'Pause']],
+    keys: [['Click or arrows', 'Move one square'], ['Shift + arrow', 'Leap two squares'], ['Space', 'Wait a turn'], ['H', 'Show the next step'], ['Esc / P', 'Pause']],
   },
   onPause: () => { buffered = null; },
   onRestart: () => start(run.mode),
@@ -93,7 +96,7 @@ function start(mode) {
     demoPath = route(run.room, {}, true);
     delay = .22;
   } else {
-    words.textContent = 'tap next to the cat. fish first, then the door.';
+    words.textContent = 'steal the fish. tap cyan to leap once!';
     canvas.focus({ preventScroll: true });
     sound('start');
   }
@@ -114,7 +117,7 @@ function showHint() {
   if (!ready()) return;
   suggested = hint(run);
   hud();
-  if (suggested == null) words.textContent = 'too far to escape. you can retry after the alarm.';
+  if (suggested == null) words.textContent = 'no walking route left. try a leap if you can.';
   else if (suggested === run.pos) words.textContent = 'tap the cat to wait. no par bonus this room.';
   else speak('hint');
   sound('hint');
@@ -135,14 +138,17 @@ function move(to) {
   result.hidden = DEMO || !badge;
   if (badge) result.textContent = badge;
   if (DEMO) return;
+  if (type === 'escape' && action.gem) award('catburglar');
   sound(type, turn);
+  if (action.leap) sound('leap');
   shell.haptic(type === 'caught' ? [26, 30, 26] : 7);
   if (!badge) hud();
   if (type !== 'step') speak(type);
   else if (hot(run.room, run.pos, run.turn)) words.textContent = 'move off red now. no waiting here!';
+  else if (action.leap) words.textContent = 'nice vault. one leap per room.';
   else if (to === run.room.exit) words.textContent = 'door locked. the golden fish is the key.';
   else if (run.fish) words.textContent = 'head for the green door.';
-  else if (run.level === 1 && run.turn <= 3) words.textContent = 'red switches each step. tap the cat to wait.';
+  else if (run.level === 1 && run.turn <= 3) words.textContent = 'the camera turns clockwise. tap the cat to wait.';
   else words.textContent = 'fish first, then the door. par is ' + run.room.par + '.';
 }
 
@@ -163,7 +169,7 @@ pointer(canvas, {
   hover(p) {
     if (!ready()) return;
     hover = art.at(p);
-    canvas.classList.toggle('cb-hover', legal(run.room, run.pos, hover));
+    canvas.classList.toggle('cb-hover', legal(run.room, run.pos, hover) || canLeap(run,hover));
   },
   tap(p) {
     if (!active() || !p.primary) return;
@@ -183,7 +189,7 @@ window.addEventListener('keydown', e => {
   e.preventDefault();
   if (e.repeat) return;
   if (key === 'h') showHint();
-  else requestMove(run.pos + (offsets[dir] || 0));
+  else requestMove(run.pos + (offsets[dir] || 0) * (e.shiftKey ? 2 : 1));
 });
 
 if (DEMO) start('run');
@@ -197,7 +203,7 @@ createLoop({
     if (action) {
       age += dt;
       const transition = changingRoom();
-      if (age < (transition ? .75 : .14)) return;
+      if (age < (transition ? .75 : action.leap ? .27 : .14)) return;
       result.hidden = true;
       if (transition) hud();
       action = null;

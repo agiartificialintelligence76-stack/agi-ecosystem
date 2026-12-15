@@ -268,3 +268,18 @@ test('stats persistence, host lines, demo bot determinism, and strict CSP hygien
     }
   }
 });
+
+test('Spotlight locks help, times out classic shows and pays only wins', async () => {
+  const r = await import('../src/games/finalanswer/rules.js');
+  const a = r.createRun(), b = r.createRun();
+  assert.equal(r.enterSpotlight(a, 4), false);
+  assert.equal(r.enterSpotlight(a, 1), true);
+  assert.equal(r.useLifeline(a, 'split').ok, false);
+  for (const run of [a,b]) r.lockAnswer(run, r.currentQuestion(run).correct, 7);
+  assert.equal(a.speedPot - b.speedPot, 25);
+  r.advanceRung(a);
+  assert.equal(a.spotlight, false);
+  assert.equal(r.enterSpotlight(a, 2), true);
+  assert.equal(r.canWalkAway(a), false);
+  assert.equal(r.lockAnswer(a, r.currentQuestion(a).correct, 8).result, 'timeout');
+});

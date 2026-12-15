@@ -6,6 +6,7 @@
 // the cards ./ui.js. This file wires the kit's frame, the input, the loop, the title's live board and `?demo`.
 import './style.css';
 import { createShell, el } from '../kit/shell.js';
+import { award } from '../trophies.js';
 import { fitCanvas } from '../kit/canvas.js';
 import { createLoop } from '../kit/loop.js';
 import { pointer, keyboard } from '../kit/input.js';
@@ -36,6 +37,7 @@ const shell = createShell({
     intro: 'Pop three or more of a colour, and everything that was hanging from them falls. A dropped bubble scores double the one before it.',
     steps: [
       ['Aim, then let go', 'The dotted path shows bounces. Mint rings mark matches, gold arrows mark bubbles that will fall.'],
+      ['Pearl ring', 'Shoot a regular bubble through the rainbow ring to make it wild. It chooses its best matching colour. The ring moves each turn and rests for three shots after use.'],
       ['Match three, drop the rest', 'Three of a colour pop. Whatever they held up falls: the bigger the drop, the bigger the score.'],
       ['Mind the misses', 'A shot that pops nothing lights a pip. When they\'re all lit, the whole stack comes down a row. Past the dashed line, it\'s over.'],
       ['Three pops in a row', 'The meter fills and you get a special: SORT lines two rows up by colour, WILD joins the biggest group, BOMB clears around it.'],
@@ -124,6 +126,7 @@ function progress() {
 // ---------- runs ----------
 const playing = () => (mode === 'level' || mode === 'endless') && shell.state === 'play' && !openCard && game && game.status === 'play' && !ending;
 function beginRun() {
+  game.reef = true;
   closeCard();
   say.hide();
   ending = null; queued = null; ptr = null;
@@ -140,6 +143,7 @@ function startLevel(n) {
   game = new Game({ mode: 'level', def, seed: SEED || ((dice.next() * 2 ** 31) >>> 0) || 1 });
   mode = 'level';
   beginRun();
+  if (n === 1) shell.toast('Through the rainbow ring = wild shot', '', 3400);
   store.update((d) => { d.last = n; });
   const goal = def.goal === 'memories' ? 'free 3 memories' : 'clear the board';
   levelIntro = { t: 0, dur: 1.9, kicker: `MEMORY BANK ${def.bank} · LEVEL ${n}`, title: def.name.toUpperCase(), sub: `${goal} · ${def.shots} shots` };
@@ -193,6 +197,7 @@ function fire() {
   if (levelIntro && levelIntro.t < levelIntro.dur - 0.35) levelIntro.t = levelIntro.dur - 0.35;
   const res = game.fire(aim);
   if (!res) return;
+  if (res.drops.length >= 5) award('bubblesort');
   scene.playShot(res);
   if (res.status !== 'play') ending = { kind: res.status, reason: res.reason, res };
   chips();
@@ -554,7 +559,7 @@ const loop = createLoop({
       else if (playing() || shell.state === 'pause') { if (!TOUCH || ptr || now - keyAt < 2.5) guide = game.path(aim); }
     }
     draw(g, L, scene, {
-      forecast: guide && playing() ? forecast(game, guide.cell) : null,
+      forecast: guide && playing() ? forecast(game, guide.cell, guide) : null,
       t: performance.now() / 1000, game, guide, aim, cancel: Boolean(ptr && ptr.cancel), mode, def, panel, sheet, dpr: view.dpr,
       face: loaded(imgFace) ? imgFace : null, bust: loaded(imgBust) ? imgBust : null, faceHop,
       nervous: Boolean(game && game.status === 'play' && game.danger && mode !== 'title'),

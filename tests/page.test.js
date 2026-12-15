@@ -1147,6 +1147,7 @@ test('AGI games\' script: its numbers, its reviews and rating it; text only, sty
     "{ startTheme } from '../theme.js'", "{ startMenu } from '../menu.js'", "{ withHuman, postJson } from '../lib/human.js'",
     "{ findWallets, signInWithWallet, explainWalletError } from '../lib/wallet.js'", "{ isGame, STARS } from './list.js'",
     "{ WALLET_STEPS, NO_WALLET, BADGE, starsPath, starsLabel, pickText, fillWidth, countText, barWidth, dateText, adjustStats, placeReview, mergeMine, appendPage, BOX, moreText, meText, savedText, deletedText, reviewError, gameOfHash, rateHash, gameStats, shownText, } from './words.js'",
+    "{ startMap } from './star-map.js'",
     "{ startBoards } from './leaderboard.js'",     // (2026-10-22: the leaderboards' section, its test below)
     "{ GAMES } from './list.js'", "{ SHELF, FILTERS, SORTS, sortShelf, inFilter, pickOrder, previewOf } from './shelf.js'",
     "{ collection, collectible, favorite, HEART, matchesGame, pickGames } from './collection.js'"]);   // (2026-11-08: the picker, then the game picker)

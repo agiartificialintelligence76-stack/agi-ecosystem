@@ -139,3 +139,20 @@ test('her lines, tips and end words', () => {
   assert.ok(C.TRAILS.every((t, i, a) => !i || t.need > a[i - 1].need), 'trails open in order');
   void createBot; void think;
 });
+
+test('tide gates copy once per commit, wrap back empty and still punish a miss', () => {
+  const S = createRun({ tides: true, seed: 4, W: 13, H: 15 });
+  S.tokens = [];
+  S.head.x = 12;
+  S.body.push({ x: 11, y: 7, c: 1 });
+  step(S);
+  assert.equal(S.head.x, 0);
+  assert.equal(frontRun(S), 2);
+  assert.equal(S.tides.ready, false);
+  for (let i = 0; i < S.W; i++) step(S);
+  assert.equal(frontRun(S), 2);
+  assert.equal(S.tides.count, 2);
+  S.head.x = 12; S.head.y = 6;
+  step(S);
+  assert.equal(S.cause, 'edge');
+});

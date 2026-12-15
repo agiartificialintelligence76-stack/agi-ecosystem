@@ -132,6 +132,7 @@ export function readSave(raw) {
     starter: ['you', 'her', 'swap'].includes(s.starter) ? s.starter : 'you',
     stats,
     agiWins: num(s.agiWins),
+    encore: num(s.encore),
     lastFirst: s.lastFirst === 'her' ? 'her' : 'you',
     pp: { pink: num(s.pp?.pink), mint: num(s.pp?.mint), draws: num(s.pp?.draws) },
   };

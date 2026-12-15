@@ -325,3 +325,11 @@ test('the game\'s files: its own id in the kit\'s shell, no money words, nothing
   const words = [...code.matchAll(/(['"`])((?:\\.|(?!\1).)*)\1/g)].map((m) => m[2]).join('\n');
   assert.doesNotMatch(words, /\$AGI|\binvest|\bprofit|\bfinancial advice\b(?! )|\bprice\b|\bpump\b|\bdump\b/i);
 });
+
+test('edge scan spends only that answer’s speed bonus', () => {
+  const r = R.createRun({ deck: PICTURES.slice(0, 2) });
+  const call = p => p.ai ? 'ai' : 'real';
+  const first = R.answer(r, call(PICTURES[0]), 0, true);
+  assert.equal(first.pts, 100);
+  assert.equal(R.answer(r, call(PICTURES[1]), 0).pts, 200);
+});

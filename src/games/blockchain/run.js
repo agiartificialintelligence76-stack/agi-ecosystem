@@ -5,7 +5,7 @@
 //   const r = play(s, slot, x, y);               the piece in tray slot 0-2 with its top-left cell at (x, y), or null
 //   r.points, r.rows, r.cols, r.cleared, r.chain, r.perfect, r.dealt, r.over …   (what the screen animates)
 import { rng as dice } from '../kit/fx.js';
-import { PIECES, emptyBoard, filled, fits, fitsAnywhere, fitCount, apply, nextChain, multiplier, points } from './rules.js';
+import { PIECE, PIECES, emptyBoard, filled, fits, fitsAnywhere, fitCount, apply, nextChain, multiplier, points } from './rules.js';
 import { dealTray } from './gen.js';
 
 // createGame({ seed, board, tray, turn }) → the run's state. `board` (64 cells) and `tray` (piece numbers) may be given
@@ -22,9 +22,24 @@ export function createGame({ seed = 1, board = null, tray = null, turn = 0, roll
   s.over = stuck(s);
   return s;
 }
+// Two sockets per tray. Use only legal landing cells and keep the dealer's random stream untouched.
+export function wire(s) {
+  const cells = new Set();
+  for (const [, p] of inTray(s)) {
+    for (let y = 0; y <= 8 - p.h; y++) for (let x = 0; x <= 8 - p.w; x++) {
+      if (fits(s.board, p, x, y)) for (const d of p.offs) cells.add(y * 8 + x + d);
+    }
+  }
+  const picks = [...cells];
+  if (picks.length < 2) return [];
+  const n = ((s.seed ^ (s.turn * 2654435761)) >>> 0) % picks.length;
+  return [picks[n], picks[(n + Math.floor(picks.length / 2)) % picks.length]];
+}
+
 export function deal(s) {
   s.tray = dealTray(s.board, s.rng, s.turn);
   s.turn++;
+  if (s.sockets) s.sockets = wire(s);
   return s.tray;
 }
 // the pieces still in the tray: [slot, piece]
@@ -52,7 +67,12 @@ export function play(s, slot, x, y) {
   if (!fits(s.board, p, x, y)) return null;
   const chainBefore = s.chain;
   const { a, ch, perfect, pts } = resolvePlacement(s.board, p, x, y, s.chain, s.misses);
-  s.tray[slot] = -1;
+  let bonus = false;
+  if (s.sockets?.length) {
+    s.sockets = s.sockets.filter(i => !a.placed.includes(i));
+    bonus = !s.sockets.length;
+  }
+  s.tray[slot] = bonus ? PIECE['dot-0'] : -1;
   s.chain = ch.chain;
   s.misses = ch.misses;
   s.bestChain = Math.max(s.bestChain, s.chain);
@@ -66,7 +86,7 @@ export function play(s, slot, x, y) {
   if (s.tray.every((v) => v < 0)) { deal(s); dealt = true; }
   s.over = stuck(s);
   return {
-    slot, piece: t, x, y, color: p.color,
+    slot, bonus, piece: t, x, y, color: p.color,
     placed: a.placed, rows: a.rows, cols: a.cols, lines: a.lines, cleared: a.cleared,
     chain: s.chain, chainBefore, misses: s.misses, broke: ch.broke, mult: a.lines ? multiplier(s.chain) : 0,
     perfect, points: pts.total, parts: pts, dealt, over: s.over, score: s.score,

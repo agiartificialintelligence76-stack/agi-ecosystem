@@ -1,6 +1,5 @@
-// GUARDRAILS: what it looks like. A cozy app canvas: deep slate with a faint dot grid, the path a ribbon of lavender
-// chat bubbles, build tiles as soft rounded squares, the guardrails as sticker devices, the gremlins as speech bubbles
-// with eyes, AGI-1's face in the core's shield. The map itself is drawn once (per size) on its own canvas; the rest each
+// GUARDRAILS: a printed circuit. Towers sit on copper sockets and connect across the data bus.
+// The static traces and sockets are cached. Current, links and gremlins are drawn each
 // frame. A tall screen shows the map turned on its side (columns become rows: the same map, the same rules).
 import { COLS, ROWS, TOWERS, CREATURES } from './data.js';
 import { buildArt, COLORS, rr, TOWER_SCALE } from './art.js';
@@ -65,19 +64,29 @@ export function createRenderer() {
     rr(g, -S * 0.22, -S * 0.22 + S * 0.12, boardW() + S * 0.44, boardH() + S * 0.44, S * 0.42);
     g.fillStyle = '#060c12'; g.fill();
     rr(g, -S * 0.22, -S * 0.22, boardW() + S * 0.44, boardH() + S * 0.44, S * 0.42);
-    g.fillStyle = COLORS.board; g.fill();
+    const board = g.createLinearGradient(0, 0, boardW(), boardH());
+    board.addColorStop(0, '#093c3a'); board.addColorStop(.56, '#083331'); board.addColorStop(1, '#041f26');
+    g.fillStyle = board; g.fill();
     g.lineWidth = lw; g.strokeStyle = '#22384d'; g.stroke();
-    // build tiles: soft rounded squares
+    // Copper pads and etched traces on the solder mask.
     for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
-      const t = M.tiles[y * COLS + x];
-      if (t !== TILE.BUILD) continue;
-      const px = bx(x, y), py = by(x, y), inset = S * 0.07;
-      rr(g, px + inset, py + inset, S - inset * 2, S - inset * 2, S * 0.18);
-      g.fillStyle = COLORS.tile; g.fill();
-      rr(g, px + inset, py + inset, S - inset * 2, S * 0.2, S * 0.12);
-      g.fillStyle = 'rgba(255,255,255,.025)'; g.fill();
+      if (M.tiles[y * COLS + x] !== TILE.BUILD) continue;
+      const X = bx(x + .5, y + .5), Y = by(x + .5, y + .5);
+      g.save(); g.translate(X, Y); g.scale(S, S);
+      g.strokeStyle = '#397467'; g.lineWidth = .035;
+      for (let i = 0; i < 4; i++) {
+        g.rotate(Math.PI / 2);
+        g.beginPath(); g.moveTo(.28, -.08); g.lineTo(.4, -.08); g.lineTo(.51, -.19); g.stroke();
+        g.beginPath(); g.moveTo(.28, .08); g.lineTo(.51, .08); g.stroke();
+        g.fillStyle = '#e4b169'; g.beginPath(); g.arc(.36, -.36, .037, 0, TAU); g.fill();
+      }
+      rr(g, -.33, -.33, .66, .66, .13);
+      g.fillStyle = '#143f3d'; g.fill(); g.strokeStyle = '#347164'; g.stroke();
+      g.strokeStyle = '#619689'; g.lineWidth = .038;
+      g.beginPath(); g.moveTo(-.12, 0); g.lineTo(.12, 0); g.moveTo(0, -.12); g.lineTo(0, .12); g.stroke();
+      g.restore();
     }
-    // the path: a lavender ribbon of chat-bubble tiles
+    // A double copper bus around a light channel.
     const ribbon = (width, color) => {
       g.lineWidth = width; g.strokeStyle = color; g.lineJoin = 'round'; g.lineCap = 'butt';
       for (const p of M.paths) {
@@ -90,10 +99,12 @@ export function createRenderer() {
     rr(g, -S * 0.22, -S * 0.22, boardW() + S * 0.44, boardH() + S * 0.44, S * 0.42);
     g.clip();
     ribbon(S * 0.84 + lw * 2.2, INK);
-    ribbon(S * 0.84, COLORS.lav);
-    ribbon(S * 0.5, '#e6dbff');
+    ribbon(S * .88, '#f7ac60');
+    ribbon(S * .76, '#402640');
+    ribbon(S * .63, '#ecd8bb');
+    ribbon(S * .42, '#fff0cf');
     // the seams between its tiles, and a bubble's little tail now and then
-    g.lineWidth = Math.max(1, lw * 0.6); g.strokeStyle = COLORS.lavDeep;
+    g.lineWidth = Math.max(1, lw * 0.6); g.strokeStyle = '#d6a467';
     for (const [ti] of M.pathD) {
       const x = ti % COLS, y = (ti / COLS) | 0;
       for (const [dx, dy] of [[1, 0], [0, 1]]) {
@@ -169,6 +180,13 @@ export function createRenderer() {
   function onEvent(e, sim) {
     const S = V.S;
     switch (e.type) {
+      case 'circuit':
+        fx.floats.push({ x: bx(e.x, e.y), y: by(e.x, e.y) - S * .4, text: e.size >= 3 ? 'LINK +16%' : 'LINK +8%', color: COLORS.mint, size: S * .35, life: 1, t: 0 });
+        break;
+      case 'arc':
+        fx.rings.push({ x: bx(e.x, e.y), y: by(e.x, e.y), r0: S * .08, r1: S * .78, t: 0, life: .35, color: COLORS.mint, fill: true, w: S * .12 });
+        parts.burst({ x: bx(e.x, e.y), y: by(e.x, e.y), count: 9, speed: [S * 2, S * 4], life: [.18, .35], size: [2, 4], colors: [COLORS.mint, PAPER], shape: 'spark' });
+        break;
       case 'kill': {
         const X = bx(e.x, e.y), Y = by(e.x, e.y), n = e.boss ? 26 : Math.round(4 + e.r * 14);
         for (let i = 0; i < n; i++) {
@@ -293,6 +311,7 @@ export function createRenderer() {
     carets(ctx, sim);
     splats(ctx);
     overlays(ctx, sim, ui);
+    circuits(ctx, sim, ui.ghost);
     // towers then gremlins, each in order down the screen
     for (const t of sim.towers) if (t.type === 'honeypot') tower(ctx, t, sim, ui);
     for (const t of sim.towers) if (t.type !== 'honeypot') tower(ctx, t, sim, ui);
@@ -312,10 +331,32 @@ export function createRenderer() {
     if (ui.banner && !ui.dim) banner(ctx, ui.banner);
   }
 
+  function circuits(ctx, sim, ghost) {
+    const S = V.S;
+    ctx.save();
+    function wire(a, b, preview) {
+      const x = bx(a.x, a.y), y = by(a.x, a.y), X = bx(b.x, b.y), Y = by(b.x, b.y);
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(X, Y);
+      ctx.strokeStyle = INK; ctx.lineWidth = S * .22; ctx.stroke();
+      ctx.strokeStyle = preview ? '#fff' : a.network >= 3 ? COLORS.mint : COLORS.honey;
+      ctx.lineWidth = S * .115; ctx.stroke();
+      const u = REDUCED ? .5 : time * 1.65 % 1;
+      ctx.fillStyle = PAPER;
+      ctx.beginPath(); ctx.arc(x + (X - x) * u, y + (Y - y) * u, S * .075, 0, TAU); ctx.fill();
+    }
+    for (const { a, b } of sim.links) wire(a, b, false);
+    if (ghost?.ok && ghost.tx != null) {
+      ctx.setLineDash([S * .14, S * .1]);
+      const cursor = { ...ghost, x: ghost.tx + .5, y: ghost.ty + .5 };
+      for (const t of sim.towers) if (sim.connects(cursor, t)) wire(cursor, t, true);
+    }
+    ctx.restore();
+  }
+
   // typing dots flowing toward the core
   function flow(ctx, sim) {
     const S = V.S;
-    ctx.fillStyle = COLORS.lavDeep;
+    ctx.fillStyle = '#d0814c';
     const speed = 0.9, gap = 1;
     for (const p of sim.map.paths) {
       const off = (time * speed) % gap;

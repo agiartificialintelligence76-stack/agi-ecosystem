@@ -195,6 +195,25 @@ function drawSky(R, hf, calm) {
   ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(bg, 0, 0, w, h, -12, -12, L.w + 24, L.h + 24);
 
+  // The sky seen through a valley of paper-cut hills.
+  const horizon = L.fy + L.fh * .84;
+  const haze = ctx.createLinearGradient(0, L.fy + L.fh * .36, 0, horizon);
+  haze.addColorStop(0, '#ff82b200'); haze.addColorStop(.78, '#ff839b63'); haze.addColorStop(1, '#ffba7888');
+  ctx.fillStyle = haze; ctx.fillRect(0, L.fy, L.w, L.h);
+  for (let i = 0; i < 3; i++) {
+    const base = horizon + i * .084 * L.fh;
+    const height = x => base - L.fh * (.06 * Math.sin(x * 13 + i) + .046 * Math.cos(x * 27) + .13 * Math.abs(2 * x - 1));
+    ctx.fillStyle = ['#734c94', '#423672', '#201f46'][i];
+    ctx.beginPath(); ctx.moveTo(-10, L.h + 22);
+    for (let k = -1; k <= 40; k++) ctx.lineTo(k / 39 * L.w, height(k / 39));
+    ctx.lineTo(L.w + 10, L.h + 22); ctx.fill();
+    if (i === 0) continue;
+    for (let j = 0; j <= 45; j++) {
+      const x = j / 45, y = height(x) + 6, r = L.fh * (.024 + .055 * ((j * 13) % 29) / 29);
+      ctx.beginPath();
+      ctx.moveTo(x * L.w - .22 * r, y); ctx.lineTo(x * L.w, y - r); ctx.lineTo(x * L.w + .22 * r, y); ctx.fill();
+    }
+  }
   // stars, and the moon crossing the night
   if (night > 0.02) {
     ctx.fillStyle = '#fff';
@@ -206,7 +225,7 @@ function drawSky(R, hf, calm) {
     const m = ((h24 + 5) % 24) / 12;                       // 7 pm → 7 am
     if (m >= 0 && m <= 1) {
       const mx = L.fx + L.fw * (0.14 + 0.72 * m), my = L.fy + L.fh * (0.2 - 0.1 * Math.sin(Math.PI * m));
-      const mr = clamp(Math.min(L.fw, L.fh) * 0.06, 14, 44);
+      const mr = clamp(Math.min(L.fw, L.fh) * 0.11, 22, 80);
       ctx.globalAlpha = night * 0.55; ctx.globalCompositeOperation = 'lighter';
       ctx.drawImage(glow('#cdb8ff'), mx - mr * 4, my - mr * 4, mr * 8, mr * 8);
       ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = night * 0.55;
@@ -218,6 +237,45 @@ function drawSky(R, hf, calm) {
     }
     ctx.globalAlpha = 1;
   }
+}
+
+function lanterns(R, S) {
+  const { ctx, L } = R, c = S.constellation;
+  if (!c) return;
+  const t = REDUCED ? 0 : R.time;
+  const pts = c.nodes.map(n => ({ x: L.fx + n.u * L.fw, y: L.fy + n.v * L.fh, lit: n.lit }));
+  ctx.save();
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i], b = pts[(i + 1) % pts.length];
+    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y);
+    ctx.setLineDash(a.lit && b.lit ? [] : [3, 7]);
+    ctx.strokeStyle = a.lit && b.lit ? '#fff2ac' : '#fffcec6e'; ctx.lineWidth = 1.6; ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  for (const { x, y, lit } of pts) {
+    const r = clamp(L.sc * .8, 11, 26);
+    ctx.save(); ctx.translate(x, y); ctx.scale(r, r);
+    ctx.drawImage(glow(lit ? '#ffd278' : '#fff1dc'), -3, -3, 6, 6);
+    ctx.beginPath(); ctx.moveTo(0, -1); ctx.lineTo(.72, 0); ctx.lineTo(0, 1); ctx.lineTo(-.72, 0); ctx.closePath();
+    ctx.fillStyle = lit ? '#ffbe37' : '#442564'; ctx.fill();
+    ctx.lineWidth = .13; ctx.strokeStyle = '#fff1af'; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, -.52); ctx.lineTo(.36, 0); ctx.lineTo(0, .52); ctx.lineTo(-.36, 0); ctx.closePath();
+    ctx.fillStyle = lit ? '#fff' : '#ffda7c'; ctx.fill();
+    ctx.beginPath(); ctx.moveTo(0, 1); ctx.lineTo(.18 * Math.sin(t * 2), 1.52); ctx.stroke();
+    const a = t * .8;
+    ctx.beginPath(); ctx.arc(0, 0, 1.33, a, a + Math.PI * (lit ? 2 : 1.35));
+    ctx.strokeStyle = lit ? '#ffdb77' : '#fff3b98f'; ctx.lineWidth = .08; ctx.stroke();
+    ctx.restore();
+  }
+  if (!S.pen.down && !S.over) {
+    const label = c.left > 0 ? pts.filter(p => p.lit).length + '/3 LIT   ' + Math.ceil(c.left) + 's' : 'LOOP A THOUGHT + ◇';
+    const x = L.fx + L.fw / 2, y = L.fy + L.fh - 20;
+    ctx.font = '900 12px ' + DISPLAY; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const w = ctx.measureText(label).width + 20;
+    ctx.fillStyle = '#180d33bf'; roundRect(ctx, x - w / 2, y - 12, w, 24, 12); ctx.fill();
+    ctx.fillStyle = '#ffebb2'; ctx.fillText(label, x, y + 1);
+  }
+  ctx.restore();
 }
 
 function drawField(R, o) {
@@ -556,6 +614,7 @@ export function draw(R, S, o) {
   ctx.save();
   R.shake.apply(ctx, L.w / 2, L.h / 2);
   drawField(R, o);
+  lanterns(R, S);
   drawGhosts(R);
   if (o.hint) drawHint(R, o.hint);
   drawRibbon(R, S, o);

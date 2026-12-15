@@ -4,6 +4,7 @@
 // The AGI GAMES intro first (2026-10-20): its overlay's styles before the game's, and its key and tap listeners
 // before the game's own, so a key or a tap that skips the intro never reaches the game.
 import '../intro.js';
+import '../star-toast.js';
 import './fonts.css';
 import './game.css';
 import './game.js';

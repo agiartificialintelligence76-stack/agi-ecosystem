@@ -665,3 +665,14 @@ test('every upgrade can show up, and the tree fits its 3 × 4 grid', () => {
   assert.equal(cells.size, PERKS.length, 'one perk a cell');
   for (const p of PERKS) assert.ok(p.col >= 0 && p.col < 3 && p.row >= 0 && p.row < 4, p.id);
 });
+
+test('fusion counts only first taps of consecutive laps', async () => {
+  const { syncPulse } = await import('../src/games/singularity/econ.js');
+  const p = { attempt: -1, combo: 0 };
+  const play = time => { p.time = time; return syncPulse(p); };
+  assert.equal(play(.5), false);
+  assert.equal(play(1), false);
+  for (const t of [3, 5, 7]) assert.equal(play(t), true);
+  assert.equal(p.combo, 3);
+  play(11); assert.equal(p.combo, 1);
+});

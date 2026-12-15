@@ -41,9 +41,10 @@ export function speedOf(S) {
 export const spamChance = (S) => (S.cfg.spam ? Math.min(0.2, 0.035 * (S.level - 1)) : 0);
 export const points = (n, chain, boost) => 10 * n * n * Math.min(TUNE.chainMax, Math.max(1, chain)) * (boost ? 2 : 1);
 
-export function createRun({ mode = 'classic', seed = 1, W = 13, H = 19, level = 1, extra = 0 } = {}) {
+export function createRun({ mode = 'classic', seed = 1, W = 13, H = 19, level = 1, extra = 0, tides = false } = {}) {
   const cfg = MODES[mode] || MODES.classic;
   const S = {
+    tides: tides ? { ready: true, count: 0 } : null,
     cfg, mode: cfg.id, W, H, seed, rnd: rng(seed),
     head: { x: Math.floor(W / 4), y: Math.floor(H / 2), px: Math.floor(W / 4), py: Math.floor(H / 2) },
     dir: { x: 1, y: 0 }, queue: [], body: [], tokens: [], walls: new Set(), wallList: [],
@@ -98,6 +99,7 @@ export function occupied(S, x, y) {
 function freeCell(S, { clear = 2 } = {}) {
   for (let tries = 0; tries < 400; tries++) {
     const x = S.rnd.int(0, S.W - 1), y = S.rnd.int(0, S.H - 1);
+    if (S.tides && tideAt(S, x, y)) continue;
     if (occupied(S, x, y)) continue;
     // never right in front of her (no free token she can't avoid)
     const ahead = (x - S.head.x) * S.dir.x + (y - S.head.y) * S.dir.y;
@@ -194,6 +196,7 @@ function commit(S, n) {
   S.score += pts;
   S.commits++;
   S.stats.commits++;
+  if (S.tides) S.tides.ready = true;
   S.stats.biggest = Math.max(S.stats.biggest, n);
   S.stats.chainMax = Math.max(S.stats.chainMax, S.chain);
   removeAt(S, 1, n);
@@ -258,19 +261,30 @@ function eat(S, tok, at) {
   if (!S.over) while (S.tokens.length < TUNE.tokens + S.extra + (S.level >= 5 ? 1 : 0)) if (!spawnToken(S, { quiet: false })) break;
 }
 
+// Blue side passages copy your held color, pink end passages shed the
+// oldest segment. Passage stays open even after its charge has been spent.
+export function tideAt(S, x, y) {
+  if ((x === 0 || x === S.W - 1) && y === Math.floor(S.H / 2)) return 'copy';
+  if ((y === 0 || y === S.H - 1) && x === Math.floor(S.W / 2)) return 'shed';
+  return null;
+}
+
 // one cell forward
 export function step(S) {
   if (S.over) return;
   S.steps++;
   if (S.queue.length) S.dir = S.queue.shift();
   let nx = S.head.x + S.dir.x, ny = S.head.y + S.dir.y;
+  let tide = null;
   if (nx < 0 || ny < 0 || nx >= S.W || ny >= S.H) {
-    if (!S.cfg.wrap) { emit(S, 'crash', { cause: 'edge', x: S.head.x, y: S.head.y }); end(S, 'edge'); return; }
+    if (S.tides) tide = tideAt(S, S.head.x, S.head.y);
+    if (!tide && !S.cfg.wrap) { emit(S, 'crash', { cause: 'edge', x: S.head.x, y: S.head.y }); end(S, 'edge'); return; }
     nx = (nx + S.W) % S.W; ny = (ny + S.H) % S.H;
   }
   if (S.walls.has(key(S, nx, ny))) { emit(S, 'crash', { cause: 'wall', x: nx, y: ny }); end(S, 'wall'); return; }
   const tok = S.tokens.find((t) => t.x === nx && t.y === ny);
-  const grows = Boolean(tok && (tok.kind === 'color' || tok.kind === 'spam' || tok.kind === 'wild'));
+  const copying = tide === 'copy' && S.tides.ready && frontRun(S) > 0;
+  const grows = copying || Boolean(tok && (tok.kind === 'color' || tok.kind === 'spam' || tok.kind === 'wild'));
   const bite = S.body.findIndex((s, i) => s.x === nx && s.y === ny && (grows || i < S.body.length - 1));
   if (bite >= 0) {
     if (!S.cfg.wrap) { emit(S, 'crash', { cause: 'self', x: nx, y: ny }); end(S, 'self'); return; }
@@ -288,6 +302,14 @@ export function step(S) {
     if (S.body.length) { S.body[0].x = old.x; S.body[0].y = old.y; }
   } else for (const s of S.body) { s.px = s.x; s.py = s.y; s.slide = 0; }
   S.head.x = nx; S.head.y = ny;
+  if (tide) {
+    const shed = tide === 'shed' && S.tides.ready && S.body.length > 0;
+    if (copying && S.body.length) addSegment(S, frontColor(S), old);
+    if (shed) S.body.pop();
+    if (copying || shed) S.tides.ready = false;
+    S.tides.count++;
+    emit(S, 'tide', { x: nx, y: ny, effect: copying ? 'COPY' : shed ? 'SHED' : 'WARP' });
+  }
   if (tok) eat(S, tok, old);
 }
 

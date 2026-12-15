@@ -118,3 +118,14 @@ test('her lines', () => {
   assert.match(shareText({ mode: 'campaign', level: 3, params: '200B', step: 9 }), /level 3 of SCALING LAWS with 200B/);
   void drain;
 });
+
+test('orbital pads let the player switch from guarding hazards to tripling crystals', () => {
+  const S = createRun({ forks: true, seed: 9 });
+  S.items = [{ kind: 'wall', z: 7, gap: [.4, .8] }, { kind: 'gem', z: 32.5, x: .4 }];
+  for (let i = 0; i < 120; i++) update(S, 1 / 60, -.4);
+  assert.equal(S.n, 10);
+  assert.equal(S.fork.guard, true);
+  while (S.z < 33) update(S, 1 / 60, .4);
+  assert.equal(S.fork.surge, true);
+  assert.equal(S.gems, 3 * TUNE.gem);
+});

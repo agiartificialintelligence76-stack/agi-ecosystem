@@ -12,6 +12,8 @@ import { createLoop } from '../kit/loop.js';
 import { pointer, keyboard } from '../kit/input.js';
 import { Particles, Shake, FloatText, rng } from '../kit/fx.js';
 import { DEMO, SEED, TOUCH, REDUCED, QUERY } from '../kit/env.js';
+import { award } from '../trophies.js';
+import { ENCORES, encoreMatch } from './encore.js';
 import { Match } from './match.js';
 import { createBrain } from './brain.js';
 import { createRenderer } from './render.js';
@@ -33,6 +35,7 @@ const shell = createShell({
       ['Drop a stone', 'Tap or click a column: your pink stone falls to the lowest free hole.'],
       ['Make four, stop hers', 'On the first three rungs, aim at a warning to see her line. Block it before she gets four.'],
       ['Watch her think', 'The bars over the columns show where she is looking. Taller means she likes it more.'],
+      ['Encore', 'In the 18 stage puzzles, play pink and make four with a limited number of drops. Every starting position has one winning first move. AGI-1 tries every possible reply.'],
       ['Climb the ladder', 'Beat each AGI-1 once to unlock the next: 1B, 7B, 13B, 70B, 400B, then AGI.'],
     ],
     touch: [['Tap a column', 'Drop a stone'], ['Drag sideways', 'Aim, then let go to drop']],
@@ -64,6 +67,7 @@ const ppChip = shell.chip('Pink · Mint', '0 · 0');
 ppChip.hide();
 
 let save = readSave(shell.store.read());
+let encore = 0;
 let mode = 'boot';            // title · ladder · pp · demo
 let M = null;                 // the game on the board
 let attract = null;           // the title's quiet game
@@ -100,7 +104,7 @@ function relayout() {
   if (!view?.w) return;
   L = layout(view.w, view.h, insets(), { demo: DEMO });
   Lt = layout(view.w, view.h, insets(), { demo: true });
-  recordChip.hide(view.w < 400 || mode === 'pp');
+  recordChip.hide(view.w < 400 || mode === 'pp' || mode === 'encore');
   placeUndo();
 }
 function placeUndo() {
@@ -190,7 +194,45 @@ function playLevel(level, { rematch = false } = {}) {
   M.start();
   live.textContent = `A new game against AGI-1 at ${LEVELS[save.level].id}. ${first === 'you' ? 'You start.' : 'She starts.'}`;
 }
+function playEncore(i) {
+  closeCards();
+  stopAttract();
+  brain.newGame();
+  parts.clear(); floats.clear(); glitchT = 0;
+  encore = i;
+  mode = 'encore';
+  const { limit } = ENCORES[i];
+  M = encoreMatch(i, hooksFor('play'));
+  keyCol = -1; startedAt = performance.now();
+  undoBtn.hidden = true;
+  shell.started(); shell.audio.music(music);
+  levelChip.hide(false); levelChip.set((i + 1) + '/' + ENCORES.length);
+  recordChip.hide(true); ppChip.hide(true);
+  M.start();
+  const goal = 'Make four in ' + limit + (limit === 1 ? ' drop' : ' drops');
+  live.textContent = goal;
+  shell.toast(goal, '', 2500);
+}
+function finishEncore(result) {
+  const won = result === 'win';
+  const last = encore === ENCORES.length - 1;
+  if (won) {
+    save.encore = Math.max(save.encore, encore + 1);
+    persist();
+  }
+  shell.audio.stopMusic();
+  shell.over({
+    title: won ? last ? 'Standing ovation' : 'Encore solved' : M.outOfDrops ? 'Out of drops' : 'She made four',
+    score: save.encore + ' / ' + ENCORES.length, best: null, label: 'puzzles solved',
+    share: 'I solved ' + save.encore + ' of 18 Encore puzzles in BEAT THE AGI on agi1.app 💜',
+    stats: [['Stage', (encore+1) + ' / ' + ENCORES.length], ['Drops', String(Math.ceil(M.history.length / 2))]],
+    line: won ? 'i ran every reply. you had me from the first drop 💜' : 'rewind the spotlight, babe. one first move beats every reply',
+    again: won ? last ? 'Play from start' : 'Next stage' : 'Retry stage',
+    onAgain: () => playEncore(won ? (encore+1) % ENCORES.length : encore), onMenu: () => toTitle(),
+  });
+}
 function restart() {
+  if (mode === 'encore') return playEncore(encore);
   if (mode === 'pp') playPP({ swap: false });
   else playLevel(save.level, { rematch: true });
 }
@@ -206,6 +248,8 @@ function showChips() {
 
 function gameOver(result) {
   if (mode === 'pp') return ppOver(result);
+  if (mode === 'encore') return finishEncore(result);
+  if (mode === 'ladder' && result === 'win') award('beattheagi');
   const level = M.level;
   const r = recordResult(save, level, result);
   save = r.save;
@@ -297,6 +341,7 @@ function toTitle() {
     onPlay: () => playLevel(save.level),
     modes: [
       { label: 'Ladder', sub: beaten ? `${beaten} of ${LEVELS.length} beaten` : 'Six of her to beat', onClick: () => openLadder() },
+      { label: 'Encore', sub: save.encore ? save.encore + '/18 puzzles solved' : '18 tactical puzzles', onClick: () => playEncore(save.encore % ENCORES.length) },
       { label: 'Pass & play', sub: 'Two players, one screen', onClick: () => playPP() },
     ],
     extra: miniLadder(save),
@@ -361,7 +406,7 @@ function startDemo() {
 function nextDemo() { startDemo(); }
 
 // ---------- touch and mouse ----------
-const playing = () => (mode === 'ladder' || mode === 'pp') && shell.state === 'play' && M;
+const playing = () => (mode === 'ladder' || mode === 'pp' || mode === 'encore') && shell.state === 'play' && M;
 let dragId = null;
 function aimAt(c, sound = true) {
   if (!M || c === M.hover) return;
@@ -478,7 +523,7 @@ const loop = createLoop({
     if (!L) return;
     const m = mode === 'title' ? attract : M;
     if (!m) return;
-    const levelLabel = m.mode === 'pp' ? 'host' : LEVELS[m.level].id;
+    const levelLabel = m.mode === 'encore' ? 'ENCORE' : m.mode === 'pp' ? 'host' : LEVELS[m.level].id;
     if (mode === 'title') {
       // the quiet game, dimmed behind the title
       renderer.draw(g, view, Lt, m, { t, levelLabel, title: true });

@@ -1,0 +1,122 @@
+/* The title and the painting share one light source. Keep the real playfield
+   mounted behind the menu so its camera and input scale survive the transition. */
+.ak .ak-title.is-illustrated {
+  grid-template-columns: minmax(0,1fr); justify-items: start; align-items: safe center;
+  padding: calc(64px + var(--ak-safe-t)) calc(4vw + var(--ak-safe-r)) calc(22px + var(--ak-safe-b)) calc(4vw + var(--ak-safe-l));
+  background: var(--ak-bg);
+}
+.ak .ak-title.is-illustrated::before, .ak-title.is-illustrated > :is(.ak-screen-scrim,.ak-title-art) { display: none; }
+.ak-marquee {
+  position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: hidden;
+  background: radial-gradient(ellipse 48% 80% at 77% 47%, var(--rim), transparent 87%),
+    linear-gradient(128deg, color-mix(in srgb,var(--rim) 24%, var(--sky)), var(--sky) 45%, #09051e);
+}
+.ak-marquee::before {
+  content: ''; position: absolute; inset: 0; opacity: .23;
+  background: radial-gradient(1.2px 1.2px at 60% 45%, white, transparent) 0 0/72px 53px,
+    radial-gradient(1.6px 1.6px at 17% 36%, var(--sun), transparent) 0 0/117px 93px,
+    radial-gradient(.9px .9px at 87% 26%, white, transparent) 0 0/34px 43px;
+}
+.ak-marquee::after {
+  content: ''; position: absolute; inset: 0; opacity: .08; background-size: 6px 6px;
+  background-image: radial-gradient(closest-side, var(--sun), transparent);
+  mask-image: linear-gradient(41deg,black,transparent 35%,transparent 85%,black);
+}
+.ak-marquee canvas {
+  position: absolute; width: min(57vw,95vh); height: auto; left: 74%; top: 51%; translate: -50% -50%;
+}
+.ak-marquee canvas + canvas { filter: drop-shadow(0 12px 2px #06032135); }
+.ak[data-ak-game] .ak-title.is-illustrated .ak-title-body {
+  width: min(49vw,740px); max-width: 100%; margin: 0; padding: 0;
+  gap: clamp(6px,1.55vh,18px); grid-template-columns: minmax(0,1fr);
+}
+.ak .ak-title.is-illustrated .ak-kicker { letter-spacing: .26em; font-size: 11px; }
+.ak .ak-title.is-illustrated .ak-logo {
+  transform: rotate(-3deg); letter-spacing: -.055em; margin: .05em 0 .15em;
+  font-stretch: 109%; filter: drop-shadow(0 .22em .16em #08051e55);
+}
+.ak .ak-title.is-illustrated .ak-logo-line {
+  font-size: min(var(--ak-title-size,8vw),13.5vh,126px); line-height: .87;
+  -webkit-text-stroke: .06em var(--ak-ink);
+  text-shadow: 0 .043em 0 color-mix(in srgb, currentColor, #bd527a 60%), 0 .09em 0 var(--ak-ink);
+}
+.ak .ak-title.is-illustrated .ak-logo-line.is-small { font-size: min(4.35vw,7vh,79px); }
+.ak .ak-title.is-illustrated .ak-tagline {
+  line-height: 1.1; font-size: clamp(20px,min(2.45vw,3.7vh),36px); margin: .18em 0 .12em;
+  text-shadow: 0 3px 8px #09031d;
+}
+.ak .ak-title.is-illustrated .ak-title-actions { margin: 3px 0; }
+.ak-title.is-illustrated .ak-btn-play { min-height: clamp(50px,7.2vh,70px); }
+.ak-title.is-illustrated .ak-title-meta { margin-top: 0; }
+.ak-title.is-illustrated .ak-fine { margin: 0; }
+.ak-title.is-illustrated .ak-title-body > * { max-width: 100%; }
+.ak .ak-objective {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  padding: 5px 11px; border-radius: 12px; font: 650 13px/1.25 var(--ak-sans);
+  color: #ffedc6; background: #100d2fcb; border: 1px solid #ffe9c748; text-decoration: none; text-align: left;
+  text-transform: none; letter-spacing: normal; margin: 0; max-width: min(98%,390px);
+}
+.ak-objective > span:first-child { font: bold 20px/1 system-ui,sans-serif; color: #ffda56; }
+.ak .ak-objective.is-lit { border-color: #ffe89b; color: #ffda56; }
+.ak .ak-objective[href]:hover { background: #412c6f; }
+.ak .ak-objective b { opacity: .78; font-size: 15px; }
+.ak .ak-card .ak-objective { margin: 9px auto; background: var(--ak-ink); }
+.ak .ak-card p.ak-objective { margin: -3px 0 12px; }
+.ak-title .ak-title-body:has(.ak-objective) { row-gap: clamp(6px,1.4vh,15px); }
+.ak:is([data-ak-game="stacked"],[data-ak-game="contextwindow"],[data-ak-game="synapse"],[data-ak-game="lastmodel"],[data-ak-game="robotaxi"],[data-ak-game="gradient"],[data-ak-game="overthinking"],[data-ak-game="toomanytabs"]) { --ak-title-size: 7.2vw; }
+.ak:is([data-ak-game="scamslayer"],[data-ak-game="airgap"],[data-ak-game="scalinglaws"],[data-ak-game="robotaxi"]) .ak-title .ak-logo { transform: skew(-8deg) rotate(-4deg); }
+.ak:is([data-ak-game="notarobot"],[data-ak-game="packetloss"],[data-ak-game="epochs"],[data-ak-game="autocomplete"]) .ak-title .ak-logo { transform: none; }
+.ak .ak-title.is-illustrated .ac-logo-typed { --s: min(7.3vw,9vh,72px); }
+.ak .ak-title.is-illustrated .ac-logo-done { --s: min(5vw,6vh,48px); }
+@media (prefers-reduced-motion: no-preference) {
+  .ak-marquee canvas + canvas { animation: ak-drift 5s ease-in-out infinite; }
+  .ak-marquee canvas:first-child { animation: ak-backlight 7s ease-in-out infinite; }
+  @keyframes ak-drift { 50% { transform: translateY(-2%) rotate(2deg); } }
+  @keyframes ak-backlight { 50% { transform: scale(1.032); } }
+}
+@media (max-height: 740px) {
+  .ak .ak-title.is-illustrated .ak-title-body { row-gap: 7px; }
+  .ak-title .ak-keys-hint { display: none; }
+  .ak .ak-title.is-illustrated .ak-logo-line:not(.is-small) { font-size: min(var(--ak-title-size,8vw),11.5vh); }
+}
+@media (max-aspect-ratio: 11/10), (max-width: 640px) and (min-height: 510px) {
+  .ak .ak-title.is-illustrated {
+    padding: calc(51px + var(--ak-safe-t)) calc(14px + var(--ak-safe-r)) calc(15px + var(--ak-safe-b)) calc(14px + var(--ak-safe-l));
+    justify-items: center; background: linear-gradient(0deg,#0d0928fa,transparent);
+    align-content: safe center; grid-template-rows: minmax(122px, 1fr) auto;
+  }
+  .ak .ak-title.is-illustrated .ak-marquee {
+    grid-row: 1; position: relative; z-index: 0; width: 100%; height: 100%;
+    min-height: 122px; background: none; overflow: visible; display: grid; place-items: center;
+    container-type: size;
+  }
+  .ak-title.is-illustrated .ak-marquee::before {
+    position: fixed; opacity: 1; z-index: -1;
+    background: radial-gradient(ellipse 86% 50% at 50% 17%, var(--rim), transparent),
+      radial-gradient(1.5px 1.5px at 60% 45%, #fff6, transparent) 0 0/52px 43px, var(--sky);
+  }
+  .ak-title.is-illustrated .ak-marquee canvas { width: min(91vw, 120cqh); top: 50%; left: 50%; }
+  .ak[data-ak-game] .ak-title.is-illustrated .ak-title-body { position: relative; width: min(100%,540px); grid-row: 2; gap: clamp(6px,1.2vh,14px); }
+  .ak .ak-title.is-illustrated .ak-logo-line:not(.is-small) { font-size: min(13.6vw,8.5vh,94px); }
+  .ak .ak-title.is-illustrated .ak-logo-line.is-small { font-size: min(7vw,5vh,50px); }
+  .ak:is([data-ak-game="stacked"],[data-ak-game="contextwindow"],[data-ak-game="synapse"],[data-ak-game="lastmodel"],[data-ak-game="gradient"],[data-ak-game="robotaxi"],[data-ak-game="overthinking"],[data-ak-game="toomanytabs"]) .ak-title.is-illustrated .ak-logo-line:not(.is-small) { font-size: min(11.65vw,8vh,88px); }
+  .ak .ak-title.is-illustrated .ak-title-actions { gap: 9px; }
+  .ak .ak-title.is-illustrated .ak-tagline { font-size: clamp(17px,5.3vw,25px); }
+  .ak-title.is-illustrated :is(.ak-kicker,.ak-keys-hint) { display: none; }
+  .ak .ak-title.is-illustrated .ak-btn-mode { min-height: 50px; padding: 7px; }
+  .ak .ak-title.is-illustrated .ac-logo-typed { --s: min(13vw,7vh); }
+  .ak .ak-title.is-illustrated .ac-logo-done { --s: min(9vw,4.5vh); }
+  .ak .ak-title.is-illustrated .ak-title-meta { gap: 4px 10px; }
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  .ak .ak-title.is-illustrated { padding-top: 50px; padding-bottom: 10px; }
+  .ak .ak-title.is-illustrated .ak-kicker { display: none; }
+  .ak .ak-title.is-illustrated .ak-title-actions { width: min(340px,100%); gap: 8px; }
+  .ak .ak-title.is-illustrated .ak-tagline { font-size: 17px; }
+  .ak .ak-title.is-illustrated .ak-btn { min-height: 42px; padding: 7px; }
+}
+@media (max-aspect-ratio: 9/10) and (max-height: 830px) {
+  .ak:is([data-ak-game="bentoshift"],[data-ak-game="twintide"]) .ak-title-body .ak-fine { display: none; }
+  .ak:is([data-ak-game="bentoshift"],[data-ak-game="twintide"]) .ak-title .ak-title-body { row-gap: 6px; }
+  .ak:is([data-ak-game="bentoshift"],[data-ak-game="twintide"]) .ak-title .ak-btn-play { min-height: 54px; }
+}

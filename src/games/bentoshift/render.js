@@ -30,11 +30,65 @@ function text(c, value, x, y, size, color = CREAM) {
   c.fillText(value, x, y);
 }
 
-function diner(c, g, i, time) {
+// Rainy express. Each band of windows travels at a different speed.
+function express(c, run, time) {
+  c.save();
+  c.beginPath();
+  c.rect(0, 0, 800, 229);
+  c.clip();
+  const sky = c.createLinearGradient(0,0,0,230);
+  sky.addColorStop(0,'#191c57');
+  sky.addColorStop(1,'#db5e95');
+  rect(c,0,0,800,230,0,sky);
+  oval(c,542,95,48,48,'#fff2bf');
+  for (let layer=0;layer<2;layer++) {
+    for (let j=0;j<18;j++) {
+      const x = ((j * 53 + time * (layer ? 90 : 32)) % 954) - 78;
+      const y = 46 + layer * 36 + j * 37 % 106;
+      rect(c,x,y,52,240,1,layer ? '#252146' : '#604077');
+      for (let k=0;k<8;k++) {
+        rect(c,x+5+k%2*22,y+9+Math.floor(k/2)*22,13,9,1,(j+k)%4 ? '#f5a1c0' : '#88fcf2');
+      }
+      if (!(j%4)) rect(c,x+35,y-12,8,88,2, layer ? '#64eada' : '#ff7590');
+    }
+  }
+  for (let i=0;i<60;i++) {
+    const x=(i*137+time*336)%860-40, y=(i*67+time*410)%280-24;
+    path(c,[x,y,x+11,y+17],null,2,'#c4f5ff70');
+  }
+  for (const x of [10,268,532,790]) {
+    rect(c,x-16,-4,32,240,0,INK);
+    rect(c,x-10,-4,20,240,0,'#285567');
+    rect(c,x-9,37,6,180,2,'#7ee5ce');
+    rect(c,x-21,45,42,77,20,'#ff6759',4);
+    for(let j=0;j<4;j++) rect(c,x-17,58+j*14,34,5,2,'#ffd183');
+  }
+  rect(c,0,-4,800,35,0,INK);
+  for(let i=0;i<16;i++) rect(c,i*50+6,10,40,10,4, i%4 < run.tea ? '#99f9c4' : '#724567');
+  c.restore();
+}
+
+function diner(c, g, i, time, run) {
   const x = seatX(i), left = g.left / g.max;
   const mood = g.rest ? (g.happy ? 'happy' : 'sad') : left < .3 ? 'urgent' : '';
   const bob = time ? Math.sin(time * (mood === 'happy' ? 16 : 3) + i) * (g.rest ? 7 : 3) : 0;
   guest(c, i, x, 166 + bob, 1.08, mood, time && (time + i * 1.3) % 4 > 3.87);
+  if (run.tea===4 && !g.rest && !g.course) {
+    const y = 96 + 5*Math.sin(time*4+i);
+    oval(c,x+73,y,28,28,'#94fbb8',5,INK);
+    path(c,[x+58,y-5,x+87,y-5,x+79,y-13],null,5,INK);
+    path(c,[x+87,y+6,x+58,y+6,x+66,y+14],null,5,INK);
+  }
+  if (run.steam && !g.rest) {
+    for (let j=0;j<3;j++) {
+      const y = (time*78+j*25)%75;
+      oval(c,x+80+Math.sin(j+y*.09)*9,217-y,9,12,'#ebffeb90');
+    }
+    rect(c,x+40,210,70,51,14,'#68d9ab',5);
+    oval(c,x+75,209,34,10,CREAM,4);
+    oval(c,x+75,210,26,7,'#6b8f32');
+    sparkle(c,x+73,237,11,CREAM);
+  }
   rect(c, x-118, 269, 236, 154, 26, '#9b2635', 6);
   rect(c, x-118, 262, 236, 151, 26, RED, 6);
   rect(c, x-108, 272, 216, 131, 19, '#562533', 4);
@@ -140,9 +194,15 @@ export function createRenderer(canvas) {
       for(const x of [104,696]) sparkle(c,x,311,40+7*Math.sin(t*3),'#fff086');
       return;
     }
+    express(c,run,t);
+    // Inlaid rails on the belt carry the tea meter all the way around.
+    for (let i=0;i<40;i++) {
+      const [x,y] = plateAt(run,i/4,reduced);
+      oval(c,x,y,9,9, i%4 < run.tea ? '#6adabd' : '#604661');
+    }
     demand.fill(0);
     run.guests.forEach((g,i) => {
-      diner(c,g,i,t);
+      diner(c,g,i,t,run);
       if (!g.rest) demand[wants(g)]++;
     });
     run.belt.forEach((p,i) => plate(c,p,plateAt(run,i,reduced),

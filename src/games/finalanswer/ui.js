@@ -94,7 +94,9 @@ export function createUI(stage, handlers) {
   const feverBadge = el('span', { class: 'fa-pill is-fever', hidden: true }, 'FEVER ×1.5');
   const doubleBadge = el('span', { class: 'fa-pill is-double', hidden: true }, '2× SHIELD');
   const potBadge = el('span', { class: 'fa-pill is-pot', hidden: true }, '+0 BONUS');
-  hostBadges.append(feverBadge, doubleBadge, potBadge);
+  const spot = el('button', { class: 'fa-spot', type: 'button', title: '8 seconds, no help or walk. Bank an extra 25% if right.' });
+  spot.addEventListener('click', () => handlers.onSpotlight?.());
+  hostBadges.append(feverBadge, doubleBadge, potBadge, spot);
   const hostBar = el('div', 'fa-host', hostAvatar, el('div', 'fa-host-copy', hostText, hostBadges));
 
   // ---------- QUESTION PLAQUE ----------
@@ -325,6 +327,10 @@ export function createUI(stage, handlers) {
     potBadge.hidden = run.speedPot <= 0;
     potBadge.textContent = `+${fmt(run.speedPot)} BONUS`;
 
+    wrap.classList.toggle('is-spot', run.spotlight);
+    spot.hidden = phase !== 'ask' || run.usedOnQuestion.length > 0 || run.armed != null;
+    spot.disabled = run.spotlight;
+    spot.textContent = run.spotlight ? '★ LOCK BEFORE ZERO' : '★ SPOTLIGHT · 8s · +25%';
     // Question plaque
     qStep.textContent = `QUESTION ${rung.rung} OF 15`;
     qCat.textContent = q.cat.toUpperCase();
@@ -436,7 +442,7 @@ export function createUI(stage, handlers) {
       item.btn.classList.toggle('is-used', slot.used);
       item.btn.classList.toggle('is-locked', slot.locked);
       item.btn.classList.toggle('is-active', id === 'double' && run.doubleActive);
-      item.btn.disabled = !interactive || slot.used || slot.locked || !slot.available;
+      item.btn.disabled = !interactive || run.spotlight || slot.used || slot.locked || !slot.available;
       if (slot.locked) {
         item.sub.hidden = false;
         item.sub.textContent = 'Q10';
@@ -479,6 +485,7 @@ export function createUI(stage, handlers) {
     setHost,
     setClock,
     renderRun,
+    spotWindow(open) { spot.classList.toggle('is-expired', !open); },
     confirmWalk,
     toggleDrawer,
     isDrawerOpen: () => !drawer.hidden,

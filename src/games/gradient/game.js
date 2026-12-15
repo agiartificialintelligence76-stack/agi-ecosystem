@@ -7,6 +7,7 @@
 // page's own bits. This file is the run: the kit's frame, input (slingshot aim, camera, keys), the camera rig, the
 // juice, the cards between holes, the title and the self-playing demo (`?demo`).
 import './style.css';
+import { award } from '../trophies.js';
 import { createShell, el } from '../kit/shell.js';
 import { createLoop } from '../kit/loop.js';
 import { fitCanvas } from '../kit/canvas.js';
@@ -14,7 +15,7 @@ import { Particles, FloatText, Shake, rng, clamp, approach, TAU } from '../kit/f
 import { DEMO, SEED, REDUCED, TOUCH, QUERY } from '../kit/env.js';
 import { COURSES, HOLES } from './holes.js';
 import { buildHole } from './course.js';
-import { PHYS, createBall, shoot, step, simulate, basinOf } from './physics.js';
+import { PHYS, placePrism, brake, createBall, shoot, step, simulate, basinOf } from './physics.js';
 import { planShot } from './ai.js';
 import { dailyDef, dateKey } from './daily.js';
 import { resultOf, vsPar, totals, LINES, holeLine, courseLine, MAX_STROKES } from './score.js';
@@ -32,13 +33,14 @@ const shell = createShell({
     intro: 'Mini golf on loss landscapes. The cup is always the lowest point.',
     steps: [
       ['Pull back to putt', 'Drag back from the ball like a slingshot: the arrow shows where it goes and how hard. The white notch marks your last putt’s power. Let go to putt.'],
+      ['Charge a brake', 'Roll through the floating prism. Hit Brake or B once while the ball rolls to cut speed by 68%. Save it for a later putt on the same hole if you like.'],
       ['Read the contours', 'Each line is one step of height. Close lines are steep. The ball rolls downhill and settles in the dips.'],
       ['Skip the local minima', 'Every dip that isn’t the lowest is a trap: the ball stops there and costs you strokes.'],
       ['Mind the hazards', 'Posts bounce. Hatched weight-decay patches are sticky. A NaN pit costs a stroke and puts you back.'],
       ['Beat par', 'Fewer strokes than par is a birdie or better. After eight strokes the ball is picked up.'],
     ],
     touch: [['Drag from the ball', 'Aim and putt'], ['Drag elsewhere', 'Turn the view'], ['Pinch', 'Zoom'], ['Map', 'The whole landscape']],
-    keys: [['Drag from the ball', 'Aim and putt'], ['← →  ↑ ↓', 'Aim · power'], ['Shift + arrows', 'Fine aim and power'], ['Space · Enter', 'Putt'], ['Right-drag · wheel', 'Turn · zoom'], ['M · C', 'Map · recentre'], ['Esc · P', 'Pause']],
+    keys: [['Drag from the ball', 'Aim and putt'], ['← →  ↑ ↓', 'Aim · power'], ['B', 'Brake during a roll'], ['Shift + arrows', 'Fine aim and power'], ['Space · Enter', 'Putt'], ['Right-drag · wheel', 'Turn · zoom'], ['M · C', 'Map · recentre'], ['Esc · P', 'Pause']],
   },
   onPause: () => { cancelAim(); sound.stop(); },
   onResume: () => { if (cardNode) reopenCard(); },
@@ -177,7 +179,9 @@ function stepCam(dt) {
 function loadHole(d, { start = null, intro = true } = {}) {
   def = d;
   hole = buildHole(d);
-  scene.setHole(hole);
+  const prism = placePrism(hole);
+  scene.setHole(hole, prism);
+  ball.prism = prism;
   const s = start || hole.start;
   Object.assign(ball, createBall(s[0], s[1]));
   lastSpot = [s[0], s[1]];
@@ -239,7 +243,21 @@ function takeShot(angle, power) {
   if (firstShot) { firstShot = false; hintT = 99; }
 }
 
+function brakeNow() {
+  if (mode !== 'play' || phase !== 'roll' || shell.state !== 'play' || !brake(ball)) return;
+  flashBall = 1;
+  floatAtBall('BRAKE', '#91fbff', 23);
+  burstAtBall({ count: 22, colors: ['#efffff', '#47e6fe'], gravity: -15 });
+  sound.lip(); shell.haptic(16);
+}
+ui.brakeBtn.addEventListener('click', brakeNow);
+
 function onEvent(e) {
+  if (e.e === 'prism') {
+    burstAtBall({ count: 24, colors: ['#fff', '#ad94ff', '#59f9ff'], gravity: -25 });
+    if (!DEMO) { sound.respawn(); shell.haptic(12); floatAtBall('BRAKE READY', '#9df7ff'); }
+    return;
+  }
   if (e.e === 'rail' || e.e === 'post') {
     if (e.v < 0.5) return;
     if (!DEMO) sound.bounce(e.v, e.e === 'post');
@@ -257,6 +275,7 @@ function onSink() {
   phase = 'sunk'; phaseT = 0;
   sinkFrom = [ball.x, ball.z];
   const res = resultOf(strokes, def.par);
+  if (mode === 'play' && strokes < def.par) award('gradient');
   scene.ripple(1); scene.popPin();
   if (!DEMO) { sound.sink(res.tier); shell.haptic(res.tier >= 2 ? [16, 40, 24] : 14); sound.stop(); }
   ui.setStamp(res, run.kind === 'daily' ? `${strokes} stroke${strokes === 1 ? '' : 's'} · ${vsPar(strokes, def.par)}` : `${strokes} stroke${strokes === 1 ? '' : 's'} · par ${def.par}`);
@@ -621,6 +640,7 @@ addEventListener('keydown', (e) => {
   if (mode !== 'play' || shell.state !== 'play' || cardNode) return;
   if (e.target?.closest?.('input, select, textarea')) return;
   const k = e.key;
+  if ((k === 'b' || k === 'B') && !e.repeat) { e.preventDefault(); brakeNow(); return; }
   if (k === 'Shift') held.add('fine');
   const name = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', a: 'left', d: 'right', w: 'up', s: 'down', A: 'left', D: 'right', W: 'up', S: 'down' }[k];
   if (name) {
@@ -723,6 +743,8 @@ function animateDom(dt) {
   if (showHint && !ui.hint.textContent) ui.hint.textContent = TOUCH ? 'Pull back from the ball, let go to putt' : 'Pull back from the ball, let go to putt · or arrows and Space';
   put(ui.hint, 'opacity', showHint ? (0.82 + 0.18 * Math.sin(hintT * 4)).toFixed(2) : '0');
   put(ui.tools, 'opacity', mode === 'play' && phase !== 'card' ? '1' : '0');
+  const active = mode === 'play' && phase === 'roll' && ball.prism?.ready && !ball.prism.spent;
+  if (ui.brakeBtn.hidden === Boolean(active)) ui.brakeBtn.hidden = !active;
   put(ui.tools, 'visibility', mode === 'play' && !DEMO ? 'visible' : 'hidden');
 }
 
@@ -733,6 +755,13 @@ function drawFx(dt) {
   const ctx = fxView.begin();
   if (!ctx) return;
   const b = mode === 'play' || mode === 'demo' ? ballScreen() : null;
+  if (mode === 'play' && phase === 'aim' && !aim && ball.prism && !ball.prism.spent && bannerT > 2.95) {
+    const txt = ball.prism.ready ? 'BRAKE READY' : '◇  CATCH A PRISM TO BRAKE';
+    ctx.save(); ctx.font = NF; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const width = ctx.measureText(txt).width + 26;
+    ctx.fillStyle = '#100f38dc'; roundRectPath(ctx, (fxView.w - width) / 2, 78, width, 30, 15); ctx.fill();
+    ctx.fillStyle = '#a4f9ff'; ctx.fillText(txt, fxView.w / 2, 94); ctx.restore();
+  }
   // the grab ring: where to start pulling
   if (b && canAim() && !aim) {
     const pulse = REDUCED ? 0.5 : 0.5 + 0.5 * Math.sin(renderT * 3.2);

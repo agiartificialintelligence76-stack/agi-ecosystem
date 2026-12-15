@@ -2,6 +2,9 @@
 // Ride 'Em, AGI!: AGI-1 and her cat. Change the game, or the tool's patches, and run the tool again.
 import { rememberGame } from '../collection.js';
 import { runGoal, drawGoal, updatePad } from './coach.js';
+import { award, GOALS, earned } from '../trophies.js';
+import { createPost, postFeedback, postStats } from './post.js';
+import { festival, postLane, postHud } from './parade.js';
 import { Site } from './site.js';
 import { Ranked } from './ranked.js';
 import PIC_RUN from './run.webp';
@@ -2094,6 +2097,7 @@ function newRun(cfg) {
       y: GROUND, vy: 0, prevY: GROUND, ground: true, plat: null, coy: 0, jumps: 0, buf: 0, duck: false, duckT: 0, dive: false,
       spring: false, flip: 0, inv: 0, rescue: 0, fly: 0, sq: 0, landT: 1, airT: 0, jT: 0, runF: 0, duckF: 0, tumble: 0, wasDuck: false,
     },
+    post: mode !== 'menu' && !cfg.bot && !(mode === 'level' && LEVELS[cfg.li].boss) ? createPost() : null,
     hearts: 3, maxHearts: 3,
     obs: [], items: [], plats: [], gaps: [], springs: [], autoJumps: [],
     treats: 0, tn: 0, treatsTotal: 0, gold: 0, letters: {}, nLetters: 0,
@@ -2699,6 +2703,7 @@ function renderRun(g, st, rdt, t) {
   if (st.shake > 0.3 && Save.d.settings.shake) g.translate((Math.random() - 0.5) * st.shake, (Math.random() - 0.5) * st.shake * 0.7);
   const camX = st.x - View.PX, wy = View.offY - st.camY;
   drawSky(g, B, st);
+  festival(g, st, View);
   drawLayers(g, B, st, camX);
   // ambient world life (screen space)
   ambient(g, B, st, rdt, t);
@@ -2720,6 +2725,7 @@ function renderRun(g, st, rdt, t) {
   }
   for (const o of st.obs) drawObstacle(g, o, camX, wy, t, 'back');
   drawItems(g, st, camX, wy, t);
+  postLane(g, st, View, gy, camX);
   if (st.boss && st.boss.state !== 'gone') Props.boss(g, st.boss, st.boss.rx + View.PX, gy, t, ['', 'Mk I', 'Mk II', 'Mk III', 'MAX'][st.def.boss]);
   if (!inPit) drawRider(g, st, wy, rdt, t);
   for (const o of st.obs) drawObstacle(g, o, camX, wy, t, 'front');
@@ -2767,6 +2773,7 @@ function overlays(g, st, rdt, t) {
 /* ---------- HUD (screen space) */
 function drawHUD(g, st, rdt, t) {
   if (st.mode === 'menu') return;
+  postHud(g, st, View, inkText);
   const s = View.hudS, P = Art.pics;
   g.save(); g.translate(0, View.hudY); g.scale(s, s); g.translate(View.padL, 0);
   const W = View.VW / s - View.padL, top = 14, narrow = W < 900;
@@ -2844,8 +2851,8 @@ function drawCards(g, st, rdt, t) {
   // level intro card (real time, gives way to a tutorial tip)
   Look.introT += rdt;
   if (st.tip && Look.introT < 1.6) Look.introT = 1.6;
-  if (st.mode === 'level' && Look.introT < 2.1 && st.phase === 'run') {
-    const it = Look.introT, a = it < 0.2 ? it / 0.2 : it > 1.6 ? 1 - (it - 1.6) / 0.5 : 1, def = st.def;
+  if (st.mode === 'level' && Look.introT < (st.post ? .85 : 2.1) && st.phase === 'run') {
+    const it = Look.introT * (st.post ? 2.5 : 1), a = it < 0.2 ? it / 0.2 : it > 1.6 ? 1 - (it - 1.6) / 0.5 : 1, def = st.def;
     g.save(); g.globalAlpha = clamp(a, 0, 1); g.translate(cx, View.offY + 720 * 0.36);
     const s = Math.min(1.1, View.VW / 1100) * (View.phone ? 1.1 : 1); g.scale(s, s);
     rrect(g, -60, -92, 120, 40, 20); g.fillStyle = '#ffcf6e'; g.fill(); g.lineWidth = 3; g.strokeStyle = INK; g.stroke();
@@ -3317,7 +3324,7 @@ const UI = {
       const goal = goalFor(st);
       const objective = goal.stars ? goal.stars + (goal.stars === 1 ? ' star / ' : ' stars / ') + goal.text : goal.text;
       return `<div class="card center"><h2>Paused</h2><p class="small">${name}</p>
-        <div class="stat"><span>Distance</span><b>${fmt(st.x / PX_PER_M)} m</b><span>${goal.stars ? 'Goal' : 'Pace'}</span><b>${esc(objective)}</b></div>
+        <div class="stat"><span>Distance</span><b>${fmt(st.x / PX_PER_M)} m</b><span>${goal.stars ? 'Goal' : 'Pace'}</span><b>${esc(objective)}</b></div>${st.post ? '<p class=small>' + (earned('rideemagi') ? 'Star earned. ' : 'Star challenge. ') + esc(GOALS.rideemagi) + '</p>' : ''}
         <div class="col"><button class="btn gold big" data-act="resume" data-focus>${ICON.play}<span>Resume</span></button>
         <button class="btn" data-act="restart">Restart</button>
         <button class="btn cream" data-act="go" data-to="settings">${ICON.gear}<span>Settings</span></button>
@@ -3331,7 +3338,7 @@ const UI = {
           const tip = { bar: 'Hold duck under anything hanging overhead.', beam: 'Lasers: duck under, or jump high over.', tall: 'Tall things need a double jump: jump, then jump again.', gap: 'Jump just before the edge, and double jump if the gap is wide.', roomba: 'Land on pests to bounce off them.', flyer: 'High flyers: duck. Low flyers: jump on them.', low: 'Start your jump at the first treat of the trail.', wide: 'Start your jump at the first treat of the trail.', trip: 'Any jump clears the ankle lasers: go just before they reach you.' }[st.lastHit] || 'Follow the treat trails: they show the perfect jump.';
           const prog = boss ? `<span>OFF-button bonks</span><b>${r.bossHits} / ${r.bossMax || LEVELS[r.li].boss + 2}</b>` : `<span>Made it</span><b>${Math.round(r.pctRun * 100)}% of the way</b>`;
           return `<div class="card center result"><h2>Her cat needs a nap</h2><p>${esc(boss && st.lastHit !== 'gap' ? 'Jump when it charges and land right on the red OFF button.' : tip)}</p>
-            <div class="stat">${prog}<span>Treats kept</span><b>+${r.treats}</b></div>
+            <div class="stat">${prog}${postStats(st.post, Store)}<span>Treats kept</span><b>+${r.treats}</b></div>
             <div class="row"><button class="btn cream" data-act="map">Map</button><button class="btn gold big" data-act="retry" data-focus>Try again</button></div></div>`;
         }
         const next = r.li + 1 < LEVELS.length && Prog.levelOpen(r.li + 1);
@@ -3340,7 +3347,7 @@ const UI = {
         return `<div class="card center result"><p class="kicker">${L.id} · ${esc(L.name)}</p><h2>${ending ? 'The sky is safe!' : boss ? 'VAC-9000 switched off!' : 'Level clear!'}</h2>
           ${ending ? '<p>AGI-1 and her cat beat VAC-9000 MAX. Go back for every star, or see how far you can run in Endless.</p>' : ''}
           <div class="stars">${r.stars.map((s, i) => `<span class="star${s ? ' will' : ''}" data-i="${i}">${s ? ICON.star : ICON.starE}</span>`).join('')}</div>
-          <div class="stat">${boss ? `<span>OFF-button bonks</span><b>${r.bossHits || 0}</b>` : `<span>Treats</span><b>${r.tn} / ${r.tt} · ${Math.round(r.pct * 100)}%</b>`}<span>Score</span><b>${fmt(r.score)}${out.best ? ' <em class="new">best</em>' : ''}</b>${boss ? '' : `<span>Letters</span><b class="letters">${letters}</b>`}<span>Bumps</span><b>${r.hits}</b></div>
+          <div class="stat">${boss ? `<span>OFF-button bonks</span><b>${r.bossHits || 0}</b>` : `<span>Treats</span><b>${r.tn} / ${r.tt} · ${Math.round(r.pct * 100)}%</b>`}<span>Score</span><b>${fmt(r.score)}${out.best ? ' <em class="new">best</em>' : ''}</b>${boss ? '' : `<span>Letters</span><b class="letters">${letters}</b>`}${postStats(st.post, Store)}<span>Bumps</span><b>${r.hits}</b></div>
           <p class="reward">${ICON.fish}+${fmt(out.earned + out.bonus)} treats${out.newStars ? ` · ${out.newStars} new star${out.newStars > 1 ? 's' : ''}` : ''}</p>
           ${out.unlocked != null ? `<p class="unlock">New world open: ${esc(WORLDS[out.unlocked].name)}!</p>` : ''}
           <div class="row"><button class="btn cream" data-act="map">Map</button><button class="btn" data-act="retry">Replay</button>${next ? `<button class="btn gold" data-act="next" data-focus>Next ${ICON.play}</button>` : ''}</div></div>`;
@@ -3348,7 +3355,7 @@ const UI = {
       const daily = r.mode === 'daily', best = daily ? Save.d.daily.best : Save.d.endlessDist;
       const cost = App.reviveCost();
       return `<div class="card center result"><p class="kicker">${daily ? 'Daily Run · ' + esc(r.daily.mod.name) : 'Endless'}</p><h2>${fmt(r.dist)} m${out.best ? ' <em class="new">best</em>' : ''}</h2>
-        <div class="stat"><span>Score</span><b>${fmt(r.score)}</b><span>Best distance</span><b>${fmt(best)} m</b><span>Treats</span><b>+${r.treats}${out.bonus ? ' +' + out.bonus + ' daily' : ''}</b><span>Top multiplier</span><b>×${r.bestMult}</b></div>
+        <div class="stat"><span>Score</span><b>${fmt(r.score)}</b>${postStats(st.post, Store)}<span>Best distance</span><b>${fmt(best)} m</b><span>Treats</span><b>+${r.treats}${out.bonus ? ' +' + out.bonus + ' daily' : ''}</b><span>Top multiplier</span><b>×${r.bestMult}</b></div>
         <div class="row">${cost != null ? `<button class="btn gold" data-act="revive" ${Save.d.treats >= cost ? '' : 'disabled'}>Keep going · ${ICON.fish}${cost}</button>` : ''}
         <button class="btn cream" data-act="menu">Menu</button><button class="btn ${cost != null ? '' : 'gold'}" data-act="again" data-focus>Run again</button></div></div>`;
     },
@@ -3677,6 +3684,11 @@ function simulate(st, rdt, inp) {
   const auto = window.__auto && st !== App.menuRun;      // QA autopilot
   for (let i = 0; i < n; i++) {
     stepRun(st, h, auto ? Bot.input(st, h * st.slow) : i === 0 ? inp : { jp: false, jh: inp.jh, dp: false, dh: inp.dh });
+    if (st.post) {
+      const first = st.post.total === 0;
+      postFeedback(st, GROUND, Audio, Input, FX, Store);
+      if (first && st.post.total && !auto && !['qa', 'demo'].some(k => new URLSearchParams(location.search).has(k))) award('rideemagi');
+    }
     if (st.ev.length) onEvents(st);
     if (st.phase === 'done') break;
   }

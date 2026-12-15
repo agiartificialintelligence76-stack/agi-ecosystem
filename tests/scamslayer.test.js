@@ -619,3 +619,16 @@ test('the last flick counts toward the combo before release, cancel never adds a
   bladeUp(world, 3, 480, 540, 114);
   assert.ok(saved.dead);
 });
+
+test('directional slashes earn four seconds of double points after three seals', () => {
+  const w = createWorld({ seed: 3 });
+  for (let i = 0; i < 7; i++) {
+    const target = place(w, SCAMS[0], 220, 350);
+    const dir = (target.arrow || 1) * (i === 0 ? -1 : 1);
+    bladeDown(w, i, 220 - dir * 90, 350, i * 100);
+    bladeMove(w, i, 220 + dir * 90, 350, i * 100 + 40);
+    bladeUp(w, i);
+    if (i === 0) assert.equal(w.seals, 0);
+  }
+  assert.deepEqual([w.seals, w.festivals, w.power.double], [0, 1, 4]);
+});

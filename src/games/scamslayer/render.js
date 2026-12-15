@@ -7,6 +7,7 @@ import { DEMO, REDUCED } from '../kit/env.js';
 import { RULES } from './engine.js';
 import { KINDS } from './kinds.js';
 import { buildSprites, createHalves, createSplats, mk, INK, PAPER } from './art.js';
+import { nightMarket, seals } from './festival.js';
 import { buildScene } from './scene.js';
 
 const PAD = 1.42;
@@ -530,7 +531,7 @@ export function createRenderer() {
     const L = R.layout;
     ctx.save();
     if (!REDUCED) fx.shake.apply(ctx, R.w / 2, R.h / 2);
-    drawRoom(ctx);
+    if (world && state.hud) nightMarket(ctx, world, REDUCED); else drawRoom(ctx);
     const s = R.scale;
     // world things
     ctx.save();
@@ -547,6 +548,7 @@ export function createRenderer() {
     ctx.save();
     ctx.scale(s, s);
     if (world) drawObjects(ctx, world, state.t);
+    if (world && state.hud) seals(ctx, world);
     fx.drawPieces(ctx, PAD);
     if (world) drawRug(ctx, fx.rug, world);
     fx.drawTags(ctx, state.t);

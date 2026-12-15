@@ -180,7 +180,7 @@ export function createWorld({ merging = true } = {}) {
   }
 
   // ---------- one tick (1/120 s): substeps, then speeds, landings, sleep, merges ----------
-  function step() {
+  function step(tide = 0) {
     events.length = 0;
     for (const o of orbs) {
       o.ox = o.x; o.oy = o.y;
@@ -202,7 +202,7 @@ export function createWorld({ merging = true } = {}) {
         const v2 = vx * vx + vy * vy;
         if (v2 > vmax * vmax) { const k = vmax / Math.sqrt(v2); vx *= k; vy *= k; }
         o.px = o.x; o.py = o.y;
-        o.x += vx; o.y += vy + G_SUB;
+        o.x += vx + tide * G_SUB; o.y += vy + G_SUB;
         o.contacts = 0;
       }
       for (let it = 0; it < ITERS; it++) {

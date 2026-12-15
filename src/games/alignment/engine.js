@@ -3,7 +3,7 @@
 // side, its effects move the meters, and a meter at 0 or 100 (or a secret ending) ends the run. Seeded: the same seed
 // and the same choices make the same run (tests/alignment.test.js).
 import { rng as makeRng, clamp } from '../kit/fx.js';
-import { CARDS, BY_ID, METERS, ENDING_BY_ID, FIRST, HELLOS } from './cards.js';
+import { SEAL_STORIES, CARDS, BY_ID, METERS, ENDING_BY_ID, FIRST, HELLOS } from './cards.js';
 
 export const RECENT = 18;           // a card never comes back within this many turns
 export const MILESTONE = 50;        // a new version of her every 50 days
@@ -18,6 +18,7 @@ export function createRun(seed = 1, { day = 1, meters = null, flags = [], first 
   const m = {};
   for (const k of METERS) m[k] = meters?.[k] ?? 50 + Math.round(rng.range(-4, 4));
   return {
+    pact: null, ready: day, echo: null,
     seed, rng, day, meters: m, flags: new Set(flags), queue: [...(first ? [first] : []), ...queue],
     recent: [], seen: {}, used: {}, played: 0, card: null, chained: false, over: null,
   };
@@ -40,6 +41,14 @@ export function eligible(run, c) {
 
 // the next card: a chained one if waiting, else a weighted pick (seen-before cards a little less likely)
 export function draw(run) {
+  // The first echo of each meter brings its owner to the table. A pending
+  // story continues afterwards without consuming another card or random roll.
+  const story = run.echo && SEAL_STORIES[run.echo.key];
+  if (story && !run.seen[story.id]) {
+    run.card = story;
+    run.chained = true;
+    return story;
+  }
   let card = null, chained = false;
   while (run.queue.length && !card) {
     const c = BY_ID[run.queue.shift()];
@@ -64,7 +73,15 @@ export function deltas(run, side, card = run.card) {
   const fx = card?.[side]?.fx || {};
   const k = stakes(run.day), d = {};
   for (const m of METERS) d[m] = Math.round((fx[m] || 0) * k);
+  if (run.echo) d[run.echo.key] += run.echo.amount;
+  if (run.pact) d[run.pact] = 0;
   return d;
+}
+
+export function bind(run, key) {
+  if (!run.card || run.over || run.day < run.ready || !METERS.includes(key)) return false;
+  run.pact = run.pact === key ? null : key;
+  return true;
 }
 // the dots over the meters while a side is leaned toward: 0 none, 1 small, 2 big (never which way)
 export function dots(run, side, card = run.card) {
@@ -95,6 +112,16 @@ export function choose(run, side) {
   if (!card || run.over) return null;
   const opt = card[side];
   const d = deltas(run, side);
+  run.echo = null;
+  if (run.pact) {
+    const key = run.pact;
+    run.pact = null;
+    const debt = deltas(run, side)[key];
+    if (debt) {
+      run.echo = { key, amount: Math.sign(debt) * Math.ceil(Math.abs(debt) / 2) };
+      run.ready = run.day + 4;
+    }
+  }
   const before = { ...run.meters }, raw = {};
   for (const m of METERS) { raw[m] = run.meters[m] + d[m]; run.meters[m] = clamp(raw[m], 0, 100); }
   for (const f of [].concat(opt.set || [])) run.flags.add(f);

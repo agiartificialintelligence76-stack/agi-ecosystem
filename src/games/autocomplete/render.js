@@ -10,8 +10,10 @@ import { roundRect, star, clamp, ease, TAU } from '../kit/fx.js';
 import { COLS, ROWS, SIZE } from './solver.js';
 import { cellCenter } from './layout.js';
 
+import { desk, border, postal } from './post.js';
+import { REDUCED } from '../kit/env.js';
 export const COLOR = Object.freeze({
-  night: '#15102c', deck: '#1f1745', deckRim: '#30265f', deckEdge: '#0a0618', dots: 'rgba(205,184,255,0.07)',
+  night: '#15102c', deck: '#10343b', deckRim: '#efbd77', deckEdge: '#071c28', dots: 'rgba(205,184,255,0.07)',
   ink: '#170a36', ink2: '#4a3d6e', cream: '#fff7e3', creamTop: '#fffcf3', creamSide: '#d6c08e',
   honey: '#ffc933', honeyTop: '#ffd96b', honeySide: '#c58a10', pink: '#ff4da6', violet: '#6b3bff', violet2: '#8b66ff',
   lav: '#e4d9ff', lav2: '#cdb8ff', mint: '#3ff0c3', red: '#ff5a5f', grey: '#b7aecb', greySide: '#7d7396', paper: '#fffaf0',
@@ -63,7 +65,7 @@ export function createRenderer() {
     const g = c.getContext('2d');
     g.translate(pad, pad);
     const lw = Math.max(2 * dpr, s * 0.045);
-    const rad = s * 0.2;
+    const rad = s * .14;
     const pal = variant === 's' ? [COLOR.honey, COLOR.honeyTop] : variant === 'x' ? ['#cfc7de', '#ddd6ea'] : variant === 'g' ? ['#ffe3e0', '#fff0ee'] : [COLOR.cream, COLOR.creamTop];
     if (!variant.startsWith('L')) {
       roundRect(g, lw / 2, lw / 2, s - lw, s - lw, rad);
@@ -74,7 +76,10 @@ export function createRenderer() {
       roundRect(g, lw, lw, s - lw * 2, s * 0.42, rad * 0.8); g.fill();
       g.restore();
       roundRect(g, lw / 2, lw / 2, s - lw, s - lw, rad);
-      g.lineWidth = lw; g.strokeStyle = COLOR.ink; g.stroke();
+      g.lineWidth = lw; g.strokeStyle = '#122235'; g.stroke();
+      g.save();g.strokeStyle='#aa764963';g.lineWidth=s*.015;
+      g.setLineDash([s*.035,s*.045]);
+      roundRect(g, s*.08,s*.08,s*.84,s*.84,s*.08);g.stroke();g.restore();
     }
     drawLabel(g, tile, s, variant);
     // its points, small in a corner (not over the pink path)
@@ -106,8 +111,8 @@ export function createRenderer() {
       g.fillText(text, s / 2, py + ph / 2 + size * 0.04);
       return;
     }
-    const size = Math.round(s * 0.5);
-    g.font = `900 ${size}px ${DISPLAY}`;
+    const size = Math.round(s * .51);
+    g.font = `bold ${size}px ${SERIF}`;
     g.textAlign = 'center'; g.textBaseline = 'middle';
     if (over) {
       g.lineJoin = 'round'; g.lineWidth = s * 0.09; g.strokeStyle = COLOR.honey;
@@ -133,6 +138,7 @@ export function createRenderer() {
       const step = Math.max(18, L.pitch * 0.34);
       b.fillStyle = COLOR.dots;
       for (let y = step / 2; y < h; y += step) for (let x = step / 2; x < w; x += step) b.fillRect(x - 1, y - 1, 2, 2);
+      desk(b,L,w,h);
       // the deck: a tray the keys sit in
       const m = L.pitch * 0.12;
       const dx = L.board.x - m, dy = L.board.y - m, dw = L.board.w + m * 2, dh = L.board.h + m * 2 + L.depth;
@@ -140,6 +146,7 @@ export function createRenderer() {
       roundRect(b, dx, dy, dw, dh, L.pitch * 0.28); b.fillStyle = COLOR.deck; b.fill();
       b.lineWidth = 2; b.strokeStyle = COLOR.deckEdge; b.stroke();
       roundRect(b, dx + 2, dy + 2, dw - 4, dh - 4, L.pitch * 0.26); b.strokeStyle = COLOR.deckRim; b.lineWidth = 1.5; b.stroke();
+      border(b,dx,dy,dw,dh,L.pitch);
     }
     g.drawImage(bg, 0, 0, w, h);
   }
@@ -177,6 +184,9 @@ export function createRenderer() {
       const spr = capSprite(tile, variant);
       const pad = (spr.width / dpr - cap) / 2;
       g.drawImage(spr, x - half - pad, y - half + d * press * 0.7 - pad, spr.width / dpr, spr.height / dpr);
+      if (i === st.route?.from || i === st.route?.to) {
+        postal(g, x, y + d * press * .7, cap, i === st.route.from, REDUCED ? 0 : st.t, !st.sel.length || st.sel[0] === st.route.from);
+      }
       if (tile.glitch && variant !== 'x') glitchOverlay(g, x, y + d * press * 0.7, tile, st);
       if (v && v.flash > 0) {
         roundRect(g, x - half, y - half + d * press * 0.7, cap, cap, cap * 0.2);

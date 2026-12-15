@@ -40,11 +40,12 @@ export function laneAtPull(p) {
 }
 export const bandOf = (lane) => SKILL_BANDS.find((b) => b.lane === lane);
 
+import { lightCore, repel } from './orbit.js';
 export function createSim({ seed = 1, demo = false } = {}) {
   const T = buildTable(seed);
   const S = {
     T, R: rules.createRules(seed), rng: makeRng(seed), seed, demo,
-    balls: [], t: 0, phase: 'launch', ev: [],
+    orbit: { mask: 0, saves: 0 }, balls: [], t: 0, phase: 'launch', ev: [],
     input: { left: false, right: false, plunge: false, pull: null, nudge: false },
     prev: { left: false, right: false, plunge: false, pull: null },
     plunger: { pull: 0, auto: 0, ready: false },
@@ -95,6 +96,7 @@ function onContact(S, c, b, speed, fired) {
   switch (c.tag) {
     case 'pop':
       if (fired) {
+        if (!R.tilted && lightCore(S.orbit, c.ref)) push(S, 'magnet');
         S.flash.pop[c.ref] = 1;
         rules.hit(R, 'pop', c.ref, [c.x, c.y]);
         push(S, 'pop', { ref: c.ref, x: c.x, y: c.y, speed });
@@ -232,6 +234,9 @@ export function stepSim(S, dt = DT) {
       contact: (c, b, sp, fired) => onContact(S, c, b, sp, fired),
       sensor: (s, b, dir) => onSensor(S, s, b, dir),
     }, GRAVITY);
+    if (!R.tilted && S.orbit.mask === 7) {
+      for (const b of live) if (repel(S.orbit, b)) push(S, 'repel', { x: b.x, y: 1066 });
+    }
   } else for (const f of T.world.flippers) { /* the flippers still move with no ball on the table */
     const before = f.angle;
     f.held = f.held && alive;

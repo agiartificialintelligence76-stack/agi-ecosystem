@@ -200,6 +200,7 @@ export function createRun({ mode = 'classic', seed = 7, date = dateKey(), seen =
     customFloorIndex: null,         // 6..13 once player plants custom safety net
     customFloorLocked: false,       // true once player actually clears customFloorIndex!
     lifelines,
+    spotlight: false,
     usedOnQuestion: [],             // lifeline ids used on current question
     eliminated: [],                 // eliminated option indices (0..3) on current question
     armed: null,                    // currently highlighted option index before Final Answer
@@ -247,7 +248,7 @@ export function walkValue(run) {
 }
 
 export function canWalkAway(run) {
-  return Boolean(run && !run.over && run.cfg.canWalk && run.cleared > 0 && !run.doubleActive);
+  return Boolean(run && !run.over && run.cfg.canWalk && !run.spotlight && run.cleared > 0 && !run.doubleActive);
 }
 
 export function canSetCustomFloor(run, targetIndex = run?.index) {
@@ -294,7 +295,16 @@ export function blitzMultiplier(streak) {
   return 1;
 }
 
+// The audience offers four seconds to opt into the eight-second round.
+export const SPOT_CLOCK = 8;
+export function enterSpotlight(run, elapsed) {
+  if (!run || run.over || run.usedOnQuestion.length || run.spotlight ||
+      run.armed != null || elapsed < 0 || elapsed >= SPOT_CLOCK / 2) return false;
+  run.spotlight = true;
+  return true;
+}
 function resetQuestionState(run) {
+  run.spotlight = false;
   run.usedOnQuestion = [];
   run.eliminated = [];
   run.armed = null;
@@ -307,6 +317,7 @@ function resetQuestionState(run) {
 // Activate one of the 5 lifelines on the current question
 export function useLifeline(run, kind) {
   if (!run || run.over) return { ok: false, why: 'over' };
+  if (run.spotlight) return { ok: false, why: 'spotlight' };
   const slot = run.lifelines[kind];
   if (!slot || !slot.available || slot.used || slot.locked) return { ok: false, why: 'unavailable' };
   const q = currentQuestion(run);
@@ -447,6 +458,7 @@ function generateAgiAdvice(q, liveIndices, dice) {
 export function lockAnswer(run, idx, elapsedSec = 5) {
   if (!run || run.over) return { ok: false, why: 'over' };
   if (!Number.isInteger(idx) || idx < 0 || idx > 3) return { ok: false, why: 'bad' };
+  if (run.spotlight && elapsedSec >= SPOT_CLOCK) return timeoutQuestion(run);
   if (run.eliminated.includes(idx)) return { ok: false, why: 'eliminated' };
 
   const q = currentQuestion(run);
@@ -467,7 +479,8 @@ export function lockAnswer(run, idx, elapsedSec = 5) {
     if (run.streak >= FEVER_STREAK) run.fever = true;
     const ignitedFever = !wasFever && run.fever;
 
-    const bonus = speedBonusFor(rung.value, time, run.cfg, run.fever);
+    const bonus = speedBonusFor(rung.value, time, run.cfg, run.fever) +
+      (run.spotlight ? Math.round(rung.value / 4) : 0);
     run.speedPot += bonus;
 
     let milestone = null;
@@ -599,14 +612,15 @@ export function walkAway(run) {
   };
 }
 
-// Timeout in High Voltage (Blitz) mode
+// Timeout in High Voltage or an optional Spotlight round
 export function timeoutQuestion(run) {
-  if (!run || run.over || !run.cfg.hardClock) return { ok: false };
+  if (!run || run.over || (!run.cfg.hardClock && !run.spotlight)) return { ok: false };
   const q = currentQuestion(run);
   const rung = currentRung(run);
   run.streak = 0;
   run.fever = false;
-  run.totalTime += run.cfg.clock;
+  const limit = run.spotlight ? SPOT_CLOCK : run.cfg.clock;
+  run.totalTime += limit;
   run.history.push({
     rung: rung.rung,
     id: q.id,
@@ -614,7 +628,7 @@ export function timeoutQuestion(run) {
     outcome: 'timeout',
     pick: null,
     correct: q.correct,
-    time: run.cfg.clock,
+    time: limit,
     speedBonus: 0,
     lifelines: [...run.usedOnQuestion],
   });

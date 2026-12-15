@@ -11,12 +11,13 @@ import { fitCanvas } from '../kit/canvas.js';
 import { createLoop } from '../kit/loop.js';
 import { pointer } from '../kit/input.js';
 import { DEMO, SEED, QUERY, REDUCED } from '../kit/env.js';
+import { award } from '../trophies.js';
 import { Particles, Shake, rng, fmt, fmtTime, ease, roundRect } from '../kit/fx.js';
 import { createDict } from './dict.js';
 import { newBoard, refill } from './board.js';
 import { solve, predict, lockLength, typedPath, stepPath, wordOf, hintWord, COLS, ROWS } from './solver.js';
 import {
-  scoreWord, scorePath, CONTEXT, refillFor, newContext, drainContext, addContext, newGlitch, glitchDue, startGlitch, glitchAfterWord,
+  dispatch, scoreWord, scorePath, CONTEXT, refillFor, newContext, drainContext, addContext, newGlitch, glitchDue, startGlitch, glitchAfterWord,
   pickGlitchCell, DAILY, dayKey, daySeed, newTally, tallyWord,
 } from './rules.js';
 import { computeLayout, cellAt, cellCenter } from './layout.js';
@@ -34,6 +35,7 @@ const shell = createShell({
     intro: 'Swipe touching letters into words. After two letters AGI-1 guesses your word: surprise her for more points.',
     steps: [
       ['Swipe a word', 'Slide through touching keys, any direction, no key twice, 3 letters or more. Let go to play it. Slide back to undo a key. With guesses on, valid words show their score before you let go.'],
+      ['Air mail', 'Spell from the blue envelope to the red pin for 25 extra points. Each delivery in a row adds another 25, up to 100 per word. Hinted words don’t count.'],
       ['Surprise her', 'Her guess is in the strip, its path faint on the board. Play it: its points. Another word: ×1.5. A longer word: ×2.'],
       ['Tokens', 'Violet pills like TH, ING or TION count as all their letters, +50% each. Longer words score much more.'],
       ['Keep her context', 'In Endless the context window drains, faster and faster; every word fills it back up. A glitch key wants playing within 3 words.'],
@@ -97,6 +99,8 @@ class Run {
     if (tiles) { this.tiles = tiles; this.check = refillCheck(tiles); }
     else { const b = newBoard(dict, this.rng); this.tiles = b.tiles; this.check = b.check; }
     this.tally = newTally();
+    this.streak = this.deliveries = 0;
+    this.route = null;
     this.ctx = newContext();
     this.clock = DAILY.seconds;
     this.t = 0;
@@ -157,11 +161,13 @@ function startRun(kind) {
   const seed = kind === 'daily' ? daySeed(today()) : (SEED || ((Math.random() * 2 ** 31) >>> 0) || 1);
   resetVisuals();
   run = new Run(kind, { seed });
+  run.route = dispatch(run.check.words, dict, seed, 0);
   if (kind === 'daily') run.day = today();
   dropIn(run.tiles);
   bestToasted = false;
   shell.started();
   relayout();
+  if (run.route) shell.toast('Blue envelope → red pin · +25 per delivery', '', 3900);
   updateChips(true, { score: true });
   shell.audio.music(music);
   sfx.select();
@@ -291,7 +297,7 @@ function pathChanged() {
   const valid = word.length >= 3 && !sel.partial && dict.has(word);
   if (valid && !sel.valid && loud() && sel.path.length > 1) sfx.valid();
   sel.valid = valid;
-  sel.points = valid && mode === 'play' ? scorePath(tiles, sel.path, word, g, run.hint).points : 0;
+  sel.points = valid && mode === 'play' ? scorePath(tiles, sel.path, word, g, run.hint, run.route, run.streak).points : 0;
   sel.word = word;
   if (!sel.path.length) return;
   const seen = showGuess() || mode !== 'play';
@@ -323,7 +329,14 @@ function invalidWord(path, why) {
 function acceptWord(path, word) {
   const tiles = run.tiles;
   const g = sel.lock && sel.lock.guesses[0];
-  const { kind, points, hinted, glitch } = scorePath(tiles, path, word, g, run.hint);
+  const { kind, points, hinted, glitch, postage } = scorePath(tiles, path, word, g, run.hint, run.route, run.streak);
+  if (loud() && kind === 'longer') award('autocomplete');
+  run.streak = postage ? run.streak + 1 : 0;
+  if (postage) {
+    run.deliveries++;
+    stamps.push({text: 'AIR MAIL +' + postage, t: 0, dur: .88, x: L.board.x + L.board.w / 2, y: L.board.y + L.board.h * .65, rot: -.12, color: COLOR.mint, size: .55});
+    if (loud()) sfx.stamp();
+  }
   const tally = run.tally;
   tallyWord(tally, { word, points, kind });
   // where it happened, on the screen
@@ -375,6 +388,7 @@ function acceptWord(path, word) {
   applyRefill(refill(tiles, path, dict, run.rng, { keep: [] }), 0.12);
   if (glitchRes === 'tick') { const t = run.tiles.find((x) => x.id === glitchId); if (t) { t.glitch = run.glitch.left; visOf(t).flash = 0.8; } }
   if (glitchRes === 'corrupt') corrupt(glitchId);
+  if (mode === 'play') run.route = dispatch(run.check.words, dict, run.seed, tally.words);
   clearSelection();
   updateChips(true);
   if (mode === 'play' && run.prevBest != null && run.prevBest > 0 && !bestToasted && tally.score > run.prevBest) {
@@ -505,7 +519,7 @@ function showOver() {
     title: kind === 'endless' ? 'Context lost' : kind === 'daily' ? "Time's up" : 'Zen done',
     score, label: 'points',
     ...(kind === 'daily' ? { best, isBest } : { bestKey: kind === 'zen' ? 'zen' : 'best' }),
-    stats: [['Words', fmt(t.words)], ['Longest word', t.longest ? t.longest.toUpperCase() : '—'], ['Surprises', fmt(t.surprises)], ['Longer words', fmt(t.longer)]],
+    stats: [['Words', fmt(t.words)], ['Deliveries', fmt(run.deliveries)], ['Longest word', t.longest ? t.longest.toUpperCase() : '—'], ['Surprises', fmt(t.surprises)], ['Longer words', fmt(t.longer)]],
     line: endLine({ score, isBest: kind === 'daily' ? isBest : (score > 0 && (run.prevBest == null || score > run.prevBest)), mode: kind, surprises: t.surprises, words: t.words }, pick),
     share: shareText({ surprises: t.surprises, score: fmt(score), mode: kind }),
     extra: topWordsNode(t.top),
@@ -654,7 +668,7 @@ function typeLetter(ch) {
   if (dragId != null) return;
   const fromKeys = sel.src === 'keys';
   const typed = (fromKeys ? sel.typed : '') + ch;
-  const found = typedPath(run.tiles, typed, fromKeys ? sel.path : []);
+  const found = typedPath(run.tiles, typed, fromKeys ? sel.path : [], run.route);
   if (!found) {
     // no path spells it: the letter isn't taken
     if (loud()) sfx.bonk();
@@ -672,7 +686,7 @@ function typeBack() {
   if (sel.src !== 'keys' || !sel.typed) { if (sel.path.length) { const r = sel.path.slice(0, -1); if (r.length) setPath(r, 'undo'); else clearSelection(); } return; }
   const typed = sel.typed.slice(0, -1);
   if (!typed) { clearSelection(); return; }
-  const found = typedPath(run.tiles, typed, sel.path);
+  const found = typedPath(run.tiles, typed, sel.path, run.route);
   if (!found) { clearSelection(); return; }
   sel.typed = typed; sel.path = found.path; sel.partial = found.partial;
   if (loud()) sfx.back(typed.length);
@@ -765,6 +779,7 @@ function render(alpha, frameDt) {
   const lessonF = lesson && lesson.swiper.finger.show ? toPx(lesson.swiper.finger) : null;
   const finger = fingerPt && sel.path.length ? fingerPt : aiF && aiF.down ? aiF : null;
   renderer.drawBoard(g, {
+    route: run.ended ? null : run.route,
     tiles: run.tiles, vis, sel: sel.path, selSet, over: run.ended ? Math.min(1, run.endT / 0.5) : 0, ghost,
     hint: run.hint && !run.ended ? { path: run.hint.path } : null, finger: finger ? { ...finger, show: false } : null, t: clockT,
     fade: fadePath ? { path: fadePath.path, a: fadePath.a } : lesson && lesson.drawn.length ? { path: lesson.drawn, a: 0.7 * (lesson.swiper.busy ? 1 : lesson.fade || 0), color: COLOR.lav2 } : null,

@@ -242,6 +242,23 @@ export function draw(R, c, A, scene, mode = 'room') {
   ctx.drawImage(R.buf, Math.round(cam.ox * d), Math.round(cam.oy * d), G.W * cam.k, G.H * cam.k);
   ctx.setTransform(d, 0, 0, d, 0, 0);
   if (mode === 'live') drawLive(R, ctx, A, scene);
+  if (mode !== 'title') {
+    const recording = mode === 'live' || c.uploads.length > 0;
+    const t = REDUCED ? 1 : R.t;
+    const wash = ctx.createLinearGradient(r.x, r.y, r.x + r.w, r.y + r.h);
+    wash.addColorStop(0, recording ? '#fb3b8185' : '#2bc9ff52');
+    wash.addColorStop(.46, '#3ae9ee00'); wash.addColorStop(1, '#5e26ee90');
+    ctx.fillStyle = wash; ctx.fillRect(r.x, r.y, r.w, r.h);
+    if (recording) {
+      for (const x of [r.x + 9, r.x + r.w - 13]) {
+        for (let i = 0; i < 19; i++) {
+          const amp = Math.round(2 + Math.abs(Math.sin(t * 3 + i / 9)) * 12 + Math.sin(t * 13));
+          ctx.fillStyle = i < amp ? (i < 11 ? '#89ffdf' : '#ffb648') : '#20133dd0';
+          ctx.fillRect(x, r.y + r.h * .64 - i * 5, 5, 4);
+        }
+      }
+    }
+  }
   if (mode === 'title') { ctx.fillStyle = 'rgba(16,8,40,0.45)'; ctx.fillRect(r.x, r.y, r.w, r.h); }
   ctx.restore();
   // what flies

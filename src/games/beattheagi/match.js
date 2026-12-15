@@ -26,6 +26,7 @@ export class Match {
     this.humans = o.humans || { [PINK]: this.mode === 'ladder' || this.mode === 'pp', [MINT]: this.mode === 'pp' };
     this.hooks = o.hooks || {};
     this.cells = o.cells ? o.cells.slice() : emptyBoard();
+    this.limit = o.limit ?? 0;
     this.turn = o.turn ?? PINK;
     this.seed = (o.seed >>> 0) || 1;
     this.pace = { think: 1, aim: 1, ...(o.pace || {}) };
@@ -306,6 +307,11 @@ export class Match {
     this.fall = null;
     this.hidden = -1;
     if (this.phase === 'end') return;
+    if (this.limit && f.who === PINK && this.history.length >= this.limit * 2 - 1) {
+      this.outOfDrops = true;
+      this.finish(MINT, null);
+      return;
+    }
     this.reactToMove(f);
     this.turn = other(f.who);
     this.nextTurn();
@@ -340,7 +346,7 @@ export class Match {
       this.feel('calm', 3);
       this.hooks.sfx?.('draw');
     }
-    this.hooks.announce?.(who === 3 ? 'The board is full: a draw.' : `${this.nameOf(who)} made four in a row.`);
+    this.hooks.announce?.(this.outOfDrops ? 'Out of drops.' : who === 3 ? 'The board is full: a draw.' : `${this.nameOf(who)} made four in a row.`);
   }
 
   updateEnd(dt) {

@@ -56,7 +56,7 @@ export function createSim(cfg, seed = 1) {
   return S;
 }
 function freshStats() {
-  return { harvested: 0, byCrop: {}, bumpers: 0, sold: 0, earned: 0, bestRatio: 0, bestSale: null, orders: 0, shooed: 0, eaten: 0, rotten: 0, opened: 0, planted: 0, watered: 0, bullSold: 0, closing: 0, peakBarn: 0 };
+  return { pollinated: 0, harvested: 0, byCrop: {}, bumpers: 0, sold: 0, earned: 0, bestRatio: 0, bestSale: null, orders: 0, shooed: 0, eaten: 0, rotten: 0, opened: 0, planted: 0, watered: 0, bullSold: 0, closing: 0, peakBarn: 0 };
 }
 export function cropsOfRun(cfg) {
   if (!cfg.endless || cfg.mode !== 'endless') return [...cfg.season.crops];
@@ -154,13 +154,15 @@ export function act(S, i, { water = true, plant = true } = {}) {
   if (!p.open) return { type: 'locked', i, cost: nextCost(S, 'plot') };
   if (p.rot) { clearPlot(p); S.stats.rotten++; emit(S, 'clear', { i }); return { type: 'clear', i }; }
   if (ripe(p)) {
-    const c = CROPS[p.crop], bump = p.dryH <= TUNE.bumperDry, n = c.yield + (bump ? 1 : 0);
+    const hive = colony(S, p);
+    const c = CROPS[p.crop], bump = p.dryH <= TUNE.bumperDry, n = c.yield + (bump ? 1 : 0) + (hive ? 1 : 0);
     if (barnCount(S) + n > barnCap(S)) { emit(S, 'full', { i, crop: p.crop }); return { type: 'full', i }; }
     S.barn.items[p.crop].push({ n });
     const st = S.stats; st.harvested += n; st.byCrop[p.crop] = (st.byCrop[p.crop] || 0) + n; if (bump) st.bumpers++;
+    if (hive && ++st.pollinated % 3 === 0) S.compost += 2;
     st.peakBarn = Math.max(st.peakBarn, barnCount(S));
     const crop = p.crop; clearPlot(p);
-    emit(S, 'harvest', { i, crop, n, bump });
+    emit(S, 'harvest', { i, crop, n, bump, hive });
     return { type: 'harvest', i, crop, n, bump };
   }
   if (growing(p)) {
@@ -407,4 +409,17 @@ export function closingBell(S) {
   S.stats.closing = gold;
   S.over = { gold: S.gold, closing: { n, gold } };
   emit(S, 'close', { n, gold, total: S.gold });
+}
+
+// A living bed is a hive only while its neighbouring varieties are still there.
+export function colony(S, p) {
+  if (!p.crop || p.rot) return false;
+  let other = null;
+  for (const d of [-COLS, COLS, -1, 1]) {
+    const q = S.plots[p.i + d];
+    if (!q?.crop || q.rot || q.crop === p.crop || Math.abs(q.i % COLS - p.i % COLS) > 1) continue;
+    if (other && other !== q.crop) return true;
+    other = q.crop;
+  }
+  return false;
 }

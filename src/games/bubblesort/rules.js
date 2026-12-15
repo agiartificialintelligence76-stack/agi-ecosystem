@@ -2,7 +2,7 @@
 // WILD, BOMB, locked bubbles, memories), what falls, the score, the misses and the push, and a whole run (a level, or
 // Endless). Every shot is resolved at once and returned as a list of what happened, in order, for the view to play.
 import {
-  Board, ROWS, LIMIT, STONE, LOCK, MEMORY, SORT, WILD, BOMB, isColor, isSpecial, SPECIALS, SYMBOL, parseRows,
+  Board, DEADLINE_Y, ROWS, LIMIT, STONE, LOCK, MEMORY, SORT, WILD, BOMB, isColor, isSpecial, SPECIALS, SYMBOL, parseRows,
 } from './grid.js';
 import { trace } from './path.js';
 import { rng } from '../kit/fx.js';
@@ -191,11 +191,34 @@ export function resolve(board, r, c, k) {
   return out;
 }
 
+// A pearl ring is a target in open water, never a collision surface. Test the
+// actual polyline so bank shots and short shots agree exactly with the aim guide.
+export function pearl(game) {
+  if (!game.reef || !isColor(game.loaded) || game.fired < game.pearlReady) return null;
+  // Stay above the helper bubble and below the cluster, including the pushed ceiling.
+  const y = Math.max(DEADLINE_Y - 5, game.board.y(game.board.lowest()) + 2.15);
+  if (y >= DEADLINE_Y + .8) return null;
+  const x = [6.4, 15.6, 4, 13.8, 8.6, 18][game.fired % 6];
+  return { x, y, r: 1.1 };
+}
+export function pearlHit(game, path) {
+  const p = pearl(game);
+  if (!p || !path) return null;
+  for (let i = 1; i < path.points.length; i++) {
+    const a = path.points[i-1], b = path.points[i];
+    if (p.y < b.y || p.y > a.y || a.y === b.y) continue;
+    const at = a.x + (b.x - a.x) * (a.y - p.y) / (a.y - b.y);
+    if (Math.abs(at - p.x) <= p.r) return p;
+  }
+  return null;
+}
+
 // Resolve only when aiming at a new cell or after a swap, shot or row push.
 export function createForecast() {
   let previous = null;
-  return (game, { r, c }) => {
-    const { board, loaded, fired, rows } = game;
+  return (game, { r, c }, path) => {
+    const { board, fired, rows } = game;
+    const loaded = pearlHit(game, path) ? WILD : game.loaded;
     if (!previous || previous.board !== board || previous.loaded !== loaded || previous.fired !== fired ||
         previous.rows !== rows || previous.r !== r || previous.c !== c) {
       previous = { board, loaded, fired, rows, r, c, result: resolve(board.clone(), r, c, loaded) };
@@ -266,6 +289,8 @@ export class Game {
     this.freed = 0;
     this.drawn = 0;
     this.fired = 0;
+    this.reef = false;
+    this.pearlReady = 0;
     this.misses = 0;
     this.streak = 0;
     this.meter = 0;
@@ -329,9 +354,15 @@ export class Game {
   // ---------- a shot ----------
   fire(angle) {
     if (this.status !== 'play' || !this.queue.length) return null;
-    const k = this.queue[0];
     const path = trace(this.board, angle);
+    const glow = pearlHit(this, path);
+    const k = glow ? WILD : this.queue[0];
     const res = resolve(this.board, path.cell.r, path.cell.c, k);
+    if (glow) {
+      res.pearl = glow;
+      res.original = this.queue[0];
+      this.pearlReady = this.fired + 4;
+    }
     res.path = path;
     res.angle = angle;
     this.fired++;

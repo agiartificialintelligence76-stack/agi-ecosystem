@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createRun, dailySeed, hot, hint, makeRoom, route, step, DAILY } from '../src/games/catburglar/rules.js';
+import { createRun, dailySeed, hot, hint, canLeap, makeRoom, route, step, DAILY } from '../src/games/catburglar/rules.js';
 import { LINES, shareText } from '../src/games/catburglar/lines.js';
 import { checkLines } from './helpers/agi1-lines.js';
 
@@ -110,4 +110,19 @@ test('catburglar / daily ends at six, score is final and shareable, AGI-1 stays 
   assert.match(shareText(run), /CAT BURGLAR .*Daily Run 2026-12-15/);
   assert.ok(shareText(run).includes(run.score + ' pts'));
   checkLines(LINES);
+});
+
+test('catburglar / clockwise camera and one leap per attempt', () => {
+  const s = createRun();
+  assert.equal(hot(s.room,22,0), true);
+  assert.equal(hot(s.room,22,1), false);
+  assert.equal(hot(s.room,27,1), true);
+  assert.equal(canLeap(s,23),false);
+  assert.equal(step(s,18).leap,true);
+  assert.equal(step(s,30),null);
+  assert.equal(s.turn,1);
+  step(s,18);
+  step(s,19);
+  assert.equal(s.hearts,2);
+  assert.ok(s.leap);
 });

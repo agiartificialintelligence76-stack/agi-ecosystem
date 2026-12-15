@@ -40,10 +40,21 @@ export const RUNTIME = ['characters/agi1-high.vsplat', 'environment/launch-plaza
   'motions/manifest.json', 'motions/idle.glb'];
 export const FONTS = ['geist.woff2', 'mono.woff2', 'FONT-LICENSE.txt'];
 // the site's own files in its folder, never written or removed by this tool
-export const OWN = ['page.js', 'site.js', 'guide.js', 'guide.css', 'keyart.webp'];
+export const OWN = ['page.js', 'site.js', 'guide.js', 'guide.css', 'flight.js', 'aerie.js', 'keyart.webp'];
 
 // [file, its text now, what it becomes, how many times it's there]
 export const PATCHES = [
+  // Sunwing flight, keyboard and touch.
+  ["main.js", "renderer.scene.app.on('update', frame);", "renderer.scene.app.on('update', tickFlight);", 1],
+  ["main.js", "import { createReplay } from './replay.js';\n\nconst $ =", "import { createReplay } from './replay.js';\nimport { Flight } from './flight.js';\nimport { createAerie } from './aerie.js';\nimport { GOALS, earned, award } from '../trophies.js';\n\nconst $ =", 1],
+  ["main.js", "let settings = getSettings();", "let settings = getSettings(), updateFlight;\nconst flight = new Flight(world);", 1],
+  ["main.js", "  physics.reset(spawn);\n  checkpoint", "  physics.reset(spawn);\n  flight.reset();\n  checkpoint", 1],
+  ["main.js", "function frame() {\n  const now", "function stepFlight(controls) {\n  const event = flight.step(physics, PHYSICS.fixedStep, controls);\n  if (!event) return;\n  if (event === 'open') {\n    sound.tone(330, .28, 'triangle', .042, 940);\n    return;\n  }\n  if (renderer.quality !== 'low') renderer.burst(event.x, event.y - 1.2, event.z, '#56ffe7', .42, .31);\n  sound.play('checkpoint');\n  toast('SKY GATE ' + flight.taken.size + ' / ' + flight.gates.length + '  + LIFT', 'green');\n  if (!qa && !params.has('demo') && !window.__auto) award('skybreak');\n}\n\nfunction tickFlight() {\n  const now", 1],
+  ["main.js", "    uiTime += dt; if (uiTime > .06)", "    updateFlight(physics.player, state === 'playing', state === 'menu', state === 'playing' ? dt : 0);\n    uiTime += dt;\n    if (uiTime > .06)", 1],
+  ["main.js", "  chart = new PriceChart($('price-chart'));", "  updateFlight = createAerie(renderer, flight);\n  chart = new PriceChart($('price-chart'), {});", 1],
+  ["main.js", "  hint(saved ? 'Back at your rift. The chart is still climbing.' : 'WASD to move \u00b7 Hold Space to jump \u00b7 Mouse to look');", "  hint(saved ? 'Back at your rift. Jump twice to glide.' : TOUCH ? 'Left thumb to move / Jump twice to glide through rings' : 'Move with WASD / Press Space again in the air to glide');", 1],
+  ["main.js", "for (const id of ['how', 'pause-help']) $(id).onclick = () => openDialog('help-screen');", "for (const id of ['how', 'pause-help']) $(id).onclick = () => {\n  $('wing-goal').textContent = (earned('skybreak') ? 'Star earned. ' : 'Star challenge. ') + GOALS.skybreak + '.';\n  openDialog('help-screen');\n};", 1],
+  ["main.js", "dumps} big dumps \u00b7 ${SUMMIT_HEIGHT} metres, climbed by hand", "dumps} big dumps \u00b7 ${flight.taken.size} sky gates \u00b7 ${SUMMIT_HEIGHT} metres, climbed by hand", 1],
   // Keep the arcade compass, recent games and multi-touch controls across upstream imports.
   ["main.js", "import { PriceChart } from './hud.js';\nimport { ZONE_LOOKS }",
     "import { PriceChart } from './hud.js';\nimport { attachCompass } from './guide.js';\nimport './guide.css';\nimport { rememberGame } from '../collection.js';\nimport { ZONE_LOOKS }", 1],
@@ -56,9 +67,9 @@ export const PATCHES = [
   ["main.js", "  renderer.facing = 90;   // she turned to face the title's camera; the run starts facing the climb",
     "  compass.reset(saved?.id ?? jump?.id);\n  if (!qa && !params.has('demo')) rememberGame('skybreak');\n  renderer.facing = 90;", 1],
   ["main.js", "  physics.reset(mode === 'rift' && checkpoint ? checkpoint : world.spawn);",
-    "  const destination = mode === 'rift' && checkpoint ? checkpoint : world.spawn;\n  physics.reset(destination);\n  compass.reset(destination.id);", 1],
-  ["main.js", "physics.step(PHYSICS.fixedStep, controls); accumulator",
-    "physics.step(PHYSICS.fixedStep, controls); compass.land(physics.player.supportId); accumulator", 1],
+    "  const destination = mode === 'rift' && checkpoint ? checkpoint : world.spawn;\n  physics.reset(destination);\n  flight.reset(true);\n  compass.reset(destination.id);", 1],
+  ["main.js", "    while (accumulator >= PHYSICS.fixedStep) { const controls = replay ? replay.sample(PHYSICS.fixedStep) : input.sample(anchor, PHYSICS.fixedStep); physics.step(PHYSICS.fixedStep, controls); accumulator -= PHYSICS.fixedStep; if (state !== 'playing') break; }",
+    "    while (accumulator >= PHYSICS.fixedStep) {\n      const controls = replay ? replay.sample(PHYSICS.fixedStep) : input.sample(anchor, PHYSICS.fixedStep);\n      if (replay) physics.step(PHYSICS.fixedStep, controls);\n      else stepFlight(controls);\n      compass.land(physics.player.supportId);\n      accumulator -= PHYSICS.fixedStep;\n      if (state !== 'playing') break;\n    }", 1],
   ["main.js", "function updateHud() {\n  const p = physics.player;",
     "function updateHud() {\n  if (state === 'playing') compass.update();\n  const p = physics.player;", 1],
   ["input.js", "export class Input {\n  constructor(canvas,onPause,onRecover){",
@@ -86,9 +97,9 @@ export const PATCHES = [
 // [its text now, what it becomes, how many times it's there] in its markup
 export const MARKUP_PATCHES = [
   ["<div id=\"bag\" class=\"bag\">",
-    "<button id=\"bearing\" aria-label=\"Face the next platform\" title=\"Face the next platform (C)\"><svg id=\"needle\" aria-hidden=\"true\" viewBox=\"0 0 24 24\"><path fill=\"currentColor\" d=\"M12 1 22 22 12 17 2 22Z\"/></svg><span><b id=\"bearing-label\">NEXT</b><strong id=\"bearing-distance\"></strong></span></button><div class=\"bag\" id=\"bag\">", 1],
+    "<button id=\"bearing\" aria-label=\"Face the next platform\" title=\"Face the next platform (C)\"><svg id=\"needle\" aria-hidden=\"true\" viewBox=\"0 0 24 24\"><path fill=\"currentColor\" d=\"M12 1 22 22 12 17 2 22Z\"/></svg><span><b id=\"bearing-label\">NEXT</b><strong id=\"bearing-distance\"></strong></span></button><div id=\"flight\"><b id=\"flight-label\">SUNWING</b><span>GATES <strong id=\"flight-count\">0</strong></span></div><div class=\"bag\" id=\"bag\">", 1],
   ["<p class=\"help-note\"><b>Gamepad:",
-    "<p class=\"help-note\">Tap the compass or press <kbd>C</kbd> to face the next landing. The distance is to its center. <b>Gamepad:", 1],
+    "<p class=\"help-note\"><b id=\"wing-goal\"></b> Jump again in the air to glide. Steer through a ring for lift. Jump once more to fold or land to recharge. Tap the compass or press <kbd>C</kbd> to face the next landing. The distance is to its center. <b>Gamepad:", 1],
   // (2026-11-08) its title screen's back button goes to the arcade, and its kicker says AGI GAMES · BETA (a game's
   // start screen since that day, not a page's header)
   ['<a class="exit-pill" href="./" aria-label="Skybreak home"><svg aria-hidden="true"><use href="#i-back"/></svg><span>HOME</span></a>',

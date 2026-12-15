@@ -799,3 +799,19 @@
   .fa-answers { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
   .fa-ll, .fa-act { height: 36px; }
 }
+
+.fa-spot {
+  background: linear-gradient(130deg,#ffe8ad,#ffba54); color:#341133;
+  border:1px solid white; border-radius: 6px; padding:6px 10px;
+  font: 900 11px var(--ak-display); letter-spacing:.025em; cursor:pointer;
+}
+.fa-spot[hidden], .fa-spot.is-expired:enabled, .ak[data-ak-demo] .fa-spot { display:none; }
+.fa-shell .fa-q { background: linear-gradient(128deg,#071e43,#180f3d 68%,#371e4d); border-color: #ddae61; }
+.fa-shell .fa-opt:not(:disabled):not(.is-armed) { background: linear-gradient(112deg,#143e6f,#161437 78%); border-color:#557db4; }
+.fa-shell.is-spot .fa-q { border-color:#ff7186; background:linear-gradient(112deg,#610f32,#280f3e); box-shadow: 0 0 26px #fd457371; }
+.fa-shell .fa-spot:disabled { color:white; background:#b01d48; }
+.fa-shell.is-spot .fa-q-bar-fill { background:#ff7961; }
+@media(prefers-reduced-motion:no-preference) {
+  .fa-shell.is-spot .fa-q { animation:fa-pulse .85s ease-in-out infinite alternate; }
+  @keyframes fa-pulse { to { box-shadow:0 0 12px #ff568d4d; } }
+}

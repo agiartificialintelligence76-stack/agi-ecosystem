@@ -407,3 +407,15 @@ test('its files: the intro first; the site\'s CSP (no inline styles, eval, strin
   const css = read('src/games/blockchain/style.css');
   for (const m of css.matchAll(/z-index:\s*(-?\d+)/g)) assert.ok(Number(m[1]) < 1000, 'under the intro and the kit\'s cards');
 });
+
+test('circuit awards one bonus dot, then rewires on the next tray', async () => {
+  const { createGame, wire, play } = await import('../src/games/blockchain/run.js');
+  const s = createGame({ seed: 5, tray: [0, 0, 0] });
+  s.sockets = wire(s);
+  const [a, b] = s.sockets;
+  const place = (slot, i) => play(s, slot, i % 8, i >> 3);
+  if (place(0, a).bonus || !place(1, b).bonus || s.tray[1] !== 0) throw Error('socket');
+  if (place(1, s.board.indexOf(0)).bonus) throw Error('bonus recursion');
+  place(2, s.board.indexOf(0));
+  if (s.sockets.length !== 2 || s.sockets.some(i => s.board[i])) throw Error('reset');
+});

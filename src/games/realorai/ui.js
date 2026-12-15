@@ -65,7 +65,7 @@ const face = (cls = 'rai-face') => {
 const word = (g) => (g === 'ai' ? 'AI' : 'REAL');
 
 // ---------- the dock: the buttons and the clock (asking), then the reveal ----------
-export function createDock({ onChoice, onNext, onWhy, touch, study, onStudy }) {
+export function createDock({ onChoice, onNext, onWhy, touch, study, onStudy, onScan }) {
   // the status row: the streak's flame meter (Streak) or the day's ten pips (Daily), and the score against AGI-1
   const flame = ICON.flame();
   const mult = h('b', 'rai-mult', '×1');
@@ -98,7 +98,10 @@ export function createDock({ onChoice, onNext, onWhy, touch, study, onStudy }) {
   // (wide screens: the question over the buttons)
   const qKicker = h('p', 'rai-q-kicker', '');
   const question = h('div', 'rai-q', qKicker, h('p', 'rai-q-text', 'Real photo, or made by AI?'));
-  const ask = h('div', 'rai-ask', question, status, choices, hint);
+  const scan = h('button', 'rai-scan');
+  scan.type = 'button';
+  scan.addEventListener('click', onScan);
+  const ask = h('div', 'rai-ask', question, status, choices, scan, hint);
   btnAI.addEventListener('click', () => onChoice('ai', btnAI));
   btnReal.addEventListener('click', () => onChoice('real', btnReal));
 
@@ -187,6 +190,11 @@ export function createDock({ onChoice, onNext, onWhy, touch, study, onStudy }) {
     },
     tally(you, her) { youN.textContent = String(you); herN.textContent = String(her); },
     score(v) { score.lastChild.textContent = v.toLocaleString('en-US'); },
+    scanMode(active, spent) {
+      scan.setAttribute('aria-pressed', String(active));
+      scan.textContent = (active ? 'Original photo' : 'Edge scan') + (touch ? '' : ' [F]') +
+        (spent ? ' · bonus spent' : ' · use speed bonus');
+    },
     hint(text) { hint.textContent = text || ''; hint.hidden = !text; },
     question(kicker) { qKicker.textContent = kicker; },
     // the reveal: res (rules.answer's result), line (AGI-1's words), { expanded, auto, last, mode }

@@ -114,6 +114,7 @@ export function createLevel({ level = 1, seed = 1, mode = 'levels' } = {}) {
   const tiles = slots.map((s, i) => ({ id: i + 1, x: s.x, y: s.y, z: s.z, kind: type[i], where: 'board' }));
   return {
     mode, level, seed, params: p, tiles, tray: [], shelf: [], solution: order.map((i) => i + 1),
+    treats: 2, fetchId: null, fetched: 0,
     boosters: { undo: 1, shuffle: 1, out: 1 }, revived: false, history: [], pending: [],
     score: 0, combo: 0, comboT: 0, time: 0, closed: 0, over: false, won: false, cause: null, events: [], rnd: r,
   };
@@ -138,6 +139,28 @@ export function pick(S, id) {
   settle(S);
   const t = tile(S, id);
   if (!t || !isFree(S, t) || S.tray.length >= TRAY) return false;
+  return collect(S,t);
+}
+
+// Spend two biscuits to retrieve a buried third tab for an existing pair.
+// Prefer a covered tile so a fetch cannot hide a previously available move.
+export function fetchThird(S, id) {
+  if (S.over || S.treats < 2 || !S.tray.includes(id)) return false;
+  settle(S);
+  if (S.over || !S.tray.includes(id) || S.tray.length >= TRAY) return false;
+  const kind = tile(S,id).kind;
+  if (countIn(S,kind) !== 2) return false;
+  const candidates = S.tiles.filter(t => t.kind === kind && (t.where === 'board' || t.where === 'shelf'));
+  const t = candidates.find(t => !isFree(S,t)) || candidates[0];
+  if (!t) return false;
+  S.treats = 0;
+  S.fetched++;
+  S.fetchId = t.id;
+  return collect(S,t);
+}
+
+function collect(S,t) {
+  const id = t.id;
   const from = t.where;
   if (from === 'shelf') S.shelf.splice(S.shelf.indexOf(id), 1);
   t.where = 'tray';
@@ -164,9 +187,13 @@ export function settle(S) {
     const pts = TUNE.triple * S.combo;
     S.score += pts;
     S.closed++;
+    // Fetched triples score normally but cannot recharge themselves.
+    const fetched = three.includes(S.fetchId);
+    if (fetched) S.fetchId = null;
+    else S.treats = Math.min(2,S.treats+1);
     // an undo can't bring back a tab that closed
     S.history = S.history.filter((h) => !three.includes(h.id));
-    emit(S, 'triple', { kind, ids: three, slots, pts, combo: S.combo });
+    emit(S, 'triple', { kind, fetched, ids: three, slots, pts, combo: S.combo });
   }
   if (!S.tiles.some((t) => t.where === 'board' || t.where === 'tray' || t.where === 'shelf')) {
     S.won = true; S.over = true;
@@ -237,7 +264,7 @@ export function update(S, dt) {
 }
 
 export function dailySeed(date = new Date()) {
-  const k = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  const k = date.toISOString().slice(0, 10);
   let h = 2166136261;
   for (const ch of `toomanytabs:${k}`) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); }
   return { key: k, seed: (h >>> 0) || 1 };

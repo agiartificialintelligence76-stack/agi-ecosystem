@@ -189,7 +189,8 @@ function hero(c, w, h, t) {
   flower(c, x, y, r, true, t);
 }
 
-function frame(c, n, size) {
+// The floor is a brass-framed rose window painted into the cached layer.
+function frame(c, n, size, level) {
   const unit = size / n;
   c.fillStyle = '#032332';
   c.beginPath();
@@ -201,12 +202,34 @@ function frame(c, n, size) {
     const x = i % n * unit, y = Math.floor(i / n) * unit;
     c.beginPath();
     c.roundRect(x + 2, y + 2, unit - 4, unit - 4, unit * .12);
-    c.fillStyle = (i % n + Math.floor(i / n)) % 2 ? '#0a414a' : '#0a3542';
+    const palette = [['#212050','#25396a','#7763b7'], ['#114049','#0c3141','#21ab97'], ['#522349','#2f214c','#db69ac']][Math.floor(level/3)%3];
+    c.fillStyle = palette[(i % n + Math.floor(i / n)) % 2];
     c.fill();
     c.strokeStyle = '#48a29442';
     c.lineWidth = 1;
     c.stroke();
-    star(c, x + unit / 2, y + unit / 2, unit * .055, '#65ceb66b');
+    c.save();
+    c.translate(x + unit/2, y + unit/2);
+    c.scale(unit,unit);
+    for (let j=0;j<4;j++) {
+      c.rotate(TAU/4);
+      c.beginPath();
+      c.moveTo(0,-.435);
+      c.bezierCurveTo(.12,-.19,.19,-.12,.435,0);
+      c.lineTo(.435,-.29);
+      c.quadraticCurveTo(.435,-.435,.29,-.435);
+      c.closePath();
+      c.fillStyle = palette[2] + '2c';
+      c.fill();
+      c.strokeStyle = '#c5c4fb38';
+      c.lineWidth = .008;
+      c.stroke();
+      leaf(c,.18,-.18,TAU/8,.2,palette[2]+'4b');
+      disc(c,.366,-.366,.018,'#ffcf8890');
+    }
+    ring(c,0,0,.293,palette[2]+'58',.01);
+    star(c,0,0,.065,'#e5d4f579');
+    c.restore();
     if (x && y) disc(c, x, y, unit * .02, '#e4c17e');
   }
   c.restore();
@@ -215,6 +238,57 @@ function frame(c, n, size) {
   c.lineWidth = 2;
   c.strokeStyle = '#dbb979';
   c.stroke();
+}
+
+function moth(c, x, y, r, pair, lit, t) {
+  c.save();
+  c.translate(x,y);
+  c.scale(r,r);
+  const wing = pair ? '#ffbe43' : '#bd8dff';
+  if (lit) halo(c,0,0,1.75,wing+'aa');
+  ring(c,0,0,.91,wing+'98',.03);
+  for (const side of [-1,1]) {
+    c.save();
+    const wave = .8 + .18 * Math.cos(t*(lit ? 11 : 4));
+    c.scale(side*wave,1);
+    c.beginPath();
+    c.moveTo(0,0);
+    c.bezierCurveTo(1,-1.26,1.35,-.19,.6,.05);
+    c.bezierCurveTo(1,.36,.46,.96,0,.2);
+    c.fillStyle = wing;
+    c.fill();
+    c.strokeStyle = '#ffedd4';
+    c.lineWidth = .05;
+    c.stroke();
+    disc(c,.61,-.24,.17,'#3a2154');
+    disc(c,.59,-.26,.08,'#ffe79d');
+    line(c,0,-.2,.25,-.49,'#fff6ac',.04);
+    c.restore();
+  }
+  line(c,0,-.18,0,.32,'#281835',.19);
+  disc(c,0,-.19,.12,'#fffacd');
+  for (let j=0;j<=pair;j++) disc(c,(j-pair/2)*.31,.7,.103,'#fff6d9');
+  c.restore();
+}
+
+function moonrise(c,w,h,level) {
+  const s = Math.min(w,h);
+  const sky = c.createLinearGradient(0,0,0,h);
+  sky.addColorStop(0,'#151036dc');
+  sky.addColorStop(.39, ['#7149be88','#02758f78','#ad496d88'][Math.floor(level/3)%3]);
+  sky.addColorStop(1,'#110f3808');
+  c.fillStyle = sky;
+  c.fillRect(0,0,w,h);
+  const mx = w * (w>h ? .21 : .70), my = s*.265;
+  halo(c,mx,my,s*.51,'#fee19759');
+  disc(c,mx,my,s*.144,'#ffdc97');
+  disc(c,mx+s*.042,my-s*.024,s*.125,'#5b4376');
+  for (let k=0;k<44;k++) {
+    const x = k * 137.5 % w;
+    const y = Math.pow(k*17%47/47,2)*s*.43;
+    line(c,x,0,x,y,'#d6b6885f',.7);
+    star(c,x,y,3+k%7,'#fff1ba');
+  }
 }
 
 function mirror(c, x, y, r, angle, selected) {
@@ -311,8 +385,9 @@ export function createRenderer(canvas, box) {
       layer.setTransform(dpr, 0, 0, dpr, 0, 0);
       glasshouse(layer, w, h);
       if (run) {
+        moonrise(layer,w,h,run.level);
         layer.translate(left, top);
-        frame(layer, n, size);
+        frame(layer, n, size,run.level);
       }
       angles.length = blooms.length = 0;
     }
@@ -342,6 +417,21 @@ export function createRenderer(canvas, box) {
       line(c, x, y, a, b, '#fffee3', unit * .022);
       const p = (t * 1.7) % 1;
       star(c, x + (a - x) * p, y + (b - y) * p, unit * .079, '#ffffff');
+    }
+    for (const [pair,[a,b]] of run.board.gates.entries()) {
+      const active = run.light.segments.find(s => s.jump === a || s.jump === b);
+      const x = X(a), y = Y(a), u = X(b), v = Y(b);
+      c.save();
+      c.setLineDash([unit*.025,unit*.09]);
+      const glow = pair ? '#ffca63' : '#d2a7ff';
+      line(c,x,y,u,v,glow+(active?'dd':'58'),unit*.027);
+      c.restore();
+      if (active) {
+        const p = active.jump === b ? (t*1.4)%1 : 1-(t*1.4)%1;
+        star(c,x+p*(u-x),y+p*(v-y),unit*.12,'#fff3df');
+      }
+      moth(c,x,y,r,pair,active,t);
+      moth(c,u,v,r,pair,active,t);
     }
     lantern(c, X(start), Y(start), r, dir);
     if (prism >= 0) gem(c, X(prism), Y(prism), r);

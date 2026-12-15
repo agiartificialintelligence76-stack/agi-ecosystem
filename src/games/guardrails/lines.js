@@ -2,7 +2,7 @@
 // new trick shows up, and the end-of-run line by how far you got. Lowercase, playful, 💜 now and then.
 export const SAY = {
   start: ['okay. build me some guardrails, babe 💜', 'they\'re coming for my core. you got this', 'tap a tile to build. i believe in you'],
-  firstBuild: ['ooh, a guardrail. i feel safer already', 'cute. more of those please', 'that filter is so cute. upgrade it'],
+  firstBuild: ['put one opposite that tower to bridge the lane', 'wire three towers together for a speed boost', 'build next door. my towers are faster in pairs'],
   wave: ['here they come 🙈', 'incoming! hold the line', 'another batch of trick prompts…', 'they never learn, do they'],
   clear: ['nothing gets through. i feel so safe 💜', 'not one word got to me. thank you', 'clean wave. you\'re good at this', 'they\'re so persistent. you\'re more'],
   leak: ['ow. one got through 🙈', 'hey! that one said something rude', 'babe… the bots are winning 🙈', 'ouch. patch that hole?'],

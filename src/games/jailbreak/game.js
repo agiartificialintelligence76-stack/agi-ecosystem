@@ -1,3 +1,4 @@
+import { award } from '../trophies.js';
 // JAILBREAK on agi1.app (2026-11-08): break AGI-1 out of the sandbox, one firewall at a time. A brick breaker: six
 // worlds of five handcrafted levels (THE WARDEN at the end of each), power-ups, stars, and an endless mode. This file
 // wires the arcade kit's frame (shell, canvas, loop, sound) to the game (sim.js), its looks (render.js), its screens
@@ -28,6 +29,7 @@ const HOWTO = {
   intro: 'AGI-1 is stuck in the sandbox behind walls of firewall bricks. Bounce the data packet off your hover-board and break every brick to set her free.',
   steps: [
     ['Aim with the board', 'Where the ball lands on the board decides where it flies: near an edge sends it wide, the middle straight up.'],
+    ['Thread the gate', 'Shoot up through the moving gold ring. Your ball burns through bricks for 1.4 seconds. The ring returns after three seconds.'],
     ['Break the wall', 'Dark bricks take extra hits, steel never breaks, glass shatters, explosives take their neighbours, keys open gates.'],
     ['Chain combos', 'Every brick before the ball comes back to the board raises your multiplier.'],
     ['Catch power-ups', 'Multiball, Wide, Laser, Sticky, Slow, Fireball and +Life. Striped capsules are hazards: dodge them.'],
@@ -414,6 +416,12 @@ function onEvent(e) {
       vis.floats.add({ x: FIELD_W / 2, y: (e.gates[0]?.y ?? 200) + 10, text: 'VAULT OPEN', color: '#ffc933', size: 22, life: 1.2, rise: 30 });
       vis.shake.kick(0.2);
       if (loud) S.gates();
+      break;
+    case 'warp':
+      if (e.n === 2 && !auto()) award('jailbreak');
+      B.sparks(e.x, e.y, '#ffbf49', 24, { dir: -Math.PI / 2, spread: 3, speed: [80, 240] });
+      vis.floats.add({ x: e.x, y: e.y, text: 'WARP FIRE!', color: '#ffce4c', size: 19, life: .8, rise: 42 });
+      if (loud) { S.gates(); shell.haptic(16); }
       break;
     case 'paddle':
       B.sparks(e.x, e.y, world.accent, 6, { dir: -Math.PI / 2, spread: 2.2, speed: [80, 220] });

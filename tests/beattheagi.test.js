@@ -450,3 +450,32 @@ test('its files: the kit\'s shell with its id, a module worker, nothing from els
   assert.doesNotMatch(code, BRAND, 'never the board game\'s brand: "four in a row"');
   assert.match(read('src/games/beattheagi/page.js').replace(/\/\/.*$/gm, ''), /^\s*import '\.\.\/intro\.js';\s*import '\.\/game\.js';/);
 });
+
+test('all 18 Encore puzzles allow precisely one winning first move against perfect defence', async () => {
+  const { ENCORES, tactics, position } = await import('../src/games/beattheagi/encore.js');
+  if (ENCORES.length !== 18) throw Error('puzzles');
+  for (const { opening, limit } of ENCORES) {
+    const cells = position(opening);
+    const { moves, value } = tactics(cells, limit);
+    if (value !== 1 || moves.filter(m => m.score > 0).length !== 1) throw Error(opening);
+  }
+});
+
+test('Encore match handles a forced sequence, a missed drop and the results callback', async () => {
+  const { encoreMatch, tactics } = await import('../src/games/beattheagi/encore.js');
+  let result;
+  const hooks = { ended: value => { result = value; } };
+  const game = encoreMatch(12, hooks);
+  game.start();
+  for (let i = 3; i > 0; i--) {
+    const {best} = tactics(game.cells, i);
+    if (!game.tryDrop(best)) throw Error('input blocked');
+    game.advance(5);
+  }
+  if (result !== 'win') throw Error('failed forced win');
+  const missed = encoreMatch(0, hooks);
+  missed.start();
+  missed.tryDrop(0);
+  missed.advance(5);
+  if (result !== 'loss' || !missed.outOfDrops) throw Error('drop budget');
+});

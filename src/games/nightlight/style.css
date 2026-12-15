@@ -87,6 +87,9 @@
 }
 .nl-actions button:hover, .nl-actions button:focus-visible { background: #24685a; color: white; }
 .nl-actions b { color: #ffb1cb; }
+@media (max-width: 419px) {
+  [data-ak-game="nightlight"] .ak-chip-label { display: none; }
+}
 @media (max-aspect-ratio: 94/100) {
   [data-ak-game="nightlight"] .ak-title {
     justify-items: center;
@@ -122,3 +125,13 @@
 [data-ak-game="nightlight"][data-ak-demo] .nl-panel { inset: 1.5%; }
 [data-ak-game="nightlight"][data-ak-demo] .nl-table { display: block; width: min(100cqw, 100cqh); }
 [data-ak-game="nightlight"][data-ak-demo] .nl-table > :not(.nl-box) { display: none; }
+
+.nl-header, .nl-actions, .nl-note {
+  border-color: #ffdc9080;
+  background: linear-gradient(135deg,#1a1539ee,#292551ed);
+}
+.nl-actions button {
+  background: #493977;
+  color: #fff3ce;
+  border-color: #ecb9f2;
+}

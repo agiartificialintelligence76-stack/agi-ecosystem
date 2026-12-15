@@ -1,3 +1,4 @@
+import { award } from '../trophies.js';
 // STACKED (2026-11-08): AGI-1's tower, one tap at a time. A floor slides over the tower; a tap drops it; what hangs
 // over is cut off and falls. Perfect drops keep everything (and from six in a row they grow the floor back). The sky
 // changes as the tower climbs: city night, rain clouds, above the clouds at sunrise, the stratosphere, orbit.
@@ -27,6 +28,7 @@ const shell = createShell({
     steps: [
       ['Drop', 'A floor slides over the tower. Tap to drop it.'],
       ['Line it up', 'Whatever hangs over the edge is cut off, so the next floor is only as big as what you kept.'],
+      ['Build a skybridge', 'Keep at least 82% of a floor three times. The new bridge repairs the tower along the direction of your last drop.'],
       ['Go perfect', 'Land right on the floor below and nothing is lost. Six perfects in a row and each one grows the floor back.'],
       ['Climb', 'Miss the tower completely and it’s over. Each floor is about 4 m: how high can she go?'],
     ],
@@ -122,7 +124,7 @@ function updateHud(instant = false) {
   const h = run ? L.heightOf(run) : 0;
   floorNum.textContent = String(h);
   altEl.textContent = L.altitudeText(h);
-  zoneEl.textContent = L.ZONES[L.zoneIndex(h)].name;
+  zoneEl.textContent = L.ZONES[L.zoneIndex(h)].name + ' · BRIDGE ' + (run?.links || 0) + '/3';
   const st = run ? run.streak : 0;
   streakEl.hidden = st < 2;
   if (st >= 2) {
@@ -299,6 +301,11 @@ function onLand(ev) {
   // A new landing replaces the previous timing cue.
   floats.items = floats.items.filter(f => f.tag !== 'landing');
   scene.land(ev);
+  if (ev.bridge) {
+    award('stacked');
+    shell.toast('Skybridge! Floor repaired', 'good');
+    sound.milestone();
+  }
   syncMoving(true);
   const top = L.topOf(run);
   scene.framePlay(levelY(run.moving.n), top.x, top.z);
@@ -378,7 +385,7 @@ function endRun() {
   });
   shell.over({
     score: s.score, label: 'Score', title: 'Topped out',
-    stats: [['Floors', fmt(s.floors)], ['Perfects', fmt(s.perfects)], ['Best streak', s.bestStreak ? `×${s.bestStreak}` : '—'], ['Altitude', s.altitudeText]],
+    stats: [['Floors', fmt(s.floors)], ['Perfects', fmt(s.perfects)], ['Best streak', s.bestStreak ? `×${s.bestStreak}` : '—'], ['Altitude', s.altitudeText], ['Skybridges', run.bridges]],
     line,
     share: `I stacked ${fmt(s.floors)} floors (${s.altitudeText}) for AGI-1 in STACKED on agi1.app 💜`,
     extra: zoneTrack(s),

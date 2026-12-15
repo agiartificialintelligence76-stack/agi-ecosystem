@@ -79,6 +79,14 @@ export function createRenderer({ reduced = false } = {}) {
     const dpr = ctx.getTransform().a;
     if (!bg || bgW !== w || bgH !== h || bgDpr !== dpr || bgStrips !== strips) buildTable(w, h, dpr, { strips });
     ctx.drawImage(bg, 0, 0, w, h);
+    // Illuminated film sprockets and the cyan safelight of the darkroom.
+    const wash = ctx.createLinearGradient(0, 0, w, h);
+    wash.addColorStop(0, '#00ddb34d'); wash.addColorStop(.48, '#12173500'); wash.addColorStop(1, '#bb29465c');
+    ctx.fillStyle = wash; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#d4fff140';
+    for (let y = -22 + (reduced ? 0 : t * 7 % 22); y < h; y += 22) {
+      ctx.fillRect(4, y, 6, 10); ctx.fillRect(w - 10, y, 6, 10);
+    }
     patterns(ctx);
     // film grain, its specks moving 12 times a second (still with "reduce motion")
     const step = reduced ? 0 : Math.floor(t * 12);
@@ -138,7 +146,13 @@ export function createRenderer({ reduced = false } = {}) {
     if (card.img && ia >= 1) {
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';
-      ctx.drawImage(card.img, px, py, ps, ps);
+      if (card.scanning) {
+        card.map ??= contours(card.img);
+        ctx.drawImage(card.map, px, py, ps, ps);
+        if (!reduced) {
+          ctx.fillStyle = '#92fff05c'; ctx.fillRect(px, py + t * .52 % 1 * (ps - 3), ps, 3);
+        }
+      } else ctx.drawImage(card.img, px, py, ps, ps);
     } else {
       ctx.fillStyle = '#d8d0c2';
       ctx.fillRect(px, py, ps, ps);
@@ -525,4 +539,28 @@ export function stampSpot(pic, kind, dice) {
   }
   const rot = (best[0] < 0.5 ? -1 : 1) * (0.1 + dice() * 0.12);
   return { x: best[0], y: best[1], rot };
+}
+
+// A small Sobel pass, computed just once on request. Both the print and
+// the hand loupe then sample the same edges. No image data leaves the browser.
+function contours(image) {
+  const n = 512;
+  const sheet = document.createElement('canvas');
+  sheet.width = sheet.height = n;
+  const c = sheet.getContext('2d', { willReadFrequently: true });
+  c.drawImage(image, 0, 0, n, n);
+  const pixels = c.getImageData(0, 0, n, n), a = pixels.data;
+  const v = new Float32Array(n * n);
+  for (let i = 0; i < v.length; i++) v[i] = a[4*i] * .299 + a[4*i+1] * .587 + a[4*i+2] * .114;
+  for (let y = 1; y < n - 1; y++) for (let x = 1; x < n - 1; x++) {
+    const i = y * n + x, up = i - n, dn = i + n;
+    const gx = v[up+1] - v[up-1] + 2 * (v[i+1] - v[i-1]) + v[dn+1] - v[dn-1];
+    const gy = v[dn-1] - v[up-1] + 2 * (v[dn] - v[up]) + v[dn+1] - v[up+1];
+    const edge = Math.sqrt(gx*gx + gy*gy);
+    a[4*i] = 7 + edge * .47;
+    a[4*i+1] = 17 + edge * 1.6;
+    a[4*i+2] = 42 + edge * 1.35;
+  }
+  c.putImageData(pixels, 0, 0);
+  return sheet;
 }

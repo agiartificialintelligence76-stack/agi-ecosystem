@@ -104,10 +104,67 @@ function nearestRoute(S, px, py) {
   return best;
 }
 
+// An express delivery is optional. Pick the start near the player, and a
+// reachable destination 12–20 tiles away, without consuming the AI's RNG.
+function makeRelay(S, start) {
+  const r = makeRng((S.seed ^ (S.n + 1) * 9719) >>> 0 || 1);
+  const dist = bfs(S, tileOf(start.x, start.y));
+  const tiles = [];
+  for (let i = 0; i < N; i++) if (S.bits[i] && S.cell[i] === PATH) tiles.push(i);
+  const first = tiles.filter(i => dist[i] >= 3 && dist[i] <= 7);
+  if (!first.length) return null;
+  const a = first[r.int(0, first.length - 1)];
+  const route = bfs(S, a);
+  const goals = tiles.filter(i => route[i] >= 12 && route[i] <= 20);
+  if (!goals.length) return null;
+  return { a, b: goals[r.int(0, goals.length - 1)], left: 0, cool: 0, done: false, route: [] };
+}
+
+// Directions are recomputed at tile boundaries and when a firewall changes.
+function relayStep(S, dt) {
+  const r = S.relay;
+  if (!r || r.done) return;
+  const here = tileOf(S.player.x, S.player.y);
+  r.cool = Math.max(0, r.cool - dt);
+  if (r.left > 0) {
+    r.left = Math.max(0, r.left - dt);
+    if (!r.left) {
+      r.cool = 1; r.route = [];
+      S.events.push({ type: 'relayMiss' });
+      return;
+    }
+    if (here === r.b) {
+      r.done = true; r.route = [];
+      S.score += 400; S.player.inv = Math.max(S.player.inv, 2);
+      S.events.push({ type: 'relayDone', x: r.b % W, y: Math.floor(r.b / W) });
+      return;
+    }
+  } else if (!r.cool && here === r.a) {
+    r.left = 8; r.here = -1;
+    S.events.push({ type: 'relayStart', x: r.a % W, y: Math.floor(r.a / W) });
+  }
+  if (!r.left || (r.here === here && r.stamp === S._stamp)) return;
+  r.here = here; r.stamp = S._stamp;
+  const distance = field(S, r.b);
+  r.route = [here];
+  let i = here;
+  while (distance[i] > 0) {
+    const x = i % W, y = (i / W) | 0;
+    let found = false;
+    for (let k = 0; k < 4; k++) {
+      const j = (y + DY[k]) * W + wrapX(x + DX[k]);
+      if (distance[j] !== distance[i] - 1) continue;
+      r.route.push(j); i = j; found = true;
+      break;
+    }
+    if (!found) break;
+  }
+}
+
 // ---------- a run ----------
-export function createSim({ seed = 1, maze = 0 } = {}) {
+export function createSim({ seed = 1, maze = 0, relays = false } = {}) {
   const S = {
-    seed, rng: makeRng(seed >>> 0 || 1),
+    seed, relays, rng: makeRng(seed >>> 0 || 1),
     n: 0, maze: null, cell: null, bits: null, gateOpen: new Uint8Array(N),
     phase: 'ready', readyT: 0, clock: 0, t: 0, hitstop: 0,
     score: 0, signal: TUNE.signal, mazesDone: 0, quarantined: 0, bitsCollected: 0, hits: 0,
@@ -154,6 +211,7 @@ export function loadMaze(S, n) {
     if (k >= 3) S.junctions.push(i);
   }
   const p = M.start;
+  S.relay = S.relays ? makeRelay(S, p) : null;
   S.player = {
     x: p.x, y: p.y, dir: LEFT, moving: false, want: -1, wantUntil: 0,
     inv: 0, slowed: false, speed: 0, turned: 0,
@@ -214,6 +272,7 @@ export function step(S, dt = STEP) {
   S.head = (S.head + 1) % TRAIL;
   S.trail[S.head * 2] = p.x; S.trail[S.head * 2 + 1] = p.y;
   collect(S);
+  relayStep(S, dt);
   // the last bit wins: delivered before anything else moves
   if (S.bitsLeft === 0 && S.flying.length === 0) { clearMaze(S); return; }
   for (const g of S.gremlins) updateGremlin(S, g, dt);

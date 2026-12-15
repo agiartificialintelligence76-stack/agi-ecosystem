@@ -3,13 +3,14 @@
 // floors, her bug log, and what everything looks and sounds like. The rules are ./rules.js (pure), the demo's player
 // ./ai.js, the picture ./render.js, the sound ./sound.js, her words ./lines.js.
 import './style.css';
+import { award } from '../trophies.js';
 import { createShell, el } from '../kit/shell.js';
 import { createLoop } from '../kit/loop.js';
 import { pointer, keyboard } from '../kit/input.js';
 import { DEMO, SEED, QUERY } from '../kit/env.js';
 import { fmt, clamp } from '../kit/fx.js';
 import { createHer } from '../kit/her.js';
-import { createRun, turn, choose, setTarget, startAt, dragTime, adjacent, findGroups, xy, dailySeed, PATCHES, ALL_BUGS, KINDS, W, H } from './rules.js';
+import { createRun, turn, choose, setTarget, startAt, dragTime, adjacent, findGroups, circuit, xy, dailySeed, PATCHES, ALL_BUGS, KINDS, W, H } from './rules.js';
 import { createBot, plan, pickPatch } from './ai.js';
 import { createRenderer, layout as layoutBoard, draw, fx, cellAt, cellCenter, bugAt, bugSlots } from './render.js';
 import { createSound } from './sound.js';
@@ -23,6 +24,7 @@ const shell = createShell({
     steps: [
       ['Drag a chip', 'Press any chip and drag it around the board (diagonals too). It swaps with every chip it passes over. You have a few seconds.'],
       ['Make lines', 'Mint rings show what will clear on release. Every line of 3+ of a kind clears. Each group is a combo; new chips fall in and can make more.'],
+      ['Wire a circuit', 'Pass through IN then ×2 to double damage, or +15 to repair uptime. Complete a match on the same drag. The last output wins. In Combo lab the pink socket gives 50 damage.'],
       ['Hit the bugs', 'Logic, Memory, Vision and Voice hit the targeted bug (tap one to target it). ×2 under a bug: it’s weak to that kind. ½: it resists it.'],
       ['Stay up', 'Green Debug chips heal her uptime. When a bug’s countdown hits 0 it bites. Some corrupt chips into junk or lock them.'],
       ['Go deeper', 'Clear a floor, pick a patch, go deeper. Every fifth floor is a boss.'],
@@ -103,7 +105,15 @@ function moveTo(c) {
     if (drag.cells[next].lock || !adjacent(at, next)) return;
     [drag.cells[at], drag.cells[next]] = [drag.cells[next], drag.cells[at]];
     drag.path.push(next);
-    if (!bot) drag.groups = findGroups(drag.cells);
+    if (!bot) {
+      drag.groups = findGroups(drag.cells);
+      const wiring = circuit(run,drag.path);
+      if (wiring.mode && wiring.mode !== drag.wiring?.mode) {
+        shell.haptic(14);
+        snd.combo(wiring.mode === 'power' ? 4 : 2);
+      }
+      drag.wiring = wiring;
+    }
     drag.started = true;
     snd.swap(drag.path.length); shell.haptic(4);
   }
@@ -171,6 +181,11 @@ function next() {
   if (step.kind === 'fall') {
     show = step.cells;
     for (const sp of step.spawns) { const p = cellCenter(R, sp.to); R.vis.set(sp.id, { x: p.x, y: R.L.by - sp.drop * R.L.cell + R.L.cell * 0.5, s: 1 }); }
+  }
+  if (step.kind === 'hits' && step.combos >= 4 && !attract && !bot) award('hotfix');
+  if (step.kind === 'hits' && step.circuit && !attract && !DEMO) {
+    shell.toast(step.circuit==='power' ? 'Overdrive ×2' : run.mode==='lab' ? '+50 damage' : '+15 uptime');
+    shell.haptic([8,20,12]);
   }
   if (step.kind === 'hits' && step.heal) { shownUp = Math.min(run.max, shownUp + step.heal); if (!attract) { fx.heal(R, step.heal); snd.heal(); speak('heal'); } }
   if (step.kind === 'hits' && !attract && step.combos >= 3) {
@@ -314,7 +329,7 @@ function ending() {
     bestKey: lab ? 'lab' : run.daily ? `daily:${run.daily.key}` : 'best',
     title: lab ? 'Lab results' : `Crashed on floor ${run.floor}`,
     stats: lab ? [['Best combo', String(run.bestCombo)], ['Moves', String(run.moves)]]
-      : [['Floor', String(run.floor)], ['Best combo', String(run.bestCombo)], ['Damage', fmt(Math.round(run.damage))], ['Turns', String(run.turns)]],
+      : [['Floor', String(run.floor)], ['Best combo', String(run.bestCombo)], ['Circuits', String(run.circuits)], ['Damage', fmt(Math.round(run.damage))], ['Turns', String(run.turns)]],
     line: say(lab ? 'combo5' : 'crash'),
     share: shareText({ mode: run.mode, floor: run.floor, combo: run.bestCombo, score: lab ? Math.round(run.damage) : run.score }),
     extra: taken.length ? el('p', 'hf-taken', el('b', null, 'Patches: '), taken.join(' · ')) : null,
@@ -399,6 +414,8 @@ createLoop({
     draw(R, { ...run, bugs: bugsView }, cells, shell.state === 'pause' ? 0 : dt, {
       time: clock, held: drag ? { id: drag.id, x: drag.x, y: drag.y } : null,
       timer: drag && drag.started && !bot ? clamp(drag.left / dragTime(run), 0, 1) : null,
+      wiring: (phase==='idle' || phase==='drag') ? drag?.wiring || circuit(run) : null,
+      trail: drag?.path,
       combo, popping, attract, uptime: shownUp, matches: drag?.started ? drag.groups : null,
     });
     // the keyboard's cursor

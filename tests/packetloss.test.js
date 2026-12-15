@@ -516,3 +516,24 @@ test('its code: the kit\'s shell with its id, its rules free of the page, nothin
   assert.match(read('src/games/packetloss/page.js').replace(/\/\/.*$/gm, ''), /^\s*import '\.\.\/intro\.js';\s*import '\.\/game\.js';/);
   void active; void tileOf; void WALL;
 });
+
+test('express relays route around walls on every maze and only pay once', () => {
+  for (let maze = 0; maze < PARSED.length; maze++) {
+    const S = createSim({ maze, seed: 314, relays: true });
+    const r = S.relay;
+    S.phase = 'play';
+    place(S, r.a % W, Math.floor(r.a / W), LEFT, false);
+    step(S);
+    assert.equal(r.left, 8);
+    assert.equal(r.route[0], r.a);
+    assert.equal(r.route.at(-1), r.b);
+    assert.ok(r.route.length >= 13 && r.route.length <= 21);
+    const before = S.score;
+    place(S, r.b % W, Math.floor(r.b / W), LEFT, false);
+    step(S);
+    assert.equal(S.score, before + TUNE.bit + 400);
+    assert.equal(S.player.inv, 2);
+    step(S);
+    assert.equal(S.score, before + TUNE.bit + 400);
+  }
+});

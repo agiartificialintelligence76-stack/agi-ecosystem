@@ -10,6 +10,7 @@ import {
 import { createTrack, CALM } from './track.js';
 import { createTraffic, HIT_W } from './traffic.js';
 
+import { createSlalom, slalom } from './prism.js';
 export function createRun({ seed = 1, startM = 0, demo = false, attract = false, boost = 0, lane = 1, quiet = false } = {}) {
   const startIndex = Math.round(startM / MPU / SEG);
   const z = startIndex * SEG;
@@ -19,7 +20,7 @@ export function createRun({ seed = 1, startM = 0, demo = false, attract = false,
   const x = LANE_X[lane];
   const run = {
     seed, demo, attract,
-    startZ: z, startM: z * MPU,
+    neonGate: createSlalom(z), startZ: z, startM: z * MPU,
     t: 0, z, prevZ: z, x, prevX: x, vx: 0, lean: 0,
     speed: cruise * (demo || attract ? 0.97 : SPEED.launch), cruise,
     boost, boostT: 0, ready: boost >= 1,
@@ -115,6 +116,7 @@ export function stepRun(run, dt, input) {
   const ctx = run.ctx;
   ctx.z = run.z; ctx.speed = run.speed; ctx.cruise = run.cruise; ctx.x = run.x; ctx.shields = run.shields;
   traffic.update(dt, ctx);
+  if (!run.attract && !run.over) slalom(run);
 
   // ---- near misses, crashes, rams
   // the ghosting after a hit lasts until the robotaxi is back up to speed (at most a little longer)

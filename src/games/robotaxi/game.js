@@ -1,3 +1,4 @@
+import { award } from '../trophies.js';
 // ROBOTAXI RUSH (agi1.app/games/robotaxi, 2026-11-08): AGI-1 takes her robotaxi down an endless neon highway. Curves and
 // hills, traffic to weave through, near misses that charge the boost, a checkpoint every 2 km into a new part of the city.
 // A pseudo-3D road drawn on a 2D canvas (render.js), a pure simulation (sim.js, traffic.js, track.js: tested in Node),
@@ -31,6 +32,7 @@ const shell = createShell({
     intro: 'AGI-1 takes her robotaxi for a joyride. No brakes: you just steer, and the road gets faster.',
     steps: [
       ['Weave', 'Steer through the traffic. Watch for blinkers: those cars are changing lanes.'],
+      ['Run the gates', 'Steer through the mint arches to charge a third of your boost. A gate during a boost extends it.'],
       ['Near misses', 'Pass a car close for points. Another within 2 seconds keeps the chain going and multiplies them.'],
       ['Boost', 'Near misses fill the boost. Fire it for 4 seconds of speed: cars in your way go flying.'],
       ['Shields', 'You have three. A hit costs one and spins you out. Mint shields on the road give one back.'],
@@ -268,6 +270,13 @@ function onEvents() {
     hud.event(e, run);
     const pb = playerBox;
     switch (e.type) {
+      case 'neon':
+        if (e.passed === 3 && mode === 'play') award('robotaxi');
+        hud.callout('GATE ' + e.passed, MINT, .88, run.boostT > 0 ? 'EXTENDED' : '+BOOST');
+        S.near(2, true);
+        shell.haptic(16);
+        if (pb) parts.burst({ x: pb.x, y: pb.y - pb.h / 2, count: 24, speed: [110, 390], life: [.25, .6], size: [3, 6], colors: [PAPER, MINT], shape: 'spark' });
+        break;
       case 'near': {
         hud.callout(e.close ? 'SO CLOSE!' : 'NEAR MISS', e.close ? PINK : HONEY, (e.close ? 1.1 : 1) * (1 + Math.min(e.combo - 1, 9) * 0.025), `+${e.pts.toLocaleString('en-US')}`);
         if (pb) {

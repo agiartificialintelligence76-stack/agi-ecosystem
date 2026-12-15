@@ -39,6 +39,7 @@ export function createRun({seed = 1, mode = 'run', day = ''} = {}) {
   }));
   return {
     seed: seed >>> 0, mode, day, guests, score: 0, lives: 3, streak: 0, bestStreak: 0,
+    tea: 4, steam: 0, pours: 0, swaps: 0,
     elapsed: 0, started: false, over: false, won: false, served: 0, doubles: 0, triples: 0,
     belt: [...food, ...food].map(kind => ({ kind, refill: 0 })), distance: 0,
   };
@@ -59,6 +60,24 @@ function seatAgain(g, elapsed) {
 function finish(g, happy) {
   g.happy = happy;
   g.rest = TURNOVER;
+}
+
+// A full pot can be poured for the entire counter or spent changing one
+// diner's first course. Only successful servings earn fresh leaves.
+export function tea(run, seat = -1) {
+  if (run.over || run.tea < 4) return false;
+  if (seat === -1) {
+    if (run.steam || run.guests.every(g => g.rest)) return false;
+    run.steam = HZ * 5;
+    run.pours++;
+  } else {
+    const g = run.guests[seat];
+    if (!Number.isInteger(seat) || !g || g.rest || g.course) return false;
+    g.order.reverse();
+    run.swaps++;
+  }
+  run.tea = 0;
+  return true;
 }
 
 // One dish goes to the whole matching group. A wrong dish costs time, never
@@ -89,6 +108,7 @@ export function serve(run, index) {
     for (const g of run.guests) if (!g.rest) g.left = Math.max(1, g.left - HZ);
     return {kind: dish.kind, seats, points: 0, finished: 0};
   }
+  run.tea = Math.min(4, run.tea + n);
   run.streak++;
   run.bestStreak = Math.max(run.bestStreak, run.streak);
   run.served += finished;
@@ -107,11 +127,13 @@ export function tick(run) {
   run.elapsed++;
   run.distance = (run.distance + 1 + Math.min(1.4, run.elapsed / (HZ * 55))) % 1672;
   for (const p of run.belt) if (p.refill) p.refill--;
+  const warm = run.steam > 0;
+  if (warm) run.steam--;
   let left = 0;
   for (const g of run.guests) {
     if (g.rest) {
       if (--g.rest === 0) seatAgain(g, run.elapsed);
-    } else if (--g.left === 0) {
+    } else if (!warm && --g.left === 0) {
       finish(g, false);
       run.streak = 0;
       left++;

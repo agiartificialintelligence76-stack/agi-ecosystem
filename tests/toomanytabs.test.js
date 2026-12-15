@@ -113,3 +113,33 @@ test('her lines', () => {
   checkLines(LINES);
   assert.match(shareText({ mode: 'levels', level: 7 }), /level 7 of TOO MANY TABS on agi1\.app/);
 });
+
+test('fetch retrieves a buried third, spends two biscuits and recharges only on ordinary triples', () => {
+  const s=flat([0,0,0,1,1,1,2,2,2]);
+  s.tiles[3].z=1;
+  s.tiles[3].x=2;
+  assert.equal(isFree(s,s.tiles[2]),false);
+  pick(s,1);
+  assert.equal(T.fetchThird(s,1),false);
+  pick(s,2);
+  assert.ok(T.fetchThird(s,1));
+  assert.equal(s.fetchId,3);
+  settle(s);
+  assert.equal(s.closed,1);
+  assert.equal(s.treats,0);
+  assert.equal(s.history.length,0);
+  for(const id of [4,5,6,7,8]) pick(s,id);
+  assert.equal(s.treats,1);
+  assert.equal(T.fetchThird(s,7),false);
+  pick(s,9); settle(s);
+  assert.equal(s.treats,2);
+  assert.ok(s.won);
+});
+
+test('toomanytabs: a daily changes at midnight UTC everywhere', () => {
+  const before = T.dailySeed(new Date('2026-12-16T07:59:59+08:00'));
+  const after = T.dailySeed(new Date('2026-12-15T16:00:00-08:00'));
+  assert.equal(before.key, '2026-12-15');
+  assert.equal(after.key, '2026-12-16');
+  assert.notEqual(before.seed, after.seed);
+});

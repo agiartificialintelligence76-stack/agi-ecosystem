@@ -1,16 +1,17 @@
 // Routes use decimal xy coordinates. The first ray starts at the lamp.
-// A second route starts at the prism. Every internal bend is a mirror.
+// Branch routes start at the prism. Linked moth cells jump across the
+// glasshouse without bending the beam. Other internal bends are mirrors.
 const gardens = [
-  { n: 4, rays: [[1, 21, 23]], buds: [23], par: 1 },
+  { n: 4, rays: [[1, 21, 22, 30, 33]], gates: [[22, 30]], buds: [33], par: 1 },
   { n: 4, rays: [[0, 30, 33, 3]], buds: [32, 3], par: 2 },
-  { n: 5, rays: [[2, 32, 30, 10, 14]], buds: [20, 14], par: 3, extra: 1 },
-  { n: 5, rays: [[0, 40, 44, 14, 12, 32]], buds: [42, 24, 32], par: 3, extra: 1 },
-  { n: 5, rays: [[2, 22], [22, 20, 40], [22, 24, 4]], buds: [40, 4], par: 2, extra: 1 },
+  { n: 5, rays: [[2, 22, 20, 10, 11, 40, 44]], gates: [[11, 40]], buds: [21, 44], par: 3, extra: 1 },
+  { n: 5, rays: [[0, 40, 44, 34, 13, 3, 4]], gates: [[34, 13]], buds: [42, 4], par: 3, extra: 1 },
+  { n: 5, rays: [[2, 22], [22, 21, 33, 30, 40], [22, 24, 4]], gates: [[21, 33]], buds: [40, 4], par: 2, extra: 1 },
   { n: 6, rays: [[2, 32], [32, 30, 0, 1], [32, 35, 55, 51]], buds: [10, 1, 53, 51], par: 3, extra: 1 },
   { n: 6, rays: [[3, 23], [23, 20, 50, 52, 32], [23, 25, 5, 4]], buds: [40, 32, 4], par: 4, extra: 2 },
-  { n: 6, rays: [[0, 50, 55, 5, 2, 32, 34, 14]], buds: [53, 25, 12, 14], par: 5, extra: 2 },
+  { n: 6, rays: [[0, 50, 55, 45, 34, 4, 2, 33, 31, 11, 12]], gates: [[45, 34], [2, 33]], buds: [54, 24, 32, 12], par: 5, extra: 2 },
   { n: 6, rays: [[0, 20, 23], [23, 3, 1, 11], [23, 53, 55, 5, 4]], buds: [11, 43, 35, 4], par: 4, extra: 2 },
-  { n: 6, rays: [[2, 32], [32, 30, 10, 15, 5], [32, 34, 54, 51, 41]], buds: [20, 13, 5, 53, 41], par: 6, extra: 2 },
+  { n: 6, rays: [[2, 22], [22, 21, 44, 40, 10, 11, 34, 35, 55], [22, 25, 5, 3, 13, 14]], gates: [[21, 44], [11, 34]], buds: [42, 20, 55, 15, 14], par: 6, extra: 1 },
 ];
 
 export const LEVELS = gardens.length;
@@ -37,6 +38,11 @@ export function trace(board, mask) {
       segments.push({ from: cell, to: next, d, color });
       if (outside || next === start) break;
       cell = next;
+      const exit = board.portals?.[cell];
+      if (exit != null) {
+        segments.at(-1).jump = exit;
+        cell = exit;
+      }
       if (buds.includes(cell) && !lit.includes(cell)) lit.push(cell);
       if (cell === prism) {
         queue.push([cell, (d + 1) % 4, 1], [cell, (d + 3) % 4, 2]);
@@ -85,14 +91,21 @@ export function makeBoard(seed, level) {
   const paths = rays.map(path => path.map(transform));
   const [start, turn] = paths[0];
   const dir = start % n === turn % n ? (turn > start ? 1 : 3) : (turn > start ? 0 : 2);
-  const mirrors = paths.flatMap(path => path.slice(1, -1));
-  const board = { n, start, dir, mirrors, prism: paths[1]?.[0] ?? -1, buds: buds.map(transform), par, goals: [] };
+  const portals = {};
+  const gates = (gardens[level].gates || []).map(pair => pair.map(transform));
+  for (const [a,b] of gates) {
+    portals[a] = b;
+    portals[b] = a;
+  }
+  const mirrors = paths.flatMap(path => path.slice(1, -1)).filter(cell => portals[cell] == null);
+  const board = { n, start, dir, mirrors, portals, gates, prism: paths[1]?.[0] ?? -1, buds: buds.map(transform), par, goals: [] };
   // Keep all planted paths clear, including the cells between bends.
   const free = new Set(Array.from({ length: n * n }, (_, i) => i));
   for (const path of paths) {
     free.delete(path[0]);
     for (let i = 1; i < path.length; i++) {
       const a = path[i - 1], b = path[i];
+      if (portals[a] === b) { free.delete(b); continue; }
       const stride = Math.sign(b - a) * (a % n === b % n ? n : 1);
       for (let at = a; at !== b; at += stride) free.delete(at + stride);
     }

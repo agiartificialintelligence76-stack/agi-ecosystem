@@ -11,6 +11,9 @@ import { rememberGame } from '../collection.js';
 import { ZONE_LOOKS } from './zones.js';
 import { getBest, recordBest, getBestBag, recordBag, loadCheckpoint, saveCheckpoint, clearCheckpoint, getSettings, saveSettings } from './save.js';
 import { createReplay } from './replay.js';
+import { Flight } from './flight.js';
+import { createAerie } from './aerie.js';
+import { GOALS, earned, award } from '../trophies.js';
 
 const $ = id => document.getElementById(id), hide = id => $(id).classList.add('hidden'), show = id => $(id).classList.remove('hidden');
 const params = new URLSearchParams(location.search);
@@ -21,7 +24,8 @@ const zoneCount = world.sections.length;
 let renderer, physics, input, compass, chart, state = 'loading', mode = 'rift', elapsed = 0, maxHeight = 0, falls = 0, dumps = 0, checkpoint = null;
 let lastNow = performance.now(), accumulator = 0, uiTime = 0, chartTime = 0, toastTimer = 0, hintTimer = 0, bannerTimer = 0, zoneIndex = -1, replay = null, quality = 'high', slowFrames = 0;
 let peakAir = 0, airTime = 0, bag = new Set(), reached = new Set();
-let settings = getSettings();
+let settings = getSettings(), updateFlight;
+const flight = new Flight(world);
 
 const progress = (pct, label) => { $('load-fill').style.width = `${pct}%`; $('load-status').textContent = label; if (state === 'loading') $('start-label').textContent = `LOADING ${Math.round(pct)}%`; };
 function toast(message, tone = '') { const el = $('toast'); el.textContent = message; el.className = `toast show ${tone}`; toastTimer = 3.2; }
@@ -87,7 +91,7 @@ function updateBag() { $('coin-count').textContent = String(bag.size); const el 
 function finish() {
   state = 'won'; input.active = false; document.exitPointerLock?.(); hide('hud'); document.body.classList.remove('playing'); openDialog('win-screen');
   $('finish-time').textContent = formatTime(elapsed);
-  $('finish-detail').textContent = `${mode === 'rift' ? 'Rift run' : 'Pure ascent'} · ${falls} recoveries · ${dumps} big dumps · ${SUMMIT_HEIGHT} metres, climbed by hand`;
+  $('finish-detail').textContent = `${mode === 'rift' ? 'Rift run' : 'Pure ascent'} · ${falls} recoveries · ${dumps} big dumps · ${flight.taken.size} sky gates · ${SUMMIT_HEIGHT} metres, climbed by hand`;
   $('finish-bag').textContent = `${bag.size} / ${world.coins.length}`;
   let note = '';
   if (!qa) { if (recordBest(mode, elapsed)) note = 'NEW BEST TIME'; if (recordBag(bag.size) && bag.size) note = note ? `${note} · BIGGEST BAG` : 'BIGGEST BAG YET'; clearCheckpoint(); }
@@ -112,6 +116,7 @@ function start(saved = null) {
   const jump = !saved && teleportTarget();
   const spawn = saved ? { x: saved.platform.x, y: saved.platform.y + .08, z: saved.platform.z } : jump || world.spawn;
   physics.reset(spawn);
+  flight.reset();
   checkpoint = saved ? { id: saved.id, ...spawn } : null;
   elapsed = saved?.elapsed || 0; falls = saved?.falls || 0; dumps = 0; maxHeight = saved?.maxHeight || 0;
   bag = new Set(saved?.coins || []); renderer.resetCoins([...bag]);
@@ -127,7 +132,7 @@ function start(saved = null) {
   $('run-mode').textContent = mode === 'rift' ? 'RIFT RUN' : 'PURE ASCENT';
   $('best').textContent = getBest(mode) ? formatTime(getBest(mode)) : '—';
   if (!saved && !qa && mode === 'rift') clearCheckpoint();
-  hint(saved ? 'Back at your rift. The chart is still climbing.' : 'WASD to move · Hold Space to jump · Mouse to look');
+  hint(saved ? 'Back at your rift. Jump twice to glide.' : TOUCH ? 'Left thumb to move / Jump twice to glide through rings' : 'Move with WASD / Press Space again in the air to glide');
   // A host page (agi1.app counts runs started, never who) hears each run begin; the game itself needs nothing back.
   document.dispatchEvent(new CustomEvent('skybreak:run', { detail: { mode, continued: !!saved } }));
 }
@@ -139,6 +144,7 @@ function recover() {
   falls++;
   const destination = mode === 'rift' && checkpoint ? checkpoint : world.spawn;
   physics.reset(destination);
+  flight.reset(true);
   compass.reset(destination.id);
   accumulator = 0; peakAir = physics.player.y; airTime = 0;
   renderer.cameraPos.set(physics.player.x, physics.player.y + 4, physics.player.z + 8);
@@ -243,14 +249,34 @@ function updateHud() {
   if (qa) { const m = renderer.metrics(); $('qa-info').textContent = `${m.fps} FPS · p95 ${m.p95.toFixed(1)} ms · ${m.drawCalls} draws\n${p.state} · ${p.supportId || 'air'} · ${p.y.toFixed(2)} m · g ${physics.gravityAt().toFixed(1)}\nJST-2: ${m.environmentLoaded ? 'scene ready' : 'loading'} · ${m.characterSplats} character splats\nGPU: ${m.gpu}\nReplay: ${replay?.done ? 'COMPLETE' : replay?.target?.id || 'off'} ${replay?.error || ''} ${replay ? `${replay.progress.wanted}/${replay.progress.total}` : ''}`; }
 }
 
-function frame() {
+function stepFlight(controls) {
+  const event = flight.step(physics, PHYSICS.fixedStep, controls);
+  if (!event) return;
+  if (event === 'open') {
+    sound.tone(330, .28, 'triangle', .042, 940);
+    return;
+  }
+  if (renderer.quality !== 'low') renderer.burst(event.x, event.y - 1.2, event.z, '#56ffe7', .42, .31);
+  sound.play('checkpoint');
+  toast('SKY GATE ' + flight.taken.size + ' / ' + flight.gates.length + '  + LIFT', 'green');
+  if (!qa && !params.has('demo') && !window.__auto) award('skybreak');
+}
+
+function tickFlight() {
   const now = performance.now(), rawDt = (now - lastNow) / 1000, dt = Math.min(.1, rawDt); lastNow = now;
   if (state === 'playing') {
     elapsed += rawDt * 1000; accumulator += dt;
     const anchor = nearestAnchor(), hanging = !!physics.player.grapple;
     $('grapple-hint').classList.toggle('hidden', !anchor || hanging);
     const swing = $('touch-grapple'); swing.classList.toggle('ready', !!anchor && !hanging); swing.classList.toggle('hanging', hanging);
-    while (accumulator >= PHYSICS.fixedStep) { const controls = replay ? replay.sample(PHYSICS.fixedStep) : input.sample(anchor, PHYSICS.fixedStep); physics.step(PHYSICS.fixedStep, controls); compass.land(physics.player.supportId); accumulator -= PHYSICS.fixedStep; if (state !== 'playing') break; }
+    while (accumulator >= PHYSICS.fixedStep) {
+      const controls = replay ? replay.sample(PHYSICS.fixedStep) : input.sample(anchor, PHYSICS.fixedStep);
+      if (replay) physics.step(PHYSICS.fixedStep, controls);
+      else stepFlight(controls);
+      compass.land(physics.player.supportId);
+      accumulator -= PHYSICS.fixedStep;
+      if (state !== 'playing') break;
+    }
     if (replay?.target) { const target = replay.target, p = physics.player; const wanted = Math.atan2(p.x - target.x, p.z - target.z); let diff = ((wanted - input.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI; input.yaw += diff * (1 - Math.exp(-dt * 3)); }
     const p = physics.player;
     if (p.grounded) { peakAir = p.y; airTime = 0; } else { peakAir = Math.max(peakAir, p.y); airTime += dt; }
@@ -267,7 +293,9 @@ function frame() {
   } else { sound.wind(0); $('speedlines').style.opacity = '0'; }
   if (renderer) {
     renderer.update(dt, physics, input, { playing: state === 'playing', paused: state === 'paused' || state === 'won', menu: state === 'menu' || state === 'loading', frameDt: rawDt });
-    uiTime += dt; if (uiTime > .06) { uiTime = 0; updateHud(); }
+    updateFlight(physics.player, state === 'playing', state === 'menu', state === 'playing' ? dt : 0);
+    uiTime += dt;
+    if (uiTime > .06) { uiTime = 0; updateHud(); }
     // Slow frames step the picture down, high → medium → low (the light city), for phones and older computers (Graphics: Auto).
     if (state === 'playing' && settings.quality === 'auto' && renderer.quality !== 'low' && dt > .027) slowFrames++; else slowFrames = Math.max(0, slowFrames - 1);
     if (slowFrames > 180) { setQuality(renderer.quality === 'high' ? 'medium' : 'low'); toast('VISUAL QUALITY ADJUSTED FOR SMOOTHER PLAY'); }
@@ -281,7 +309,10 @@ function frame() {
 
 $('start').onclick = () => start(); $('pause').onclick = () => pause(); $('resume').onclick = resume; $('restart').onclick = () => start(); $('again').onclick = () => start(); $('menu').onclick = menu; $('win-menu').onclick = menu;
 $('continue').onclick = () => { const saved = loadCheckpoint(world); if (saved) { pickMode('rift'); start(saved); } };
-for (const id of ['how', 'pause-help']) $(id).onclick = () => openDialog('help-screen');
+for (const id of ['how', 'pause-help']) $(id).onclick = () => {
+  $('wing-goal').textContent = (earned('skybreak') ? 'Star earned. ' : 'Star challenge. ') + GOALS.skybreak + '.';
+  openDialog('help-screen');
+};
 for (const id of ['settings', 'pause-settings']) $(id).onclick = () => openDialog('settings-screen');
 $('help-close').onclick = () => closeDialog('help-screen'); $('settings-close').onclick = () => closeDialog('settings-screen');
 for (const id of ['sound', 'title-sound']) $(id).onclick = toggleSound;
@@ -316,13 +347,14 @@ try {
   progress(10, 'The chart is printing…');
   renderer = await SkyRenderer.create($('game'), world, progress);
   renderer.onThunder = (strength) => sound.play('thunder', strength);
-  chart = new PriceChart($('price-chart'));
+  updateFlight = createAerie(renderer, flight);
+  chart = new PriceChart($('price-chart'), {});
   if (settings.quality !== 'auto') setQuality(settings.quality);
   progress(100, 'MARKET OPEN');
   state = 'menu'; $('start-label').textContent = 'PLAY'; $('start').disabled = false; $('intro').classList.add('ready'); updateTitle(); frameTitle();
   addEventListener('resize', frameTitle); document.fonts?.ready.then(frameTitle);
   if (!TOUCH && !dialogOpen('help-screen') && !dialogOpen('settings-screen') && (!document.activeElement || document.activeElement === document.body)) $('start').focus({ preventScroll: true });
-  lastNow = performance.now(); renderer.scene.app.on('update', frame);
+  lastNow = performance.now(); renderer.scene.app.on('update', tickFlight);
   if (qa || params.has('view')) window.__skybreak = { world, physics, renderer, input, start, recover, get state() { return state; }, set yaw(v) { input.yaw = v; }, set pitch(v) { input.pitch = v; } };
 } catch (error) {
   console.error(error);

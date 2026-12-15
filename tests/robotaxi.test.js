@@ -422,3 +422,20 @@ test("the game's own files: no money words on screen, no inline styles, no eval,
   const page = readFileSync(new URL('page.js', dir), 'utf8');
   assert.match(page.split('\n').find((l) => l.startsWith('import')), /^import '\.\.\/intro\.js';/);
 });
+
+import { createSlalom, slalom } from '../src/games/robotaxi/prism.js';
+test('neon gates refill boost or extend an active boost, leaving missed gates harmless', () => {
+  const r = { neonGate: createSlalom(0), seed: 7, cruise: 8000, spin: 0, boost: 0, boostT: 0, events: [] };
+  function reach(dx) {
+    r.prevX = r.x = r.neonGate.x + dx;
+    r.prevZ = r.neonGate.z - 100; r.z = r.neonGate.z + 100;
+    return slalom(r);
+  }
+  assert.equal(reach(800), false);
+  assert.equal(r.boost, 0);
+  reach(0); reach(0); reach(0);
+  assert.equal(r.ready, true);
+  r.boostT = 2; reach(50);
+  assert.equal(r.boostT, 2.65);
+  assert.equal(r.neonGate.passed, 4);
+});

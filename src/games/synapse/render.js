@@ -7,6 +7,7 @@ import {
   COLORS, CORE, INK, MUTED, DISPLAY, MONO, colorOf, neuronSprite, glowSprite, deckSprite, boardSprite, backdropSprite,
 } from './art.js';
 import { clamp, ease, rgba, roundRect } from '../kit/fx.js';
+import { pond, ripples, petals } from './pond.js';
 import { REDUCED } from '../kit/env.js';
 
 const FRAME = 0.34;   // the board's frame around its grid, in cells (each side)
@@ -94,7 +95,7 @@ export function createRenderer() {
     deck = deckSprite(L.C, dpr);
     bsprite = pz ? boardSprite(L, pz.kind, dpr) : null;
     const bk = `${L.W}x${L.H}@${dpr}`;
-    if (bk !== backKey) { backdrop = backdropSprite(L.W, L.H, Math.min(dpr, 1.5)); backKey = bk; }
+    if (bk !== backKey) { backdrop = backdropSprite(L.W, L.H, Math.min(dpr, 1.5)); pond(backdrop, L.W, L.H); backKey = bk; }
   }
   const cx = (i) => L.x + ((i % L.n) + 0.5) * L.C;
   const cy = (i) => L.y + (((i / L.n) | 0) + 0.5) * L.C;
@@ -205,6 +206,7 @@ export function createRenderer() {
     const { board } = o;
     if (backdrop) g.drawImage(backdrop, 0, 0, L.W, L.H);
     if (!board || !bsprite) return;
+    ripples(g, L, REDUCED ? 0 : o.t);
     const pz = board.pz, n = L.n, C = L.C, N2 = n * n;
     const swap = o.swap ?? 1;
     g.save();
@@ -304,6 +306,10 @@ export function createRenderer() {
       // a pair still apart breathes a little (it wants connecting); a connected one is still
       const breathe = REDUCED || o.fire || board.connected(c) ? 0 : Math.sin(o.t * 2.4 + c * 1.3) * 0.022;
       const k = 1 + press + breathe + Math.sin(clamp(pop[c], 0, 1) * Math.PI) * 0.22;
+      if (o.blossom === c) {
+        petals(g, cx(p.s), cy(p.s), C, REDUCED ? 0 : o.t);
+        petals(g, cx(p.t), cy(p.t), C, REDUCED ? 0 : o.t);
+      }
       neuron(g, c, p.s, k);
       neuron(g, c, p.t, k);
       if (o.sources) {

@@ -6,6 +6,8 @@
 // the cards ./ui.js. This file wires the kit's frame, the input, the loop, the title's swinging cookie and `?demo`.
 import './style.css';
 import { createShell, el } from '../kit/shell.js';
+import { award } from '../trophies.js';
+import { drawFlick } from './bakery.js';
 import { fitCanvas } from '../kit/canvas.js';
 import { createLoop } from '../kit/loop.js';
 import { pointer } from '../kit/input.js';
@@ -33,6 +35,7 @@ const shell = createShell({
     intro: 'Get the cookie into the cat’s mouth. Find the three tracker pixels on the way for all the stars.',
     steps: [
       ['Cut', 'Tap a rope for a precise single cut. Swipe through several to cut them together.'],
+      ['Sugar rush', 'Once per try, drag directly from the cookie. Time pauses while you aim. Release to throw it in that direction, further to throw harder. A tether still holds. W A S D gives a quick throw.'],
       ['Swing', 'Time your cuts: a swinging cookie flies the way it was going.'],
       ['Dashed circles', 'The cookie passing through one gets a new rope.'],
       ['Pop-ups, fans, bugs, tabs', 'Pop-ups float it up (tap ✕), fans puff it, bugs crumble it, tabs send it to their twin.'],
@@ -40,7 +43,7 @@ const shell = createShell({
     touch: [['Swipe', 'Cut a rope'], ['Tap', 'Cut one rope, close a pop-up or puff a fan'], ['Drag', 'Slide a yellow knob']],
     keys: [['Drag with the mouse', 'Cut'], ['Click', 'Cut one rope, close a pop-up or puff a fan'], ['R', 'Retry'], ['L', 'Levels'], ['Hold Tab', 'Number the ropes'], ['1–9', 'Cut rope (or pop, puff) n'], ['← →', 'Slide a knob'], ['Esc', 'Pause']],
   },
-  onPause: () => { swipes.clear(); dragging.clear(); },
+  onPause: () => { flick = null; swipes.clear(); dragging.clear(); },
   onResume: () => { if (openCard) reshowCard(); },
   onRestart: () => { if (L) startLevel(L, { retry: true }); },
   onQuit: () => toTitle(),
@@ -72,6 +75,7 @@ const cat = new Cat();
 const parts = new Particles(520);
 const floats = new FloatText();
 const shake = new Shake({ max: 9, decay: 2.4 });
+let flick = null;
 const swipes = new Map();          // pointer id → its last point (page units)
 const dragging = new Map();        // pointer id → sliding pin index
 const trail = [];                  // the blade's trail: { x, y, t } (CSS pixels, seconds)
@@ -187,6 +191,7 @@ function loadLevel(def) {
   phase = 'play'; phaseT = 0; lastAct = 0; playT = 0;
   cat.reset();
   parts.clear(); floats.clear();
+  flick = null;
   swipes.clear(); dragging.clear(); trail.length = 0;
   squash.k = 0; addrFlash = 0;
   fx.pads = world.walls.map(() => 0);
@@ -210,6 +215,7 @@ function startLevel(def, { retry: again = false } = {}) {
   chipLevel.set(def.id);
   chipPx.set('0/3');
   if (!again) {
+    if (def.id === '1-1') shell.toast('Drag the cookie for one bonus throw', '', 3200);
     const tip = LINES.START[def.id];
     if (tip) setTimeout(() => { if (mode === 'play' && L === def) dock.speak(tip, 3400); }, 450);
     announce(`Level ${def.id}, ${def.name}. ${def.tip || ''}`);
@@ -226,6 +232,11 @@ function retry() {
 function handle(events, { quiet = false } = {}) {
   for (const e of events) {
     switch (e.type) {
+      case 'flick':
+        if (!quiet) { sfx.swish(); shell.haptic(16); }
+        parts.burst({ x:e.x, y:e.y, count:26, speed:[80,380], life:[.4,.8], size:[4,10], colors:[C.honey,C.pink,C.mint], shape:'star', gravity:320, spin:8 });
+        lastAct = now;
+        break;
       case 'cut':
         if (!quiet) { sfx.cut(e.taut); shell.haptic(8); }
         parts.burst({ x: e.x, y: e.y, count: 10, speed: [60, 220], life: [0.25, 0.5], size: [3, 6], colors: [C.honey, C.paper, C.honey2], drag: 3, shape: 'spark' });
@@ -294,6 +305,7 @@ function win(e, quiet) {
   shell.haptic([18, 40, 18]);
   if (mode !== 'play') return;
   const stars = e.pixels;
+  if (stars === 3) award('cookies');
   const before = prog();
   const { prog: next, better, first, opened } = P.record(before, L.id, stars);
   store.update((s) => { s.levels = next; });
@@ -463,6 +475,7 @@ function tappable(w) {
   }
   for (let i = 0; i < world.fans.length; i++) { const f = world.fans[i]; if (Math.hypot(w.x - f.x, w.y - f.y) < 48) return { kind: 'puff', i }; }
   for (let i = 0; i < world.pins.length; i++) { const p = world.pins[i]; if (p.track && Math.hypot(w.x - p.x, w.y - p.y) < 46) return { kind: 'knob', i }; }
+  if (world.flickReady && world.c.wrap < 0 && Math.hypot(w.x - world.c.x, w.y - world.c.y) <= 34) return { kind: 'flick' };
   if (Math.hypot(w.x - ADDR.reload[0], w.y - ADDR.reload[1]) < 24) return { kind: 'reload' };
   return null;
 }
@@ -478,6 +491,12 @@ pointer(canvas, {
     if (!playing() || phase !== 'play') return;
     const w = toPage(p.x, p.y);
     const hit = tappable(w);
+    if (flick) return;
+    if (hit?.kind === 'flick' && !swipes.size && !dragging.size) {
+      flick = { id: p.id, start: w, dx: 0, dy: 0 };
+      shell.haptic(8);
+      return;
+    }
     if (hit?.kind === 'reload') { retry(); reloadHot = 1; return; }
     if (hit?.kind === 'pop') world.apply(['pop', hit.i]);
     else if (hit?.kind === 'puff') world.apply(['puff', hit.i]);
@@ -491,6 +510,10 @@ pointer(canvas, {
   move(p) {
     if (!playing()) return;
     const w = toPage(p.x, p.y);
+    if (flick?.id === p.id) {
+      flick.dx = w.x - flick.start.x; flick.dy = w.y - flick.start.y;
+      return;
+    }
     if (dragging.has(p.id)) { slideTo(dragging.get(p.id), w); return; }
     const last = swipes.get(p.id);
     if (!last) return;
@@ -504,6 +527,16 @@ pointer(canvas, {
     trail.push({ x: p.x, y: p.y, t: now, id: p.id });
   },
   up(p) {
+    if (flick?.id === p.id) {
+      const start = flick.start;
+      flick = null;
+      if (playing() && p.event.type === 'pointerup') {
+        const w = toPage(p.x, p.y);
+        world.apply(['flick', w.x - start.x, w.y - start.y]);
+        handle(world.drain());
+      }
+      return;
+    }
     const last = swipes.get(p.id);
     swipes.delete(p.id); dragging.delete(p.id);
     if (!last || !playing() || phase !== 'play' || p.event.type !== 'pointerup') return;
@@ -544,6 +577,12 @@ addEventListener('keydown', (e) => {
     return;
   }
   if (mode !== 'play' || shell.state !== 'play') return;
+  if (!e.repeat && phase === 'play' && !flick && /^[wasd]$/i.test(k)) {
+    const [dx,dy] = { w:[0,-150], a:[-125,-68], s:[0,150], d:[125,-68] }[k.toLowerCase()];
+    world.apply(['flick', dx, dy]);
+    handle(world.drain());
+    return;
+  }
   if (k === 'Tab') { e.preventDefault(); tabHeld = true; return; }
   if (e.repeat && !/^Arrow/.test(k)) return;
   if (k === 'r' || k === 'R') { e.preventDefault(); if (phase === 'lost') startLevel(L, { retry: true }); else retry(); return; }
@@ -572,7 +611,7 @@ const loop = createLoop({
   update(dt) {
     now += dt;
     if (mode === 'play') {
-      if (shell.state !== 'play' || openCard) return;
+      if (shell.state !== 'play' || openCard || flick) return;
       phaseT += dt;
       if (phase === 'play') {
         world.step();
@@ -679,6 +718,7 @@ function drawScene(g, alpha) {
   }
   // pop-ups that float the cookie, and the cookie
   world.popups.forEach((u, i) => { if (u.state === 'idle') drawPopup(g, u, t, false); });
+  if (mode === 'play' && world.flickReady && !c.gone && c.wrap < 0) drawFlick(g, cx, cy, flick, REDUCED ? 0 : t);
   if (!c.gone) drawCookie(g, cx, cy, c.angle);
   world.popups.forEach((u, i) => {
     if (u.state === 'holding') drawPopup(g, u, t, true);

@@ -266,3 +266,29 @@ test('her lines: lowercase, short, never money; a line for every score', () => {
   assert.match(share, /I passed 23 human checks/);
   assert.match(share, /I'M NOT A ROBOT on agi1\.app/);
 });
+
+test('Turbo spends one quarter of an eligible fuse, only once', () => {
+  const run = new Run({ seed: 4, checks: CHECKS, first: ['tick'] });
+  run.next(); run.setPhase('play');
+  const initial = run.T;
+  assert.equal(run.turbo(), true);
+  assert.equal(run.T, initial * .75);
+  assert.equal(run.turbo(), false);
+  run.resolve(true);
+  assert.equal(run.last.points, TP.PASS_POINTS * 2 + TP.speedBonus(0, run.T).bonus);
+});
+
+test('three successful Turbo passes repair one light. A miss resets the chain.', () => {
+  const r = new Run({ suspicion: 1, seed: 4, checks: CHECKS });
+  function trial(ok) {
+    r.cur = r.make(byId('tick'), 1, 4);
+    r.setPhase('play');
+    assert.ok(r.turbo());
+    r.resolve(ok);
+  }
+  trial(true); trial(false);
+  assert.equal(r.turboChain, 0);
+  trial(true); trial(true); trial(true);
+  assert.equal(r.sus, 1);
+  assert.ok(r.last.repaired);
+});

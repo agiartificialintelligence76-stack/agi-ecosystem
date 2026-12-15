@@ -127,7 +127,7 @@ export function makeBack(L, dpr) {
   roundRect(g, x + SHADOW * Cc, y + SHADOW * Cc, b.w, b.h, rad); g.fill();
   for (const fx of feet) {
     footPath(fx, 0, 0);
-    g.fillStyle = C.honeyDeep; g.fill();
+    g.fillStyle = '#8961d8'; g.fill();
     g.lineWidth = lw; g.strokeStyle = INK; g.lineJoin = 'round'; g.stroke();
   }
   // the stage behind the holes
@@ -156,10 +156,26 @@ export function makeFace(L, dpr) {
     for (let r = 0; r < 6; r++) for (let c = 0; c < 7; c++) { g.moveTo(cx(c) + hole, cy(r)); g.arc(cx(c), cy(r), hole, 0, Math.PI * 2); }
   };
   facePath();
-  g.fillStyle = C.honey; g.fill('evenodd');
+  const enamel = g.createLinearGradient(x,y,x+b.w,y+b.h);
+  enamel.addColorStop(0, '#fff798'); enamel.addColorStop(.28, '#ffb945');
+  enamel.addColorStop(.54, '#ffda5e'); enamel.addColorStop(.85, '#ff8e41');
+  enamel.addColorStop(1,'#f65b60');
+  g.fillStyle = enamel; g.fill('evenodd');
   // light along the top, a deeper honey along the bottom (inside the face only)
   g.save();
   facePath(); g.clip('evenodd');
+  // Illuminated bulbs and bevels between the sockets.
+  for (let r=0; r<5; r++) for (let c=0; c<6; c++) {
+    const px = cx(c) + Cc * .5, py = cy(r) - Cc * .5;
+    g.fillStyle = '#ab4c2d';
+    g.beginPath(); g.arc(px,py,Cc*.068,0,Math.PI*2); g.fill();
+    g.fillStyle = '#fff7c1';
+    g.beginPath(); g.arc(px,py-Cc*.018,Cc*.053,0,Math.PI*2);g.fill();
+  }
+  g.strokeStyle='#af4d365c';g.lineWidth=Cc*.045;
+  for (let r=0; r<6; r++) for(let c=0;c<7;c++){
+    g.beginPath();g.arc(cx(c),cy(r),hole + Cc*.049,0,2*Math.PI);g.stroke();
+  }
   const sh = g.createLinearGradient(0, y, 0, y + b.h);
   sh.addColorStop(0, 'rgba(255,240,190,0.55)'); sh.addColorStop(0.08, 'rgba(255,240,190,0)');
   sh.addColorStop(0.9, 'rgba(160,100,0,0)'); sh.addColorStop(1, 'rgba(160,100,0,0.28)');

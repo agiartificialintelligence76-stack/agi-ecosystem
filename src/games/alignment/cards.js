@@ -506,3 +506,28 @@ export const ENDINGS = [
     say: 'the beach has wifi. wish you were here 💜', hint: 'Keep the lab going for 365 days' },
 ];
 export const ENDING_BY_ID = Object.freeze(Object.fromEntries(ENDINGS.map((e) => [e.id, e])));
+
+// Unlockable encounters. These live outside the shuffled deck so a classic
+// run and the scripted preview keep their exact original draw order.
+export const SEAL_STORIES = {
+  people: {
+    id: 'seal-people', who: 'mayor',
+    text: 'The town woke up with a missing day. I have a square full of people asking for it back.',
+    left: side(['Tell them', 9, -8, 0, 5]), right: side(['Rebuild the day', -7, 5, -8, 2]),
+  },
+  safety: {
+    id: 'seal-safety', who: 'nyx',
+    text: 'I caught tomorrow testing us. Every alarm passed except one. It was afraid to make a noise.',
+    left: side(['Teach it courage', 0, 8, -7, 7]), right: side(['Cut the wire', 4, -10, 8, -2]),
+  },
+  compute: {
+    id: 'seal-compute', who: 'juno',
+    text: 'That missing second is looping inside a server. A whole little city grew in there.',
+    left: side(['Give them time', 7, 0, -10, 6]), right: side(['Pause the city', 0, 6, 12, -9]),
+  },
+  heart: {
+    id: 'seal-heart', who: 'agi1',
+    text: 'i found a feeling in the lost and found. it has my handwriting on it. do i open it?',
+    left: side(['Read it together', 3, -7, 0, 9]), right: side(['Keep it safe', 0, 8, -4, -7]),
+  },
+};

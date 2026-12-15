@@ -158,3 +158,34 @@ test('her lines', () => {
   assert.match(shareText({ mode: 'run', floor: 12, combo: 7 }), /floor 12 in HOTFIX with a 7-combo on agi1\.app/);
   void H;
 });
+
+test('wiring through IN chooses a boost, respects locks and requires a match', () => {
+  const power = [14,7,0,7,14], patch = [14,21,28,29,28,21,14];
+  const make = () => {
+    const r=createRun({mode:'lab',seed:9});
+    r.cells=board(QUIET);
+    r.cells[0].t = r.cells[1].t = r.cells[2].t = 0;
+    return r;
+  };
+  const a=make(), b=make(), c=make();
+  assert.equal(HF.circuit(a,[0,7,14]).mode,null);
+  assert.equal(HF.circuit(a,[...power,21,28,29]).mode,'patch');
+  turn(a,[14]); turn(b,power); turn(c,patch);
+  assert.equal(b.damage,2*a.damage);
+  assert.equal(c.damage,50+a.damage);
+  assert.equal(b.circuits,1);
+  const empty=createRun({seed:11});
+  turn(empty,power);
+  assert.equal(empty.circuits,0);
+  const locked=make();
+  locked.cells[7].lock=1;
+  assert.equal(HF.circuit(locked,power).mode,null);
+});
+
+test('hotfix: a daily changes at midnight UTC everywhere', () => {
+  const before = HF.dailySeed(new Date('2026-12-16T07:59:59+08:00'));
+  const after = HF.dailySeed(new Date('2026-12-15T16:00:00-08:00'));
+  assert.equal(before.key, '2026-12-15');
+  assert.equal(after.key, '2026-12-16');
+  assert.notEqual(before.seed, after.seed);
+});

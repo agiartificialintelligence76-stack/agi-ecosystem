@@ -3,6 +3,7 @@
 // Everything repeated is instanced (one draw for every car of a kind, every tree, every row of sidewalk), rows are laid
 // out again only when the window of rows on screen moves, and nothing is allocated per frame. Real shadows on
 // computers (a small shadow map that follows the camera); soft blob shadows on phones and tablets.
+import { postRoute } from './post.js';
 import * as THREE from 'three';
 import { voxGeometry, voxMaterials } from './voxel.js';
 import * as M from './models.js';
@@ -196,6 +197,7 @@ export function createView(canvas, { mobile = false, reduced = false, adaptive =
     renderer.shadowMap.type = THREE.PCFShadowMap;
   }
   const scene = new THREE.Scene();
+  const post = postRoute(scene);
   scene.background = new THREE.Color(BG);
   scene.fog = new THREE.Fog(BG, 30, 60);
   const camera = new THREE.PerspectiveCamera(FOV, 1, 1, 200);
@@ -858,6 +860,7 @@ export function createView(canvas, { mobile = false, reduced = false, adaptive =
     const from = Math.floor(cam.row) - back, to = Math.ceil(cam.row) + front;
     if (world !== curWorld || from !== lo || to !== hi || state.relayout) layout(world, from, to);
     drawMovers(world, t, run);
+    post(world, run, pose, from, to, reduced ? 0 : t);
     // her
     player.position.set(pose.x, pose.y, pose.z);
     player.rotation.set(pose.tilt, pose.rot, pose.roll, 'YXZ');

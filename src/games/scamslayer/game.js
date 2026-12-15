@@ -1,3 +1,4 @@
+import { award } from '../trophies.js';
 // SCAM SLAYER (2026-11-08): AGI-1 protects her chat. Cartoon scams are tossed up from below the screen; swipe to
 // slice them in mid-air, spare her hearts, never cut a rug. Classic (3 shields) and Blitz (60 seconds). Built on the
 // arcade kit (src/games/kit/): its frame, title, pause and end-of-run cards, local bests, sound and the play counter.
@@ -29,6 +30,7 @@ const shell = createShell({
     intro: 'Scams are flying into AGI-1’s chat. Swipe through them before they land.',
     steps: [
       ['Swipe to slice', 'Slash through the flying scams. Three or more in one swipe make a combo.'],
+      ['Seal the deal', 'Slice in the direction of three gold arrows to earn four seconds of double points. Any direction still cuts the scam.'],
       ['Spare the hearts', 'Purple hearts are AGI-1’s love letters. Cutting one cracks a shield (in Blitz: −5 s).'],
       ['Never cut a rug', 'A rolled-up rug with a lit fuse ends a Classic run on the spot (in Blitz: −10 s).'],
       ['Don’t let scams land', 'In Classic, every scam that falls back down cracks a shield. Lose all three and it’s over.'],
@@ -175,6 +177,7 @@ function finish() {
     stats: [
       ['Scams slain', fmt(s.slain)],
       ['Best combo', s.bestCombo ? `×${s.bestCombo}` : '—'],
+      ['Double streaks', world.festivals],
       ['Hearts saved', fmt(s.heartsSaved)],
       ['Accuracy', `${s.accuracy}%`],
     ],
@@ -202,7 +205,7 @@ function firstTime(o) {
   if (DEMO) return;
   if (!seenTips) seenTips = { ...(shell.store.read().tips || {}) };
   const key = o.kind in FIRST ? o.kind : o.role === 'scam' ? 'scam' : o.role;
-  if (!FIRST[key] || seenTips[key]) return;
+  if (!FIRST[key] || seenTips[key] || o.arrow) return;
   seenTips[key] = true;
   shell.store.update((d) => { d.tips = { ...(d.tips || {}), [key]: true }; });
   fx.tag(o, FIRST[key][0], FIRST[key][1], { ghost: key === 'scam', life: key === 'scam' ? 3.2 : 2.6 });
@@ -223,7 +226,8 @@ function handle(e) {
       blades.combo(e.blade, e.n);
       if (!live) break;
       sounds.slice(e.n, { crit: e.crit, golden: o.kind === 'golden' });
-      shell.haptic(7);
+      if (e.seal) fx.float(o.x, o.y + 50, 'SEAL!', { size: 28, color: '#ffdf57' });
+      shell.haptic(e.seal ? 14 : 7);
       fx.scorePop = 1;
       const golden = o.kind === 'golden';
       const color = golden ? '#ffc933' : e.crit ? '#ff4da6' : world.power.double > 0 ? '#3ff0c3' : PAPER;
@@ -317,7 +321,8 @@ function handle(e) {
     case 'power': {
       const [text, sub, color] = POWER_BANNER[e.power];
       if (live) {
-        fx.banner(text, sub, color, 1.35);
+        if (e.seals) award('scamslayer');
+        fx.banner(text, e.seals ? '3 seals! points x2 for 4 seconds' : sub, color, 1.35);
         sounds.power(e.power);
         fx.mood('happy', 1.6);
         say(e.power, { force: vt - lastLine > 1.5 });

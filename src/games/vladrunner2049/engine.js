@@ -2,6 +2,7 @@
 // World positions and velocities use pixels / seconds. No DOM, wall clock, random global, service or persistence.
 export const FIXED_DT = 1 / 60;
 export const COMBO_WINDOW = 3;
+export const ECHO_WINDOW = .88;
 const SPECIAL_COST = 35, DODGE_COOLDOWN = .72, TAG_COOLDOWN = 1.5;
 
 // Fractions of the resource or cooldown for each first-player control.
@@ -139,7 +140,7 @@ function body(s, kind, x, y, hp) {
 }
 function player(s, kind, index) {
   const p = body(s, kind, 220 + index * 75, 550 + index * 55, s.difficulty === 'story' ? 210 : 150);
-  p.index = index; p.previous = {}; p.pending = {}; p.input = {}; p.tagBufferTime = 0; p.isPlayer = true; return p;
+  p.index = index; p.previous = {}; p.pending = {}; p.input = {}; p.tagBufferTime = 0; p.isPlayer = true; p.echo = null; return p;
 }
 
 export function createGame({ mode = 'story', seed = 'vlad-runner-2049', character = 'vlad', coop = false, difficulty = 'normal' } = {}) {
@@ -152,7 +153,7 @@ export function createGame({ mode = 'story', seed = 'vlad-runner-2049', characte
     sequence: 0, eventId: 0, boss: null, arena: { left: 0, right: DISTRICTS[0].width, active: false },
     nextGate: DISTRICTS[0].encounters[0], waveHits: 0, waveStarted: 0, waveClearDelay: 0, transitionTime: 0, cameraShake: 0, hitStop: 0,
     upgradeChoices: [], upgrades: [], mods: { damage: 1, speed: 1, dodge: 1, regen: 1, healOnKill: 0, duo: 1 },
-    stats: { kills: 0, hits: 0, damageTaken: 0, damageDealt: 0, dodges: 0, specials: 0, duos: 0, noHitWaves: 0, stagesCleared: 0, propsBroken: 0, perfectDodges:0 } };
+    stats: { kills: 0, hits: 0, damageTaken: 0, damageDealt: 0, dodges: 0, specials: 0, duos: 0, noHitWaves: 0, stagesCleared: 0, propsBroken: 0, perfectDodges:0, echoStrikes:0, echoDeflects:0 } };
   s.players.push(player(s, character === 'agi' ? 'agi' : 'vlad', 0));
   if (s.coop) s.players.push(player(s, s.players[0].kind === 'vlad' ? 'agi' : 'vlad', 1));
   loadDistrictObjects(s);
@@ -247,6 +248,11 @@ function hitEnemy(s, e, p, attack) {
     effect(s, 'hit', { ...e, z: e.z + 40 }, .22, { strength: attack.crush ? 'heavy' : 'light', face: p.face });
     emit(s, 'hit', e, { amount: damage, player: p.index, combo: s.combo, attackKind: attack.kind || 'duo',
       comboStep: attack.stage || 0, strength: attack.crush ? 'heavy' : 'light', face: p.face });
+    if (attack.echo && !attack.echo.confirmed) {
+      attack.echo.confirmed = true;
+      s.stats.echoStrikes++;
+      emit(s,'echoHit',e,{player:p.index,amount:damage});
+    }
     if (attack.counter && !attack.counterHitEmitted) {
       attack.counterHitEmitted = true; emit(s,'counterHit',e,{player:p.index,amount:damage});
     }
@@ -288,6 +294,11 @@ function beginAttack(s, p, type) {
     a = { kind: type, damage: p.kind === 'vlad' ? 34 : 29, range: 142, width: 60, impactAt: .18, activeUntil: .29,
       duration: .51, cancelAt: .39, stage: 3, lunge: 35,
       crush: true, launch: 390, knockback: 240, stun: .55 };
+    if (p.echo) {
+      a.echo = { ...p.echo, confirmed:false };
+      p.echo = null;
+      emit(s,'echoCast',p,{ player:p.index });
+    }
     emit(s, 'attack', p, { text: 'heavy', attackKind: type, strength: 'heavy', face: p.face, swingDelay: a.impactAt });
   } else {
     p.comboStep = p.comboTime > 0 ? p.comboStep % 3 + 1 : 1; p.comboTime = .85;
@@ -339,7 +350,43 @@ function timers(s, p) {
   p.actionPhase = p.hurtTime > 0 ? clamp(1 - p.hurtTime / Math.max(FIXED_DT, p.hurtDuration), 0, 1)
     : p.attackTime > 0 && !p.attack ? clamp(1 - p.attackTime / Math.max(FIXED_DT, p.attackDuration || .36), 0, 1) : 0;
 }
+// A dodge leaves your previous pose in the lane. A quick heavy attack
+// sweeps the exact segment from that pose to your new feet. The regular
+// heavy swing and this sweep share one hit list, including in co-op.
+function inEcho(origin, end, target, radius) {
+  const dx = end.x - origin.x, dy = end.y - origin.y;
+  const t = clamp(((target.x-origin.x)*dx + (target.y-origin.y)*dy) / (dx*dx + dy*dy || 1), 0, 1);
+  const z = origin.z + (end.z-origin.z)*t;
+  return Math.abs((target.z || 0) - z) <= 83 &&
+    Math.hypot(target.x-origin.x-dx*t, target.y-origin.y-dy*t) < radius;
+}
+
+function releaseEcho(s,p,attack) {
+  const origin = attack.echo;
+  const radius = p.kind==='agi' ? 83 : 68;
+  for (const e of s.enemies) {
+    if (!inEcho(origin,p,e,radius) || attack.hitIds.includes(e.id)) continue;
+    if (hitEnemy(s,e,p,attack)) {
+      attack.hitIds.push(e.id);
+      attack.connected = true;
+    }
+  }
+  const before = s.projectiles.length;
+  s.projectiles = s.projectiles.filter(b => !inEcho(origin,p,b,radius));
+  const deflected = before-s.projectiles.length;
+  if (deflected) {
+    s.stats.echoDeflects += deflected;
+    s.duo = Math.min(100,s.duo+deflected*6);
+    emit(s,'echoDeflect',p,{ player:p.index, amount:deflected });
+  }
+  effect(s,'echo',p,.42,{ origin, radius, deflected });
+}
+
 function updatePlayer(s, p) {
+  if (p.echo) {
+    p.echo.remaining -= FIXED_DT;
+    if (p.echo.remaining<=0 || p.dead || p.hurtTime>0) p.echo = null;
+  }
   const oldX = p.x, oldY = p.y;
   timers(s, p); if (p.dead) { p.tagBufferTime = 0; p.moveSpeed = 0; resolveSurfaceMovement(s,p,oldX,oldY); return; }
   p.energy = Math.min(p.maxEnergy, p.energy + (p.kind === 'agi' ? 3.2 : 2.6) * s.mods.regen * FIXED_DT);
@@ -362,6 +409,7 @@ function updatePlayer(s, p) {
     const dx = norm > .1 ? ux : p.face, dy = norm > .1 ? uy : 0;
     p.dodgeTime = .24; p.invuln = Math.max(p.invuln, .29); p.dodgeCooldown = DODGE_COOLDOWN * s.mods.dodge;
     p.perfectDodgeUsed = false;
+    p.echo = { x:p.x, y:p.y, z:p.z, kind:p.kind, remaining:ECHO_WINDOW };
     p.attack = null; p.attackTime = 0; p.cooldown = 0; p.dodgeBuffer = 0; p.moveX = 0; p.moveY = 0;
     p.vx = dx * 590; p.vy = dy * 320; p.face = dx ? Math.sign(dx) : p.face; p.pose = 'run'; p.animTime = 0; s.stats.dodges++;
     effect(s, 'dodge', p, .3); emit(s, 'dodge', p);
@@ -406,6 +454,7 @@ function updatePlayer(s, p) {
     }
     if (!a.impacted && a.age >= a.impactAt) {
       a.impacted = true;
+      if (a.echo) releaseEcho(s,p,a);
       effect(s, a.radial ? 'ring' : 'slash', { ...p, x: p.x + (a.radial ? 0 : p.face * 60), z: p.z + 45 }, .15,
         { radius: a.range, strength: a.crush ? 'heavy' : 'light', comboStep: a.stage });
       if (a.radial) effect(s, 'burst', p, .35, { color: p.kind === 'agi' ? '#eb85ff' : '#56e3ff' });
@@ -606,7 +655,7 @@ export function chooseUpgrade(s, id) {
   for (const p of s.players) {
     p.x = 220 + p.index * 75; p.y = 550 + p.index * 55; p.z = 0; p.groundZ = 0; p.platformId = null; p.vz = 0; p.vx = 0; p.vy = 0;
     p.moveX = 0; p.moveY = 0; p.moveSpeed = 0; p.runCycle = 0; p.jumpBuffer = 0; p.dodgeBuffer = 0; p.actionPhase = 0;
-    p.counterReady = false; p.counterTime = 0; p.perfectDodgeUsed = false;
+    p.echo = null; p.counterReady = false; p.counterTime = 0; p.perfectDodgeUsed = false;
     p.hp = Math.min(p.maxHp, Math.max(p.maxHp * .55, p.hp + 32)); p.energy = p.maxEnergy; p.dead = false;
     p.attack = null; p.cooldown = 0; p.hurtTime = 0; p.invuln = 1.0; p.pose = 'idle'; p.pending = {}; p.previous = {}; p.bufferAction = null; p.bufferTime = 0; p.tagBufferTime = 0;
   }

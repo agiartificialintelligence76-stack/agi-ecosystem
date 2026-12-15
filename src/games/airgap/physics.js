@@ -11,6 +11,7 @@
 import { len, dexp } from './dmath.js';
 export const W = 600, H = 1000, MID = H / 2;
 export const CORNER = 80;                 // the rails' rounded corners
+export const BUMPER = 84;
 export const PUCK_R = 26, MALLET_R = 42, BIG = 1.4;
 export const MOUTH = 204;                 // each goal's mouth: 34% of the end's width
 export const SLOT = 48;                   // how deep the goal slot's side walls go behind the line
@@ -40,8 +41,11 @@ function seg(list, ax, ay, bx, by, tag, side = -1, r = 0) {
   list.push({ k: 0, ax, ay, bx, by, dx, dy, len2: dx * dx + dy * dy || 1e-9, r, tag, side,
     x0: Math.min(ax, bx) - r, y0: Math.min(ay, by) - r, x1: Math.max(ax, bx) + r, y1: Math.max(ay, by) + r });
 }
-export function buildWalls({ patch = [false, false], firewall = [false, false] } = {}) {
+export function buildWalls({ bumpers = false, patch = [false, false], firewall = [false, false] } = {}) {
   const list = [];
+  if (bumpers) {
+    for (const side of [0, 1]) seg(list, W * side, MID, W * side, MID, 'bumper', side, BUMPER);
+  }
   seg(list, 0, CORNER, 0, H - CORNER, 'rail');
   seg(list, W, CORNER, W, H - CORNER, 'rail');
   for (const side of [0, 1]) {
@@ -106,6 +110,18 @@ export function confine(x, y, r, side, out = C) {
   return out;
 }
 
+function malletPoint(m, x, y) {
+  const p = confine(x, y, m.r, m.side);
+  if (!m.bumpers) return p;
+  const cx = p.x < W / 2 ? 0 : W;
+  const dx = p.x - cx, dy = p.y - MID, d = Math.sqrt(dx * dx + dy * dy);
+  if (d < BUMPER + m.r && d > 0) {
+    const k = (BUMPER + m.r) / d;
+    p.x = cx + dx * k; p.y = MID + dy * k;
+  }
+  return p;
+}
+
 // one substep of a mallet's chase: toward its target, capped, confined; its velocity is the motion it made
 function moveMallet(m, h) {
   m.px = m.x; m.py = m.y;
@@ -120,12 +136,12 @@ function moveMallet(m, h) {
     if (m.holdT <= 0) { m.hx = tx; m.hy = ty; m.holdT = 0.125; }
     tx = m.hx; ty = m.hy;
   }
-  const c = confine(tx, ty, m.r, m.side);
+  const c = malletPoint(m, tx, ty);
   let vx = (c.x - m.x) * m.follow, vy = (c.y - m.y) * m.follow;
   const max = m.max * (m.lag > 0 ? 0.5 : 1);
   const sp = Math.sqrt(vx * vx + vy * vy);
   if (sp > max) { vx *= max / sp; vy *= max / sp; }
-  const n = confine(m.x + vx * h, m.y + vy * h, m.r, m.side);
+  const n = malletPoint(m, m.x + vx * h, m.y + vy * h);
   m.x = n.x; m.y = n.y;
   m.vx = (m.x - m.px) / h; m.vy = (m.y - m.py) / h;
 }
@@ -206,6 +222,14 @@ function rails(p, walls, ev) {
       const e = p.malletT < RATTLE && c.tag !== 'firewall' ? RATTLE_RAIL_E : RAIL_E;
       const tx = (p.vx - vn * hit.nx) * RAIL_KEEP, ty = (p.vy - vn * hit.ny) * RAIL_KEEP;
       p.vx = tx - hit.nx * vn * e; p.vy = ty - hit.ny * vn * e;
+      // The spring releases once per bank. The ordinary end-of-substep
+      // cap and anti-rattle rules still apply at the join with the rail.
+      if (c.tag === 'bumper' && -vn > 40 && p.malletT >= RATTLE && p.railT > .07) {
+        p.vx *= 1.36; p.vy *= 1.36;
+        ev?.push({ type: 'bumper', speed: -vn, x: p.x, y: p.y, side: c.side, puck: p.id });
+        p.railT = 0;
+        continue;
+      }
       p.railT = 0;
       if (-vn > 40) ev?.push({ type: c.tag === 'firewall' ? 'block' : c.tag === 'slot' ? 'post' : 'rail', speed: -vn, x: p.x - hit.nx * p.r, y: p.y - hit.ny * p.r, side: c.side, puck: p.id });
     }
@@ -219,7 +243,7 @@ function pinch(p, m) {
   const dx = p.x - m.x, dy = p.y - m.y, d = Math.sqrt(dx * dx + dy * dy);
   if (d >= R - 0.01 || d < 1e-6) return;
   const nx = dx / d, ny = dy / d, pen = R - d;
-  const c = confine(m.x - nx * pen, m.y - ny * pen, m.r, m.side);
+  const c = malletPoint(m, m.x - nx * pen, m.y - ny * pen);
   m.x = c.x; m.y = c.y;
   m.blocked = 0.05;
   const mvn = m.vx * nx + m.vy * ny;

@@ -64,6 +64,35 @@ export function inPit(hole, x, z, grow = 0) {
   return -1;
 }
 
+// Each hole carries one brake charge. The crystal is chosen independently
+// of the course RNG, avoiding posts and penalty pits on the line to the cup.
+export function placePrism(hole) {
+  const [x0, z0] = hole.start;
+  const dx = hole.cup[0] - x0, dz = hole.cup[1] - z0;
+  const dist = Math.hypot(dx, dz);
+  if (dist < 2.5) return null;
+  for (const lateral of [.54, 0, 1.3, -1.3, 2.1, -2.1]) {
+    for (const forward of [.38, .29, .47, .24, .55]) {
+      const t = Math.min(4.8 / dist, forward);
+      const x = x0 + dx * t - dz * lateral / dist;
+      const z = z0 + dz * t + dx * lateral / dist;
+      if (Math.abs(x) > hole.half[0] - 1 || Math.abs(z) > hole.half[1] - 1) continue;
+      if (inPit(hole, x, z, .85) >= 0 || inSticky(hole, x, z)) continue;
+      if (hole.posts.some(p => Math.hypot(x - p.x, z - p.z) < p.r + .85)) continue;
+      return { x, z, r: .82, ready: false, spent: false };
+    }
+  }
+  return null;
+}
+
+export function brake(ball) {
+  const prism = ball.prism;
+  if (!prism?.ready || prism.spent || !ball.moving || ball.done) return false;
+  prism.spent = true;
+  ball.vx *= .32; ball.vz *= .32; ball.speed *= .32;
+  return true;
+}
+
 // One step of `dt` seconds. Events (when `ev` is given) are pushed as small objects: { e: 'rail' | 'post' | 'lip' |
 // 'sink' | 'pit' | 'rest', v (speed), i (which post or pit) }. Returns the ball's `done` (null while it rolls).
 export function step(ball, hole, dt = PHYS.DT, ev = null) {
@@ -120,6 +149,11 @@ export function step(ball, hole, dt = PHYS.DT, ev = null) {
   s = Math.sqrt(vx * vx + vz * vz);
   ball.speed = s;
   ball.t += dt;
+  const prism = ball.prism;
+  if (prism && !prism.ready && (x - prism.x) ** 2 + (z - prism.z) ** 2 <= prism.r ** 2) {
+    prism.ready = true;
+    ev?.push({ e: 'prism' });
+  }
 
   // a NaN pit
   if (hole.pits.length) {

@@ -1,9 +1,10 @@
+import { award } from '../trophies.js';
 import { createShell, el } from '../kit/shell.js';
 import { createLoop } from '../kit/loop.js';
 import { pointer } from '../kit/input.js';
 import { DEMO, SEED, REDUCED, TOUCH } from '../kit/env.js';
 import { fmt } from '../kit/fx.js';
-import { HZ, FOODS, DAILY_TICKS, createRun, dailySeed, serve, tick, plan, wants, multiplier } from './rules.js';
+import { HZ, FOODS, DAILY_TICKS, createRun, dailySeed, serve, tick, plan, wants, multiplier, tea } from './rules.js';
 import { createRenderer, hitTest, plateAt } from './render.js';
 import { say, shareText } from './lines.js';
 import './style.css';
@@ -15,12 +16,13 @@ const shell = createShell({
     steps: [
       ['Tap the belt', 'Pick a plate matching a big dish. The little dish is next. Your first pick starts the clock.'],
       ['Share a plate', 'Every matching diner gets a bite. Plate badges count the diners sharing it. Double serves score four times as much. Triples score nine times as much and restore a heart.'],
+      ['Spend a teapot', 'Tap a diner to reverse an untouched order, or pour tea to pause patience for five seconds. Four bites refill your pot. The shift clock keeps running.'],
       ['Plan ahead', 'Try serving the bunny first to line up a triple. Keep a streak for a multiplier every five hits, up to 5×.'],
       ['Mind the bars', 'A wrong plate costs everyone one second. An empty timer costs a heart. Lose all three hearts and the shift ends.'],
       ['Daily Run', 'Survive 60 seconds. Everyone gets the same orders in each seat until midnight UTC.'],
     ],
     touch: [['Tap', 'Pick a plate from the belt']],
-    keys: [['Click', 'Serve a plate'], ['1–5', 'Salmon, maki, rice ball, egg, dango'], ['Esc / P', 'Pause']],
+    keys: [['Click', 'Serve a plate'], ['A S D', 'Reverse an order'], ['T', 'Pour tea'], ['1–5', 'Salmon, maki, rice ball, egg, dango'], ['Esc / P', 'Pause']],
   },
   onRestart: () => start(run.mode),
   onQuit: () => queueMicrotask(title),
@@ -32,7 +34,28 @@ const hearts = el('b'), streak = el('strong'), clock = el('span'), hint = el('sp
 const bar = el('div', 'bs-bar', hearts, clock, streak);
 const voice = el('div', {class:'bs-voice', role:'status'},
   el('img', {src:'/images/landing/agi1-face.webp', alt:'AGI-1', width:42, height:42}), hint);
-shell.stage.append(el('div','bs-table',bar,canvas,voice));
+const pour = el('button',{type:'button', class:'bs-pour'}, 'Pour tea');
+const swap = el('div','bs-swap');
+const teaBar = el('div','bs-tea',pour,swap);
+shell.stage.append(el('div','bs-table',bar,canvas,teaBar,voice));
+
+function teaStatus() {
+  pour.disabled = run.tea < 4 || !!run.steam || run.guests.every(g => g.rest);
+  pour.textContent = run.steam ? 'Tea • ' + Math.ceil(run.steam / HZ) + 's' :
+    run.tea < 4 ? 'Tea ' + run.tea + '/4' : 'Pour tea • 5s';
+  swap.textContent = run.tea < 4 ? 'Serve ' + (4 - run.tea) + (run.tea === 3 ? ' bite' : ' bites') + ' to refill' :
+    TOUCH ? 'Tap a guest to swap dishes' : 'Swap an order • A S D';
+}
+
+function useTea(seat) {
+  if (DEMO || shell.state !== 'play' || !tea(run,seat)) return;
+  hint.textContent = seat < 0 ? 'hot tea! patience paused for five seconds.' : 'chef’s special. second course first.';
+  shell.haptic(18);
+  chime(1,3,true);
+  canvas.focus({preventScroll:true});
+  hud();
+}
+pour.addEventListener('click', () => useTea(-1));
 
 let run, effects, wait, t = 0;
 
@@ -68,6 +91,7 @@ function title() {
 
 function hud() {
   if (DEMO) return;
+  teaStatus();
   hearts.textContent = '♥'.repeat(run.lives) + '♡'.repeat(3-run.lives);
   streak.textContent = multiplier(run) + '× · ' + run.streak + ' hits';
   clock.textContent = run.mode === 'daily' ? 'Daily · ' + Math.ceil((DAILY_TICKS-run.elapsed)/HZ) + 's'
@@ -88,7 +112,7 @@ function start(mode) {
   wait = 59;
   shell.started({ count:!DEMO });
   if (DEMO) return;
-  hint.textContent = say('start');
+  hint.textContent = 'swap the bunny’s dishes to set up a triple.';
   hud();
   canvas.focus({preventScroll:true});
   chime(0,3,true);
@@ -113,6 +137,7 @@ function pick(index) {
   if (!REDUCED) effects.push({...event,x,y,at:run.elapsed});
   if (DEMO) return;
   const n = event.seats.length;
+  if (n === 3) award('bentoshift');
   const message = n===3 ? 'triple' : n===2 ? 'double' : event.finished ? 'full' : n ? 'hit' : 'miss';
   hint.textContent = say(message,run.seed+run.elapsed);
   shell.haptic(n > 1 ? 20 : 9);
@@ -124,13 +149,18 @@ pointer(canvas, {
   down({x,y}) {
     if (DEMO || shell.state !== 'play') return;
     const box = canvas.getBoundingClientRect();
+    if (740*y/box.height <= 422) {
+      useTea(Math.floor(x*3/box.width));
+      return;
+    }
     pick(hitTest(run,800*x/box.width,740*y/box.height,REDUCED));
   },
 });
 addEventListener('keydown', e => {
   if (DEMO || shell.state !== 'play' || e.repeat || e.defaultPrevented || e.altKey || e.metaKey ||
-      e.ctrlKey || !/^[1-5]$/.test(e.key)) return;
+      e.ctrlKey || !/^[1-5asdt]$/i.test(e.key)) return;
   e.preventDefault();
+  if (/^[asdt]$/i.test(e.key)) return useTea('asd'.indexOf(e.key.toLowerCase()));
   pick(run.belt.findIndex(p => !p.refill && p.kind === Number(e.key)-1));
 });
 
@@ -143,14 +173,18 @@ createLoop({
     t += dt;
     if (!run || run.over) return;
     if (DEMO && --wait <= 0) {
+      if (!run.started) tea(run,1);
+      else if (run.tea===4 && !run.steam) tea(run);
       const index = plan(run);
       pick(index);
       wait = index < 0 ? 8 : 91;
     }
     const arriving = !DEMO && run.guests.some(g => g.rest === 1);
+    const steaming = !!run.steam;
     const lost = tick(run);
+    if (!DEMO && steaming && run.steam % HZ === 0) teaStatus();
     if (run.over) { end(); return; }
-    if (arriving && !lost) describeOrders();
+    if (arriving && !lost) { describeOrders(); teaStatus(); }
     if (!DEMO && lost) {
       hint.textContent = say('lost',run.elapsed);
       chime(1,0);

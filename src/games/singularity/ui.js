@@ -30,7 +30,7 @@ export function createUI(g) {
     el('p', 'sg-flops', flopsN, el('span', 'sg-unit', 'FLOPs')),
     el('p', 'sg-rate', el('span', 'sg-rate-plus', '+'), rateN, el('span', 'sg-per', '/s'), frenzyTag));
   const tapzone = el('button', { class: 'sg-tapzone', type: 'button', 'aria-label': 'Tap the core to make FLOPs' });
-  const hint = el('p', { class: 'sg-hint', hidden: true, 'aria-hidden': 'true' }, 'Tap the spark');
+  const hint = el('p', { class: 'sg-hint', hidden: true, 'aria-hidden': 'true' }, 'Tap on gold');
   // her speech bubble, at the top of the core's region
   const bubbleText = el('p', 'sg-bubble-text', '');
   const bubbleTag = el('span', { class: 'sg-bubble-tag', hidden: true }, '');
@@ -100,7 +100,7 @@ export function createUI(g) {
   const teaser = el('div', { class: 'sg-gen is-teaser', hidden: true, 'aria-hidden': 'true' },
     el('span', 'sg-icon', el('span', 'sg-disc', glyphEl('lock', C.lav2))), el('span', 'sg-main', teaserName, teaserSub));
   list.append(teaser);
-  const tip = el('p', { class: 'sg-tip', hidden: true }, 'Tap the spark above to make FLOPs. At ', el('b', null, '15'), ' you can build a Spark Notebook: it thinks for you, every second.');
+  const tip = el('p', { class: 'sg-tip', hidden: true }, 'Your first tap each lap counts. Hit gold 3 laps in a row for extra FLOPs. At ', el('b', null, '15'), ' you can build a Spark Notebook: it thinks for you, every second.');
   panes.build.append(amountBar, tip, list);
 
   // ---------- UPGRADES ----------

@@ -4,6 +4,7 @@
 // pickups, shadows, her field, the bots (lower ones in front), damage numbers, AGI-1, shots and bullets, particles; then
 // the HUD in screen pixels (the XP bar, a boss's bar, her loadout, arrows to things off the screen, banners, her
 // bubble, the joystick). Reads the sim and the effects; changes nothing in them.
+import { drawGrid } from './relay.js';
 import { discSprite, CHUNK } from './art.js';
 import { SHOT, BULLET, CRATE } from './sim.js';
 import { KINDS, WEAPONS, PASSIVES, ENEMIES, MAX_LEVEL, rescueHeart } from './rules.js';
@@ -581,6 +582,12 @@ export function createRenderer({ view, art, demo: isDemo = false }) {
     for (const k of sim.K) if (k.kind === 'cache') targets.push([k.x, k.y, '#ffc933']);
     const heart = !isDemo && rescueHeart(sim.player, sim.K);
     if (heart) targets.push([heart.x, heart.y, '#ff759e', F.heart]);
+    if (!isDemo) {
+      for (const pad of sim.grid.pads) {
+        if (Math.hypot(pad.x - sim.player.x, pad.y - sim.player.y) > 320) continue;
+        targets.push([pad.x, pad.y, pad.kind === 'heart' ? '#ff7492' : '#52ffda']);
+      }
+    }
     for (const [wx, wy, col, icon] of targets) {
       const x = sx(wx), y = sy(wy);
       const m = 26 * u;
@@ -782,6 +789,7 @@ export function createRenderer({ view, art, demo: isDemo = false }) {
       ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = 'source-over';
       drawFloor();
+      drawGrid(ctx, sim, W, H, ox, oy, S, REDUCED);
       drawFloorItems(sim, t);
       drawField(sim, t);
       drawStrikes(sim, t);

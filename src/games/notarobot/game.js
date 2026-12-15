@@ -5,6 +5,7 @@
 // player's run, the title (its gate's checkbox is the play button), and `?demo` (the arcade's preview: the drawn hand
 // plays, seeded, silent, forever).
 import './style.css';
+import { award } from '../trophies.js';
 import { createShell, el } from '../kit/shell.js';
 import { fitCanvas } from '../kit/canvas.js';
 import { createLoop } from '../kit/loop.js';
@@ -29,6 +30,7 @@ const shell = createShell({
   howTo: {
     intro: 'AGI-1 wants into the humans-only internet. Pass its silly human checks for her, one tiny check at a time.',
     steps: [
+      ['Try Turbo', 'Tap the Turbo strip at the top of a check or press Shift while the fuse is full. Give up a quarter of your time for double base points. Pass three Turbo checks without a failure to fix a light or get extra points.'],
       ['Read the command', 'Each check slams in with one word or two: TICK IT!, ONLY CATS!, SLIDE IT!… then do it before the fuse burns out.'],
       ['Get stamped', 'The clock shows your speed bonus. Catch +5 in gold or +3 in mint. Five passes raise the tempo.'],
       ['Mind the suspicion', 'A fail lights a suspicion light. Four lights and she\'s caught. Pass a FINAL VERIFICATION (every 15) to fix one.'],
@@ -122,6 +124,7 @@ function endRun() {
     score: s.score, label: 'human points', title: 'Caught!',
     stats: [
       ['Checks passed', String(s.passed)],
+      ['Turbo wins', String(run.turboWins)],
       ['Tempo reached', String(s.tempo)],
       ['Bosses beaten', String(s.bosses)],
       ['Fastest pass', s.fastest == null ? '—' : `${s.fastest.toFixed(2)} s`],
@@ -224,6 +227,7 @@ pointer(canvas, {
     const type = p.type === 'touch' ? 'touch' : 'mouse';
     lastInput = type;
     const c = contentAt(p);
+    if (c.x >= 80 && c.x < 275 && c.y < 0 && c.y >= -46 && run.canTurbo) { turbo(); return; }
     if (activeId == null) activeId = p.id;
     if (run.phase === 'bumper' && run.pd - run.pt < 0.16) { buffered = { x: c.x, y: c.y, type, up: null }; return; }
     run.ptr('down', c.x, c.y, type);
@@ -259,6 +263,7 @@ function keyName(e, def) {
 addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey || !playing()) return;
   if (e.target?.closest?.('input, textarea, select')) return;
+  if (e.key === 'Shift' && !e.repeat && run.canTurbo) { turbo(); return; }
   const def = run.cur?.def;
   const name = keyName(e, def);
   if (!name) return;
@@ -277,6 +282,12 @@ addEventListener('blur', () => run?.releaseAll());
 
 // ---------- what happened this frame: sounds, sparkles, her words ----------
 const confetti = [C.mint, C.honey, C.pink, C.lav2, C.sky, C.white];
+function turbo() {
+  if (!run.turbo()) return;
+  sfx.slam(); shell.haptic([10, 35, 8]);
+  const p = screenOf(180, -24);
+  parts.burst({ x: p.x, y: p.y, count: 18, speed: [60, 160], life: [.2, .4], size: [3, 6], colors: [C.mint, C.honey], shape: 'star' });
+}
 function screenOf(x, y) { return renderer.toScreen(L, x, y); }
 function onEvent(e) {
   const quiet = DEMO;
@@ -296,6 +307,13 @@ function onEvent(e) {
       break;
     }
     case 'pass': {
+      if (e.label === 'TURBO') {
+        award('notarobot');
+        const p = screenOf(W / 2, 55);
+        const chain = run.turboChain;
+        floats.add({ x: p.x, y: p.y, text: chain ? 'TURBO ' + chain + '/3' : e.repaired ? 'REPAIRED!' : 'TRIPLE!',
+          size: 20, color: C.honey });
+      }
       M.stampAt = time;
       later.push({ at: time + 0.16, fn: () => {
         const p = screenOf(W / 2, H / 2);

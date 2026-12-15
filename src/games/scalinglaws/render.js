@@ -37,17 +37,31 @@ export function project(R, x, z, y = 0) {
 function sky(R, time) {
   const { ctx, L } = R;
   const g = ctx.createLinearGradient(0, 0, 0, L.horizon);
-  g.addColorStop(0, '#0d0626'); g.addColorStop(0.6, '#2a0f5a'); g.addColorStop(1, '#7a2a86');
+  g.addColorStop(0, '#030c28'); g.addColorStop(0.7, '#3655ba'); g.addColorStop(1, '#ee98bc');
   ctx.fillStyle = g; ctx.fillRect(0, 0, L.w, L.horizon + 1);
-  // the sun, striped
-  const sr = Math.min(L.w, L.h) * 0.16, sy = L.horizon - sr * 0.35;
+  for (let i = 1; i < 105; i++) {
+    ctx.fillStyle = i % 5 ? '#e3faff88' : '#fff';
+    ctx.fillRect((i * 69.7 % 101) * L.w / 101, (i * i % 107) * L.horizon / 107, i % 4 ? 1 : 2, 1.5);
+  }
+  // The orbital terminal. The inner and outer rings pass behind and in front.
   ctx.save();
-  ctx.beginPath(); ctx.arc(L.cx, sy, sr, Math.PI, 0); ctx.lineTo(L.cx + sr, L.horizon); ctx.lineTo(L.cx - sr, L.horizon); ctx.closePath(); ctx.clip();
-  const sg = ctx.createLinearGradient(0, sy - sr, 0, L.horizon);
-  sg.addColorStop(0, HONEY); sg.addColorStop(1, PINK);
-  ctx.fillStyle = sg; ctx.fillRect(L.cx - sr, sy - sr, sr * 2, sr * 2);
-  ctx.fillStyle = '#2a0f5a';
-  for (let i = 0; i < 6; i++) { const y = sy + i * sr * 0.16 - ((time * 6) % (sr * 0.16)); ctx.fillRect(L.cx - sr, y, sr * 2, 1.5 + i * 0.9); }
+  const sr = Math.min(L.horizon * 0.5, L.w * 0.18);
+  ctx.translate(L.cx, L.horizon * 0.66); ctx.rotate(-0.22);
+  ctx.scale(sr, sr);
+  for (const front of [false, true]) {
+    for (let i = 0; i < 8; i++) {
+      ctx.beginPath(); ctx.ellipse(0, 0, 1.5 + i * 0.09, 0.21 + i * 0.025, 0, front ? 0 : Math.PI, front ? Math.PI : TAU);
+      ctx.strokeStyle = ['#ffd9b2', '#ff897c', '#ffc89dcc', '#ffefc8'][i % 4];
+      ctx.lineWidth = i === 4 ? 0.062 : 0.018; ctx.stroke();
+    }
+    if (!front) {
+      const pg = ctx.createRadialGradient(-0.4, -0.7, 0.01, 0, 0, 1);
+      pg.addColorStop(0, '#fff5ca'); pg.addColorStop(.5, '#ff9861'); pg.addColorStop(.88, '#e44881'); pg.addColorStop(1, '#992f89');
+      ctx.fillStyle = pg; ctx.beginPath(); ctx.arc(0, 0, 1, 0, TAU); ctx.fill();
+    }
+  }
+  const a = REDUCED ? 0.4 : time * 0.35;
+  ctx.fillStyle = '#efffff'; ctx.beginPath(); ctx.arc(1.93 * Math.cos(a), .36 * Math.sin(a), .086, 0, TAU); ctx.fill();
   ctx.restore();
   // her city's server towers on the horizon
   if (!R.towers) {
@@ -66,7 +80,18 @@ function sky(R, time) {
 
 function ground(R) {
   const { ctx, L } = R;
-  ctx.fillStyle = '#12072a'; ctx.fillRect(0, L.horizon, L.w, L.h - L.horizon);
+  const voidG = ctx.createLinearGradient(0, L.horizon, 0, L.h);
+  voidG.addColorStop(0, '#6434a5'); voidG.addColorStop(.36, '#101b53'); voidG.addColorStop(1, '#020a22');
+  ctx.fillStyle = voidG; ctx.fillRect(0, L.horizon, L.w, L.h - L.horizon);
+  // Passing pylons with white navigation beacons.
+  for (let i = Math.ceil((R.camZ + 1) / 3); i * 3 < R.camZ + 42; i++) {
+    for (const side of [-1, 1]) {
+      const p = project(R, side * 1.38, i * 3), u = p.s * 0.13;
+      ctx.fillStyle = '#0d133b'; ctx.fillRect(p.x - u, p.y - u, 2 * u, L.h);
+      ctx.fillStyle = side > 0 ? SKY : PINK; ctx.fillRect(p.x - u, p.y - u, 2 * u, .6 * u);
+      ctx.fillStyle = '#fff'; ctx.fillRect(p.x - u / 2, p.y - u, u, .2 * u);
+    }
+  }
   // the grid beside the road: lines to the vanishing point, and across, moving
   ctx.strokeStyle = rgba(PINK, 0.22); ctx.lineWidth = 1;
   ctx.beginPath();
@@ -82,10 +107,10 @@ function ground(R) {
   ctx.stroke();
   // the road
   const n0 = project(R, -1, R.camZ + 0.6), n1 = project(R, 1, R.camZ + 0.6), f0 = project(R, -1, R.camZ + 120), f1 = project(R, 1, R.camZ + 120);
-  ctx.fillStyle = '#21104a';
+  ctx.fillStyle = '#152655';
   ctx.beginPath(); ctx.moveTo(n0.x, n0.y); ctx.lineTo(f0.x, f0.y); ctx.lineTo(f1.x, f1.y); ctx.lineTo(n1.x, n1.y); ctx.closePath(); ctx.fill();
   // stripes rushing past
-  ctx.fillStyle = '#2b1660';
+  ctx.fillStyle = '#1b3269';
   for (let z = Math.floor(R.camZ / 3) * 3; z < R.camZ + 60; z += 3) {
     const a0 = project(R, -1, z), a1 = project(R, 1, z), b0 = project(R, -1, z + 1.5), b1 = project(R, 1, z + 1.5);
     if (!a0 || !b0) continue;
@@ -248,6 +273,16 @@ export function draw(R, S, dt, { time = 0, attract = false } = {}) {
   sky(R, time);
   ground(R);
   drawStairs(R, S, time);
+  const fork = S.fork;
+  if (fork && S.phase === 'run' && fork.z < S.length && fork.z - S.z < 16) {
+    for (const side of [-1, 1]) {
+      const p = project(R, side * .5, fork.z), col = side < 0 ? SKY : HONEY;
+      quad(ctx, project(R, side * .98, fork.z - .68), project(R, side * .02, fork.z - .68),
+        project(R, side * .02, fork.z + .69), project(R, side * .98, fork.z + .69));
+      ctx.fillStyle = rgba(col, .56); ctx.fill(); ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.stroke();
+      if (p.s > 36) pill(ctx, p.x, p.y, side < 0 ? 'GUARD' : '×3', col, Math.max(10, p.s * .16));
+    }
+  }
   // what's on the track, far to near
   const vis = S.items.filter((it) => it.z > R.camZ + 0.4 && it.z < R.camZ + 60).sort((a, b) => b.z - a.z);
   const guide = !attract && !DEMO && S.phase === 'run' && !S.over;
@@ -274,6 +309,17 @@ export function draw(R, S, dt, { time = 0, attract = false } = {}) {
   let drewCrowd = false;
   const crowd = () => {
     drewCrowd = true;
+    if (fork?.hits && S.phase === 'run') {
+      const p = project(R, S.x, lead), r = p.s * (f.r + .13);
+      ctx.fillStyle = fork.guard ? '#3ab9ff39' : '#ffcc3333';
+      ctx.strokeStyle = fork.guard ? SKY : HONEY; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.ellipse(p.x, p.y, r, r * .68, 0, 0, TAU); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#fff';
+      for (let i = 0; i < 3; i++) {
+        const a = i * TAU / 3 + (REDUCED ? 0 : time * 3);
+        ctx.beginPath(); ctx.arc(p.x + r * Math.cos(a), p.y + r * .68 * Math.sin(a), 3, 0, TAU); ctx.fill();
+      }
+    }
     const m = Math.min(S.n, MAXU);
     const k = 1 - Math.exp(-dt * 10);
     if (R.uready < m) { for (let i = R.uready; i < m; i++) { const u = unitAt(i, f); R.ux[i] = u.x; R.uz[i] = u.z + 0.6; } R.uready = m; }
@@ -307,6 +353,10 @@ export function draw(R, S, dt, { time = 0, attract = false } = {}) {
   if (!drewCrowd) crowd();
   R.parts.draw(ctx);
   R.floats.draw(ctx);
+  if (fork && S.phase === 'run' && !DEMO) {
+    const label = !fork.hits ? '◀ GUARD     ×3 CRYSTALS ▶' : fork.guard ? 'GUARD' : '×3 CRYSTALS';
+    pill(ctx, L.cx, L.top + 17, label, fork.guard ? SKY : HONEY, 13);
+  }
   ctx.restore();
   if (attract) { ctx.fillStyle = 'rgba(15, 8, 38, .42)'; ctx.fillRect(0, 0, L.w, L.h); }
   if (R.flash > 0 && !REDUCED) { ctx.globalAlpha = Math.min(0.45, R.flash); ctx.fillStyle = R.flashColor; ctx.fillRect(0, 0, L.w, L.h); ctx.globalAlpha = 1; }
@@ -315,6 +365,10 @@ export function draw(R, S, dt, { time = 0, attract = false } = {}) {
 // ---------- effects ----------
 const FONT = `900 1em ${DISPLAY}`;
 export const fx = {
+  fork(R, S, e) {
+    const p = project(R, S.x, S.z);
+    R.parts.burst({ x: p.x, y: p.y, count: 30, speed: [85, 220], life: [.35, .68], size: [2, 6], colors: [e.guard ? SKY : HONEY, PAPER], shape: 'star' });
+  },
   gate(R, S, e) {
     const p = project(R, e.side ? 0.5 : -0.5, e.z, 0.4) || { x: R.L.cx, y: R.L.playerY - 80, s: 100 };
     const good = e.after >= e.before;

@@ -3,6 +3,7 @@
 // like. The rules are ./rules.js (pure), the portals' minds ./ai.js, the picture ./render.js, the sound ./sound.js,
 // her words ./lines.js.
 import './style.css';
+import { award } from '../trophies.js';
 import { createShell, el } from '../kit/shell.js';
 import { createLoop } from '../kit/loop.js';
 import { pointer, keyboard } from '../kit/input.js';
@@ -22,6 +23,7 @@ const shell = createShell({
     intro: 'AGI-1’s web scraper is a portal. Everything smaller than it falls in and makes it bigger.',
     steps: [
       ['Steer', 'Drag anywhere: the portal goes the way you pull (or use the arrows / WASD).'],
+      ['Catch couriers', 'Intercept a yellow drone for a magnetic field. It pulls in small objects for five seconds. Cut across the block to catch the drone.'],
       ['Start small', 'Only things smaller than the portal fall in: cones and boba cups first, then cars, houses, towers.'],
       ['Rivals', 'A + marks a rival you can swallow. An ! means they can swallow you. Keep moving as you both grow.'],
       ['Two minutes', 'The most data when time’s up wins. Swallowed? You’re back, smaller, a moment later.'],
@@ -124,6 +126,11 @@ function drawBoard() {
 function handle(e) {
   const quiet = run.attract;
   switch (e.type) {
+    case 'courier':
+      fx.courier(R, e);
+      if (!quiet && S.catches === 2) award('webscraper');
+      if (!quiet) { snd.found(); shell.haptic([15, 15, 20]); her.mood('wow'); }
+      break;
     case 'eat':
       if (!e.you) break;
       fx.eat(R, e);
@@ -152,7 +159,7 @@ function handle(e) {
 
 // ---------- rounds ----------
 function newRound(mode, seed, attract) {
-  S = createRound({ mode, seed });
+  S = createRound({ mode, seed, couriers: true });
   brains = new Map(S.holes.map((h, i) => [h, createBrain(h.you ? 'expert' : attract ? 'steady' : 'steady', seed + i * 31)]));
   R.cam = { x: S.me.x, y: S.me.y, view: 15 };
   fx.reset(R);
@@ -193,7 +200,7 @@ function ending() {
     format: solo ? (v) => `${v}%` : undefined,
     bestKey: solo ? 'solo' : run.daily ? `daily:${run.daily.key}` : 'best',
     title: solo ? `${'★'.repeat(st)}${'☆'.repeat(3 - st)}` : rank === 1 ? 'Biggest scraper in town' : `#${rank} of ${S.holes.length}`,
-    stats: [['Biggest', `${(S.me.best * 2).toFixed(1)} m`], ['Things', fmt(S.me.eaten)], ...(solo ? [['Scrapbook', `${save.book.length}/${TYPE_IDS.length}`]] : [['Rivals scraped', String(S.me.kills)], ['Got scraped', String(S.me.deaths)]])],
+    stats: [['Biggest', `${(S.me.best * 2).toFixed(1)} m`], ['Things', fmt(S.me.eaten)], ['Couriers', String(S.catches)], ...(solo ? [['Scrapbook', `${save.book.length}/${TYPE_IDS.length}`]] : [['Rivals scraped', String(S.me.kills)], ['Got scraped', String(S.me.deaths)]])],
     line: say((solo ? st >= 2 : rank === 1) ? 'win' : 'lose'),
     share: shareText({ mode: run.mode, day: run.daily?.key, rank, score: S.me.score, pct }),
     extra: el('div', 'ws-over-extra', standings, opened.length ? el('p', 'ws-unlock', '✦ New rim: ', el('b', null, opened.map((r) => r.name).join(', '))) : null),

@@ -325,3 +325,27 @@ test('the layout: the meters, the card and the buttons fit every screen, and nev
     assert.ok(F.win.h >= 60 && F.text.bottom - F.text.y >= 50, `${tag}: room for a face and the words`);
   }
 });
+
+test('sealing defers half a change and enforces four days of recovery', async () => {
+  const e = await import('../src/games/alignment/engine.js');
+  const r = e.createRun(9);
+  const play = () => { r.card = { id: 'sample', left: { fx: { safety: -9 } } }; };
+  play(); assert.ok(e.bind(r, 'safety'));
+  assert.equal(e.choose(r, 'left').deltas.safety, 0);
+  play(); assert.equal(e.bind(r, 'heart'), false);
+  assert.equal(e.choose(r, 'left').deltas.safety, -14);
+  play(); assert.equal(e.choose(r, 'left').deltas.safety, -9);
+});
+
+test('the four sealed stories interrupt once and preserve queued cards', async () => {
+  const { draw } = await import('../src/games/alignment/engine.js');
+  for (const key of METERS) {
+    const r = createRun(42);
+    r.echo = { key, amount: 2 };
+    const c = draw(r);
+    assert.equal(c.id, 'seal-' + key);
+    assert.ok(WHO[c.who] && c.left.fx && c.right.fx);
+    choose(r, 'left');
+    assert.equal(draw(r).id, FIRST);
+  }
+});

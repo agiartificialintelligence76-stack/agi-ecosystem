@@ -1,6 +1,8 @@
 // The AGI GAMES intro first (2026-10-23, like every AGI game): its overlay's styles before the game's, and its key and
 // tap listeners before the game's own, so a key or a tap that skips the intro never reaches the game.
 import '../intro.js';
+import '../star-toast.js';
+import { award, GOALS, earned } from '../trophies.js';
 import './style.css';
 import { createGame, stepGame, chooseUpgrade, DISTRICTS, actionMeters, COMBO_WINDOW } from './engine.js';
 import { createRenderer } from './render.js';
@@ -51,9 +53,10 @@ root.innerHTML = `
       <div class="vr-boss" hidden><span></span><progress aria-label="Boss health" max="100" value="100"></progress></div>
       <div class="vr-combo" hidden><b>0</b><span>HIT COMBO</span><strong>D</strong><progress aria-label="Seconds to extend combo" max="${COMBO_WINDOW}" value="0"></progress></div>
       <div class="vr-banner" hidden><small></small><b></b><p></p></div>
+      <div class="vr-echo-card"><b>ECHO STRIKE</b><span>DODGE + HEAVY</span></div>
       <div class="vr-banter" hidden><b></b><span></span></div>
       <div class="vr-duo"><span>DUO SYNC</span><progress aria-label="Duo attack charge" max="100" value="0"></progress><b>BUILD YOUR COMBO</b></div>
-      <div class="vr-controls-bar"><span><kbd>WASD</kbd> MOVE</span><span><kbd>J</kbd> COMBO</span><span><kbd>K</kbd> HEAVY</span><span><kbd>SPACE</kbd> JUMP</span><span data-charge="dodge"><kbd>SHIFT</kbd> DODGE</span><span data-charge="special"><kbd>L</kbd> SPECIAL</span><span class="vr-tag-key" data-charge="tag"><kbd>Q</kbd> SWITCH</span><span data-charge="duo"><kbd>E</kbd> DUO</span></div>
+      <div class="vr-controls-bar"><span><kbd>WASD</kbd> MOVE</span><span><kbd>J</kbd> COMBO</span><span class="vr-key-heavy"><kbd>K</kbd> HEAVY</span><span><kbd>SPACE</kbd> JUMP</span><span data-charge="dodge"><kbd>SHIFT</kbd> DODGE</span><span data-charge="special"><kbd>L</kbd> SPECIAL</span><span class="vr-tag-key" data-charge="tag"><kbd>Q</kbd> SWITCH</span><span data-charge="duo"><kbd>E</kbd> DUO</span></div>
       <div class="vr-touch"><div class="vr-stick" role="group" aria-label="Movement joystick"><div class="vr-stick-knob"></div></div><div class="vr-touch-actions"><button data-action="tag" aria-label="Switch character">TAG</button><button data-action="duo" aria-label="Duo attack">DUO</button><button data-action="special" aria-label="Special attack">SPECIAL</button><button data-action="dodge" aria-label="Dodge">DODGE</button><button data-action="jump" aria-label="Jump">JUMP</button><button data-action="heavy" aria-label="Heavy attack">HEAVY</button><button data-action="attack" class="vr-touch-hit" aria-label="Attack">HIT</button></div></div>
       <p class="vr-phone-note">Landscape gives you more room to fight.</p>
       <p class="vr-sr" id="vr-live" aria-live="polite"></p>
@@ -214,7 +217,7 @@ function startRun(sameSeed = false, skipStory = false) {
   $('.vr-tag-key').hidden=coop; $('[data-action="tag"]').hidden=coop;
   input.clear(); input.setEnabled(true); canvas.tabIndex=0; canvas.focus({preventScroll:true}); renderer.resize(); updateHUD();
   banner('CASE FILE 01 / 03','NEON DOWNPOUR','Break the checkpoint. Keep the key safe.',3.5);
-  banter('AGI-1','Jump onto the street furniture. Smash the supply crates. Keep moving!');
+  banter('AGI-1','Dodge through them. Tap Heavy to strike along your trail!');
 }
 function toTitle() {
   closeDialog(false); state=null; paused=false; input.setEnabled(false); input.clear(); title.hidden=false; play.hidden=true;
@@ -241,6 +244,8 @@ function closeDialog(resume=true) {
 function dialogClose(label = state ? 'BACK TO PAUSE' : 'BACK') { modal.append(button(label,()=>closeDialog(),'vr-button vr-button-bright')); }
 function help() {
   openDialog('help','MAKE SOME NOISE.','FIELD MANUAL / CONTROLS');
+  modal.append(el('p','vr-dialog-copy',(earned('vladrunner2049') ? 'Star earned. ' : 'Star challenge. ')+GOALS.vladrunner2049));
+  modal.append(el('p','vr-dialog-copy','Echo Strike. Dodge through a crowd and press Heavy while the trail glows. Your afterimage hits enemies along the path. Catch incoming shots in the trail to build Duo charge.'));
   const guide=el('div','vr-move-guide');
   for(const [heading,copy] of [['MOVE','WASD · Line up in the same street lane.'],['COMBO','Hold J · Three hits, one nasty finish.'],['DODGE + JUMP','Shift / Space · Get out, then hit back.']]){
     const card=el('div','vr-move-card'),drawing=el('span','vr-move-drawing');drawing.setAttribute('aria-hidden','true');card.append(el('b','',heading),drawing,el('p','',copy));guide.append(card);
@@ -290,6 +295,7 @@ function showPauseMenu() {
   openDialog('pause','TAKE A BREATHER.','GAME PAUSED');
   modal.append(el('p','vr-dialog-copy',state.objective));
   modal.append(el('p','vr-dialog-copy',`${state.district.name} · ${fmt(state.score)} points · ${timeText(state.elapsed)}`));
+  modal.append(el('p','vr-dialog-copy','Echo Strikes ' + state.stats.echoStrikes + ' / Deflections ' + state.stats.echoDeflects));
   const actions=el('div','vr-dialog-actions');actions.append(button('RESUME',()=>closeDialog(),'vr-button vr-button-bright'),button('CONTROLS',help),button('OPTIONS',settings),button('RESTART RUN',()=>startRun(true)),button('BACK TO TITLE',toTitle));modal.append(actions);
 }
 function upgradeScreen() {
@@ -379,10 +385,30 @@ function updateHUD() {
   combo.classList.toggle('is-fading',state.comboTime < .8);
   const duo=$('.vr-duo');duo.querySelector('progress').value=state.duo;duo.classList.toggle('is-ready',state.duo>=100);duo.querySelector('b').textContent=state.duo>=100?(save.settings.touch || matchMedia('(pointer:coarse)').matches ? 'DUO READY' : 'E · UNLEASH DUO'):`${Math.floor(state.duo)}% · BUILD YOUR COMBO`;
   const boss=$('.vr-boss');boss.hidden=!state.boss||state.boss.dead;if(!boss.hidden){boss.querySelector('span').textContent=state.boss.name;boss.querySelector('progress').max=state.boss.maxHp;boss.querySelector('progress').value=state.boss.hp;}
+  const primed = Boolean(state.players[0].echo);
+  const card = $('.vr-echo-card');
+  card.classList.toggle('charged',primed);
+  const action = card.querySelector('span');
+  const detail = primed ? 'TAP HEAVY!' : state.stats.echoStrikes ? state.stats.echoStrikes + ' LANDED' : 'DODGE + HEAVY';
+  if(action.textContent!==detail) action.textContent = detail;
+  const heavy = $('[data-action="heavy"]');
+  heavy.classList.toggle('vr-echo-ready',primed);
+  const heavyLabel = primed ? 'ECHO!' : 'HEAVY';
+  if(heavy.textContent!==heavyLabel) {
+    heavy.textContent = heavyLabel;
+    heavy.setAttribute('aria-label',primed ? 'Heavy attack, Echo Strike ready' : 'Heavy attack');
+  }
+  $('.vr-key-heavy').classList.toggle('vr-echo-ready',primed);
   for (const [action, fraction] of Object.entries(actionMeters(state))) charge(action, fraction);
 }
 function readEvents() {
   for(const e of state.events) if(e.id>lastEvent){lastEvent=e.id;
+    if(e.type==='echoHit' && state.stats.echoStrikes===1) {
+      const flags = new URLSearchParams(location.search);
+      if(!window.__auto && !flags.has('demo') && !flags.has('qa')) award('vladrunner2049');
+      banter('AGI-1','one of you was already a lot.');
+    }
+    if(e.type==='echoDeflect') banter('AGI-1','Caught the shot. +' + (e.amount*6) + ' Duo!');
     if(e.type==='boss'){
       const reveal=()=>{paused=false;input.clear();input.setEnabled(true);audio.setScene?.('game');audio.setPaused(false);lastTime=0;canvas.focus({preventScroll:true});banner('PRIORITY TARGET',e.text.toUpperCase(),'Watch the warning. Dodge. Hit back.',2.5);};
       if(state.mode==='story'&&CONFRONTATIONS[state.stage])beginStory(CONFRONTATIONS[state.stage],reveal);else reveal();

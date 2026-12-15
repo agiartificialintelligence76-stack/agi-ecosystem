@@ -135,6 +135,14 @@ export function createRenderer() {
     g.beginPath(); g.moveTo(0, CHROME); g.lineTo(WIN_W, CHROME); g.lineWidth = LW; g.strokeStyle = INK; g.stroke();
     const dots = [C.pink, C.honey, C.mint];
     for (let i = 0; i < 3; i++) { circle(g, 20 + i * 19, CHROME / 2 - 2, 6.2); inked(g, dots[i], LW * 0.8); }
+    if (run.turboChain) {
+      for (let i = 0; i < run.turboChain; i++) {
+        circle(g, 20 + i * 19, CHROME / 2 - 2, 7.5);
+        inked(g, '#ff7636', 2);
+        font(g, 900, 11, MONO); g.textAlign = 'center'; g.textBaseline = 'middle';
+        g.fillStyle = INK; g.fillText('★', 20 + i * 19, CHROME / 2 - 2);
+      }
+    }
     // the address bar
     const ax = 80, aw = WIN_W - ax - 14, ay = 9, ah = 24;
     rr(g, ax, ay, aw, ah, 12); inked(g, C.white, LW * 0.8);
@@ -145,6 +153,13 @@ export function createRenderer() {
     g.textAlign = 'left'; g.textBaseline = 'middle';
     const addr = boss ? `human-check://final-${run.boss ? run.boss.idx + 1 : 3}of3` : `human-check://gate-${pad2(run.played)}`;
     g.fillStyle = C.ink2; g.fillText(addr, ax + 27, ay + ah / 2 + 1);
+    if (run.canTurbo || run.cur?.turbo) {
+      rr(g, ax + 1, ay - 4, 192, ah + 8, 10);
+      inked(g, run.cur.turbo ? '#fd6c42' : '#74ffd6', 2);
+      font(g, 850, 13, MONO);
+      g.fillStyle = INK;
+      g.fillText(run.cur.turbo ? 'TURBO // 2× BASE' : 'TURBO 2×  −25% TIME', ax + 14, ay + 13);
+    }
     if (!run.demo && (run.phase === 'play' || run.phase === 'bumper' || run.phase === 'step')) {
       // The live speed award uses the exact same cutoffs as the stamp.
       const bonus = boss || run.cur.def.noBonus ? 0 : speedBonus(run.el, run.T).bonus;
@@ -250,6 +265,16 @@ export function createRenderer() {
       g.translate(0, CHROME);
       g.fillStyle = c.def.bg || C.paper; g.fillRect(0, 0, W, H);
       c.def.draw(g, c.st, v);
+      // CRT phosphor lines and a moving verification head, below the stamp.
+      g.fillStyle = c.turbo ? '#ff47230d' : '#0e125908';
+      for (let y = 0; y < H; y += 4) g.fillRect(0, y, W, 1);
+      if (!REDUCED && run.phase === 'play') {
+        const scanY = (c.el * (c.turbo ? 165 : 98)) % (H + 45);
+        const scan = g.createLinearGradient(0, scanY - 45, 0, scanY);
+        scan.addColorStop(0, '#00edfb00'); scan.addColorStop(1, c.turbo ? '#ff85551f' : '#28deb91a');
+        g.fillStyle = scan; g.fillRect(0, scanY - 45, W, 45);
+        g.fillStyle = c.turbo ? '#ff774540' : '#19cbab30'; g.fillRect(0, scanY - 2, W, 2);
+      }
       // the bumper's dim, so the command reads
       if (v.dim > 0) { g.fillStyle = `rgba(15,29,58,${0.5 * v.dim})`; g.fillRect(0, 0, W, H); }
       if (v.red > 0) { g.fillStyle = `rgba(255,77,166,${0.26 * v.red})`; g.fillRect(0, 0, W, H); }
@@ -611,6 +636,29 @@ export function createRenderer() {
     background(g, L, dpr, t, speed);
     if (title) return;
     if (!run) return;
+    // The scanner room closes in as suspicion grows.
+    const boosted = run.cur?.turbo, hot = boosted || run.sus >= 3;
+    const floor = g.createLinearGradient(0, 0, 0, L.h);
+    floor.addColorStop(0, hot ? '#fd5a2355' : '#0debcc44');
+    floor.addColorStop(.52, '#070c2900');
+    floor.addColorStop(1, hot ? '#dd064071' : '#640fe08c');
+    g.fillStyle = floor; g.fillRect(0, 0, L.w, L.h);
+    g.save(); g.lineWidth = 1.5; g.strokeStyle = hot ? '#ff986584' : '#49fcd755';
+    g.beginPath();
+    for (let i = -12; i <= 12; i++) {
+      g.moveTo(L.w / 2 + i * 16, L.h * .56); g.lineTo(L.w / 2 + i * L.w / 6, L.h);
+    }
+    for (let i = 0; i < 13; i++) {
+      const k = (i + (REDUCED ? 0 : t * (boosted ? 4 : 1) % 1)) / 13;
+      const y = L.h * (.56 + .44 * k * k);
+      g.moveTo(0, y); g.lineTo(L.w, y);
+    }
+    g.stroke();
+    if (boosted) {
+      g.strokeStyle = '#ff7246'; g.lineWidth = 6;
+      rr(g, L.win.x - 5, L.win.y - 5, L.win.w + 10, L.win.h + 10, 18); g.stroke();
+    }
+    g.restore();
     const ph = run.phase, m = R.moments;
     g.save();
     shake.apply(g, L.w / 2, L.h / 2);

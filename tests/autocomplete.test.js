@@ -269,3 +269,14 @@ test('the hint, the tally and her lines', () => {
   assert.ok(TOKENS.includes('tion') && TOKENS.includes('qu'));
   assert.equal(ROWS * COLS, SIZE);
 });
+
+test('air mail routes are playable and bounded, with no bonus on a revealed word', async () => {
+  const { dispatch, scorePath } = await import('../src/games/autocomplete/rules.js');
+  const { typedPath } = await import('../src/games/autocomplete/solver.js');
+  const tiles = [...'ccatxxxxxxxxxxxxxxxxxxxxxxxxxx'].map(s => ({ s }));
+  const route = dispatch(new Map([['cat', {path: [1,2,3]}]]), {rankOf:()=>15}, 77, 0);
+  const { path } = typedPath(tiles, 'cat', [], route);
+  if (path[0] !== 1 || path.at(-1) !== 3) throw Error('route');
+  if (scorePath(tiles,path,'cat',null,null,route,6).postage !== 100) throw Error('streak cap');
+  if (scorePath(tiles,path,'cat',null,{word:'cat'},route,3).postage) throw Error('hint');
+});

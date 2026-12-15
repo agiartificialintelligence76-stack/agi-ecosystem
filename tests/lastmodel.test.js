@@ -404,3 +404,18 @@ test('rescue marker points only to the nearest loose heart at half health or low
   assert.equal(R.rescueHeart({ ...player, dead: true }, items), null);
   assert.equal(R.rescueHeart(player, []), null);
 });
+
+import { advanceGrid, openGrid } from '../src/games/lastmodel/relay.js';
+test('the twin terminals share a charge and cycle around the player', () => {
+  const grid = openGrid(91), origin = { x: 0, y: 0 };
+  advanceGrid(grid, origin, .1);
+  const pad = grid.pads[0];
+  advanceGrid(grid, pad, 1);
+  advanceGrid(grid, origin, .6);
+  assert.equal(pad.fill, 0);
+  assert.equal(advanceGrid(grid, pad, 1.26).kind, 'purge');
+  assert.equal(grid.pads.length, 0);
+  advanceGrid(grid, origin, 24);
+  assert.equal(advanceGrid(grid, grid.pads[1], 1.26).kind, 'heart');
+  assert.equal(grid.captures, 2);
+});

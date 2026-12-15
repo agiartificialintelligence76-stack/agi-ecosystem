@@ -48,11 +48,29 @@ export function createScene(canvas, { reduced = false } = {}) {
   renderer.setClearColor(BG, 1);
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); });
   const scene = new THREE.Scene();
+  // A distant sky dome following the camera, behind the floating greens.
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(260, 36, 20),
+    new THREE.ShaderMaterial({ vertexShader: SH.SKY_VERT, fragmentShader: SH.SKY_FRAG,
+      side: THREE.BackSide, depthWrite: false }));
+  sky.renderOrder = -20;
+  scene.add(sky);
+  const prismGroup = new THREE.Group();
+  const prismGem = new THREE.Mesh(new THREE.OctahedronGeometry(.32), new THREE.ShaderMaterial({
+    vertexShader: SH.PRISM_VERT, fragmentShader: SH.PRISM_FRAG,
+  }));
+  prismGem.scale.y = 1.65;
+  const halo = new THREE.Mesh(new THREE.TorusGeometry(.47, .018, 6, 44),
+    new THREE.MeshBasicMaterial({ color: 0xf5ffff }));
+  halo.rotation.x = 1.28;
+  prismGroup.add(prismGem, halo); scene.add(prismGroup);
+  let prism = null, gemY = 0;
+
   const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 400);
   let W = 1, H = 1, DPR = 1;
 
   // ---------- the landscape's material (one for every hole) ----------
   const TU = {
+    uPrism: { value: new THREE.Vector3() },
     uHMin: { value: 0 }, uHMax: { value: 1 }, uStep: { value: 0.25 }, uTime: { value: 0 },
     uCup: { value: new THREE.Vector2() }, uCupR: { value: PHYS.CUP - 0.06 },
     uPits: { value: Array.from({ length: 6 }, () => new THREE.Vector3()) }, uPitN: { value: 0 },
@@ -321,11 +339,17 @@ export function createScene(canvas, { reduced = false } = {}) {
     }
   }
 
-  function setHole(next) {
+  function setHole(next, crystal = null) {
     for (const o of disposables) o.dispose?.();
     disposables.length = 0;
     holeGroup.clear();
     hole = next;
+    prism = crystal;
+    if (prism) {
+      gemY = heightAt(prism.x, prism.z) + .72;
+      prismGroup.position.set(prism.x, gemY, prism.z);
+      TU.uPrism.value.set(prism.x, prism.z, prism.r);
+    } else TU.uPrism.value.z = 0;
     labelDefs = [];
     TU.uHMin.value = hole.hmin; TU.uHMax.value = hole.hmax; TU.uStep.value = hole.contour;
     TU.uCup.value.set(hole.cup[0], hole.cup[1]);
@@ -461,7 +485,13 @@ export function createScene(canvas, { reduced = false } = {}) {
       return { x: ray.ray.origin.x + ray.ray.direction.x * t, z: ray.ray.origin.z + ray.ray.direction.z * t };
     },
     update(dt, time) {
-      TU.uTime.value = time;
+      sky.position.copy(camera.position);
+      prismGroup.visible = Boolean(prism && !prism.ready);
+      if (prismGroup.visible) {
+        prismGroup.position.y = gemY + (reduced ? 0 : .08 * Math.sin(3 * time));
+        prismGroup.rotation.y = reduced ? .6 : time * 1.6;
+      } else TU.uPrism.value.z = 0;
+      TU.uTime.value = reduced ? 0 : time;
       // the ripple runs out
       if (TU.uRipple.value.w > 0) { TU.uRipple.value.z += dt; if (TU.uRipple.value.z > 2.8) TU.uRipple.value.w = 0; }
       // the pin: lifts as the ball comes close, pops back after a drop

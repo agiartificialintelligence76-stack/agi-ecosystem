@@ -134,6 +134,114 @@ function wallpaper(R, id, time) {
   return c;
 }
 
+// The window is a live pixel desktop. The floating pup doubles as the
+// Fetch meter, leaving the tray clear even when all seven spots fill up.
+function puppy(ctx,x,y,scale,t,power) {
+  ctx.save();
+  ctx.translate(x,y+Math.sin(t*4)*scale*1.3);
+  ctx.scale(scale,scale);
+  const pixel=(x,y,w,h,color) => {
+    ctx.fillStyle=color;
+    ctx.fillRect(x,y,w,h);
+  };
+  pixel(-12,7,25,2,'#150e38');
+  pixel(-10,6,21,2,'#ac94ff');
+  pixel(-9,8,18,1,power ? '#86ffd2' : '#8774b5');
+  pixel(-9,-7,5,12,INK);
+  pixel(4,-7,5,12,INK);
+  pixel(-7,-10,2,6,INK);
+  pixel(5,-10,2,6,INK);
+  pixel(-7,-7,2,3,'#ff9d6b');
+  pixel(5,-7,2,3,'#ff9d6b');
+  pixel(-7,-6,14,13,INK);
+  pixel(-8,-4,16,7,power ? '#ffb14f' : '#8b789e');
+  pixel(-6,-5,12,10,power ? '#ffbf68' : '#8b789e');
+  pixel(-6,1,12,5,PAPER);
+  pixel(-3,-1,6,5,PAPER);
+  for(const side of [-1,1]) {
+    pixel(side*4-1,-3,2,Math.sin(t*2)>.95?1:3,INK);
+    pixel(side*6-1,0,2,1,'#ff5789');
+  }
+  pixel(-2,0,4,2,INK);
+  pixel(-1,2,2,1,INK);
+  if (power) pixel(-1,3,2,2,'#ff6483');
+  ctx.restore();
+}
+
+function desktop(c,L,t) {
+  const a=L.win;
+  const x=a.x+2, y=a.y+a.barH, w=a.w-4, h=a.h-a.barH-2;
+  c.save();
+  c.beginPath(); c.rect(x,y,w,h); c.clip();
+  const hue=c.createLinearGradient(0,y,0,y+h);
+  hue.addColorStop(0,'#3a2f70');
+  hue.addColorStop(.72,'#965899');
+  hue.addColorStop(1,'#37346d');
+  c.fillStyle=hue;
+  c.fillRect(x,y,w,h);
+  const unit=Math.max(2,Math.min(w,h)/105);
+  c.save();
+  c.translate(x+w*.72,y+h*.69);
+  c.fillStyle='#ffab99';
+  c.beginPath(); c.arc(0,0,unit*15,0,TAU); c.fill();
+  c.fillStyle='#724183';
+  for(let j=0;j<5;j++) c.fillRect(-unit*15,j*3*unit,unit*30,unit*(j+1)*.35);
+  c.restore();
+  for (let i=0;i<55;i++) {
+    const u=x+w*(i*59%61)/61,v=y+h*(i*93%67)/67;
+    c.fillStyle=i%2 ? '#fff1b599' : '#cdbdff99';
+    c.fillRect(u,v,unit*.6,unit*.6);
+    if(i%11===0) {
+      c.fillRect(u-unit,v,unit*2.7,unit*.6);
+      c.fillRect(u,v-unit,unit*.6,unit*2.7);
+    }
+  }
+  for (let i=0;i<7;i++) {
+    const u=x+(i*83+t*8)%(w+96)-68;
+    const v=y+h*(.12+(i*23%71)/100);
+    c.fillStyle='#ffdfed25';
+    c.fillRect(u,v,unit*19,unit*2);
+    c.fillRect(u+unit*4,v-unit*2,unit*8,unit*2);
+  }
+  for (let i=0;i<32;i++) {
+    const u=x+i*w/32, v=y+h*(.92-(i*31%13)/93);
+    c.fillStyle='#28214cdc';
+    c.fillRect(u,v,w/32+1,h*.24);
+    c.fillStyle=i%4 ? '#eeb484' : '#52e6ff';
+    for(let k=0;k<4;k++) c.fillRect(u+unit,v+unit*(2+k*3),unit,unit);
+  }
+  c.fillStyle='#26184c60';
+  c.fillRect(x,y,w,h);
+  c.restore();
+}
+
+function meter(ctx,L,S,t) {
+  const bar = L.shelf;
+  if (S.shelf.length) return;
+  const x=L.tray.x+4, w=L.tray.w-8, y=bar.y + bar.h/2;
+  const size=Math.min(14,bar.h*.38,w/20);
+  ctx.save();
+  ctx.fillStyle='#160e3aed';
+  roundRect(ctx,x,y-size*1.25,w,size*2.4,size);ctx.fill();
+  ctx.strokeStyle='#8870b7';
+  ctx.lineWidth=1.5; ctx.stroke();
+  puppy(ctx,x+size*2.1,y,Math.min(bar.h/21,size/7),t,S.treats===2);
+  ctx.fillStyle=S.treats===2?'#8affd3':PAPER;
+  ctx.font='800 '+Math.floor(size)+'px '+MONO;
+  ctx.textBaseline='middle'; ctx.textAlign='center';
+  ctx.fillText(S.treats===2?'TAP A PAIR TO FETCH':'CLOSE '+(2-S.treats)+' TO REFILL',x+w*.51,y+1);
+  for(let j=0;j<2;j++) {
+    const px=x+w-size*(3.5-j*1.5);
+    ctx.fillStyle=j<S.treats ? '#ffbe65' : '#533c72';
+    roundRect(ctx,px,y-size*.5,size*1.1,size,size*.24);
+    ctx.fill();
+    ctx.fillStyle=INK;
+    ctx.fillRect(px+size*.25,y-2,2,2);
+    ctx.fillRect(px+size*.68,y+1,2,2);
+  }
+  ctx.restore();
+}
+
 export function draw(R, S, dt, { time = 0, wallpaperId = 'grid', hover = null, guides = false, attract = false, rush = null } = {}) {
   const { ctx, L } = R;
   if (!L) return;
@@ -147,6 +255,7 @@ export function draw(R, S, dt, { time = 0, wallpaperId = 'grid', hover = null, g
   const { win } = L;
   ctx.fillStyle = INK; roundRect(ctx, win.x, win.y + 6, win.w, win.h, 18); ctx.fill();
   ctx.fillStyle = 'rgba(28, 16, 70, .94)'; roundRect(ctx, win.x, win.y, win.w, win.h, 18); ctx.fill();
+  desktop(ctx,L,REDUCED?0:time);
   ctx.fillStyle = PAPER; roundRect(ctx, win.x, win.y, win.w, win.barH, 18); ctx.fill(); ctx.fillRect(win.x, win.y + win.barH - 10, win.w, 10);
   ctx.lineWidth = 3; ctx.strokeStyle = INK; roundRect(ctx, win.x, win.y, win.w, win.h, 18); ctx.stroke();
   ctx.beginPath(); ctx.moveTo(win.x, win.y + win.barH); ctx.lineTo(win.x + win.w, win.y + win.barH); ctx.stroke();
@@ -209,6 +318,7 @@ export function draw(R, S, dt, { time = 0, wallpaperId = 'grid', hover = null, g
     ctx.fillStyle = 'rgba(23, 10, 54, .08)'; roundRect(ctx, p.x - ss / 2, p.y - ss / 2, ss, ss, ss * 0.2); ctx.fill();
     ctx.setLineDash([4, 4]); ctx.lineWidth = 1.5; ctx.strokeStyle = 'rgba(23, 10, 54, .3)'; ctx.stroke(); ctx.setLineDash([]);
   }
+  if (guides) meter(ctx,L,S,REDUCED ? 0 : time);
   // the shelf (when tabs are parked on it)
   if (S.shelf.length) {
     const sh = L.shelf;
@@ -230,7 +340,21 @@ export function draw(R, S, dt, { time = 0, wallpaperId = 'grid', hover = null, g
     tab(ctx, kind, v.x, v.y, v.s, { lift: 3, glow: hover?.id === id ? .9 : 0 });
     if (pairs.has(kind)) check(v.x, v.y, v.s);
   });
-  S.tray.forEach((id, i) => { const p = slotPos(R, i); const v = place(id, p.x, p.y, ss * 0.92); tab(ctx, S.tiles[id - 1].kind, v.x, v.y - (1 - k) * 0, v.s, { lift: 3 }); });
+  S.tray.forEach((id,i)=>{
+    const p = slotPos(R,i), v=place(id,p.x,p.y,ss*.92);
+    const kind = S.tiles[id-1].kind;
+    tab(ctx,kind,v.x,v.y,v.s,{ lift:3 });
+    if (guides && S.treats===2 && S.tray.filter(k=>S.tiles[k-1].kind===kind).length===2) {
+      ctx.strokeStyle='#0d886f';
+      ctx.lineWidth=3;
+      roundRect(ctx,v.x-ss/2,v.y-ss/2,ss,ss,ss*.2);ctx.stroke();
+      const a=REDUCED ? 0 : Math.sin(time*6)*ss*.052;
+      ctx.fillStyle='#0a6954';
+      star(ctx,v.x+ss*.37,v.y+ss*.36+a,ss*.22,ss*.13,5);ctx.fill();
+      ctx.fillStyle='#9affd1';
+      star(ctx,v.x+ss*.37,v.y+ss*.36+a,ss*.15,ss*.08,5);ctx.fill();
+    }
+  });
 
   // three alike, coming together and popping
   for (let i = R.pops.length - 1; i >= 0; i--) {
@@ -252,6 +376,13 @@ export function draw(R, S, dt, { time = 0, wallpaperId = 'grid', hover = null, g
     }
   }
 
+  if (R.fetch && R.fetch.age < .5 && !REDUCED) {
+    const p=R.fetch.age/.5;
+    const u=R.fetch.x+(tray.x+tray.w/2-R.fetch.x)*p;
+    const v=R.fetch.y+(tray.y-R.fetch.y)*p-Math.sin(p*Math.PI)*60;
+    puppy(ctx,u,v,ss/19,time,true);
+    R.fetch.age += dt;
+  }
   R.parts.draw(ctx);
   R.floats.draw(ctx);
   ctx.restore();
@@ -261,6 +392,10 @@ export function draw(R, S, dt, { time = 0, wallpaperId = 'grid', hover = null, g
 
 // ---------- effects ----------
 export const fx = {
+  fetch(R,from) {
+    R.fetch={x:from.x,y:from.y,age:0};
+    R.parts.burst({x:from.x,y:from.y,count:24,speed:[60,210],life:[.3,.6],size:[3,6],colors:['#6bfddd',PAPER],shape:'star'});
+  },
   pick(R, S, e, from) {
     if (!R.vis.has(e.id) && from) R.vis.set(e.id, { x: from.x, y: from.y, s: R.L.ts * 0.94 });
     if (from) R.parts.burst({ x: from.x, y: from.y, count: 6, speed: [40, 140], life: [0.2, 0.45], size: [3, 6], colors: [KINDS[e.kind].color, PAPER], drag: 4 });
@@ -284,5 +419,5 @@ export const fx = {
     R.flash = Math.max(0, R.flash - dt * 2);
     for (const [id, v] of R.wobble) { const n = v - dt; if (n <= 0) R.wobble.delete(id); else R.wobble.set(id, n); }
   },
-  reset(R) { R.vis.clear(); R.pops.length = 0; R.parts.clear(); R.floats.clear(); R.wobble.clear(); R.flash = 0; },
+  reset(R) { R.fetch=null; R.vis.clear(); R.pops.length = 0; R.parts.clear(); R.floats.clear(); R.wobble.clear(); R.flash = 0; },
 };

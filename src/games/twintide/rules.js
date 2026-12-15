@@ -27,6 +27,11 @@ function addGate(run) {
   }
   run.repeat = wide === run.lastWide ? run.repeat + 1 : 1;
   run.lastWide = wide;
+  // A charm sits between rocks. On repeated lanes this rewards a brief
+  // feint toward the middle, even though staying put clears the next gate.
+  if (n === 1 || (n % 4 === 1 && !run.rows.at(-1)?.gold)) {
+    run.charms.push({ tick: n === 1 ? 79 : run.lastTick + Math.floor(gap / 2), target: n === 1 ? OUT : BETWEEN });
+  }
   run.lastTick = n === 1 ? 148 : run.lastTick + gap;
   run.rows.push({ n, tick: run.lastTick, target: wide ? OUT : IN, gold: false });
 }
@@ -37,7 +42,7 @@ function fill(run) {
 
 export function createRun({ mode = 'endless', seed = 1, day = '' } = {}) {
   const run = {
-    mode, seed: seed >>> 0, day, rng: seed >>> 0, tick: 0, rows: [],
+    mode, seed: seed >>> 0, day, rng: seed >>> 0, tick: 0, rows: [], charms: [], lanterns: 0, ward: false, lit: -100,
     generated: 0, lastTick: 0, repeat: 0, lastWide: null,
     open: 0, gates: 0, hearts: HEARTS, score: 0, pairs: 0, suns: 0,
     streak: 0, best: 0, over: false, won: false,
@@ -56,12 +61,21 @@ export function step(run, held) {
   if (run.over) return null;
   run.tick++;
   run.open = Math.max(0, Math.min(TRAVEL, run.open + (held ? 1 : -1)));
+  if (run.charms[0]?.tick === run.tick) {
+    const charm = run.charms.shift();
+    if (linedUp(charm, separation(run))) {
+      run.lanterns++;
+      run.ward = true;
+      run.lit = run.tick;
+    }
+  }
   const row = run.rows[0];
   if (run.tick < row.tick) return null;
   run.rows.shift();
   const x = separation(run);
   const hit = !row.gold && Math.abs(x - row.target) > 56;
   const caught = linedUp(row, x);
+  const saved = hit && run.ward;
   let points = 0, heal = false;
   if (row.gold) {
     if (caught) {
@@ -75,7 +89,8 @@ export function step(run, held) {
   } else {
     run.gates++;
     if (hit) {
-      run.hearts--;
+      if (saved) run.ward = false;
+      else run.hearts--;
       run.streak = 0;
     } else if (caught) {
       run.pairs++;
@@ -91,7 +106,7 @@ export function step(run, held) {
   if (!run.hearts) run.over = true;
   else if (run.mode === 'daily' && run.gates === DAILY) run.over = run.won = true;
   if (!run.over) fill(run);
-  return { row, hit, caught, heal, points };
+  return { row, hit, saved, caught, heal, points };
 }
 
 // The shelf preview uses exactly the same binary input as a person.

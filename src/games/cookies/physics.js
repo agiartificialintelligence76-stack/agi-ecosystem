@@ -12,6 +12,15 @@ export const PAGE_W = 600, PAGE_H = 900;
 export const HZ = 120, DT = 1 / HZ;
 export const GRAVITY = 1150;            // units/s²: a cookie dropped from the top reaches the bottom in about 1.25 s
 export const COOKIE_R = 26;
+// One sugar rush. Set launch velocity rather than adding it so the throw stays
+// predictable even if the cookie is already falling quickly. Ropes still constrain it.
+export function flickVelocity(dx, dy) {
+  if (!Number.isFinite(dx) || !Number.isFinite(dy)) return null;
+  const length = Math.sqrt(dx * dx + dy * dy);
+  if (length < 24) return null;
+  const scale = Math.min(760 / length, 4.5);
+  return { x: dx * scale, y: dy * scale };
+}
 export const SEG = 12;                  // a rope point about every 12 units
 export const PIXEL_R = 15;              // a tracker pixel's reach (the cookie collects it when they touch)
 export const CAT_R = 52;                // the cat's mouth: the cookie this close to it is eaten
@@ -151,6 +160,7 @@ export class World {
   constructor(L) {
     this.L = L;
     this.tick = 0;
+    this.flickReady = true;
     this.status = 'play';           // play · won · lost
     this.why = '';                  // when lost: fell · away · bug
     this.events = [];
@@ -205,6 +215,14 @@ export class World {
   apply(a) {
     if (this.status !== 'play') return false;
     switch (a[0]) {
+      case 'flick': {
+        const v = flickVelocity(a[1], a[2]);
+        if (!v || !this.flickReady || this.c.wrap >= 0 || this.c.gone) return false;
+        this.flickReady = false;
+        this.c.px = this.c.x - v.x / HZ; this.c.py = this.c.y - v.y / HZ;
+        this.events.push({ type: 'flick', x: this.c.x, y: this.c.y });
+        return true;
+      }
       case 'cut': return this.cut(a[1], a[2]);
       case 'pop': return this.pop(a[1]);
       case 'puff': return this.puff(a[1]);

@@ -256,3 +256,57 @@ test('result history compares the same mode, respects lower scores and caps loca
   const { scoreText } = await import('../src/games/kit/share.js');
   assert.equal(scoreText({ text: '  SKYHOOK 125  ', path: '/games/skyhook' }), 'SKYHOOK 125\nhttps://agi1.app/games/skyhook');
 });
+
+test('star map covers each participating game once with playable, connected constellations', async () => {
+  const { SKY, locate } = await import('../src/games/constellations.js');
+  const { GOALS } = await import('../src/games/trophies.js');
+  const ids = ['rideemagi', 'skybreak', 'vladrunner2049', ...KIT_IDS].sort();
+  assert.deepEqual(Object.keys(GOALS).sort(), ids);
+  assert.deepEqual(SKY.flatMap(g => g.games).sort(), ids);
+  for (const g of SKY) {
+    assert.equal(g.games.length, g.points.length);
+    assert.equal(g.games.length, g.notes.length);
+    assert.deepEqual([...new Set(g.path)].sort(), g.games.map((_,i)=>i));
+    for (const [i, id] of g.games.entries()) {
+      const [x,y] = g.points[i];
+      assert.ok(x >= 26 && x <= 334 && y >= 26 && y <= 188);
+      for (const [a,b] of g.points.slice(i+1)) assert.ok(Math.hypot(a-x,b-y) > 53, 'touch targets have room');
+      assert.ok(GOALS[id].length > 8 && GOALS[id].length <= 65);
+      assert.equal(locate(id, new Set()).group, g);
+    }
+  }
+  const done = new Set(SKY[0].games);
+  assert.equal(locate('unknown', done).group, SKY[1]);
+  assert.equal(locate(null, new Set(ids)).game, SKY[0].games[0]);
+});
+
+test('a star is awarded once, ignores foreign IDs and never changes the game save', async () => {
+  const { award, earned, litGames } = await import('../src/games/trophies.js');
+  const { gameStore } = await import('../src/games/kit/store.js');
+  const save = gameStore('starfold');
+  const before = save.read();
+  assert.equal(award('trenchingsimulator'), false);
+  assert.equal(award('__proto__'), false);
+  const oldDocument = globalThis.document;
+  try {
+    globalThis.document = { getElementById: () => ({ dataset: { akState: 'title' } }) };
+    assert.equal(award('starfold'), false, 'the automatic title animation cannot earn a star');
+  } finally {
+    if (oldDocument === undefined) delete globalThis.document;
+    else globalThis.document = oldDocument;
+  }
+  assert.equal(award('starfold'), true);
+  assert.equal(award('starfold'), false);
+  assert.equal(earned('starfold'), true);
+  assert.deepEqual(litGames(), ['starfold']);
+  assert.deepEqual(save.read(), before);
+});
+
+test('every kit title has its own scene, with no painting required in demos', async () => {
+  const { PAINTS } = await import('../src/games/kit/marquee.js');
+  const paints = read('src/games/kit/marquee.js');
+  const own = ['starfold', 'catburglar', 'bentoshift', 'skyhook', 'nightlight', 'twintide'];
+  assert.deepEqual(Object.keys(PAINTS).sort(), KIT_IDS.filter(id => !own.includes(id)).sort());
+  for (const id of Object.keys(PAINTS)) assert.ok(paints.includes("case '" + id + "':"), id);
+  assert.match(read('src/games/kit/shell.js'), /if \(!DEMO\) illustration/);
+});

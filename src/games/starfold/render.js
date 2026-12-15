@@ -84,15 +84,41 @@ function star(c, px, py, radius, kind, tilt = 0) {
   c.restore();
 }
 
-function chart(c) {
+function chart(c, sky) {
   const ink = c.createLinearGradient(70, 0, 580, 620);
-  ink.addColorStop(0, '#253d76');
-  ink.addColorStop(.55, '#162858');
-  ink.addColorStop(1, '#251c52');
+  const palette = [
+    ['#342670','#162050','#0a4660'],
+    ['#712964','#322158','#412457'],
+    ['#11415e','#12214c','#12665f'],
+    ['#81414f','#322451','#252659'],
+  ][(sky - 1) % 4];
+  ink.addColorStop(0,palette[0]);
+  ink.addColorStop(.55,palette[1]);
+  ink.addColorStop(1,palette[2]);
   c.fillStyle = ink;
   c.fillRect(0, 0, 600, 600);
   glow(c, 418, 122, 300, '#248aff26');
   glow(c, 0, 550, 370, '#cf85ff23');
+  // Each paper sky contains a different gilded, folded constellation.
+  const figures = [
+    [[28,212],[115,140],[217,265],[425,66],[374,300],[561,236],[353,466],[257,405],[75,145]],
+    [[53,84],[282,186],[543,84],[458,326],[508,436],[300,512],[92,436],[142,326],[53,84]],
+    [[33,223],[171,283],[386,127],[558,217],[483,407],[251,464],[112,369],[33,416],[74,320]],
+    [[46,59],[211,137],[300,279],[389,137],[554,59],[518,280],[394,328],[510,487],[363,516],[300,405],[237,516],[90,487],[206,328],[82,280]],
+  ];
+  const silhouette = figures[(sky-1)%figures.length];
+  for (let i=0;i<silhouette.length;i++) {
+    const a = silhouette[i], b = silhouette[(i+1)%silhouette.length];
+    poly(c,i%2 ? '#ffa48532':'#83b6ff37',300,313,...a,...b);
+    line(c,...a,...b,'#ffe0bb69',1.6);
+    line(c,...a,300,313,'#fff3d532',1);
+    glint(c,...a,6,'#ffdbb4b3');
+  }
+  for (let i=0;i<4;i++) {
+    const x = i%2 ? 548 : 52, y = i<2 ? 56 : 544;
+    ring(c,x,y,28,'#ffe0a477',1);
+    ring(c,x,y,23,'#ffe0a433',2);
+  }
   // Fine astronomical markings and a dotted lattice, behind the pieces.
   for (const r of [208, 274, 282]) ring(c, 300, 300, r, '#aec5ff28', 1.4);
   for (let i = 0; i < 120; i++) {
@@ -123,6 +149,48 @@ function chart(c) {
   }
 }
 
+function wings(c,i,t,free) {
+  const a = Math.sin(t*4.5);
+  c.save();
+  c.translate(cx(i),cy(i));
+  ring(c,0,0,45,'#ffcc77',3);
+  for (const side of [-1,1]) {
+    c.save();
+    c.scale(side,1);
+    c.translate(29,-17);
+    c.rotate(-.09*a);
+    poly(c, free ? '#cefff9':'#fff9da',0,0,25,-28,19,-10,29,-16,18,7,5,15);
+    poly(c, '#ffae77',5,15,25,-28,0,0);
+    poly(c, PAPER,7,9,19,-10,25,-28,2,0);
+    line(c,2,0,25,-28,'#fff8ef',2);
+    glint(c,22,-32,6+a,PAPER);
+    c.restore();
+  }
+  c.restore();
+}
+
+function aurora(c,w,h,t) {
+  c.save();
+  c.globalCompositeOperation = 'screen';
+  for (let j=0;j<3;j++) {
+    const color = ['#3ccbdc','#9164ef','#ffaeb3'][j];
+    const wash = c.createLinearGradient(0,0,0,h*.5);
+    wash.addColorStop(0,color+'00');
+    wash.addColorStop(.52,color+'3b');
+    wash.addColorStop(1,color+'00');
+    c.fillStyle = wash;
+    c.beginPath();
+    c.moveTo(0,0);
+    for (let i=0;i<=40;i++) {
+      const y = h*(.26+.16*Math.sin(i*.19+t*.42+j*.9)+.038*Math.cos(i*.63+t*.5+j));
+      c.lineTo(i*w/40,y);
+    }
+    c.lineTo(w,0);
+    c.fill();
+  }
+  c.restore();
+}
+
 export function createRenderer(canvas) {
   const c = canvas.getContext('2d', { alpha: false });
   const scene = document.createElement('canvas');
@@ -135,7 +203,7 @@ export function createRenderer(canvas) {
     star(ctx, 120, 120, 77, i);
     return s;
   });
-  let w, h, dpr, mobile, box, title;
+  let w, h, dpr, mobile, box, title, sheetSky;
 
   function layout(isTitle, rect) {
     const width = canvas.clientWidth, height = canvas.clientHeight;
@@ -153,9 +221,7 @@ export function createRenderer(canvas) {
     bg.scale(dpr, dpr);
     landscape(bg, w, h, title, mobile);
     sheet.width = sheet.height = Math.min(1500, Math.ceil(Math.min(w, h) * dpr));
-    const map = sheet.getContext('2d');
-    map.scale(sheet.width / 600, sheet.height / 600);
-    chart(map);
+    sheetSky = null;
   }
 
   function at(p, board) {
@@ -200,7 +266,7 @@ export function createRenderer(canvas) {
     }
   }
 
-  function draw({ t, board, focus, cursor, target, drag, hits, turn, elapsed, reduced, entering }) {
+  function draw({ t, run, board, focus, cursor, target, drag, hits, turn, elapsed, reduced, entering }) {
     if (!w || !h) return;
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.drawImage(scene, 0, 0);
@@ -212,13 +278,32 @@ export function createRenderer(canvas) {
       return;
     }
     if (!box?.width || !board) return;
+    aurora(c,w,h,t);
+    const sky = turn?.sky ?? run.sky;
+    if (sheetSky !== sky) {
+      const map = sheet.getContext('2d');
+      map.setTransform(sheet.width/600,0,0,sheet.height/600,0,0);
+      chart(map,sky);
+      sheetSky = sky;
+    }
     c.translate(box.left, box.top);
     c.scale(box.width / 600, box.width / 600);
     c.fillStyle = '#080b2f91';
     c.fillRect(-4, 3, 608, 609);
-    c.fillStyle = '#f4c992';
+    c.fillStyle = (run.echo || run.armed) ? '#7efffa' : '#f4c992';
     c.fillRect(-3, -3, 606, 606);
     c.drawImage(sheet, 0, 0, 600, 600);
+    const wing = turn?.wing ?? run.wing;
+    if (wing >= 0 && (!turn || elapsed < .19)) wings(c,wing,t,run.armed||run.echo);
+    if (!turn && run.echo) {
+      c.save();
+      c.setLineDash([14,8]);
+      c.lineDashOffset = -t*35;
+      c.lineWidth = 4;
+      c.strokeStyle = '#84ffef';
+      c.strokeRect(6,6,588,588);
+      c.restore();
+    }
     const size = reduced ? 1 : .55 + .45 * ease(entering / .24);
     const folding = turn && !reduced && elapsed < .46;
     if (turn) {
@@ -304,6 +389,13 @@ export function createRenderer(canvas) {
     c.restore();
     if (turn && elapsed > .19 && !reduced) {
       const p = clamp((elapsed - .19) / .49);
+      if (turn.rescued) {
+        const to = hits.find(([i]) => i===wing)[1];
+        c.save();
+        c.globalAlpha = 1-p**4;
+        crane(c,mix(cx(to),515,p),mix(cy(to),-10,p)-Math.sin(p*Math.PI)*70,96+88*Math.sin(p*Math.PI),t*3,star);
+        c.restore();
+      }
       for (const [i, j] of hits) {
         const shade = colors[turn.board[i]][0];
         c.globalAlpha = 1 - p;

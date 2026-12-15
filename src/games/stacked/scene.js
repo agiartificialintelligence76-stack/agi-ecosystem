@@ -2,6 +2,7 @@
 // (shaders.js) so the outline and the light are the same everywhere. The tower stands on a small city block (a
 // floating diorama); the sky behind it is a full-screen shader that changes by zone. One shared unit box for every
 // mesh; each floor has its own small material (its colour, its windows' seed), disposed with it.
+import { createSkyline } from './skyline.js';
 import * as THREE from 'three';
 import { SLAB_VERT, SLAB_FRAG, RING_VERT, RING_FRAG, SKY_VERT, SKY_FRAG } from './shaders.js';
 import { BASE, FLOOR_H } from './logic.js';
@@ -138,6 +139,7 @@ export function createScene(canvas, { reduced = false } = {}) {
   // ---------- the tower ----------
   const tower = new THREE.Group();
   scene.add(tower);
+  const skyline = createSkyline(scene);
   const floors = [];          // { mesh, n, rect, settle, squash, grow: { from, to, t } }
   let moving = null;          // { mesh, n }
   const pieces = [];          // falling: { mesh, vel, spin, age, ground }
@@ -181,6 +183,7 @@ export function createScene(canvas, { reduced = false } = {}) {
   // a whole tower at once (no animation): the title's, the demo's head start, a new run's lobby
   function buildTower(list) {
     clearTower();
+    skyline.reset(levelY(list.length));
     for (const f of list) floors.push(floorMesh(f, f.n, f.kind));
   }
 
@@ -202,6 +205,7 @@ export function createScene(canvas, { reduced = false } = {}) {
   function land(ev) {
     if (!moving) return null;
     const mesh = moving.mesh, n = moving.n;
+    skyline.land(ev, levelY(n + 1));
     const pat = mesh.material.uniforms.uPat.value;
     const m = ev.moving, k = ev.axis, s = k === 'x' ? 'w' : 'd';
     const before = { x: pat.x, y: pat.y };
@@ -465,6 +469,6 @@ export function createScene(canvas, { reduced = false } = {}) {
     get mode() { return mode; },
     get ppu() { return view.h / cam.tall; },
     get busy() { return pieces.length > 0 || rings.some((r) => r.t < 1) || Math.abs(cam.tall - want.tall) > 0.01 || Math.abs(cam.fy - want.fy) > 0.005; },
-    dispose() { clearTower(); renderer.dispose(); },
+    dispose() { clearTower(); skyline.dispose(); renderer.dispose(); },
   };
 }

@@ -9,3 +9,19 @@
 #bearing b{font:600 9px Mono,monospace;letter-spacing:2px}
 #bearing strong{font:500 13px Mono,monospace;color:#fff}
 @media (max-height:500px){#bearing{top:calc(100% + 4px);min-height:36px;gap:5px;padding:3px 7px}}
+
+#flight{position:absolute;left:0;top:calc(100% + 59px);width:108px;padding:9px 10px 12px;display:grid;gap:2px;letter-spacing:1px;border:1px solid #92faff60;border-radius:11px;color:#ffdd98;background:#0b101de8;font:600 10px Mono,monospace}
+#flight::after{content:"";position:absolute;bottom:5px;left:10px;right:10px;border-radius:3px;height:3px;background:linear-gradient(to right,var(--cyan) var(--fuel,100%),#fff3 var(--fuel,100%))}
+#flight span{font-size:9px;color:#cad5ec}
+#flight strong{font-size:13px;color:white}
+#flight.flying{color:var(--cyan);border-color:currentColor}
+@media (max-height:500px){#flight{top:calc(100% + 44px);width:93px;padding:6px 7px 10px;font-size:9px}}
+
+@media (max-width:650px) and (orientation:portrait) {
+  #hud .ticker{width:109px;padding:7px 8px}
+  #hud .ticker-head .tiny{letter-spacing:0}
+  #hud .ticker-price{font-size:16px}
+  #hud #price-chart{height:22px}
+  #hud #flight,#hud #bearing{width:93px;gap:3px;padding-inline:6px}
+  #hud #flight{font-size:9px}
+}

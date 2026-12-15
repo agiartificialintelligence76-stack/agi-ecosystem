@@ -28,7 +28,7 @@ export function say(kind) {
   return list[(i * 5 + Math.floor(Math.random() * list.length)) % list.length];
 }
 export const TIPS = Object.freeze({
-  drag: 'Press a chip and drag it around: it swaps with every chip it passes. Let go to match lines of 3+.',
+  drag: 'Drag to match 3+. Pass through IN then ×2 for double damage or +15 to heal.',
   target: 'Tap a bug to target it. Colors under it: ×2 means it’s weak to that kind, ½ that it resists it.',
   debug: 'Green Debug chips heal her uptime.',
 });

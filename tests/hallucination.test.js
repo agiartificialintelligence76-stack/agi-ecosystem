@@ -316,3 +316,15 @@ test('the layout: both pictures as big as fits, stacked on tall screens, side by
   assert.ok(computeLayout(390, 844, { top: 62, right: 0, bottom: 0, left: 0 }).pics[0].w >= 350, 'a phone\'s full width');
   assert.ok(computeLayout(480, 480, undefined, { demo: true }).pics[0].w >= 235, 'the preview: as big as a square allows');
 });
+
+test('the gold trail follows remaining changes and grants a Blink once per triple', async () => {
+  const { traceSector, advanceTrace } = await import('../src/games/hallucination/rules.js');
+  const sc = { diffs: [[70, 0, 80, 50], [250, 0, 265, 30], [0, 190, 30, 250]].map(region => ({ region })) };
+  const found = [], trail = { target: traceSector(sc, found), count: 0 };
+  for (let i = 0; i < 3; i++) {
+    assert.equal(trail.target, i);
+    found[i] = true;
+    assert.equal(advanceTrace(trail, sc, i, found), i === 2);
+  }
+  assert.equal(trail.target, -1);
+});

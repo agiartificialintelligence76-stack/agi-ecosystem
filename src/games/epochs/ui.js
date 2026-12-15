@@ -154,7 +154,7 @@ export function levelSelect({ worlds, levels, progress, unlocked, current, onPic
         class: `ep-tile${ok ? '' : ' is-locked'}${st ? ' is-done' : ''}${isCur ? ' is-current' : ''}`,
         type: 'button', 'aria-disabled': ok ? null : 'true',
         'aria-label': ok ? `Level ${l.id}, ${l.name}${st ? `, ${st} of 3 stars` : ''}` : `Level ${l.id}, locked`,
-      }, ok ? el('b', null, String(i + 1)) : ICON.lock(), ok ? starRow(st, 'is-sm') : null);
+      }, ok ? el('b', null, (progress[l.id]?.diamond ? '◆ ' : '') + (i + 1)) : ICON.lock(), ok ? starRow(st, 'is-sm') : null);
       b.addEventListener('click', () => onPick(l, ok));
       if (isCur && ok) focusMe = b;
       return b;
@@ -175,7 +175,7 @@ export function levelSelect({ worlds, levels, progress, unlocked, current, onPic
 }
 
 // ---------- a level solved ----------
-export function solvedCard({ def, stars, epochs, ticks, par, best, line, worldDone, allDone, next, share, onNext, onRetry, onLevels, face }) {
+export function solvedCard({ def, diamond, stars, epochs, ticks, par, best, line, worldDone, allDone, next, share, onNext, onRetry, onLevels, face }) {
   const card = el('div', 'ak-card ep-done');
   const kicker = allDone ? 'All 30 solved' : worldDone ? `World ${def.world} complete` : `Level ${def.id} · solved`;
   const starsEl = el('div', 'ep-bigstars', [0, 1, 2].map((i) => {
@@ -187,6 +187,7 @@ export function solvedCard({ def, stars, epochs, ticks, par, best, line, worldDo
     el('li', 'is-on', ICON.star('is-on'), el('span', null, 'Solved')),
     el('li', epochs <= par.epochs ? 'is-on' : '', ICON.star(epochs <= par.epochs ? 'is-on' : ''), el('span', null, `${par.epochs} epochs or fewer`), el('b', null, String(epochs))),
     el('li', ticks <= par.ticks ? 'is-on' : '', ICON.star(ticks <= par.ticks ? 'is-on' : ''), el('span', null, `${par.ticks} moves or fewer`), el('b', null, String(ticks))));
+  goals.append(el('li', diamond ? 'is-on' : '', el('b', null, '◆'), el('span', null, diamond ? 'Both minutes recovered' : 'Find both hourglasses')));
   const say = el('div', 'ak-say', el('img', { src: face, alt: '', width: 46, height: 46 }), el('p', null, el('span', 'ak-sr', 'AGI-1: '), line));
   const nextB = el('button', { class: 'ak-btn ak-btn-primary ak-btn-play', type: 'button', 'data-ak-first': true }, ICON.next(), next ? 'Next level' : 'Levels');
   nextB.addEventListener('click', () => onNext());

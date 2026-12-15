@@ -658,3 +658,18 @@ test('its code: the kit\'s shell with its id, nothing from elsewhere, no money w
   for (const m of css.matchAll(/z-index:\s*(-?\d+)/g)) assert.ok(Number(m[1]) < 9000);
   assert.doesNotMatch(css, /url\(/);
 });
+
+test('pearl ring turns a regular shot wild on crossing, preserving forecast and cooldown', async () => {
+  const { Game, pearl, createForecast } = await import('../src/games/bubblesort/rules.js');
+  const { LAUNCHER, WILD } = await import('../src/games/bubblesort/grid.js');
+  const g = new Game({ mode: 'endless', seed: 37 });
+  if (pearl(g)) throw Error('classic game changed');
+  g.reef = true;
+  const p = pearl(g);
+  const angle = Math.atan2(LAUNCHER.y - p.y, p.x - LAUNCHER.x);
+  const path = g.path(angle);
+  const forecast = createForecast()(g, path.cell, path);
+  const r = g.fire(angle);
+  if (r.k !== WILD || !r.pearl || r.wild !== forecast.wild || pearl(g)) throw Error('wild');
+  if (g.pearlReady !== 4) throw Error('cooldown');
+});

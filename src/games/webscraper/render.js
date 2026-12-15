@@ -21,17 +21,26 @@ function mapOf(R, city) {
   c.width = c.height = city.size * PX;
   const g = c.getContext('2d');
   g.scale(PX, PX);
-  g.fillStyle = '#3a3358'; g.fillRect(0, 0, city.size, city.size);
+  g.fillStyle = '#090f26'; g.fillRect(0, 0, city.size, city.size);
   // lane dashes
   g.strokeStyle = 'rgba(255, 250, 240, .35)'; g.lineWidth = 0.12; g.setLineDash([0.8, 0.8]);
   for (let k = 0; k <= city.size; k += city.block) {
     g.beginPath(); g.moveTo(0, k + city.road / 2); g.lineTo(city.size, k + city.road / 2); g.moveTo(k + city.road / 2, 0); g.lineTo(k + city.road / 2, city.size); g.stroke();
   }
   g.setLineDash([]);
-  const fill = { park: '#4fbf7e', houses: '#cfe9b0', downtown: '#b9b2d6', plaza: '#e8d6b4' };
+  const fill = { park: '#184443', houses: '#27386b', downtown: '#372968', plaza: '#523159' };
   for (const b of city.blocks) {
-    g.fillStyle = '#d8d0ec'; roundRect(g, b.x - 0.35, b.y - 0.35, b.w + 0.7, b.h + 0.7, 0.8); g.fill();
+    const neon = { park: '#47ebac', houses: '#3fc1ff', downtown: '#a994ff', plaza: '#ff68b3' }[b.kind];
+    g.shadowColor = neon; g.shadowBlur = 18;
+    g.fillStyle = neon; roundRect(g, b.x - 0.35, b.y - 0.35, b.w + 0.7, b.h + 0.7, 0.8); g.fill();
+    g.shadowBlur = 0;
+    g.fillStyle = '#101630'; roundRect(g, b.x - .21, b.y - .21, b.w + .42, b.h + .42, .7); g.fill();
     g.fillStyle = fill[b.kind] || '#cfe9b0'; roundRect(g, b.x, b.y, b.w, b.h, 0.6); g.fill();
+    g.fillStyle = '#f1ffff26';
+    for (let i = 0; i < 8; i++) {
+      g.fillRect(b.x + .5, b.y + i + 1, 8, .06);
+      g.fillRect(b.x + i + 1, b.y + .5, .06, 8);
+    }
     if (b.kind === 'park') { g.fillStyle = 'rgba(255,255,255,.18)'; for (let i = 0; i < 14; i++) g.fillRect(b.x + ((i * 3.7) % b.w), b.y + ((i * 5.3) % b.h), 0.12, 0.12); }
     if (b.kind === 'plaza') { g.strokeStyle = 'rgba(23,10,54,.12)'; g.lineWidth = 0.06; for (let x = b.x + 1; x < b.x + b.w; x += 1) { g.beginPath(); g.moveTo(x, b.y); g.lineTo(x, b.y + b.h); g.stroke(); } }
     if (b.kind === 'downtown') { g.fillStyle = 'rgba(23,10,54,.08)'; g.fillRect(b.x + 0.6, b.y + 0.6, b.w - 1.2, b.h - 1.2); }
@@ -45,19 +54,25 @@ function mapOf(R, city) {
 
 // ---------- things ----------
 function box(ctx, x, y, w, d, h, color, s, { windows = false, cab = false } = {}) {
-  const hh = h * s * 0.42;
+  const hh = h * s * (windows ? .67 : .42);
   const X = x - w / 2, Y = y - d / 2;
   ctx.fillStyle = 'rgba(23, 10, 54, .25)'; roundRect(ctx, X + 0.12 * s, Y + 0.18 * s, w, d, Math.min(w, d) * 0.15); ctx.fill();
   // its front face, then its roof (lifted toward the top of the screen)
-  ctx.fillStyle = shade(color, -0.32);
+  ctx.fillStyle = windows ? '#232246' : shade(color, -0.32);
   ctx.beginPath(); ctx.moveTo(X, Y + d); ctx.lineTo(X + w, Y + d); ctx.lineTo(X + w, Y + d - hh); ctx.lineTo(X, Y + d - hh); ctx.closePath(); ctx.fill();
   ctx.lineWidth = Math.max(1, s * 0.05); ctx.strokeStyle = INK; ctx.stroke();
   if (windows && hh > 6) {
-    ctx.fillStyle = 'rgba(255, 250, 240, .55)';
+    ctx.fillStyle = '#ffe198';
     const rows = Math.max(1, Math.floor(hh / (s * 0.5))), cols = Math.max(1, Math.floor(w / (s * 0.6)));
     for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) ctx.fillRect(X + (c + 0.3) * (w / cols), Y + d - hh + (r + 0.3) * (hh / rows), (w / cols) * 0.4, (hh / rows) * 0.4);
   }
   ctx.fillStyle = color; roundRect(ctx, X, Y - hh, w, d, Math.min(w, d) * 0.12); ctx.fill(); ctx.stroke();
+  if (windows) {
+    ctx.fillStyle = '#312b61'; ctx.fillRect(x - w * .34, Y - hh + d * .16, w * .42, d * .25);
+    ctx.fillStyle = '#fffbd5'; ctx.fillRect(x - w * .34, Y - hh + d * .16, w * .42, d * .06);
+    ctx.fillStyle = '#22234c'; ctx.fillRect(x + w * .12, Y - hh + d * .28, .08 * s, -.6 * s);
+    ctx.fillStyle = '#ff5d8b'; ctx.beginPath(); ctx.arc(x + w * .12, Y - hh + d * .28 - .6 * s, .1 * s, 0, TAU); ctx.fill();
+  }
   if (cab) { ctx.fillStyle = 'rgba(23, 10, 54, .55)'; roundRect(ctx, X + w * 0.28, Y - hh + d * 0.18, w * 0.4, d * 0.64, Math.min(w, d) * 0.15); ctx.fill(); }
 }
 function thing(ctx, it, sx, sy, s, t) {
@@ -185,10 +200,63 @@ export function draw(R, S, dt, { time = 0, rim = '#3ff0c3', attract = false } = 
   for (const it of S.items) if (!it.gone && Math.abs(it.x - R.cam.x) < half && Math.abs(it.y - R.cam.y) < half) vis.push(it);
   vis.sort((a, b) => a.y - b.y);
   for (const it of vis) { const p = toS(it.x, it.y); thing(ctx, it, p.x, p.y, s, time); }
+  if (!REDUCED) {
+    ctx.beginPath(); ctx.strokeStyle = '#cffcff47'; ctx.lineWidth = 1;
+    for (let i = 0; i < 90; i++) {
+      const y = (i * 173.2 + time * 510) % L.h, x = (i * 71.7 + L.w - y / 5) % L.w;
+      ctx.moveTo(x, y); ctx.lineTo(x - 2, y + 10);
+    }
+    ctx.stroke();
+  }
+  if (!me.dead && S.magnet > 0) {
+    const p = toS(me.x, me.y), r = (me.r + 2.4) * s;
+    ctx.fillStyle = '#ffde4433'; ctx.strokeStyle = '#ffe270'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, TAU); ctx.fill(); ctx.stroke();
+    for (let i = 0; i < 8; i++) {
+      const a = i * TAU / 8 + (REDUCED ? 0 : time * 2);
+      ctx.beginPath(); ctx.arc(p.x, p.y, r * .83, a, a + .4); ctx.stroke();
+    }
+  }
+  // Point at the nearest available courier when the route leaves the screen.
+  let nearest = null, near = Infinity;
+  for (const d of S.drones) {
+    if (d.cool) continue;
+    const distance = Math.hypot(d.x - me.x, d.y - me.y);
+    if (distance < near) { nearest = d; near = distance; }
+    const { x, y } = toS(d.x, d.y);
+    if (x < -25 || x > L.w + 25 || y < -25 || y > L.h + 40) continue;
+    ctx.save(); ctx.translate(x, y);
+    const k = clamp(s / 17, .75, 1.5); ctx.scale(k, k);
+    ctx.fillStyle = '#ffcf3466'; ctx.strokeStyle = '#ffdf66'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.ellipse(0, 0, 12, 5, 0, 0, TAU); ctx.fill(); ctx.stroke();
+    ctx.translate(0, -16 + (REDUCED ? 0 : 2 * Math.sin(time * 6)));
+    ctx.lineWidth = 2; ctx.strokeStyle = INK; ctx.fillStyle = '#ffd340';
+    for (const side of [-1, 1]) {
+      ctx.fillRect(side * 13 - 2, -5, 4, 9);
+      ctx.fillStyle = PAPER; roundRect(ctx, side * 13 - 8, -9, 16, 4, 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#ffd340';
+    }
+    roundRect(ctx, -12, -8, 24, 16, 7); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = INK; roundRect(ctx, -8, -4, 16, 7, 3); ctx.fill();
+    ctx.fillStyle = PAPER; ctx.fillRect(-5, -3, 3, 4); ctx.fillRect(2, -3, 3, 4);
+    ctx.restore();
+    if (!DEMO && S.catches === 0) tag(ctx, x, y - 43, 'CATCH', '#ffd340', 10);
+  }
+  if (nearest && !DEMO && !attract && !me.dead && !S.magnet) {
+    const q = toS(nearest.x, nearest.y);
+    if (q.x < 0 || q.x > L.w || q.y < L.top || q.y > L.h) {
+      const p = toS(me.x, me.y), r = Math.max(35, me.r * s + 25);
+      const a = Math.atan2(q.y - p.y, q.x - p.x);
+      ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(a);
+      ctx.fillStyle = '#ffd340'; ctx.strokeStyle = INK; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(r + 8, 0); ctx.lineTo(r - 7, -8); ctx.lineTo(r - 4, 0); ctx.lineTo(r - 7, 8); ctx.closePath();
+      ctx.fill(); ctx.stroke(); ctx.restore();
+    }
+  }
   // names and sizes
   for (const h of live) {
     const p = toS(h.x, h.y);
-    tag(ctx, p.x, p.y - h.r * s - 14, h.you ? 'YOU' : h.name, h.you ? (rim === 'rainbow' ? '#ff4da6' : rim) : h.color, clamp(h.r * s * 0.2, 11, 18));
+    tag(ctx, p.x, p.y - h.r * s - 14, h.you ? (S.magnet > 0 ? 'MAGNET ' + Math.ceil(S.magnet) + 's' : 'YOU') : h.name, h.you ? (rim === 'rainbow' ? '#ff4da6' : rim) : h.color, clamp(h.r * s * 0.2, 11, 18));
   }
   if (!attract && !DEMO) for (const h of live) {
     if (h.you) continue;
@@ -234,6 +302,12 @@ export function draw(R, S, dt, { time = 0, rim = '#3ff0c3', attract = false } = 
 // ---------- effects ----------
 const FONT = `900 1em ${DISPLAY}`;
 export const fx = {
+  courier(R, e) {
+    if (!R.toS) return;
+    const p = R.toS(e.x, e.y);
+    R.parts.burst({ x: p.x, y: p.y, count: 30, speed: [40, 200], life: [.25, .55], size: [2, 6], colors: ['#ffce47', PAPER], shape: 'star' });
+    R.floats.add({ x: p.x, y: p.y - 35, text: 'MAGNET!', color: '#ffde60', size: 23, life: 1, rise: 48, font: FONT });
+  },
   eat(R, e) {
     if (!R.toS) return;
     const p = R.toS(e.x, e.y);

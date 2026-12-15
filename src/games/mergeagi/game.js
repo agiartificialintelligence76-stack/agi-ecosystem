@@ -5,6 +5,7 @@
 // and the title screen). Scores, bests and the tiers found stay on this device (the kit's store).
 import './style.css';
 import { createShell, el } from '../kit/shell.js';
+import { award } from '../trophies.js';
 import { fitCanvas } from '../kit/canvas.js';
 import { createLoop } from '../kit/loop.js';
 import { pointer, keyboard } from '../kit/input.js';
@@ -12,7 +13,7 @@ import { Particles, Shake, FloatText, rng, fmt, fmtTime, clamp, approach } from 
 import { DEMO, SEED, REDUCED, QUERY, TOUCH } from '../kit/env.js';
 import { RADII, COLORS, ACCENTS, NAMES, MAX_TIER, SINGULARITY, nameOf } from './tiers.js';
 import { JAR, TICK } from './physics.js';
-import { createGame, drop, step, canDrop, clampX, COOLDOWN, OVER_T } from './rules.js';
+import { createGame, drop, step, tilt, canDrop, clampX, COOLDOWN, OVER_T } from './rules.js';
 import { createAuto, autoTick, prefill } from './ai.js';
 import { createRenderer } from './render.js';
 import { icon, loadPortrait, INK, PAPER, LAV, LAV2, PINK, HONEY, MINT } from './art.js';
@@ -35,6 +36,7 @@ const shell = createShell({
     steps: [
       ['Aim and drop', 'Slide along the top of the jar and let go. The landing ring previews the next orb on a match. A pink warning means it could stack above MAX.'],
       ['Match to merge', 'Two of the same orb touching fuse into the next tier: BIT, BYTE, TOKEN… up to AGI-1 herself.'],
+      ['Lunar tides', 'Tap either side of the gold base or press Q / E to tilt gravity. Each tide costs four merges. The first one is free.'],
       ['Chain them', 'A merge that sets off another is a chain, and each step multiplies its points.'],
       ['Mind the MAX line', 'If an orb stays above the red line for 2 seconds, the run is over.'],
     ],
@@ -119,10 +121,25 @@ function aimAtPx(px) {
   if (!R.L || !game) return;
   aimTarget = clampX(toJar(R.L, px, 0).x, game.current);
 }
+function pull(dir) {
+  if (!tilt(game, dir)) {
+    shell.toast(game.charge === 4 ? 'Drop an orb first' : 'Recharge with four merges');
+    return;
+  }
+  sound.merge(3, 2);
+  fx.shake.kick(.28);
+  shell.haptic(18);
+  announce(dir < 0 ? 'Gravity pulls left.' : 'Gravity pulls right.');
+}
 pointer(canvas, {
   down(p) {
     if (!playing()) return;
     if (pointerId !== null && p.id !== pointerId) return;
+    const point = toJar(R.L, p.x, p.y);
+    if (point.y > JAR.H + 3 && point.y < JAR.H + 59 && Math.abs(point.x - JAR.W / 2) < 242) {
+      pull(point.x < JAR.W / 2 ? -1 : 1);
+      return;
+    }
     pointerId = p.id;
     lastWay = p.type === 'mouse' ? 'mouse' : 'touch';
     aimAtPx(p.x);
@@ -139,12 +156,13 @@ pointer(canvas, {
   hover(p) { if (playing() && p.type === 'mouse') aimAtPx(p.x); },
 });
 const keys = keyboard({
-  ArrowLeft: 'left', a: 'left', ArrowRight: 'right', d: 'right', Shift: 'fine',
+  q: 'west', e: 'east', ArrowLeft: 'left', a: 'left', ArrowRight: 'right', d: 'right', Shift: 'fine',
   ' ': 'drop', Space: 'drop', ArrowDown: 'drop', Enter: 'drop', s: 'drop',
 }, {
   down(name) {
     lastWay = 'key';
-    if (name === 'drop') { if (performance.now() - runAt > 260) requestDrop(); }
+    if (name === 'west' || name === 'east') pull(name === 'west' ? -1 : 1);
+    else if (name === 'drop') { if (performance.now() - runAt > 260) requestDrop(); }
     else keyHold = 0;
   },
   blocked: () => !playing(),
@@ -360,6 +378,7 @@ function onMerge(e, g, quiet) {
   if (t >= 7) hitStop = Math.max(hitStop, Math.min(0.06, 0.03 + (t - 7) * 0.008));
   fx.shake.kick(Math.min(0.75, 0.05 + (t - 1) * 0.034 + (e.chain - 1) * 0.05));
   if (mode === 'play') {
+    if (e.chain >= 3) award('mergeagi');
     sound.merge(t, e.chain);
     if (t >= 6) shell.haptic(t >= 9 ? [20, 30, 26] : 10 + t * 2);
     scoreChip.set(g.score, { pop: true });

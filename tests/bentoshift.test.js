@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createRun, dailySeed, HZ, DAILY_TICKS, FOODS, countMatches, wants, multiplier, plan, serve, tick } from '../src/games/bentoshift/rules.js';
+import { createRun, dailySeed, HZ, DAILY_TICKS, FOODS, countMatches, wants, multiplier, plan, serve, tick, tea } from '../src/games/bentoshift/rules.js';
 import { hitTest, plateAt } from '../src/games/bentoshift/render.js';
 import { LINES, say, shareText } from '../src/games/bentoshift/lines.js';
 import { checkLines } from './helpers/agi1-lines.js';
@@ -102,4 +102,22 @@ test('BENTO SHIFT • AGI-1 keeps the diner friendly', () => {
   assert.equal(new Set(all).size,all.length);
   assert.ok(all.every(l=>l===l.toLowerCase()));
   for (const [event,bank] of Object.entries(LINES)) assert.equal(say(event,bank.length),bank[0]);
+});
+
+test('BENTO SHIFT · reverse the bunny’s ticket or slow the diners, not the shift', () => {
+  const s = createRun({seed:31});
+  assert.equal(tea(s,1),true);
+  assert.equal(tea(s,0),false);
+  assert.equal(serve(s,0).seats.length,3);
+  assert.equal(s.tea,3);
+  serve(s,2);
+  assert.equal(s.tea,4);
+  assert.equal(tea(s,2),false);
+  assert.equal(tea(s),true);
+  const left = s.guests[2].left;
+  advance(s,5*HZ);
+  assert.equal(s.guests[2].left,left);
+  assert.equal(s.elapsed,5*HZ);
+  tick(s);
+  assert.equal(s.guests[2].left,left-1);
 });

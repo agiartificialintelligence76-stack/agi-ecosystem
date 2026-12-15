@@ -356,6 +356,7 @@ export class Core {
     const motes = Math.round(clamp(8 + Math.log10(world.rate + 1) * 9.5, 8, this.motes.length)) * (this.fold >= 0 ? 0 : 1);
     this.drawMotes(ctx, motes, false, squeeze);
     this.drawRings(ctx, world, false, squeeze);
+    if (this.fold < 0 && world.pulse) drawPulse(ctx, cx, cy, R, world.pulse, this.reduced);
     // the core itself
     ctx.save();
     ctx.translate(cx, cy);
@@ -662,4 +663,55 @@ export class Core {
     ctx.restore();
     ctx.globalAlpha = 1;
   }
+}
+
+function drawPulse(c, x, y, r, p, reduced) {
+  const lap = p.time / 2, k = lap % 1, armed = Math.floor(lap) !== p.attempt;
+  c.save(); c.translate(x, y); c.scale(r, r);
+  // A lens of blue dust with a denser orange wake at the capture gate.
+  c.save();
+  c.rotate(-.21);
+  c.scale(1, .28);
+  for (let orbit = 0; orbit < 14; orbit++) {
+    const phase = orbit * 3.36 + (reduced ? 0 : p.time * (2.6 - orbit * .12));
+    const radius = 1.36 + orbit * .196;
+    c.beginPath(); c.arc(0, 0, radius, phase, phase + 3.4);
+    c.strokeStyle = orbit % 3 === 2 ? '#ffe3b691' : '#64e3fa70';
+    c.lineWidth = .014 + orbit * .004; c.stroke();
+    for (let i = 0; i < 6; i++) {
+      const a = phase + i * .52 + .08;
+      c.fillStyle = i % 2 ? '#fbc67d' : '#92f5fe';
+      c.fillRect(Math.cos(a) * radius, Math.sin(a) * radius, .028, .086);
+    }
+  }
+  c.restore();
+  c.rotate(Math.PI / 2);
+  const glow = c.createRadialGradient(0, 0, .75, 0, 0, 2.75);
+  glow.addColorStop(0, '#28ccff45'); glow.addColorStop(.4, '#8bf0ff31'); glow.addColorStop(1, '#355ffa00');
+  c.fillStyle = glow; c.fillRect(-3, -3, 6, 6);
+  for (let i = 0; i < 6; i++) {
+    c.save(); c.rotate(Math.PI / 6 * i + (reduced ? 0 : .08 * p.time));
+    c.strokeStyle = i % 2 ? '#8ab8ff60' : '#74fff34f'; c.lineWidth = .02;
+    c.beginPath(); c.ellipse(0, 0, 1.76, .73, 0, 0, TAU); c.stroke(); c.restore();
+  }
+  const arc = (a, b, d, color, width) => {
+    c.strokeStyle = color; c.lineWidth = width;
+    c.beginPath(); c.arc(0, 0, d, a * TAU, b * TAU); c.stroke();
+  };
+  arc(0, 1, 1.54, '#110d2b', .15);
+  arc(0, 1, 1.54, '#8193dd', .032);
+  arc(-.38, -.12, 1.54, armed ? '#ffce43' : '#bc874f', .125);
+  for (let i = 0; i < 3; i++) {
+    const filled = i < p.combo && Math.floor(lap) <= p.attempt + 1;
+    arc(-.32 + .05 * i, -.28 + .05 * i, 1.77, filled ? '#86fff5' : '#8577a6', .10);
+  }
+  const a = k + .25;
+  if (armed && Math.abs(k - .5) <= .13) {
+    arc(-.38, -.12, 1.54, '#fffbd1', .16);
+  }
+  if (!reduced) arc(a - .12, a, 1.54, '#a2fff775', .08);
+  // Brighter after an attempt if the lap scored.
+  c.rotate(a * TAU); c.fillStyle = !armed && p.combo ? '#ffe590' : armed ? '#cafffa' : '#846ca6';
+  c.beginPath(); c.arc(1.54, 0, .15, 0, TAU); c.fill();
+  c.restore();
 }

@@ -6,6 +6,7 @@
 // the rules' events looks and sounds like. The rules are ./sim.js (pure), the nights ./nights.js, the demo's player
 // ./ai.js, the picture ./render.js and ./art.js, the sound ./sound.js, her words ./lines.js, what's kept ./progress.js.
 import './style.css';
+import { award } from '../trophies.js';
 import { createShell, el } from '../kit/shell.js';
 import { createLoop } from '../kit/loop.js';
 import { pointer, keyboard } from '../kit/input.js';
@@ -29,6 +30,7 @@ const shell = createShell({
     steps: [
       ['Draw a loop', 'Drag a ribbon of light around thoughts of one kind, then lift. Crossing your own line closes it too.'],
       ['One kind per loop', 'Check the score before lifting. A mixed loop scatters the thoughts and breaks your streak.'],
+      ['Light a constellation', 'Include a diamond lantern in a clean loop. Light all three in 16 seconds for 300 bonus points and four seconds of quiet.'],
       ['Go big', 'A loop is worth 10 × thoughts × thoughts. Loops in a row build her train of thought, up to ×5.'],
       ['Don’t lift', 'Cross your own line and keep drawing: every extra loop in one stroke is worth more.'],
       ['Watch her context', 'It fills as she keeps thinking. Four seconds over the top and she spirals.'],
@@ -179,6 +181,7 @@ function handle(e) {
     case 'capture': {
       const color = lightOf(e.kind);
       const quiet = run.mode === 'title';
+      if (!quiet && e.n >= 3) award('overthinking');
       // one word over its points: how big it was, or a flourish, or her train of thought going up a notch
       const stepped = e.train > 0 && e.train % TUNE.trainStep === 0 && e.train <= TUNE.trainStep * (TUNE.trainMax - 1);
       const word = quiet ? '' : e.dismiss ? 'LET IT GO' : sizeWord(e.n) || (e.loops >= 2 ? `FLOURISH x${e.flMul}` : stepped ? `TRAIN x${e.trainMul}` : '');
@@ -207,6 +210,15 @@ function handle(e) {
       }
       break;
     }
+    case 'light':
+      fx.puff(R, e.x, e.y, '#ffd271', 16); fx.ring(R, e.x, e.y, '#ffd271', 3);
+      if (mine) { sfx.page(); shell.haptic(10); }
+      break;
+    case 'wish':
+      fx.word(R, S.W / 2, S.H / 2, 'WISH  +' + e.bonus, '#ffdc89', 1.6);
+      scoreChip.set(S.score, { pop: true });
+      if (mine) { sfx.flourish(3); shell.haptic([12, 18, 22]); }
+      break;
     case 'mixed':
       fx.mixed(R, e); sfx.mixed();
       if (mine) { shell.haptic([20, 40, 20]); speak(say('mixed'), { force: true }); coach('mixed'); }
@@ -265,7 +277,7 @@ const seedNow = () => SEED || ((Math.random() * 0x7fffffff) | 0) + 1;
 
 function begin(opts, seed, withBot) {
   const cfg = makeConfig(opts);
-  S = createSim(cfg, seed, L ? L.aspect : 0.7);
+  S = createSim({ ...cfg, constellations: true }, seed, L ? L.aspect : 0.7);
   bot = withBot ? createBot('demo', seed) : null;
   auto = !withBot && QA_AUTO ? createBot(QA_AUTO, seed) : null;
   run = { opts, mode: cfg.mode, night: cfg.night || 0, key: cfg.key || '', cfg, lines: [], ended: false, endT: 0, won: false, hint: null, hintT: 0, dawn: 0 };

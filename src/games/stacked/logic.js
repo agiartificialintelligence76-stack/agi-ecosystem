@@ -106,7 +106,7 @@ export const axisOf = (floorNumber) => (floorNumber % 2 ? 'x' : 'z');
 export function createRun() {
   const run = {
     floors: [{ x: 0, z: 0, w: BASE, d: BASE, n: 0, kind: 'lobby' }],   // floor 0, the lobby
-    score: 0, streak: 0, bestStreak: 0, perfects: 0, cuts: 0, closes: 0, grows: 0,
+    score: 0, links: 0, bridges: 0, streak: 0, bestStreak: 0, perfects: 0, cuts: 0, closes: 0, grows: 0,
     over: false, moving: null, axis: 'x', offset: -SPAWN, dir: 1, speed: SPEED.start, age: 0,
   };
   spawn(run);
@@ -187,6 +187,14 @@ export function dropRun(run, { rewind = 0 } = {}) {
     run.moving = null;
     run.streak = 0;
   } else {
+    // Save three accurate landings to extend a skybridge and repair the current axis.
+    const dim = run.axis === 'x' ? 'w' : 'd';
+    if (r.overlap >= top[dim] * .82 && ++run.links === 3) {
+      run.links = 0; run.bridges++; ev.bridge = true;
+      const restore = Math.min(.42, BASE - r.placed[dim]);
+      r.placed[dim] += restore;
+      ev.grew = (ev.grew || 0) + restore;
+    }
     run.floors.push({ ...r.placed, n: moving.n, kind: r.kind });
     run.streak = r.streak;
     run.bestStreak = Math.max(run.bestStreak, run.streak);

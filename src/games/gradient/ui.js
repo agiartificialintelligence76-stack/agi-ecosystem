@@ -44,14 +44,16 @@ export function createHud(stage) {
   // map and recentre
   const mapBtn = el('button', { class: 'gd-tool', type: 'button', 'aria-label': 'Map: see the whole landscape from above', 'aria-pressed': 'false' }, ICONS.map(), el('span', 'gd-tool-label', 'Map'));
   const centerBtn = el('button', { class: 'gd-tool', type: 'button', 'aria-label': 'Recentre the camera on the ball' }, ICONS.center());
-  const tools = el('div', 'gd-tools', mapBtn, centerBtn);
+  const brakeBtn = el('button', { class: 'gd-tool gd-brake', type: 'button', 'aria-label': 'Brake the rolling ball' }, 'Brake');
+  brakeBtn.hidden = true;
+  const tools = el('div', 'gd-tools', brakeBtn, mapBtn, centerBtn);
   // the result stamp (BIRDIE…)
   const stampWord = el('b', null, '');
   const stampSub = el('span', null, '');
   const stamp = el('div', { class: 'gd-stamp', 'aria-hidden': 'true' }, stampWord, stampSub);
   stage.append(banner, stamp, say, hint, tools);
   return {
-    banner, kick, name, pun, say, sayText, hint, tools, mapBtn, centerBtn, stamp, stampWord, stampSub,
+    banner, kick, name, pun, say, sayText, hint, tools, mapBtn, centerBtn, brakeBtn, stamp, stampWord, stampSub,
     setBanner({ kicker, title, line }) { kick.textContent = kicker; name.textContent = title; pun.textContent = line; },
     setStamp(res, sub) {
       stampWord.textContent = res.name;

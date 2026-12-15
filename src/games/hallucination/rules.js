@@ -149,3 +149,17 @@ export function dailyTemplate(key, ids) {
   return ids[((days % ids.length) + ids.length) % ids.length];
 }
 export const fmtSecs = (s) => { const v = Math.max(0, s); const m = Math.floor(v / 60); const r = v - m * 60; return `${m}:${r < 10 ? '0' : ''}${r.toFixed(1)}`; };
+
+// Mark a quadrant, never the object itself. Any open change in it counts.
+const sector = ([x, y, x1, y1]) => Number(x + x1 >= 400) + 2 * Number(y + y1 >= 300);
+export function traceSector(sc, found) {
+  const next = sc.diffs.find((_, i) => !found[i]);
+  return next ? sector(next.region) : -1;
+}
+export function advanceTrace(trail, sc, i, found) {
+  trail.count = sector(sc.diffs[i].region) === trail.target ? trail.count + 1 : 0;
+  trail.target = traceSector(sc, found);
+  if (trail.count !== 3) return false;
+  trail.count = 0;
+  return true;
+}

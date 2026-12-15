@@ -16,15 +16,22 @@ export function dailySeed(date = new Date()) {
 export function legal(room, from, to) {
   return Number.isInteger(to) && to >= 0 && to < cells.length && distance(from, to) <= 1 && !room.walls.includes(to);
 }
-export const hot = (room, to, turn) => room.pads[to] === (turn & 1);
+export const hot = (room, to, turn) =>
+  room.pads[to] === (turn & 1) || !!room.scan?.[turn % 4].includes(to);
 
-// Shortest route in (tile, parity, fish, jewel) space. Waiting is a move.
+export function canLeap(run, to) {
+  return run.leap && !run.over && Number.isInteger(to) && to >= 0 && to < cells.length &&
+    distance(run.pos,to) === 2 && (x(run.pos) === x(to) || y(run.pos) === y(to)) &&
+    !run.room.walls.includes(to);
+}
+
+// Shortest route in (tile, camera angle, fish, jewel) space. Waiting is a move.
 // Use the same planner for generation, the optional hint and the shelf replay.
 export function route(room, { pos = room.start, turn = 0, fish = false, gem = false } = {}, bonus = false) {
   const queue = [{ pos, turn, fish, gem, path: [] }];
   const visited = new Set();
   for (const p of queue) {
-    const key = p.pos * 8 + (p.turn & 1) + 2 * p.fish + 4 * p.gem;
+    const key = p.pos * 16 + (p.turn & 3) + 4 * p.fish + 8 * p.gem;
     if (visited.has(key)) continue;
     visited.add(key);
     if (p.pos === room.exit && p.fish) {
@@ -41,6 +48,20 @@ export function route(room, { pos = room.start, turn = 0, fish = false, gem = fa
 }
 
 function gallery(room, level) {
+  // Cameras sweep clockwise. Cache four footprints so the planner, the
+  // rendered cone and the move check agree, including stops at displays.
+  room.camera = room.walls.includes(21) ? 21 :
+    room.walls.find(i => x(i)>0 && x(i)<5 && y(i)>0 && y(i)<5) ?? room.walls[0];
+  room.scan = [1,SIZE,-1,-SIZE].map(offset => {
+    const ray = [];
+    for (let d=1;d<=2;d++) {
+      const at = room.camera + d*offset;
+      if (at<0 || at>=cells.length || distance(room.camera,at)!==d ||
+          room.walls.includes(at) || [room.exit,room.fish,room.gem,room.start].includes(at)) break;
+      ray.push(at);
+    }
+    return ray;
+  });
   const fast = route(room), rich = route(room, {}, true);
   if (!fast || !rich || rich.length > fast.length + 5 || fast.length > 21) return null;
   const spare = Math.max(2, 6 - Math.floor(level / 2));
@@ -70,7 +91,7 @@ export function makeRoom(seed, level) {
 }
 
 function enter(run, room) {
-  Object.assign(run, { room, pos: room.start, turn: 0, fish: false, gem: false, hinted: false });
+  Object.assign(run, { room, pos: room.start, turn: 0, fish: false, gem: false, hinted: false, leap: true });
 }
 
 export function createRun({ seed = 7, day = '', mode = 'run' } = {}) {
@@ -90,8 +111,9 @@ export function hint(run) {
 
 export function step(run, to) {
   const { room, pos, turn } = run;
-  if (run.over || !legal(room, pos, to)) return null;
-  const event = { room, from: pos, to, turn, fish: run.fish, gem: run.gem, level: run.level,
+  const leap = canLeap(run,to);
+  if (run.over || (!leap && !legal(room, pos, to))) return null;
+  const event = { room, leap, from: pos, to, turn, fish: run.fish, gem: run.gem, level: run.level,
     type: pos === to ? 'wait' : 'step', points: 0 };
   const hit = hot(room, to, turn);
   const escape = to === room.exit && run.fish;
@@ -101,12 +123,13 @@ export function step(run, to) {
     else enter(run, room);
     return event;
   }
+  if (leap) run.leap = false;
   run.turn++;
   run.pos = to;
   if (!run.fish && to === room.fish) { run.fish = true; event.type = 'fish'; }
   if (!run.gem && to === room.gem) { run.gem = true; event.type = 'gem'; }
   if (escape) {
-    const perfect = !run.hinted && run.turn === room.par;
+    const perfect = !run.hinted && run.turn <= room.par;
     event.points = 500 + 25 * (room.limit - run.turn) + (run.gem ? 350 : 0) + (perfect ? 150 : 0);
     event.type = 'escape';
     run.score += event.points;

@@ -1,3 +1,4 @@
+import { award } from '../trophies.js';
 // OVERCLOCK on agi1.app (2026-11-08): neon pinball on AGI-1's motherboard. Flip fast. Run hot. Don't drop the ball.
 // This file wires the arcade kit's frame (shell, canvas, loop, sound) to the game: the table's physics and rules
 // (sim.js → physics.js, table.js, rules.js), its looks (render.js), its dot-matrix display (dmd.js), its sounds
@@ -25,6 +26,7 @@ const HOWTO = {
   steps: [
     ['Plunge', 'Hold, then let go: the meter’s R, A and M bands drop the ball in that lane. The blinking one is a skill shot.'],
     ['Flip and aim', 'Catch the ball on a raised flipper (a cradle), let go, and flip on the beat to aim: the later, the further across.'],
+    ['Charge the magnet', 'Hit each of the three numbered cores to power a magnet. It catches one ball that slips through the middle gap.'],
     ['Lock & multiball', 'Drop G-P-U to light the socket. Lock two balls there: MULTIBALL, and the PCIe ramp scores a growing jackpot.'],
     ['Run hot', 'Every hit warms the board. Full heat is OVERCLOCK: 20 seconds of double points.'],
     ['Missions', 'The display gives you one at a time. Four done lights AGI MODE at the socket.'],
@@ -263,6 +265,17 @@ function events() {
       case 'flip': if (sound) snd.flip(); break;
       case 'unflip': if (sound) snd.unflip(); break;
       case 'flipHit': if (sound && e.fired) snd.flipHit(e.speed); break;
+      case 'magnet':
+        if (sound) {
+          award('overclock');
+          shell.toast('Magnet ready!', 'good');
+          shell.haptic([12, 30, 12]);
+        }
+        break;
+      case 'repel':
+        burst(e.x, e.y, [C.mint, C.honey, '#fff'], 36, 'spark');
+        if (sound) { snd.pop(1, true); shell.haptic(22); }
+        break;
       case 'pop':
         if (sound) snd.pop(e.ref, Rs.overclock > 0);
         burst(e.x, e.y, Rs.overclock > 0 ? [C.pink, C.orange, '#fff'] : [C.honey, '#fff', C.mint], 10, 'spark');

@@ -548,3 +548,15 @@ test('median hit timing ignores misses, hold tails and outliers', () => {
   assert.equal(medianHitMs(hits.map(n => ({ ...n, err: -n.err }))), 25);
   assert.equal(medianHitMs([...hits, { head: 'perfect', err: -.01 }]), -20);
 });
+
+import { beginTour, audition } from '../src/games/heartbeat/tour.js';
+test('gold notes count only heads, three perfects win a venue, streaks reset', () => {
+  const t = beginTour();
+  const hit = (i, kind, type = 'hit') => audition(t, { type, kind, note: { i } });
+  hit(2, 'perfect', 'tail'); hit(1, 'perfect');
+  assert.equal(t.tried, 0);
+  for (const i of [2, 8, 14]) hit(i, 'perfect');
+  assert.equal(hit(20, null, 'miss'), true);
+  for (const i of [26, 32, 38, 44]) hit(i, 'good');
+  assert.deepEqual([t.venues, t.streak, t.best], [1, 0, 1]);
+});

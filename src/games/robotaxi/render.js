@@ -18,6 +18,7 @@ const LANES_F = [-0.5, 0, 0.5];
 const COLORS = Object.fromEntries(ZONES.map((z) => [z, roadColors(LOOKS[z])]));
 const ZI = Object.fromEntries(ZONES.map((z, i) => [z, i]));
 
+import { drawGate, aurora } from './prism.js';
 export function createRenderer(g, sprites) {
   const P = {
     sx: new Float32Array(N), sy: new Float32Array(N), sw: new Float32Array(N), z: new Float32Array(N), cw: new Float32Array(N),
@@ -351,6 +352,7 @@ export function createRenderer(g, sprites) {
       scenery.draw(g, prevZone, V, { pan: f.pan, lift, time: f.time, alpha: 1 });
       scenery.draw(g, zone, V, { pan: f.pan, lift, time: f.time, alpha: f.zoneFade, flash: f.flash });
     } else scenery.draw(g, zone, V, { pan: f.pan, lift, time: f.time, alpha: 1, flash: f.flash });
+    aurora(g, V, REDUCED ? 0 : f.time, f.pan);
     // the far ground under the horizon, then the road
     const C = COLORS[zone];
     const reach = Math.max(V.horizon, lastMaxy) + 2;
@@ -371,6 +373,7 @@ export function createRenderer(g, sprites) {
     for (const c of traffic.cars) put(1, c, c.prevZ + (c.z - c.prevZ) * a, c.prevX + (c.x - c.prevX) * a);
     for (const it of traffic.items) if (!it.taken) put(2, it, it.z, it.x);
     put(3, run, pz, px);
+    if (!run.attract) put(4, run.neonGate, run.neonGate.z, run.neonGate.x);
 
     const look = LOOKS[zone];
     const lights = look.lights;
@@ -422,6 +425,10 @@ export function createRenderer(g, sprites) {
         const yW = track.yAt(t.z);
         let y = V.horizon - V.fy * (yW - cam.y) * s;
         const sc = V.fx * s;
+        if (t.kind === 4) {
+          drawGate(g, x, y, sc, clipY, REDUCED ? 0 : f.time, fa);
+          continue;
+        }
         if (t.kind === 1) {
           const c = t.ref;
           const sp = sprites.cars[c.type][c.paint];

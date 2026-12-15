@@ -21,7 +21,7 @@ export function drawBackground(ctx, view) {
     c.width = Math.ceil(w * dpr); c.height = Math.ceil(h * dpr);
     const g = c.getContext('2d');
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    g.fillStyle = C.bg; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#0d2030'; g.fillRect(0, 0, w, h);
     const r = 16, hw = Math.sqrt(3) * r;
     g.strokeStyle = 'rgba(96,120,230,0.075)'; g.lineWidth = 1;
     g.beginPath();
@@ -68,10 +68,12 @@ function paintConduits(g, sk, s, tint, lit) {
     g.stroke(sk.lines);
     if (blocks) { g.stroke(sk.blocks); g.fillStyle = color; g.fill(sk.blocks); }
   };
-  pass(0.8 * s, C.inkDeep);
-  pass(0.62 * s, lit ? mix(tint, '#ffffff', 0.55) : mix('#141a3d', tint, 0.2));
-  pass(0.25 * s, lit ? '#ffffff' : tint, false);
-  pass(0.08 * s, lit ? '#ffffff' : mix(tint, '#ffffff', 0.55), false);
+  // Raised pneumatic tubes on the postal sorting floor.
+  g.save(); g.translate(0, s * .14); pass(.91 * s, '#03101b'); g.restore();
+  pass(.85 * s, lit ? '#fff' : mix(tint, '#448dbe', .58));
+  pass(.7 * s, lit ? tint : '#102c4b');
+  pass(.45 * s, lit ? '#fff' : mix(tint, '#65d6dd', .55), false);
+  pass(.24 * s, lit ? '#fff' : '#143750', false);
   // a glossy highlight along the top-left of every run
   g.save();
   g.translate(-0.13 * s, -0.15 * s);
@@ -153,8 +155,34 @@ export function mazeLayer(M, s, dpr, lit = false) {
   c.width = Math.ceil(W * s * dpr); c.height = Math.ceil(H * s * dpr);
   const g = c.getContext('2d');
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (!lit) {
+    const base = g.createLinearGradient(0, 0, W * s, H * s);
+    base.addColorStop(0, '#081f2e'); base.addColorStop(1, '#08101d');
+    g.fillStyle = base; g.fillRect(0, 0, W * s, H * s);
+    // Air-mail edging. Leave the tunnel mouths open.
+    for (const y of [.5, H - .5]) {
+      for (let i = 0; i < W * 2; i++) {
+        g.fillStyle = i % 2 ? '#fb6b66' : '#9ddffc';
+        g.fillRect(i * s * .5, (y < 1 ? 0 : H - .18) * s, .4 * s, .18 * s);
+      }
+    }
+  }
   const sk = skeleton(M, s);
   paintConduits(g, sk, s, M.tint, lit);
+  if (!lit) {
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = x + y * W;
+      if (M.cell[i] !== WALL) continue;
+      const horizontal = x > 0 && x < W - 1 && M.cell[i - 1] === WALL && M.cell[i + 1] === WALL;
+      const vertical = M.cell[i - W] === WALL && M.cell[i + W] === WALL;
+      if (horizontal !== vertical && (x + y) % 4 !== 0) continue;
+      const cx = (x + .5) * s, cy = (y + .5) * s;
+      g.fillStyle = '#113050'; g.strokeStyle = '#a7dff3'; g.lineWidth = .065 * s;
+      roundRect(g, cx - s * .31, cy - s * .31, s * .62, s * .62, .14 * s);
+      g.fill(); g.stroke(); g.fillStyle = '#ff9177';
+      g.beginPath(); g.arc(cx, cy, .12 * s, 0, TAU); g.fill();
+    }
+  }
   if (!lit) { paintPod(g, M, s); paintTunnels(g, M, s, M.tint); }
   L = { c, w: W * s, h: H * s };
   layers.set(keyStr, L);
@@ -213,6 +241,22 @@ export function drawBoard(ctx, view, S, cam, F, now, playing = false) {
   for (const g of S.gates) drawGate(ctx, S, g, X(g.x), Y(g.y), s, now);
   // the box's door: shut unless someone's passing
   drawDoor(ctx, S, X, Y, s);
+  const r = S.relay;
+  if (r && !r.done && r.left > 0) {
+    ctx.save();
+    ctx.lineCap = 'round'; ctx.lineWidth = s * .38; ctx.strokeStyle = '#f5a34559';
+    ctx.beginPath();
+    let last = -1;
+    for (const tile of r.route) {
+      const x = tile % W, y = (tile / W) | 0;
+      if (last < 0 || Math.abs(last - x) > 1) ctx.moveTo(X(x), Y(y));
+      else ctx.lineTo(X(x), Y(y));
+      last = x;
+    }
+    ctx.stroke();
+    ctx.lineWidth = s * .14; ctx.strokeStyle = '#ffdb6a'; ctx.setLineDash([s * .3, s * .54]);
+    ctx.lineDashOffset = REDUCED ? 0 : -now * s * 2; ctx.stroke(); ctx.restore();
+  }
   // bits (a shimmer runs through them now and then)
   const B = bitSprites(s, view.dpr), half = B.size / 2;
   const wave = (now * 7) % 34;
@@ -266,6 +310,37 @@ export function drawBoard(ctx, view, S, cam, F, now, playing = false) {
     if (tx - fx > W / 2) fx += W; else if (fx - tx > W / 2) fx -= W;
     const px = X(fx + (tx - fx) * e), py = Y(f.fy + (f.ty - f.fy) * e) - Math.sin(u * Math.PI) * s * (0.9 + 0.4 * Math.abs(tx - fx) / 4);
     ctx.drawImage(B.bright, px - half * 1.3, py - half * 1.3, B.size * 1.3, B.size * 1.3);
+  }
+  if (r && !r.done) {
+    for (const target of [r.a, r.b]) {
+      if (target === r.a && r.left > 0) continue;
+      const x = X(target % W), y = Y((target / W) | 0), active = target === (r.left ? r.b : r.a);
+      const size = Math.max(13, s * (S.bitsLeft <= 6 ? .76 : .94)), color = active ? '#ffcf57' : '#b9deff';
+      const top = cam.clip.y + size * .75, bottom = cam.clip.y + cam.clip.h - size * .75;
+      const py = clamp(y, top, bottom);
+      if (!active && py !== y) continue;
+      ctx.save(); ctx.translate(x, py);
+      ctx.fillStyle = color; ctx.strokeStyle = C.inkDeep; ctx.lineWidth = 2.4;
+      ctx.beginPath(); ctx.arc(0, 0, size * .56, 0, TAU); ctx.fill(); ctx.stroke();
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = font(900, size * .67); ctx.fillStyle = C.inkDeep;
+      ctx.fillText(target === r.a ? 'A' : 'B', 0, .5);
+      ctx.lineWidth = Math.max(1.5, s * .09); ctx.strokeStyle = color;
+      if (active) {
+        const u = REDUCED ? 0 : .06 * Math.sin(now * 4);
+        ctx.beginPath(); ctx.arc(0, 0, size * (.7 + u), -Math.PI / 2, TAU * (r.left ? r.left / 8 : 1) - Math.PI / 2); ctx.stroke();
+      }
+      if (py !== y) {
+        const d = Math.sign(y - py);
+        ctx.fillStyle = color;
+        ctx.beginPath(); ctx.moveTo(0, d * size * .8); ctx.lineTo(-4, d * size * .4); ctx.lineTo(4, d * size * .4); ctx.fill();
+      }
+      if (active && r.left && playing) {
+        ctx.font = font(900, clamp(size * .62, 10, 15)); ctx.lineWidth = 3; ctx.strokeStyle = C.inkDeep; ctx.fillStyle = C.paper;
+        const txt = Math.ceil(r.left) + 's', y = py < top + size * 2 ? size * 1.1 : -size * 1.1;
+        ctx.strokeText(txt, 0, y); ctx.fillText(txt, 0, y);
+      }
+      ctx.restore();
+    }
   }
   drawActors(ctx, S, X, Y, s, F, now);
   ctx.restore();

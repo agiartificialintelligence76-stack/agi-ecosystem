@@ -111,12 +111,13 @@ export function makeTrack({ level = 1, seed = 1, endless = false, start = 10, fr
 // the benchmark's staircase: how many parameters each step takes (a well-played level reaches the top)
 export const stepCost = (par, level) => Math.max(2, Math.ceil(par / 11) + Math.floor(level / 6));
 
-export function createRun({ level = 1, seed = 1, mode = 'campaign', upgrades = {} } = {}) {
+export function createRun({ level = 1, seed = 1, mode = 'campaign', forks = false, upgrades = {} } = {}) {
   const endless = mode === 'endless';
   const start = 10 + (upgrades.pretrain || 0) * 4;
   const track = makeTrack({ level, seed, endless, start });
   return {
     mode, level, seed, endless, up: { pretrain: upgrades.pretrain || 0, data: upgrades.data || 0, robust: upgrades.robust || 0 },
+    fork: forks ? { z: 7, guard: false, surge: false, hits: 0 } : null,
     track, items: track.items, length: track.length, built: track.end, par: track.par, cost: stepCost(track.par, level),
     x: 0, tx: 0, z: 0, n: start, peak: start, time: 0, phase: 'run', fight: null, step: 0, stepT: 0, atFinale: 0,
     gems: 0, score: 0, over: false, won: false, cause: null, events: [], next: 0, rnd: rng(seed ^ 0x51ab),
@@ -134,7 +135,7 @@ function cull(S, inside, cause, cap = 0.12) {
   const m = Math.min(S.n, SAMPLE);
   let hit = 0;
   for (let i = 0; i < m; i++) { const u = unitAt(i, f); if (inside(S.x + u.x, S.z + u.z)) hit++; }
-  if (!hit) return 0;
+  if (!hit || S.fork?.guard) return 0;
   const robust = 1 - S.up.robust * 0.08;
   let k = Math.max(1, Math.round(hit * (S.n / m) * robust));
   k = Math.min(k, Math.max(1, Math.ceil(S.n * cap)), S.n);
@@ -185,6 +186,15 @@ export function update(S, dt, tx = S.tx) {
   const z0 = S.z;
   S.z += TUNE.speed * dt;
   extend(S);
+  // A new pair of pads every 25 metres. An exact split still picks the right pad.
+  const fork = S.fork;
+  if (fork && S.z >= fork.z && fork.z < S.length) {
+    fork.guard = gateSide(S.x) === 0;
+    fork.surge = !fork.guard;
+    fork.hits++;
+    fork.z += 25;
+    emit(S, 'fork', { guard: fork.guard });
+  }
   const f = formation(S.n);
   // the edges: parameters past them fall (only those well past, a crowd brushing the rail loses a few)
   if (Math.abs(S.x) + f.r > TUNE.edge + 0.04) cull(S, (x) => Math.abs(x) > TUNE.edge + 0.02, 'edge', 0.04);
@@ -225,7 +235,7 @@ export function update(S, dt, tx = S.tx) {
       case 'gem':
         if (Math.abs(it.z - S.z) < 0.3 + f.r * f.depth * 0.6 && Math.abs(it.x - S.x) < f.r + 0.1) {
           it.done = true;
-          const v = Math.round(TUNE.gem * (1 + S.up.data * 0.2));
+          const v = Math.round(TUNE.gem * (S.fork?.surge ? 3 : 1) * (1 + S.up.data * 0.2));
           S.gems += v; S.stats.gems++;
           emit(S, 'gem', { x: it.x, z: it.z, v });
         }

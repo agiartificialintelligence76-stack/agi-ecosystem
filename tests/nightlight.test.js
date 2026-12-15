@@ -106,3 +106,14 @@ test('nightlight: AGI-1 has unique, lowercase garden lines and a shareable date'
   assert.equal(say('turn', 0), say('turn', LINES.turn.length));
   assert.match(shareText(createRun({ day: '2026-12-15' })), /Daily Run 2026-12-15/);
 });
+
+test('nightlight: each gate transmits in both directions including cell zero', () => {
+  const b = { n: 4, start: 8, dir: 0, mirrors: [], buds: [1], portals: { 9:0, 0:9 } };
+  const path = trace(b,0);
+  assert.equal(path.segments[0].jump,0);
+  assert.ok(path.solved);
+  assert.ok(trace({...b, start:1, dir:2, buds:[8]},0).solved);
+  const last = makeBoard(19,LEVELS-1);
+  assert.equal(last.gates.length,2);
+  assert.ok(last.goals.some(mask => trace(last,mask).segments.filter(s=>s.jump != null).length >= 2));
+});

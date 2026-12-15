@@ -70,7 +70,7 @@ export function drawPanel(L, dpr) {
   roundRectPath(g, ix, ix, iw, P.h - ix * 2, R * 0.72); g.clip();
   // the memory bank: deep indigo, a faint honeycomb and a few traces
   const grd = g.createLinearGradient(0, 0, 0, P.h);
-  grd.addColorStop(0, '#160f38'); grd.addColorStop(0.75, C.board); grd.addColorStop(1, '#0f0a28');
+  grd.addColorStop(0, '#247990'); grd.addColorStop(.54, '#0a3858'); grd.addColorStop(1, '#191a45');
   g.fillStyle = grd; g.fillRect(0, 0, P.w, P.h);
   const ox = M * s, oy = M * s;
   g.strokeStyle = 'rgba(205,184,255,0.055)'; g.lineWidth = 1;
@@ -260,18 +260,24 @@ export class Scene {
     const landX = cellX(res.r, res.c), landY = cellY(res.r);
     // 1. the flight
     const dur = res.path.length / SPEED;
-    let seg = 1, travelled = 0;
+    let seg = 1, travelled = 0, transformed = false;
     this.shown = this.shown.slice(1);
     this.reload = 1;
     this.run([{
       dur: Math.max(0.06, dur),
       start: () => {
-        this.flying = { k: res.k, x: pts[0].x, y: pts[0].y, vx: 0, vy: 0 };
+        this.flying = { k: res.original || res.k, x: pts[0].x, y: pts[0].y, vx: 0, vy: 0 };
         this.trail.length = 0;
         sfx('fire');
         H.haptic?.(8);
       },
       tick: (k) => {
+        if (res.pearl && !transformed && this.flying.y <= res.pearl.y) {
+          transformed = true;
+          this.flying.k = res.k;
+          this.burst(res.pearl.x, res.pearl.y, { count: 20, speed: [5, 12], life: [.35,.7], size: [.25,.46], colors: ['#fff4ab','#97ebff','#f498cb'], spin: 5, shape: 'star', drag: 2.5 });
+          H.haptic?.(14);
+        }
         const d = k * res.path.length;
         while (seg < pts.length - 1) {
           const a = pts[seg - 1], b = pts[seg], L = Math.hypot(b.x - a.x, b.y - a.y);

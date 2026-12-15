@@ -2,6 +2,7 @@
 // their springs, the guide (its dots along the exact path, a ghost where it lands), the launcher contraption (a honey
 // console, a pink dome, a barrel that turns, the meter and the miss pips), the next bubble, AGI-1, the header or the side
 // card, the falling bubbles and the banners. Everything in CSS px; the board's units turned into px by the layout.
+import { reef, pearlGate } from './reef.js';
 import { RH, rowY, DEADLINE_Y, LAUNCHER, FIELD_H, W, LIMIT, LOCK, MEMORY, SORT, WILD, BOMB, isColor } from './grid.js';
 import { stamp, C, INK, fillOf, roundRectPath, RAINBOW } from './art.js';
 import { NEXT_AT, FACE_AT, M, drawPage } from './view.js';
@@ -24,9 +25,11 @@ export function draw(g, L, sc, st) {
   g.save();
   roundRectPath(g, P.x + M * s * 0.42, P.y + M * s * 0.42, P.w - M * s * 0.84, P.h - M * s * 0.84, s * 0.76); g.clip();
   const mir = sc.mirror;
+  reef(g, L, st);
   drawCeiling(g, L, sc, st);
   if (sc.sortRows) drawSortRows(g, L, sc);
   drawDeadline(g, L, st);
+  if (sc.ready) pearlGate(g, L, st);
   drawBubbles(g, L, sc, st);
   if (st.guide && !st.cancel) drawGuide(g, L, st);
   drawFalling(g, L, sc, st);

@@ -1,4 +1,4 @@
-import { hot, x, y, legal, SIZE } from './rules.js';
+import { hot, x, y, legal, canLeap, SIZE } from './rules.js';
 import { rng } from '../kit/fx.js';
 
 const ink = '#141329', black = '#0b0a1b', gold = '#ffbd45', cream = '#fff2c8', coral = '#ff4549';
@@ -223,11 +223,15 @@ function door(c, open) {
 }
 
 function board(c, run, event, age, t, hint, hover, reduced) {
-  const moving = event && age < .13 && !reduced;
+  const duration = event?.leap ? .26 : .13;
+  const moving = event && age < duration && !reduced;
   const scene = event && (event.room !== run.room || event.type === 'caught' || event.type === 'timeout' || moving) ? event : run;
   const { room, turn, fish: stolen, gem } = scene;
   const catPos = event ? event.to : run.pos;
   rect(c,black,-4,-4,624,631,23);
+  const [floor, glow] = [
+    ['#2a494d','#406166'],['#4b294e','#754b66'],['#222f58','#3a5180']
+  ][(scene.level-1)%3];
   rect(c,'#a46340',0,0,616,616,21);
   rect(c,'#ffd18a',0,0,616,610,21);
   rect(c,ink,6,6,604,600,17);
@@ -237,7 +241,7 @@ function board(c, run, event, age, t, hint, hover, reduced) {
     const lit = hot(room,i,turn), pad = room.pads[i] !== null;
     const dark = (x(i)+y(i))%2;
     rect(c,lit?'#8e1837':'#1e213f',-46,-44,92,93,8);
-    rect(c,lit?'#d62446':dark?'#40537a':'#50638a',-46,-46,92,89,8);
+    rect(c,lit?'#d62446':dark?floor:glow,-46,-46,92,89,8);
     rect(c,lit?'#ff5761':dark?'#65799b':'#7388a9',-38,-44,76,2);
     if (pad) {
       rect(c,lit?'#ff5552':'#252644',-40,-36,80,70,5);
@@ -252,8 +256,13 @@ function board(c, run, event, age, t, hint, hover, reduced) {
         for (const k of [-1,1]) stripe(c,cream,5,-7,k*7,7,-k*7);
       }
     } else {
-      shape(c,'#ffffff12',-28,0,0,-28,28,0,0,28);
-      if (room.walls.includes(i)) exhibit(c,i);
+      for (let j=0;j<4;j++) {
+        stripe(c,'#ffe1b155',2,-31,-41,-41,-41,-41,-30);
+        c.rotate(TAU/4);
+      }
+      shape(c,'#ffffff10',-34,0,0,-34,34,0,0,34);
+      shape(c,'#06153224',-25,0,0,-25,25,0,0,25);
+      if (room.walls.includes(i) && i!==room.camera) exhibit(c,i);
       if (room.exit === i) door(c,stolen);
       if (room.fish === i && !stolen) {
         oval(c,'#34172f66',0,19,33,11);
@@ -261,6 +270,25 @@ function board(c, run, event, age, t, hint, hover, reduced) {
         spark(c,26,-30,11+Math.sin(t*5)*3);
       }
       if (room.gem === i && !gem) jewel(c);
+    }
+    if (room.scan[(turn+1)%4].includes(i)) {
+      for (let j=-1;j<=1;j++) oval(c,gold,j*14,-35,4);
+    }
+    if (lit && !pad) {
+      oval(c,'#9c1c3b',0,0,20);
+      for (const k of [-1,1]) stripe(c,cream,6,-9,k*9,9,-k*9);
+    }
+    if (!event && canLeap(run,i) && !lit) {
+      c.save();
+      c.strokeStyle = '#75ecff';
+      c.lineWidth = hover === i ? 7 : 4;
+      c.setLineDash([12,6]);
+      c.beginPath(); c.roundRect(-41,-41,82,80,12); c.stroke();
+      c.setLineDash([]);
+      c.rotate(Math.atan2(y(i)-y(catPos),x(i)-x(catPos)));
+      const dy = [room.exit,room.gem,room.fish].includes(i) ? 32 : 0;
+      for(const j of [-9,7]) stripe(c,'#8af8ff',5,j-5,dy-8,j+4,dy,j-5,dy+8);
+      c.restore();
     }
     if (!event && i !== catPos && legal(room, catPos, i) && !lit) {
       c.lineWidth = hover === i ? 6 : 3;
@@ -273,13 +301,40 @@ function board(c, run, event, age, t, hint, hover, reduced) {
     }
     c.restore();
   }
-  const k = moving ? Math.min(1,age/.13) : 1;
+  c.save();
+  c.translate(coord(x(room.camera)),coord(y(room.camera)));
+  c.rotate(turn%4*TAU/4);
+  const reach = room.scan[turn%4].length*96;
+  if (reach) {
+    shape(c,'#ff634878',20,-6,reach+38,-43,reach+38,43,20,6);
+    stripe(c,'#ffbd96',2,22,-4,reach+38,-43);
+    stripe(c,'#ffbd96',2,22,4,reach+38,43);
+    const sweep = t*49%70-35;
+    stripe(c,'#fff6af9a',3,22,0,reach+38,sweep);
+  }
+  oval(c,ink,0,0,37);
+  oval(c,'#6989ac',0,0,30);
+  rect(c,ink,-28,-23,51,46,9);
+  rect(c,'#ffbe75',-22,-17,39,34,6);
+  shape(c,ink,16,-7,35,-20,35,20,16,7);
+  oval(c,'#ff3956',27,0,6,10);
+  oval(c,'#fff4b8',28,-3,4);
+  stripe(c,ink,5,-13,-6,5,-6);
+  c.restore();
+  const k = moving ? Math.min(1,age/duration) : 1;
   const fx = moving ? x(event.from)*(1-k)+x(catPos)*k : x(catPos);
   const fy = moving ? y(event.from)*(1-k)+y(catPos)*k : y(catPos);
   const u = coord(fx), v = coord(fy);
   oval(c,'#10112d70',u,v+26,39,14);
-  oval(c,cream,u,v+1,44,41);
-  cat(c,u,v+5-Math.sin(k*Math.PI)*16,.34,t,stolen);
+  const jump = Math.sin(k*Math.PI)*(event?.leap ? 53 : 16);
+  if (moving && event.leap) {
+    for (let i=0;i<9;i++) {
+      const f = k*i/9;
+      spark(c,coord(x(event.from)*(1-f)+x(catPos)*f),coord(y(event.from)*(1-f)+y(catPos)*f)-Math.sin(f*Math.PI)*53,6+i,'#87eaff');
+    }
+  }
+  oval(c,run.leap?'#87f6ff':cream,u,v+1-jump,44,41);
+  cat(c,u,v+5-jump,.34,t,stolen);
   if (hint != null) {
     c.strokeStyle = gold;
     c.lineWidth = 6;
@@ -344,6 +399,11 @@ export function createRenderer(canvas) {
       rect(c,gold,-158,143,318,5,2);
       for (let j = 0; j < 5; j++) spark(c,[-142,122,142,-105,61][j],[-17,-107,67,95,-136][j],10+Math.sin(j+t*2)*4);
     } else if (run && box.width) {
+      for (const s of [-1,1]) {
+        const px = w*(s===1?.9:.1), end = px + Math.sin(t*.47+s)*w*.28;
+        shape(c,'#ffdb9d1c',px,h,end-w*.145,0,end+w*.145,0);
+        oval(c,'#f7ce9550',end,0,w*.145,12);
+      }
       c.translate(box.left,box.top);
       c.scale(box.width/616,box.width/616);
       board(c,run,event,age,t,hint,hover,reduced);

@@ -9,6 +9,7 @@ export const LINES = Object.freeze({
   streak: ['streak! keep closing!', 'you’re on fire. my fan is cooling down', 'combo!! my browser loves you', 'tab-closing machine 💜'],
   pair: ['ooh a pair. find the third', 'two of them… where’s the third', 'one more of those and they’re gone'],
   crowded: ['taskbar’s getting full…', 'careful, careful', 'five tabs in the bar. eek', 'one wrong tap and it freezes 😳'],
+  fetch: ['what a good browser.', 'found it under sixteen other tabs.', 'one biscuit per triple. he keeps count.'],
   blocked: ['that one’s under something', 'can’t reach it yet, babe', 'something’s on top of it'],
   undo: ['undo! nobody saw that', 'ctrl+z, the best key'],
   shuffle: ['shuffled! fresh eyes', 'mixed them up. new chances'],
@@ -33,7 +34,7 @@ export function say(kind) {
 export const kindLine = (kind) => `three more ${KINDS[kind].name} to go…`;
 export const TIPS = Object.freeze({
   tap: 'Tap a tab on top of the pile: it drops into her taskbar.',
-  three: 'Three alike in the taskbar close. Seven with no three: frozen!',
+  three: 'Three matches close. Tap a taskbar pair to fetch a buried third!',
   helpers: 'Stuck? Undo, Shuffle and Tab out are under the taskbar (one each a board).',
   hidden: 'Tabs buried deep are face down now. Clear the top to see them.',
 });

@@ -547,3 +547,17 @@ test('her words: lowercase, short, kind, never money; a hello, a win and a loss 
   for (const k of ['hello', 'youWin', 'herWin']) assert.equal(LINES[k].length, SETTINGS.length, k);
   for (const k of KINDS) assert.ok(LINES.herPower[k]?.length && LINES.yourPower[k]?.length, k);
 });
+
+test('air gap / curved rails spring a banked shot and assign credit to the striker', () => {
+  const M = createMatch({ bumpers: true });
+  M.phase = 'play';
+  const p = M.pucks[0];
+  Object.assign(p, { ghost: 0, x: 113, y: MID, vx: -800, vy: 0, striker: 0 });
+  stepMatch(M, 1 / 120);
+  assert.ok(p.vx > 800 && p.vx <= PUCK_MAX);
+  assert.ok(M.ev.some(e => e.type === 'bumper'));
+  assert.equal(p.banked, true);
+  Object.assign(p, { x: W / 2, y: -PUCK_R - 3, vx: 0, vy: -900 });
+  stepMatch(M, 1 / 120);
+  assert.ok(M.ev.some(e => e.type === 'goal' && e.bank));
+});

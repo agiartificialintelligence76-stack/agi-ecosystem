@@ -496,3 +496,22 @@ test('its files: the intro first, the kit\'s shell with its id, its own styles, 
   // the directions line up with the solver's
   assert.deepEqual([UP, RIGHT, DOWN, LEFT].map((d) => OPP[d]), [DOWN, LEFT, UP, RIGHT]);
 });
+
+test('the flower sequence banks pairs in order, undo repairs a broken sequence', async () => {
+  const { Board } = await import('../src/games/synapse/rules.js');
+  const { boardAt } = await import('../src/games/synapse/packs.js');
+  const b = new Board(boardAt(0,0));
+  const join = c => {
+    const path = b.pz.sol[c];
+    b.begin(b.pick(path[0]));
+    for(const i of path.slice(1)) b.stepTo(i);
+    b.end();
+  };
+  join(b.petals[1]);
+  if (b.bloom !== -1) throw Error('order');
+  b.undo();
+  for (const c of b.petals) join(c);
+  if (b.bloom !== b.K || !b.solved()) throw Error('bloom');
+  b.restart();
+  if (b.bloom !== 0) throw Error('reset');
+});

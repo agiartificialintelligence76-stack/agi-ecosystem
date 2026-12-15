@@ -61,7 +61,7 @@ function park(s, angle) {
 
 export function createRun({ seed = 7, mode = 'run', day = '' } = {}) {
   const s = { seed: seed >>> 0, day, mode, delivered: 0, stamps: 3, score: 0,
-    perfect: 0, chain: 0, bestChain: 0, over: false, won: false, time: 0 };
+    relays: 0, relayChain: 0, perfect: 0, chain: 0, bestChain: 0, over: false, won: false, time: 0 };
   route(s);
   park(s, s.arc.center - s.anchor.spin * 1.55);
   return s;
@@ -98,8 +98,19 @@ export function release(s) {
   s.flight = aim(s);
   s.phase = 'flight';
   s.elapsed = 0;
-  s.duration = Math.ceil(s.flight.length / 550 * HZ);
+  // Give every successful launch a fair second beat, even on close orbits.
+  s.duration = s.flight.hit ? 102 : Math.ceil(s.flight.length / 550 * HZ);
   return true;
+}
+
+export const relayCenter = s => [.55, .43, .69][s.delivered % 3];
+export const atRelay = s => s.phase === 'flight' && s.flight.hit &&
+  Math.abs(s.elapsed / s.duration - relayCenter(s)) <= .16;
+
+export function boost(s) {
+  if (s.phase !== 'flight' || !s.flight.hit || s.flight.boost != null) return null;
+  s.flight.boost = atRelay(s);
+  return s.flight.boost;
 }
 
 export function position(s) {
@@ -116,7 +127,11 @@ function arrive(s) {
   const miss = hit ? null : delta < 0 ? 'early' : 'late';
   const end = position(s);
   const fast = s.turn < TAU;
-  const points = hit ? 100 + (perfect ? 100 : 0) + (fast ? 25 : 0) + Math.min(s.chain, 5) * 20 : 0;
+  const relay = !!s.flight.boost;
+  if (relay) s.relays++;
+  s.relayChain = relay ? s.relayChain + 1 : 0;
+  const bonus = relay ? 100 + Math.min(4,s.relayChain - 1) * 25 : 0;
+  const points = hit ? bonus + 100 + (perfect ? 100 : 0) + (fast ? 25 : 0) + Math.min(s.chain, 5) * 20 : 0;
   const refund = perfect && s.chain % 3 === 2 && s.stamps < 3;
   s.score += points;
   s.chain = perfect ? s.chain + 1 : 0;
@@ -135,7 +150,7 @@ function arrive(s) {
     s.angle = Math.atan2(end.y - s.anchor.y, end.x - s.anchor.x);
   } else s.angle = s.arc.center - s.anchor.spin * 1.55;
   s.turn = 0;
-  return { hit, perfect, points, refund, fast, miss, x: end.x, y: end.y };
+  return { hit, perfect, points, relay, bonus, refund, fast, miss, x: end.x, y: end.y };
 }
 
 export const DOCK = 52;
@@ -162,5 +177,6 @@ export function tick(s) {
 export function pilot(s) {
   if (s.phase === 'ready' && s.elapsed >= 8) hold(s);
   if (s.phase === 'swing' && aim(s).perfect && s.turn > .3) release(s);
+  if (s.phase === 'flight' && s.elapsed === Math.round(s.duration * relayCenter(s))) boost(s);
   return tick(s);
 }

@@ -25,13 +25,30 @@ export function scoreWord({ word, tokens = 0, kind = 'predictable', glitch = fal
   return { base, mult, points: Math.max(5, Math.round(base * mult * 2) * 5) };
 }
 
+// Pick a delivery from actual paths, preferring common words. No draw from the
+// board's RNG: Daily refills stay exactly the same for the same played word.
+export function dispatch(words, dict, seed, turn) {
+  const pool = [];
+  for (const [word, {path}] of words) {
+    if (path.length < 3 || word.length > 7) continue;
+    const rank = dict.rankOf(word);
+    if (rank >= 0) pool.push({from: path[0], to: path.at(-1), rank});
+  }
+  if (!pool.length) return null;
+  pool.sort((a,b) => a.rank - b.rank);
+  const i = ((seed ^ Math.imul(turn + 1, 0x9e3779b1)) >>> 0) % Math.min(7, pool.length);
+  return pool[i];
+}
+
 // The live readout and the score on release must use exactly the same modifiers.
-export function scorePath(tiles, path, word, guess, hint) {
+export function scorePath(tiles, path, word, guess, hint, route, streak = 0) {
   const hinted = hint?.word === word;
   const kind = hinted ? 'predictable' : surpriseOf(word, guess?.word ?? null);
   const glitch = path.some((i) => tiles[i].glitch);
   const { points } = scoreWord({ word, tokens: tokensIn(tiles, path), kind, glitch, hinted });
-  return { points, kind, glitch, hinted };
+  const postage = !hinted && route && path[0] === route.from && path.at(-1) === route.to
+    ? 25 * Math.min(4, 1 + streak) : 0;
+  return { points: points + postage, kind, glitch, hinted, postage };
 }
 
 // ---------- the context window ----------

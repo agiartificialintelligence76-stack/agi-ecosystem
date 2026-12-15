@@ -172,6 +172,18 @@ export function createStudioRenderer(canvas) {
     ctx.fillStyle = bg;
     ctx.fillRect(-16, -16, w + 32, h + 32);
 
+    // Banks of moving theatre lights above the audience.
+    for (let i = 0; i < 10; i++) {
+      const x = (i + .5) * w / 10, y = h * .1;
+      const end = w / 2 + (REDUCED ? 0 : .23 * w * Math.sin(t * .48 + i));
+      const shade = ctx.createLinearGradient(x, y, end, h * .83);
+      shade.addColorStop(0, i % 2 ? '#ffb45547' : '#76baff4d');
+      shade.addColorStop(1, '#3039cb00');
+      ctx.fillStyle = shade; ctx.beginPath(); ctx.moveTo(x - 4, y); ctx.lineTo(x + 4, y);
+      ctx.lineTo(end + w * .15, h * .83); ctx.lineTo(end - w * .15, h * .83); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = i % 2 ? '#ffebb0' : '#91ddff'; ctx.fillRect(x - 6, y, 12, 3);
+    }
+
     // 2. Dim studio darkness smoothly during Final Answer suspense
     if (suspenseMix > 0.01) {
       ctx.fillStyle = `rgba(6, 2, 18, ${(suspenseMix * 0.52).toFixed(3)})`;

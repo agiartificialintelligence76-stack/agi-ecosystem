@@ -8,6 +8,7 @@
 // The game's modules, styles and markup are written by tools/games/import-skybreak.mjs from its own project: a change to
 // the game goes there (a patch, or a new version of the game), never into those files by hand.
 import '../intro.js';
+import '../star-toast.js';
 import { Site } from './site.js';
 
 document.addEventListener('skybreak:run', () => Site.play());

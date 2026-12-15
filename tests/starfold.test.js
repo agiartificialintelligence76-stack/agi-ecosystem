@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createRun, dailySeed, makeSky, preview, fold, forecast, neighbor, SIZE, DAILY_SKIES } from '../src/games/starfold/rules.js';
+import { createRun, dailySeed, makeSky, preview, fold, forecast, neighbor, arm, SIZE, DAILY_SKIES } from '../src/games/starfold/rules.js';
 import { LINES, say, shareText } from '../src/games/starfold/lines.js';
 import { createSound } from '../src/games/starfold/sound.js';
 import { checkLines } from './helpers/agi1-lines.js';
@@ -175,4 +175,26 @@ test('the kit sound switch silences every generated voice', () => {
   play();
   assert.ok(notes.some(n => n.freq > 200));
   assert.ok(notes.every(n => n.dur > 0 && n.vol > 0));
+});
+
+test('wing direction rescues a crane and two creases can spend just one fold', () => {
+  const seed=7, s=createRun({seed}), reverse=createRun({seed});
+  const [[a,b]]=makeSky(seed,1).moves;
+  assert.equal(arm(s),false);
+  assert.equal(fold(reverse,b,a).rescued,false);
+  assert.equal(fold(s,a,b).rescued,true);
+  assert.equal(s.cranes,1);
+  assert.equal(s.score,reverse.score);
+  assert.ok(arm(s));
+  assert.equal(fold(s,-1,-1),null);
+  assert.equal(s.cranes,1);
+  const [first,second]=makeSky(seed,2).moves;
+  s.folds=1;
+  assert.ok(fold(s,...first).first);
+  assert.equal(s.folds,1);
+  assert.equal(arm(s),false);
+  assert.equal(fold(s,...second).perfect,true);
+  assert.equal(s.sky,3);
+  assert.equal(s.echo,false);
+  assert.equal(s.cranes,1);
 });

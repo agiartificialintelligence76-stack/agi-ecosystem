@@ -64,6 +64,7 @@ export function worldSize(aspect) {
 export function createSim(cfg, seed = 1, aspect = 0.7) {
   const { W, H } = worldSize(aspect);
   const S = {
+    constellation: cfg.constellations ? constellation(0) : null,
     cfg, seed: seed >>> 0, rnd: dice(seed), W, H,
     t: 0,                     // the pen's time: never slowed
     clock: 0,                 // her night's time: a deep breath slows it
@@ -355,6 +356,35 @@ export function judge(list) {
   if (kinds.size > 1) return { verdict: 'mixed', kind: null, n: list.length };
   return { verdict: 'pure', kind: kinds.size ? [...kinds][0] : list[0].kind, n: list.length };
 }
+// Keep lanterns in normalized field coordinates across an orientation change.
+function constellation(round) {
+  const patterns = [
+    [[.22, .31], [.76, .36], [.29, .7]],
+    [[.48, .22], [.23, .67], [.72, .74]],
+    [[.33, .26], [.74, .5], [.37, .76]],
+  ];
+  const nodes = patterns[round % patterns.length].map(([u, v]) => ({ u: round % 2 ? 1 - u : u, v, lit: false }));
+  return { round, nodes, left: 0 };
+}
+
+function catchLights(S, poly) {
+  const c = S.constellation;
+  if (!c) return;
+  for (const node of c.nodes) {
+    const x = node.u * S.W, y = node.v * S.H;
+    if (node.lit || !pointInPoly(x, y, poly)) continue;
+    node.lit = true;
+    if (c.left <= 0) c.left = 16;
+    emit(S, { type: 'light', x, y });
+  }
+  if (c.nodes.every(n => n.lit)) {
+    S.constellation = constellation(c.round + 1);
+    S.score += 300;
+    S.hold = Math.max(4, S.hold);
+    emit(S, { type: 'wish', bonus: 300 });
+  }
+}
+
 // Use exactly the same bonuses when showing a possible loop as when resolving it.
 function loopValue(S, list, verdict) {
   const n = list.length;
@@ -430,6 +460,7 @@ function closeLoop(S, poly, how) {
     S.score += bonus; S.sinceEmpty = 0; S.hold = 2.2; st.empties++;
     emit(S, { type: 'empty', bonus, x: c.x, y: c.y });
   } else if (count(S) === 0) S.sinceEmpty = 0;
+  catchLights(S, poly);
   return true;
 }
 
@@ -440,6 +471,11 @@ export function step(S, dt = STEP) {
   const wdt = dt * (S.slow > 0 ? TUNE.slowK : 1);
   S.t += dt;
   S.clock += wdt;
+  const c = S.constellation;
+  if (c?.left > 0) {
+    c.left = Math.max(0, c.left - wdt);
+    if (!c.left) for (const node of c.nodes) node.lit = false;
+  }
 
   // her clock: a new hour, the sunrise
   const h = Math.floor(S.clock / cfg.hourLen);

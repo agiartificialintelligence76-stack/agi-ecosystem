@@ -7,6 +7,7 @@
 // counter); ./econ.js has the rules, ./core.js draws the core, ./ui.js the panel, ./demo.js plays `?demo`.
 import '../kit/kit.css';          // the kit's frame first, so this game's own styles come after it in the cascade
 import './style.css';
+import { award } from '../trophies.js';
 import { createShell, el } from '../kit/shell.js';
 import { fitCanvas } from '../kit/canvas.js';
 import { createLoop } from '../kit/loop.js';
@@ -60,6 +61,7 @@ let amount = DEMO ? 1 : kept ? kept.ui.amount : 1;
 let tab = DEMO ? 'build' : kept ? kept.ui.tab : 'build';
 let eureka = null;               // { x, y, age, life, … } while a spark drifts by
 let started = false, hiddenAt = 0, saveIn = 5, lastLog = E.logCount(s), streak = 0, lastTap = 0, folding = -1, demoClock = 0;
+let pulse = { time: 0, combo: 0, attempt: -1 };
 const gate = E.tapGate(TAPS_PER_SECOND);
 const refresh = () => { r = E.rates(s); };
 
@@ -139,6 +141,21 @@ function tapAt(x, y) {
   streak = now - lastTap < 0.45 ? streak + 1 : 0;
   lastTap = now;
   const v = E.tapCore(s, r);
+  if (!DEMO && E.syncPulse(pulse)) {
+    core.shock(core.R, core.R * 2.6, '#69fdf2');
+    shell.haptic(12);
+    if (pulse.combo === 3) {
+      award('singularity');
+      const gain = Math.max(r.base * 4, r.tap * 12);
+      s.flops += gain; s.all += gain; s.run += gain;
+      core.eurekaBurst(core.cx, core.cy, true);
+      sound.eureka(true);
+      shell.toast('Fusion · +' + F.flops(gain) + ' FLOPs', 'good');
+    } else {
+      core.float(core.cx, core.cy - core.R, 'SYNC ' + pulse.combo + '/3', { c: '#75fff0', size: 17, life: .9, rise: 20 });
+      sound.milestone();
+    }
+  }
   const streakUp = [25, 50, 100, 200, 400].includes(streak);
   core.tap(x, y, `+${F.flops(v)}`, { frenzy: s.frenzy > 0, big: streakUp });
   sound.tap(streak);
@@ -289,6 +306,7 @@ function ascend() {
   sound.ascend();
 }
 function ascendNow() {
+  pulse = { time: 0, combo: 0, attempt: -1 };
   const gain = E.ascend(s);
   refresh();
   lastLog = E.logCount(s);
@@ -310,6 +328,7 @@ function askErase() {
     el('div', 'ak-card-actions', no, yes)), { label: 'Erase this mind?' });
 }
 function erase() {
+  pulse = { time: 0, combo: 0, attempt: -1 };
   s = E.newMind();
   refresh();
   eureka = null;
@@ -331,6 +350,7 @@ function step(dt) {
     if (folding < 0) { if (DEMO) demoReset(); else ascendNow(); }
     return;
   }
+  if (!DEMO) pulse.time += dt;
   if (E.tick(s, dt, r)) { refresh(); sound.frenzyEnd(); }
   if (eureka) {
     moveEureka(dt);
@@ -474,6 +494,7 @@ const W = { owned: null, rate: 0, frenzy: 0, frenzyMax: 0, progress: 0, eureka: 
 createLoop({
   update: step,
   render(_alpha, frameDt) {
+    W.pulse = pulse;
     W.owned = s.owned; W.rate = r.total; W.frenzy = s.frenzy; W.frenzyMax = s.frenzyMax;
     W.progress = E.stageProgress(s.run); W.eureka = eureka;
     core.update(frameDt, W);

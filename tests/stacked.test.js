@@ -304,3 +304,15 @@ test('drop timing follows travel direction, including input rewind on the return
     }
   }
 });
+
+import * as skyBlocks from '../src/games/stacked/logic.js';
+test('three accurate landings build a skybridge and repair the latest cut', () => {
+  const run = skyBlocks.createRun();
+  for (let i = 0; i < 3; i++) {
+    skyBlocks.stepRun(run, (skyBlocks.SPAWN - .28) / run.speed);
+    const ev = skyBlocks.dropRun(run);
+    if (i === 2) assert.ok(ev.bridge);
+  }
+  assert.deepEqual([run.links, run.bridges], [0, 1]);
+  assert.ok(skyBlocks.topOf(run).w > 2.8);
+});

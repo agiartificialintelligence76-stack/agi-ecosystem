@@ -1,6 +1,7 @@
 // BEAT THE AGI (2026-11-08): the board, the stones, AGI-1's attention over the columns, her portrait and her words,
 // drawn on one canvas each frame from a Match (./match.js) and a layout (./layout.js). The static pictures come from
 // ./art.js, made once per size.
+import { arena } from './arena.js';
 import { roundRect, star, ease } from '../kit/fx.js';
 import { C as COL, INK, makeStone, makeBack, makeFace, makePortrait, heartPath } from './art.js';
 import { PINK, MINT, landing } from './rules.js';
@@ -472,12 +473,17 @@ export function createRenderer({ reduced = false } = {}) {
     let text = '', who = 0, tone = COL.paper;
     const pp = M.mode === 'pp';
     if (M.phase === 'end') {
-      if (M.winner === 3) text = 'A draw';
+      if (M.outOfDrops) text = 'Out of drops';
+      else if (M.winner === 3) text = 'A draw';
       else if (pp) { text = M.winner === PINK ? 'Pink wins' : 'Mint wins'; who = M.winner; tone = M.winner === PINK ? COL.pink : COL.mint; }
       else { text = M.winner === PINK ? 'You win!' : 'AGI-1 wins'; who = M.winner; tone = M.winner === PINK ? COL.honey : COL.mint; }
     } else if (M.phase === 'think' || M.phase === 'commit') { text = `Thinking${'.'.repeat(1 + (Math.floor(t * 3) % 3))}`; who = MINT; }
     else if (M.phase === 'input') {
       text = M.coach && !pp ? info.coachText || 'Tap a column' : pp ? (M.turn === PINK ? "Pink's move" : "Mint's move") : 'Your move';
+      if (M.limit) {
+        const left = M.limit - Math.floor(M.history.length / 2);
+        text = left + (left === 1 ? ' drop left' : ' drops left');
+      }
       who = M.turn;
       if (M.coach && !pp) tone = COL.honey;
     }
@@ -557,6 +563,7 @@ export function createRenderer({ reduced = false } = {}) {
   function draw(g, view, L, M, opts = {}) {
     ensure(L, view.dpr);
     const t = opts.t || 0;
+    arena(g, view, L, M, reduced ? 0 : t);
     g.save();
     opts.shake?.apply(g, view.w / 2, view.h / 2);
     drawDropZone(g, L, M, t);

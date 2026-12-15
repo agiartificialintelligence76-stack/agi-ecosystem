@@ -139,3 +139,13 @@
   .gd-say { bottom: calc(10px + var(--ak-safe-b)); }
   .gd-tools { grid-auto-flow: column; }
 }
+
+.gd-tool.gd-brake {
+  width: auto;
+  padding: 0 14px;
+  background: #9cfbff;
+  color: #180e3b;
+  font-weight: 900;
+  text-transform: uppercase;
+}
+.gd-tool.gd-brake[hidden] { display: none; }

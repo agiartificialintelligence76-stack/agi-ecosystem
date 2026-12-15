@@ -863,3 +863,12 @@ test('back from another tab or app, never frozen; she is never lost behind her t
   // mostly hidden behind something nearer (her kitchen counter, a bookshelf), she shows through it, faintly
   assert.match(read('src/games/goinglive/render.js'), /if \(hid > 0\.45\) list\[me\]\.draw\(0\.42\);/);
 });
+
+test('a precision cut pays once and persists across a reload', async () => {
+  const { cutVideo, cutTarget } = await import('../src/games/goinglive/econ.js');
+  const save = fresh(84), c = save.career, u = startVideo(c, 0), before = u.views;
+  c.clock = u.start + 1.5 * cutTarget(u);
+  assert.equal(cutVideo(c), 'perfect');
+  assert.equal(u.views, before + Math.ceil(before / 2));
+  assert.equal(cutVideo(load(saveOf(save)).career), null);
+});

@@ -135,3 +135,37 @@ button:focus-visible,a:focus-visible,input:focus-visible,summary:focus-visible{o
 }
 .vr-controls-bar [data-charge].is-charging::after{bottom:-8px;background:linear-gradient(to right,#edb1ff var(--charge),#fff5 var(--charge))}
 .vr-controls-bar [data-charge=special].is-ready kbd,.vr-controls-bar [data-charge=duo].is-ready kbd{background:#dfafff}
+
+/* Street comic. Keep action and its prompts on opposite sides of the gutter. */
+.vr-touch-actions [data-action=heavy].vr-echo-ready,.vr-controls-bar .vr-echo-ready kbd{
+  background:#93fcff;color:#211131;box-shadow:0 0 0 2px #161329,0 0 0 4px #7beaff,0 0 18px #6bfffcb0
+}
+@media (max-width:650px) and (orientation:portrait) {
+  .vr-hud{background:linear-gradient(#121328e8,#121328a8,transparent)}
+  .vr-banner{top:20%;left:66%;width:65%}
+  .vr-banner b{font-size:clamp(26px,8.8vw,42px)}
+  .vr-banner p{font-size:12px}
+  .vr-banner small{font-size:16px}
+  .vr-combo{top:18%;right:7%}
+  .vr-banter{bottom:212px;background:#fff1db;font-size:12px;padding:7px 12px}
+  .vr-duo>span{display:none}
+  .vr-duo{bottom:166px}
+  .vr-stick{background:#21172ad9;border-color:#ffdaab}
+  .vr-stick-knob{background:#ffdaab}
+  .vr-touch-actions button{background:#fff1db}
+}
+@media (max-height:735px) and (orientation:portrait) {
+  .vr-banter{bottom:150px}
+  .vr-duo{bottom:141px}
+  .vr-banter:not([hidden]) ~ .vr-duo{visibility:hidden}
+}
+
+.vr-echo-card{display:none}
+@media (max-width:650px) and (orientation:portrait) and (min-height:720px) {
+  .vr-echo-card{position:absolute;top:23%;left:47%;transform:rotate(-3deg);text-shadow:2px 2px 0 #111023;text-align:center}
+  .vr-banner[hidden] ~ .vr-echo-card{display:grid}
+  .vr-boss:not([hidden]) ~ .vr-echo-card,.vr-combo:not([hidden]) ~ .vr-echo-card{display:none}
+  .vr-echo-card b{font:700 30px/1 var(--display);color:#ffcf81}
+  .vr-echo-card span{font:700 13px/1.3 VRComic,sans-serif}
+  .vr-echo-card.charged b{color:#74fff5}
+}

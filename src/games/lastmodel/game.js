@@ -10,6 +10,7 @@ import { createLoop } from '../kit/loop.js';
 import { pointer, keyboard } from '../kit/input.js';
 import { Shake, fmt, fmtTime } from '../kit/fx.js';
 import { DEMO, SEED, REDUCED, QUERY } from '../kit/env.js';
+import { award } from '../trophies.js';
 import { createSim, EV, SHOT, topWeapon } from './sim.js';
 import { createAI } from './ai.js';
 import { buildArt } from './art.js';
@@ -54,6 +55,7 @@ const shell = createShell({
     intro: 'The bots came for the last good model. Keep AGI-1 online for ten minutes.',
     steps: [
       ['Just move', 'Her weapons fire by themselves. You steer her through the crowd.'],
+      ['Claim a relay', 'Stand in a circle until it fills. Choose a 30 HP heal or a screen purge. The next pair appears after 26 seconds.'],
       ['Grab the chips', 'Bots drop XP chips. Fill the bar to level up and pick a new trick.'],
       ['Build her loadout', 'Up to 6 weapons and 6 passives, 5 levels each. Elites and bosses drop caches full of upgrades.'],
       ['Reach 10:00', 'Bosses come at 3:00, 6:00 and 9:00. Survive to 10:00 to win, then push into overtime.'],
@@ -208,6 +210,7 @@ function events() {
   for (let i = 0; i < sim.nev; i++) {
     const e = ev[i];
     switch (e.type) {
+      case EV.RELAY: award('lastmodel'); break;
       case EV.HIT: {
         const crit = e.b & 1, tick = e.b & 2;
         fx.nums.add(e.x, e.y, e.a, crit ? 1 : tick ? 4 : 0, e.c);

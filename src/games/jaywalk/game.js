@@ -1,3 +1,4 @@
+import { award } from '../trophies.js';
 // JAYWALK on agi1.app (2026-11-08): an endless voxel road-crossing hopper. AGI-1 (a voxel chibi) hops across 2049's
 // busiest streets: robotaxi roads, scooter lanes, glowing data rivers with server racks and drone pads to ride, maglev
 // lines that ring before a train whooshes through. Every row forward is a point; hearts buy new looks.
@@ -29,6 +30,7 @@ const shell = createShell({
     intro: 'Get AGI-1 across the busiest streets of 2049. Every new row is a point.',
     steps: [
       ['Hop', 'Tap to hop forward. Swipe left, right or back to sidestep.'],
+      ['Run the mail', 'Hop onto a parcel. Reach a pink mailbox farther up the street to deliver it for five hearts.'],
       ['Read the street', 'Robotaxis, scooters and buses never stop. Maglevs flash red and ring a bell before they whoosh through.'],
       ['Ride the data', 'You can\'t swim in a data river: hop on server racks and drone pads, and don\'t ride them off the edge.'],
       ['Keep moving', 'Stand still too long or go back three rows and a security drone carries you off.'],
@@ -168,7 +170,7 @@ function endRun() {
     score: rows, label: rows === 1 ? 'Row' : 'Rows', title: DEATH_TITLE[run.death?.kind] || 'Game over',
     stats: [
       ['Hearts', `+${run.hearts}`],
-      ['Total hearts', fmt(s.hearts)],
+      ['Total hearts', fmt(s.hearts)], ['Parcels', run.delivered.size],
       ['Close calls', String(run.near)],
       ['Hops', fmt(run.hops)],
       ['Character', charOf(s.look).name, { wide: true }],
@@ -277,6 +279,14 @@ function onEvents() {
       }
       case 'bump': sound.bump(); shell.haptic(8); break;
       case 'row': hud.set(e.row, { pop: e.row % 5 === 0 }); break;
+      case 'parcel':
+        if (!DEMO) shell.toast('Hop to a pink mailbox', 'good');
+        sound.heart(false, 0); shell.haptic(8);
+        break;
+      case 'delivered':
+        award('jaywalk');
+        if (!DEMO) shell.toast('Delivered! +5 hearts', 'good');
+        break;
       case 'heart': {
         heartStreak = run.t - heartAt < 2.5 ? heartStreak + 1 : 0;
         heartAt = run.t;

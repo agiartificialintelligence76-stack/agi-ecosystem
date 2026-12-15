@@ -361,3 +361,16 @@ test('the launch cue uses the calibrated plunger bands including their exact bou
   assert.equal(laneAtPull(.4001), 1);
   assert.equal(laneAtPull(.6001), 0);
 });
+
+import { lightCore, repel } from '../src/games/overclock/orbit.js';
+test('three distinct satellite cores arm a single magnetic save in the middle gap', () => {
+  const orbit = { mask: 0, saves: 0 };
+  for (const n of [2, 0, 2]) assert.equal(lightCore(orbit, n), false);
+  assert.equal(lightCore(orbit, 1), true);
+  const ball = { live: true, x: 287, y: 1064, vx: 0, vy: 670 };
+  assert.equal(repel(orbit, { ...ball, x: 22 }), false);
+  assert.equal(repel(orbit, ball), true);
+  assert.ok(ball.vy < 0 && ball.y < 995);
+  assert.equal(orbit.mask, 0);
+  assert.equal(orbit.saves, 1);
+});

@@ -5,7 +5,8 @@
 //
 // The table's still parts are drawn once into an offscreen canvas (again only when the screen changes); every frame
 // draws that, then the moving parts in the table's own units (turned a quarter on a sideways screen), then the words.
-import { W, H, MID, CORNER, PUCK_R, MOUTH, mouthOf } from './physics.js';
+import { REDUCED } from '../kit/env.js';
+import { W, H, MID, BUMPER, CORNER, PUCK_R, MOUTH, mouthOf } from './physics.js';
 import { RAIL, dirToTable } from './layout.js';
 import { chipPos, CHIP_R, isOn, lagged, goalThreat } from './match.js';
 import { roundRect, star, clamp, ease, TAU } from '../kit/fx.js';
@@ -162,23 +163,55 @@ function drawStill(R, g) {
   // the rails: honey, ink outlined, a lighter lip along the inside
   g.fillStyle = C.ink;
   rr(g, -RAIL - 4, -RAIL - 4, W + RAIL * 2 + 8, H + RAIL * 2 + 8, OUT + 4); g.fill();
-  g.fillStyle = C.honey;
+  const metal = g.createLinearGradient(0, 0, 0, H);
+  metal.addColorStop(0, '#ff98ca'); metal.addColorStop(.47, '#a571ff');
+  metal.addColorStop(.53, '#8aa2ff'); metal.addColorStop(1, '#7ffff1');
+  g.fillStyle = metal;
   rr(g, -RAIL, -RAIL, W + RAIL * 2, H + RAIL * 2, OUT); g.fill();
-  g.strokeStyle = C.honey2; g.lineWidth = 5;
+  g.strokeStyle = '#fff1fd'; g.lineWidth = 4;
   rr(g, -RAIL + 7, -RAIL + 7, W + RAIL * 2 - 14, H + RAIL * 2 - 14, OUT - 7); g.stroke();
   // the bolts along the rails
-  g.fillStyle = C.honeyDeep;
+  g.fillStyle = '#291453';
   for (let y = 170; y <= H - 170; y += 110) for (const x of [-RAIL / 2, W + RAIL / 2]) { g.beginPath(); g.arc(x, y, 4.2, 0, TAU); g.fill(); }
   for (const y of [-RAIL / 2, H + RAIL / 2]) for (const x of [125, W - 125]) { g.beginPath(); g.arc(x, y, 4.2, 0, TAU); g.fill(); }
   // the surface
   g.fillStyle = C.ink;
   rr(g, -4, -4, W + 8, H + 8, CORNER + 4); g.fill();
-  g.fillStyle = C.table;
+  const glass = g.createLinearGradient(0, 0, 0, H);
+  glass.addColorStop(0, '#571943'); glass.addColorStop(.38, '#2d1d50');
+  glass.addColorStop(.55, '#161938'); glass.addColorStop(1, '#074958');
+  g.fillStyle = glass;
   rr(g, 0, 0, W, H, CORNER); g.fill();
   // a soft sheen across the middle (the light over the table)
   const sheen = g.createLinearGradient(0, 0, 0, H);
   sheen.addColorStop(0, 'rgba(255,255,255,0)'); sheen.addColorStop(0.5, 'rgba(120,220,230,0.05)'); sheen.addColorStop(1, 'rgba(255,255,255,0)');
   g.fillStyle = sheen; rr(g, 0, 0, W, H, CORNER); g.fill();
+  // Pinball cabinet artwork, mirrored for the two halves.
+  g.save(); rr(g, 0, 0, W, H, CORNER); g.clip();
+  g.translate(W / 2, MID);
+  for (const side of [-1, 1]) {
+    g.save(); g.scale(1, side);
+    const col = side < 0 ? C.pink : C.mint;
+    g.globalAlpha = .24; g.fillStyle = col; g.strokeStyle = col;
+    for (const x of [-1, 1]) {
+      g.save(); g.scale(x, 1);
+      for (let i = 0; i < 5; i++) {
+        g.beginPath(); g.moveTo(106, i * 17); g.lineTo(300, 134 + i * 25);
+        g.lineTo(300, 144 + i * 25); g.lineTo(106, i * 17 + 5); g.fill();
+      }
+      for (let i = 0; i < 6; i++) {
+        g.lineWidth = i % 3 ? 2 : 6;
+        g.beginPath(); g.moveTo(325, 255 + i * 17); g.lineTo(188, 392 + i * 17); g.lineTo(188, 510); g.stroke();
+      }
+      g.restore();
+    }
+    g.restore();
+  }
+  g.fillStyle = '#16122fc4'; g.strokeStyle = '#ab8afb'; g.lineWidth = 4;
+  g.beginPath(); g.arc(0, 0, 98, 0, TAU); g.fill(); g.stroke();
+  g.beginPath(); g.moveTo(21, -76); g.lineTo(-52, 8); g.lineTo(-10, 8); g.lineTo(-24, 74);
+  g.lineTo(53, -12); g.lineTo(11, -12); g.closePath(); g.fillStyle = '#875dc9'; g.fill();
+  g.restore();
   // the air holes (the centre line's brighter, in dashes: the air gap)
   g.save();
   rr(g, 0, 0, W, H, CORNER); g.clip();
@@ -212,7 +245,7 @@ function drawStill(R, g) {
   // the goals: dark slots through the rails, pink (hers) and mint (yours) lips
   for (const side of [0, 1]) drawSlot(g, side, mouthOf(false));
   // the air gap's label on the seam, and who's who on the end rails
-  labelOnTable(R, g, 'AIR GAP', W - 64, MID, 'seam');
+
   labelOnTable(R, g, R.labels[0], W / 2, H + RAIL / 2 + 1, 'rail');
   labelOnTable(R, g, R.labels[1], W / 2, -RAIL / 2 + 1, 'rail');
   g.setTransform(1, 0, 0, 1, 0, 0);
@@ -298,6 +331,27 @@ function drawFrame(R, ctx, S) {
     }
   }
   drawDigits(R, ctx, S);
+  if (M.bumpers) {
+    for (const side of [0, 1]) {
+      ctx.save(); ctx.translate(side * W, MID); if (side) ctx.scale(-1, 1);
+      const k = REDUCED ? 0 : Math.max(0, 1 - (M.t - M.flashes[side]) / .38);
+      ctx.beginPath(); ctx.arc(0, 0, BUMPER, -Math.PI / 2, Math.PI / 2); ctx.closePath();
+      ctx.fillStyle = k > .6 ? '#f4c3ff' : '#482477'; ctx.fill();
+      ctx.lineWidth = 7; ctx.strokeStyle = '#f3caff'; ctx.stroke();
+      ctx.strokeStyle = '#bb71ff'; ctx.lineWidth = 4; ctx.setLineDash([7, 7]);
+      ctx.lineDashOffset = REDUCED ? 0 : -M.t * 32;
+      ctx.beginPath(); ctx.arc(0, 0, BUMPER - 13, -1.45, 1.45); ctx.stroke();
+      ctx.setLineDash([]); ctx.lineWidth = 9; ctx.lineJoin = 'round'; ctx.strokeStyle = '#fff';
+      for (const x of [10, 29]) {
+        ctx.beginPath(); ctx.moveTo(x, -20); ctx.lineTo(x + 17, 0); ctx.lineTo(x, 20); ctx.stroke();
+      }
+      if (k) {
+        ctx.strokeStyle = C.lav; ctx.globalAlpha = k; ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.arc(0, 0, BUMPER + (1 - k) * 88, -1.57, 1.57); ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
   // the chip
   if (M.chip) drawChip(ctx, M.chip, S.t, L);
   // the serve's breath: a ring counting it down around the waiting puck
@@ -468,6 +522,10 @@ function drawPuck(ctx, p, sv, M) {
   ctx.save();
   ctx.translate(p.x, p.y);
   ctx.scale(sc, sc);
+  if (p.banked) {
+    ctx.strokeStyle = '#d098ff'; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.arc(0, 0, r + 7, 0, TAU); ctx.stroke();
+  }
   ctx.globalAlpha = ghost ? 0.82 : 1;
   ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.beginPath(); ctx.arc(sv.x, sv.y, r, 0, TAU); ctx.fill();
   ctx.fillStyle = C.ink; ctx.beginPath(); ctx.arc(0, 0, r + 3, 0, TAU); ctx.fill();

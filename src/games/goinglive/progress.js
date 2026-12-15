@@ -90,7 +90,7 @@ export function load(raw, seed = 1) {
   c.deliveries = (Array.isArray(r.deliveries) ? r.deliveries : []).filter((d) => d && ITEM_IDS.includes(d.id)).slice(0, 12)
     .map((d) => ({ uid: c.nextUid++, id: d.id, ready: num(d.ready, c.clock, 0, 1e12), fresh: Boolean(d.fresh) }));
   c.uploads = (Array.isArray(r.uploads) ? r.uploads : []).filter((u) => u && TOPIC_IDS.includes(u.a) && TOPIC_IDS.includes(u.b)).slice(0, 3)
-    .map((u, i) => ({ slot: i, title: String(u.title || '').slice(0, 80), a: u.a, b: u.b, start: num(u.start, c.clock, 0, 1e12), dur: num(u.dur, 10, 1, 120), views: int(u.views, 1, 1, 1e15), followers: int(u.followers, 1, 1, 1e14), viral: Boolean(u.viral), trend: Boolean(u.trend) }));
+    .map((u, i) => ({ slot: i, title: String(u.title || '').slice(0, 80), a: u.a, b: u.b, start: num(u.start, c.clock, 0, 1e12), dur: num(u.dur, 10, 1, 120), views: int(u.views, 1, 1, 1e15), followers: int(u.followers, 1, 1, 1e14), viral: Boolean(u.viral), trend: Boolean(u.trend), ...(u.cut ? { cut: ['perfect', 'clean'].includes(u.cut) ? u.cut : 'rough' } : {}) }));
   c.videos = int(r.videos, 0, 0, 1e9);
   c.recent = (Array.isArray(r.recent) ? r.recent : []).filter((i) => Number.isInteger(i) && TITLES[i]).slice(0, 14);
   c.ideas = (Array.isArray(r.ideas) ? r.ideas : []).filter((x) => x && Number.isInteger(x.i) && TITLES[x.i]).slice(0, 3).map((x) => ({ i: x.i, title: TITLES[x.i][0], a: TITLES[x.i][1], b: TITLES[x.i][2] }));

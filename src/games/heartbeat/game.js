@@ -1,3 +1,4 @@
+import { award } from '../trophies.js';
 // HEARTBEAT on agi1.app (2026-11-08): AGI-1's seven songs as a four-lane rhythm game. "Her songs. Your fingers. Stay
 // on the beat."
 //
@@ -15,6 +16,7 @@ import { pointer } from '../kit/input.js';
 import { DEMO, SEED, TOUCH, REDUCED } from '../kit/env.js';
 import { Particles, Shake, rng, clamp, approach, fmt } from '../kit/fx.js';
 import SONGS from './charts/index.json';
+import { beginTour, audition, festival } from './tour.js';
 import { createRun } from './engine.js';
 import { notesOf, beatAt, energyAt, DIFF_NAMES } from './chart.js';
 import { createSongClock, eventPerf } from './clock.js';
@@ -65,6 +67,7 @@ const shell = createShell({
     intro: 'AGI-1 sings. Hearts slide down four lanes toward the string of hearts at the bottom.',
     steps: [
       ['Hit on the beat', 'Tap a lane as its heart touches the line. PERFECT, GREAT, GOOD: the closer, the better.'],
+      ['Go on tour', 'Watch for gold stars inside the hearts. Hit PERFECT on three of four stars to take the show to a new venue.'],
       ['Hold the ribbons', 'A heart with a ribbon is a hold: keep your finger (or key) down until the ribbon ends.'],
       ['Light the FEVER', '50 in a row sets the stage on fire: every hit is worth ×1.2 until you miss.'],
       ['Find your sync', 'Taps landing late or early? Settings → Sync, or the tap-along test.'],
@@ -310,7 +313,9 @@ async function playSelected() {
   }
 }
 
+let tour = beginTour();
 function resetFx() {
+  tour = beginTour();
   parts.clear();
   for (let l = 0; l < 4; l++) { down[l] = false; flash[l] = 0; missFlash[l] = 0; holding[l] = false; }
   inputs.clear();
@@ -402,6 +407,8 @@ function finishRun() {
       ['Grade', el('span', { class: `hb-grade is-${grade === 'S+' ? 'splus' : grade.toLowerCase()}` }, grade)],
       ['Accuracy', `${acc.toFixed(2)}%`],
       ['Max combo', fmt(r.maxCombo)],
+      ['Venues won', tour.venues],
+      ['Best tour streak', tour.best],
       ['Notes', `${fmt(r.units)}`],
       ...(offset == null ? [] : [['Median hit', timing, { wide: true }]]),
       ['Perfect · Great · Good · Miss', `${c.perfect} · ${c.great} · ${c.good + c.break} · ${c.miss}`, { wide: true }],
@@ -484,6 +491,11 @@ function burst(lane, kind) {
 
 function handleEvents(events) {
   for (const e of events) {
+    if (audition(tour, e)) {
+      award('heartbeat');
+      cheerHearts(18);
+      if (!DEMO) { shell.toast('New venue!', 'good'); shell.haptic([12, 40, 12]); }
+    }
     if (e.type === 'hit') {
       judgment = { kind: e.kind, err: e.err, age: 0 };
       comboAge = 0;
@@ -658,6 +670,7 @@ function draw(now) {
     if (top - L.top > 150) { scene.her = { x: L.w / 2, y: top + 10, h: Math.min(top + 10 - L.top - 8, 560) }; scene.platform = false; }
   }
   stage.draw(ctx, L, scene);
+  if (showRoad) festival(ctx, L, tour, beat, REDUCED);
   if (showRoad) {
     const approachS = approachOf(prefs.speed);
     const first = run.notes.length ? run.notes[0].t : 0;

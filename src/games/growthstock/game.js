@@ -11,6 +11,7 @@
 // news ./seasons.js, the game's own farmers ./ai.js, the picture ./render.js, ./art.js and ./chart.js, the page around
 // the field ./ui.js, the sound ./sound.js, her words ./lines.js, what's kept ./progress.js.
 import './style.css';
+import { award } from '../trophies.js';
 import { createShell } from '../kit/shell.js';
 import { createLoop } from '../kit/loop.js';
 import { pointer, keyboard } from '../kit/input.js';
@@ -34,6 +35,7 @@ const shell = createShell({
     intro: 'AGI-1 has a farm now, and the crops are stocks: each grows as a little candle chart until its shares bloom. Grow them, sell when the rate is up, and make the most gold by Sunday’s closing bell. Real names, made-up rates and news: it’s a game.',
     steps: [
       ['Drag across the field', 'Empty soil gets the chosen stock. A drop means dry: drag over it to water. Ripe stocks glow: drag over them to harvest their shares.'],
+      ['Invite the bees', 'Plant three different crops in an L or a row. Harvest the middle crop first for an extra share. Both neighbours must still be growing or ripe. Every third bee harvest adds two compost charges.'],
       ['Never let it go dry', 'A stock that never went dry gives one more share when you harvest it.'],
       ['Sell when it’s up', 'Hold Sell. Each share sold pushes that stock’s rate down a little, so spread your sales out.'],
       ['Read the news', 'Fairs and trends make a stock wanted, gluts make it cheap. Plant so it’s ripe in time.'],
@@ -244,6 +246,14 @@ function handle(e) {
     case 'plant': fx.plant(R, e.i); if (!quiet) sfx.plant(); if (run.hintStep === 0) run.hintStep = 1; break;
     case 'water': fx.water(R, e.i); if (!quiet) sfx.water(); break;
     case 'harvest':
+      if (!quiet && e.hive) {
+        const n = S.stats.pollinated;
+        fx.sparkle(R, plotCenter(e.i));
+        shell.toast(n % 3 ? 'Honey harvest · +1 share · ' + n % 3 + '/3'
+          : 'Full hive · +1 share and 2 compost', 'good');
+        shell.haptic([8, 35, 10]);
+        award('growthstock');
+      }
       fx.harvest(R, e.i, e.crop, e.n, ui.chipAt(e.crop), e.bump);
       if (!quiet) { sfx.harvest(e.crop, e.n, e.bump); if (e.bump && Math.random() < 0.25) speak(say('bump')); coach('sell'); }
       if (run.hintStep === 1) run.hintStep = 2;
@@ -381,6 +391,7 @@ function showOver() {
     best: best || null, isBest: res.isBest,
     stats: [
       ['Harvested', fmt(st.harvested)],
+      ['Honey harvests', fmt(st.pollinated)],
       ['Sold', `${fmt(st.sold)}${st.closing ? ` (bell ${fmt(Math.round(st.closing))})` : ''}`],
       ['Best sale', st.bestSale ? `${CROPS[st.bestSale.crop].tick} ×${st.bestSale.ratio.toFixed(1)}` : '—'],
       ['Orders', fmt(st.orders)],

@@ -20,7 +20,8 @@ import { createRenderer, stampSpot } from './render.js';
 import { PRINT, INK, PAPER, MINT, PINK, HONEY, VIOLET } from './art.js';
 import { createSounds, labMusic } from './sound.js';
 import { createDock, titleLogo, eyePanel, recapStrip, openViewer, ICON } from './ui.js';
-import './style.css';             // after the kit's styles (kit.css comes with shell.js), so ours win
+import './style.css';
+import { award } from '../trophies.js';             // after the kit's styles (kit.css comes with shell.js), so ours win
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -43,6 +44,7 @@ const shell = createShell({
       ['Look closely', 'Press and hold the photo for a loupe. AI hides its mistakes in the details: hands, text, edges, reflections.'],
       ['Swipe or tap', 'Swipe right or tap REAL for a real photo. Swipe left or tap AI for an AI-made picture.'],
       ['Read the stamp', 'The stamp shows the truth, and the clues get circled. Tap Why? to read at your own pace. Check Always show clues to keep every explanation open.'],
+      ['Trace the edges', 'Use Edge scan or press F for a contour map of fine details. Switch back to compare. Scanning spends this photo’s speed bonus. The clock still runs.'],
       ['Be quick, keep a streak', 'Faster answers score more. 3, 6, 10 and 15 in a row multiply your points.'],
       ['Two ways to play', 'Daily 10: the same ten photos for everyone today. Streak: three hearts, ten seconds a photo.'],
       ['Beat AGI-1', 'She guesses every photo too. Spot more than she does.'],
@@ -87,7 +89,15 @@ heartsChip.node.append(el('span', 'rai-hearts', heartIcons));
 
 const sounds = createSounds(shell.audio);
 let study = !DEMO && shell.store.read().study === true;
+function scan() {
+  if (!card || card.imgA < 1 || phase !== 'ask' || shell.state !== 'play' || DEMO) return;
+  card.scanning = !card.scanning;
+  card.scanned = true;
+  dock.scanMode(card.scanning, true);
+  sounds.bleep(); shell.haptic(10);
+}
 const dock = createDock({
+  onScan: scan,
   study,
   onStudy(enabled) {
     study = enabled;
@@ -292,6 +302,7 @@ function deal({ instant = false } = {}) {
   dock.show('ask');
   dock.btnAI.disabled = true; dock.btnReal.disabled = true;
   dock.clock(1, mode === 'daily' ? 100 : R.CLOCK, false);
+  dock.scanMode(false, false);
   dock.question(mode === 'daily' ? `Photo ${run.i + 1} of ${run.deck.length} · Daily` : `Photo ${String(run.i + 1).padStart(2, '0')} · Streak`);
   placeAsk();
   hud();
@@ -316,7 +327,8 @@ function skipBroken() {
 
 function choose(guess, how = 'button', btn = null) {
   if (phase !== 'ask' || !card || card.imgA < 1) return;
-  const res = R.answer(run, guess, askT);
+  const res = R.answer(run, guess, askT, card.scanned);
+  if (card.scanned && res?.correct && !res.her.right) award('realorai');
   if (!res) return;
   shell.audio.unlock();
   if (guess === 'real') sounds.shutter(); else sounds.bleep();
@@ -339,6 +351,7 @@ function timeout() {
 
 function reveal(res) {
   phase = 'reveal';
+  card.scanning = false;
   lastRes = res;
   revealT = 0;
   held = false;
@@ -669,10 +682,11 @@ function endDrag(pr) {
 
 const keys = keyboard({
   ArrowLeft: 'left', a: 'left', ArrowRight: 'right', d: 'right', ArrowUp: 'up', ArrowDown: 'down',
-  z: 'loupe', Shift: 'loupe', ' ': 'next', Enter: 'next',
+  f: 'scan', z: 'loupe', Shift: 'loupe', ' ': 'next', Enter: 'next',
 }, {
   blocked: () => shell.state !== 'play' || DEMO || Boolean(viewer),
   down(name) {
+    if (name === 'scan') { scan(); return; }
     if (name === 'loupe') {
       if ((phase === 'ask' || phase === 'reveal') && card?.imgA >= 1 && !loupe.on) {
         const r = picRect();
@@ -778,7 +792,7 @@ function step(dt) {
       if (sec <= 3 && sec !== tickSec && sec > 0) { tickSec = sec; sounds.tick(true); }
       if (askT >= R.CLOCK) timeout();
     } else {
-      dock.clock(left, R.speedBonus(askT), false);
+      dock.clock(card.scanned ? 0 : left, card.scanned ? 0 : R.speedBonus(askT), false);
     }
   }
   if (phase === 'reveal') {

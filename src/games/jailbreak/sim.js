@@ -7,6 +7,7 @@ import { newHit, sweepBox, sweepWalls, reflect, minClimb, paddleOffset, launchVe
 import { CELL_W, CELL_H, GRID_TOP, FIELD_W, BREAKABLE, parseLevel, moveOffset } from './levels.js';
 import { WARDEN, BOMB_R, PLATE, makeWarden, platesOf, stepWarden, hurtWarden } from './boss.js';
 
+import { warp } from './warp.js';
 export const BALL_R = 7;
 // the paddle: its width, height, how far above the field's bottom its top is, its keys (acceleration), and how much
 // wider than it looks it catches (forgiving)
@@ -45,7 +46,7 @@ const H1 = newHit(), H2 = newHit();
 
 export function createSim({ seed = 1, H = 700, mode = 'story' } = {}) {
   return {
-    W: FIELD_W, H, mode, seed, rng: makeRng((seed >>> 0) || 1),
+    W: FIELD_W, H, mode, seed, warps: 0, warpReady: 0, warpOrigin: null, rng: makeRng((seed >>> 0) || 1),
     t: 0, levelT: 0, playT: 0, phase: 'idle', phaseT: 0, introLen: TIMING.intro,
     def: null, world: 1, bricks: [], movers: [], portals: [], keysLeft: 0, gatesOpen: true, required: 0, total: 0,
     balls: [], capsules: [], lasers: [], bombs: [], blasts: [], boss: null, plateSlots: [],
@@ -95,6 +96,7 @@ export function startLevel(s, def, { H = s.H, intro = TIMING.intro } = {}) {
   P.y = paddleY(s.H); P.x = s.W / 2; P.w = PADDLE.w; P.kv = 0; P.vx = 0; P.stun = 0; P.squash = 0; P.flash = 0;
   s.levelT = 0; s.playT = 0; s.levelLost = 0; s.combo = 0; s.lastBreak = null; s.lastBreakT = 0; s.allLost = false; s.hitStop = 0;
   s.baseSpeed = def.speed || SPEED.worlds[clamp(s.world - 1, 0, 5)];
+  s.warpReady = 0;
   s.phase = 'intro'; s.phaseT = 0; s.introLen = intro;
   serveBall(s);
   ev(s, 'level', { id: def.id });
@@ -274,6 +276,8 @@ function stepBalls(s, dt, input) {
     if (b.vy < 0 && homing(s)) home(s, b, dt);
     pushOut(s, b);
     sweepBall(s, b, dt);
+    const through = warp(s, b);
+    if (through) { s.warpOrigin = through; ev(s, 'warp', through); }
     b.portalCd = Math.max(0, b.portalCd - dt);
     if (s.portals.length && b.portalCd <= 0) portal(s, b);
     // bombs touched by a ball pop

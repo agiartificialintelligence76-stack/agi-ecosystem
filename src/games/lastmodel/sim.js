@@ -12,11 +12,12 @@ import { SpatialHash } from './spatial.js';
 import { createDirector } from './director.js';
 import { rng as makeRng } from '../kit/fx.js';
 
+import { openGrid, advanceGrid } from './relay.js';
 export const STEP = 1 / 120;
 export const EV = {
   HIT: 1, KILL: 2, XP: 3, LEVEL: 4, HURT: 5, FIRE: 6, BLAST: 7, STRIKE: 8, NOVA: 9, BOSS: 10, BOSSDOWN: 11, PICK: 12,
   CACHE: 13, WIN: 14, DEATH: 15, ELITE: 16, RING: 17, FLOCK: 18, SHOOT: 19, DASH: 20, CRATE: 21, PURGE: 22, WALL: 23,
-  SUMMON: 24, CHARGE: 25, HEAL: 26,
+  SUMMON: 24, CHARGE: 25, HEAL: 26, RELAY: 27,
 };
 export const CRATE = 9;                       // a breakable server crate (an "enemy" that never moves or bites)
 const W_INDEX = Object.fromEntries(WEAPONS.map((w, i) => [w.id, i]));
@@ -55,7 +56,7 @@ export function createSim({ seed = 1, meta = {}, start = null, view = { hw: 200,
   const events = Array.from({ length: MAX_EV }, newEvent);
 
   const sim = {
-    seed, t: from, events, nev: 0, view: { hw: view.hw, hh: view.hh }, auto, god,
+    seed, grid: openGrid(seed), t: from, events, nev: 0, view: { hw: view.hw, hh: view.hh }, auto, god,
     E, en: 0, S, sn: 0, B, bn: 0, G, gn: 0, K,
     beams: [], novas: [], strikes: [], fw: { on: false, t: 0, ang: 0, n: 0, r: 0, blocks: [] }, field: { r: 0, t: 0 },
     player: {
@@ -1004,6 +1005,11 @@ export function createSim({ seed = 1, meta = {}, start = null, view = { hw: 200,
     bots(dt);
     bullets(dt);
     floorItems(dt);
+    const relay = !P.dead && advanceGrid(sim.grid, P, dt);
+    if (relay) {
+      pickUp(relay);
+      emit(EV.RELAY, relay.x, relay.y);
+    }
     // the fallen go
     let w = 0;
     for (let i = 0; i < sim.en; i++) {

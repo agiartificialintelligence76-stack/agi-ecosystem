@@ -32,6 +32,7 @@ import {
   placeReview, mergeMine, appendPage, BOX, moreText, meText, savedText, deletedText, reviewError, gameOfHash, rateHash,
   gameStats, shownText,
 } from './words.js';
+import { startMap } from './star-map.js';
 import { startBoards } from './leaderboard.js';
 import { GAMES } from './list.js';
 import { SHELF, FILTERS, SORTS, sortShelf, inFilter, pickOrder, previewOf } from './shelf.js';
@@ -974,6 +975,7 @@ function start() {
   startMenu();
   fillPanels();
   const syncCollection = startShelf();
+  startMap();
   startBoards();          // the leaderboards: asked once their section is near the screen
   const session = createSession();
   const boxes = [...document.querySelectorAll('[data-gm-rate]')]

@@ -59,7 +59,7 @@ export function createWorld(o = {}) {
   const tm = TIMERS[mode === 'blitz' ? 'blitz' : 'classic'];
   const T = o.timers || {};
   const w = {
-    mode, seed,
+    mode, seed, seals: 0, festivals: 0,
     W: o.W || 600, H: o.H || 1000, top: o.top || 0,
     start: o.start || 0,               // seconds of difficulty already behind it (the demo starts mid-game)
     rng: r,                            // throws (only the clock and the run's events draw from it)
@@ -113,7 +113,10 @@ function launch(w, l) {
     age: 0, bonus: Boolean(l.bonus), grace: Boolean(l.grace), dead: false,
   };
   w.objs.push(o);
-  if (isScam(o.kind)) w.stats.spawned++;
+  if (isScam(o.kind)) {
+    const index = w.stats.spawned++;
+    if (o.role === 'scam' && index % 2 === 0) o.arrow = ((index / 2 + w.seed) % 2) ? 1 : -1;
+  }
   if (o.role === 'heart') w.stats.hearts++;
   w.events.push({ type: 'launch', o });
   return o;
@@ -182,6 +185,15 @@ function cut(w, b, o, ax, ay, bx, by, d, speed) {
     ev.crit = crit; ev.pts = pts; ev.n = b.n;
     w.events.push(ev);
     if (role === 'power') activate(w, o.kind);
+    if (o.arrow && (bx - ax) * o.arrow > Math.abs(by - ay) * .5) {
+      w.seals++;
+      ev.seal = true;
+      if (w.seals === 3) {
+        w.seals = 0; w.festivals++;
+        w.power.double = Math.max(w.power.double, 4);
+        w.events.push({ type: 'power', power: 'double', seals: true });
+      }
+    }
     return;
   }
   w.events.push(ev);

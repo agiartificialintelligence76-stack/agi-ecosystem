@@ -10,6 +10,7 @@ import { computeLayout } from './layout.js';
 import { canvasLine } from './lines.js';
 import { ease, mix, clamp } from '../kit/fx.js';
 
+import { lunar } from './lunar.js';
 const RED = '#ff5a5f';
 const WALL = 9, INKW = 3.4, RIM = 14;
 const DISPLAY = "'AK Display', 'Arial Black', system-ui, sans-serif";
@@ -169,17 +170,27 @@ export function createRenderer(view) {
     ctx.lineWidth = INKW; ctx.strokeStyle = INK; ctx.stroke();
     ctx.strokeStyle = 'rgba(255, 250, 240, 0.65)'; ctx.lineWidth = 3;
     ctx.beginPath(); ctx.moveTo(x + 22, y + 7); ctx.lineTo(x + w - 22, y + 7); ctx.stroke();
-    if (sc.plateBest) {
+    if (sc.mode === 'play') {
+      const n = sc.game.charge;
+      label(ctx, '◀  TIDE  Q', 84, y + 25, 15, INK, 'center');
+      label(ctx, 'E  TIDE  ▶', 316, y + 25, 15, INK, 'center');
+      for (let i = 0; i < 4; i++) {
+        roundRect(ctx, 162 + i * 20, y + 12, 16, 16, 4);
+        ctx.fillStyle = i < n ? '#44fbde' : '#ce8428'; ctx.fill();
+        ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.stroke();
+      }
+    } else if (sc.plateBest) {
       const v = `BEST ${Math.round(sc.best || 0).toLocaleString('en-US')}`, sz = u(12, 10);
       label(ctx, v, JAR.W / 2, y + h / 2 + sz * 0.36, sz, sc.score >= sc.best && sc.best > 0 ? INK : 'rgba(23, 10, 54, 0.72)', 'center', 0.14);
     } else label(ctx, 'COMPUTE JAR · NO. 001', JAR.W / 2, y + h / 2 + 3.5, 11, 'rgba(23, 10, 54, 0.62)', 'center', 0.2);
     for (const bx of [x + 16, x + w - 16]) { ctx.fillStyle = 'rgba(23, 10, 54, 0.55)'; circle(ctx, bx, y + h / 2 + 2, 3.2); ctx.fill(); }
   }
-  function drawGlass(ctx) {
+  function drawGlass(ctx, sc) {
     jarPath(ctx, 0, false);
     ctx.fillStyle = 'rgba(228, 217, 255, 0.06)'; ctx.fill();
     // a soft reflection on the back of the glass, fading toward the floor
     ctx.save(); jarPath(ctx, 0, false); ctx.clip();
+    lunar(ctx, sc);
     ctx.fillStyle = 'rgba(255, 250, 240, 0.028)';
     roundRect(ctx, 16, 6, 26, JAR.H * 0.62, 13); ctx.fill();
     ctx.restore();

@@ -189,7 +189,7 @@ export const currentPic = (run) => run.deck[run.i] || null;
 export function extendDeck(run, more) { run.deck.push(...more); }
 
 // the player's answer: 'ai' | 'real', or null (the clock ran out), after `t` seconds
-export function answer(run, guess, t = 0) {
+export function answer(run, guess, t = 0, scanned = false) {
   const pic = currentPic(run);
   if (!pic || run.over) return null;
   const truth = truthOf(pic);
@@ -201,7 +201,7 @@ export function answer(run, guess, t = 0) {
   if (correct) {
     run.streak += 1;
     mult = multFor(run.streak);
-    bonus = speedBonus(t);
+    bonus = scanned ? 0 : speedBonus(t);
     pts = (100 + bonus) * mult;
     run.score += pts;
     run.right += 1;

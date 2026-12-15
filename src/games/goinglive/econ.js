@@ -124,6 +124,20 @@ export function startVideo(c, k) {
   emit(c, 'start', { upload: u });
   return u;
 }
+// Each recording has one optional cut. Its marker and its verdict both use
+// the career clock, so pausing never moves the edit point.
+export const cutPosition = (c, u) => 1 - Math.abs((c.clock - u.start) % 3 - 1.5) / 1.5;
+export const cutTarget = u => .32 + ((u.title.length * 7 + u.slot) % 5) * .09;
+export function cutVideo(c) {
+  const u = c.uploads.find(v => !v.cut && uploadLeft(c, v) > 0);
+  if (!u) return null;
+  const error = Math.abs(cutPosition(c, u) - cutTarget(u));
+  const grade = error <= .065 ? 'perfect' : error <= .16 ? 'clean' : 'rough';
+  u.cut = grade;
+  if (grade === 'perfect') u.followers += Math.ceil(u.followers / 4);
+  if (grade !== 'rough') u.views += Math.ceil(u.views * (grade === 'perfect' ? .5 : .2));
+  return grade;
+}
 export const uploadLeft = (c, u) => Math.max(0, u.start + u.dur - c.clock);
 function finishVideo(c, u) {
   c.uploads = c.uploads.filter((x) => x !== u);

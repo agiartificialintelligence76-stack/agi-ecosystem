@@ -170,6 +170,12 @@ export class Session {
       this.disp.lostLinks.push({ k: r.misses - 1, t0: now });
       this.after(0.05, () => this.sfx('linkLost'));
     }
+    if (r.bonus) {
+      this.tray[slot].enter = this.time + .08;
+      this.confetti(this.L.slots[slot].cx, this.L.slots[slot].cy, 28);
+      this.sfx('chainUp', 3);
+    }
+    this.hooks.drop?.(r);
     if (r.dealt) this.dealt();
     this.checkBest();
     if (r.over) this.startOver();

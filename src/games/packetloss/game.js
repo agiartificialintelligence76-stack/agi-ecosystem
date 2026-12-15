@@ -6,6 +6,7 @@
 // the kit's frame, the layout, the input (swipes, a hold-and-slide joystick, keys), the effects, the title's maze
 // playing itself, and `?demo` (the arcade's preview: seeded, silent, forever).
 import './style.css';
+import { award } from '../trophies.js';
 import { createShell, el } from '../kit/shell.js';
 import { fitCanvas } from '../kit/canvas.js';
 import { createLoop } from '../kit/loop.js';
@@ -28,6 +29,7 @@ const shell = createShell({
     intro: 'You’re AGI-1’s love letter. Pick up every bit in the maze to deliver it, and dodge the lag.',
     steps: [
       ['Collect every bit', 'The letter keeps moving; you steer. Turn early to take the next junction. The final six bits get golden rings. Arrows point to any off screen.'],
+      ['Express delivery', 'Visit A then B within eight seconds. Follow the glowing route for 400 points and two seconds of safety. If time runs out, try again at A.'],
       ['Grab a key', 'Encrypted: the gremlins scramble and run. Touch them to quarantine them for 200, 400, 800, 1600.'],
       ['Packet loss', 'A gremlin knocks out a signal bar and scatters some of your bits: pick them up again. Out of bars: connection lost.'],
       ['Know the lag', 'PING chases you. JITTER dashes and wanders. THROTTLE cuts you off and slows you inside its ring. ECHO replays your path 2.5 s behind: don’t stop, don’t double back.'],
@@ -180,7 +182,7 @@ function newRun() {
   closeOverlay();
   mode = 'play';
   runSeed = SEED || ((Math.random() * 2 ** 31) | 0) || 1;
-  S = createSim({ seed: runSeed, maze: 0 });
+  S = createSim({ relays: true, seed: runSeed, maze: 0 });
   ai = null; echoSaid = false;
   resetFx();
   releaseInput();
@@ -212,7 +214,7 @@ function toTitle() {
   relayout();
 }
 function startAttract() {
-  S = createSim({ seed: 4242 + attractN, maze: attractN % MAZES.length });
+  S = createSim({ relays: true, seed: 4242 + attractN, maze: attractN % MAZES.length });
   attractN++;
   S.readyT = 0.4;
   ai = createAI();
@@ -226,7 +228,7 @@ function startAttract() {
 function startDemo(first) {
   mode = 'demo';
   demoRuns++;
-  S = createSim({ seed: (SEED || 7) + demoRuns - 1, maze: first ? 1 : (demoRuns - 1) % MAZES.length });
+  S = createSim({ relays: true, seed: (SEED || 7) + demoRuns - 1, maze: first ? 1 : (demoRuns - 1) % MAZES.length });
   ai = createAI();
   resetFx();
   if (first) demoOpening(S);
@@ -350,6 +352,21 @@ function handle(e) {
     case 'bit':
       if (loud) { sfx.bit(); scoreChip.set(S.score); }
       if (!REDUCED) F.parts.burst({ x: mx(e.x), y: my(e.y), count: 3, speed: [30, 90], life: [0.15, 0.3], size: [2, 3.5], colors: [C.mint, '#d9fff3'], drag: 4 });
+      break;
+    case 'relayStart':
+      if (loud) { sfx.key(); shell.haptic(12); }
+      pop(e.x, e.y, 'TO B · 8s', C.honey, 1, .95);
+      break;
+    case 'relayMiss':
+      if (play) shell.toast('Relay expired · retry at A');
+      break;
+    case 'relayDone':
+      if (play) {
+        award('packetloss'); shell.haptic([16, 18, 20]); sfx.quarantine(2);
+        scoreChip.set(S.score, { pop: true });
+      }
+      F.parts.burst({ x: mx(e.x), y: my(e.y), count: 22, speed: [85, 250], life: [.28, .55], size: [3, 6], colors: [C.mint, C.paper, C.honey], shape: 'star' });
+      pop(e.x, e.y, 'EXPRESS +400', C.mint, 1, 1.25);
       break;
     case 'key':
       F.flash = REDUCED ? 0 : 0.22; F.flashColor = C.honey;

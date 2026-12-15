@@ -103,7 +103,7 @@ function hole(name, color, x, y, you = false) {
   return { name, color, you, x, y, vx: 0, vy: 0, r, area: Math.PI * r * r, score: 0, eaten: 0, kills: 0, deaths: 0, dead: 0, ix: 0, iy: 0, best: r };
 }
 
-export function createRound({ mode = 'battle', seed = 1 } = {}) {
+export function createRound({ mode = 'battle', seed = 1, couriers = false } = {}) {
   const city = makeCity(seed);
   const r = rng(seed ^ 0x9e3779b9);
   const N = city.size;
@@ -111,6 +111,11 @@ export function createRound({ mode = 'battle', seed = 1 } = {}) {
   const holes = [hole('YOU', '#3ff0c3', N / 2 - 4.5, N / 2 - 4.5, true)];
   if (mode !== 'solo') RIVALS.forEach((rv, i) => { const p = spawn(i + 1); holes.push(hole(rv.name, rv.color, p.x, p.y)); });
   return {
+    drones: couriers ? Array.from({ length: 16 }, (_, i) => ({
+      x: 0, y: 0, cool: 0, bx: 1.5 + 24 * (i % 4), by: 1.5 + 24 * Math.floor(i / 4),
+      phase: i === 5 ? 25 : ((seed >>> 0) + i * 29) % 48,
+    })) : [],
+    magnet: 0, catches: 0,
     mode, seed, rnd: r, city, items: city.items, grid: index(city.items, N), size: N, holes, me: holes[0],
     time: 0, left: TUNE.round, over: false, events: [], falling: [], scraped: 0, seen: new Set(),
   };
@@ -133,6 +138,18 @@ export function update(S, dt, steerOf) {
   S.time += dt;
   S.left = Math.max(0, TUNE.round - S.time);
   const N = S.size;
+  S.magnet = Math.max(0, S.magnet - dt);
+  // Each courier follows a 48 m block perimeter. Cut through the block to intercept.
+  for (const d of S.drones) {
+    const u = (d.phase + S.time * 2.6) % 48;
+    d.x = d.bx + clamp(Math.min(u, 36 - u), 0, 12);
+    d.y = d.by + clamp(Math.min(u - 12, 48 - u), 0, 12);
+    d.cool = Math.max(0, d.cool - dt);
+    if (!d.cool && !S.me.dead && Math.hypot(d.x - S.me.x, d.y - S.me.y) <= S.me.r + .54) {
+      d.cool = 19; S.magnet = 5; S.catches++;
+      emit(S, 'courier', { x: d.x, y: d.y });
+    }
+  }
   for (const h of S.holes) {
     if (h.dead > 0) {
       h.dead -= dt;
@@ -163,7 +180,8 @@ export function update(S, dt, steerOf) {
     for (const it of near(S, h.x, h.y, h.r + 4)) {
       if (!canEat(h, it.r)) continue;
       const d = Math.hypot(it.x - h.x, it.y - h.y);
-      if (d < h.r - it.r * 0.35) {
+      const reach = h.you && S.magnet > 0 ? 2.4 : 0;
+      if (d < h.r + reach - it.r * 0.35) {
         it.gone = true;
         h.score += it.value; h.eaten++;
         if (h.you) { S.scraped += it.value; }

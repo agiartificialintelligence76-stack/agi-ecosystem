@@ -88,7 +88,7 @@ const SAY = {
   lastDay: ['last day. the bell rings at 6 pm and sells whatever’s left in the barn.', 'sunday. closing bell at 6. plant only what’ll be ready.'],
   bell: ['closing bell in an hour.', 'one hour to the bell. sell what you can.'],
   tips: {
-    plant: 'Drag across empty soil to plant the chosen stock.',
+    plant: 'Plant 3 different crops in a row. Harvest the middle first for a bee bonus.',
     water: 'A drop means dry soil: drag over it to water. Never dry = one more share at harvest.',
     harvest: 'Ripe stocks glow. Drag over them to harvest their shares into the barn.',
     sell: 'Hold Sell to sell, one share at a time. Each one pushes the rate down a little.',

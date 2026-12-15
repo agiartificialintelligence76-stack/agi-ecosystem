@@ -166,12 +166,14 @@ function deal(run, sky) {
   run.board = board;
   run.par = moves.length;
   run.used = 0;
+  run.wing = moves[0][0];
+  run.echo = run.armed = false;
   run.folds = run.par + Math.min(3, run.folds + (sky % 3 === 0 ? 1 : 0));
 }
 
 export function createRun({ seed = 1, mode = 'run', day = '' } = {}) {
   const run = { seed: seed >>> 0, mode, day, score: 0, folds: 2, bestFold: 0,
-    pairs: 0, chain: 0, perfect: 0, cleared: 0, over: false, won: false };
+    cranes: 0, rescued: 0, pairs: 0, chain: 0, perfect: 0, cleared: 0, over: false, won: false };
   deal(run, 1);
   return run;
 }
@@ -188,6 +190,17 @@ export function forecast(run, pairs) {
   return { chain, clear, perfect, points };
 }
 
+// A crane joins two different creases into a single move. Charge only
+// once a valid first fold leaves ink on the page. A finishing fold or
+// an invalid drop never wastes a bird.
+export function arm(run) {
+  if (run.over || !run.cranes || run.echo) return false;
+  run.armed = !run.armed;
+  return true;
+}
+
+export const liftsWing = (run, pairs) => pairs.some(([from]) => from === run.wing);
+
 // Invalid drops cost nothing. Return the old sheet for animation so drawing
 // and input never have to mutate a partially resolved turn.
 export function fold(run, a, b) {
@@ -196,11 +209,23 @@ export function fold(run, a, b) {
   const n = pairs.length;
   if (!n) return null;
   const { chain, clear, perfect, points } = forecast(run, pairs);
-  const { board, sky } = run;
+  const { board, sky, wing } = run;
+  const rescued = liftsWing(run,pairs);
+  const first = run.armed && !clear && run.cranes > 0;
+  if (first) run.cranes--;
+  if (rescued) {
+    run.cranes = Math.min(3,run.cranes + 1);
+    run.rescued++;
+  }
+  run.echo = first;
+  run.armed = false;
   run.board = board.slice();
   for (const [i, j] of pairs) run.board[i] = run.board[j] = null;
-  run.folds--;
-  run.used++;
+  if (run.board[wing] === null) run.wing = -1;
+  if (!first) {
+    run.folds--;
+    run.used++;
+  }
   run.pairs += n;
   run.bestFold = Math.max(n, run.bestFold);
   run.chain = chain;
@@ -211,5 +236,5 @@ export function fold(run, a, b) {
     if (run.mode === 'daily' && sky === DAILY_SKIES) run.won = run.over = true;
     else deal(run, sky + 1);
   } else if (run.folds === 0) run.over = true;
-  return { board, sky, a, b, pairs, clear, perfect, points };
+  return { board, sky, wing, rescued, first, a, b, pairs, clear, perfect, points };
 }

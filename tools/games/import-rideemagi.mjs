@@ -38,6 +38,17 @@ const RATE = '<a class="btn ghost sm" href="/games#rate" aria-label="Rate it on 
 
 // [file, its text now, what it becomes, how many times it's there]
 export const PATCHES = [
+  // Sky Post route and festival art.
+  ["31_game.js", "    hearts: 3, maxHearts: 3,", "    post: mode !== 'menu' && !cfg.bot && !(mode === 'level' && LEVELS[cfg.li].boss) ? createPost() : null,\n    hearts: 3, maxHearts: 3,", 1],
+  ["32_render.js", "  drawLayers(g, B, st, camX);", "  festival(g, st, View);\n  drawLayers(g, B, st, camX);", 1],
+  ["32_render.js", "  drawItems(g, st, camX, wy, t);", "  drawItems(g, st, camX, wy, t);\n  postLane(g, st, View, gy, camX);", 1],
+  ["32_render.js", "  const s = View.hudS, P = Art.pics;", "  postHud(g, st, View, inkText);\n  const s = View.hudS, P = Art.pics;", 1],
+  ["32_render.js", "Look.introT < 2.1 && st.phase", "Look.introT < (st.post ? .85 : 2.1) && st.phase", 1],
+  ["32_render.js", "const it = Look.introT, a =", "const it = Look.introT * (st.post ? 2.5 : 1), a =", 1],
+  ["40_ui.js", "<span>Treats kept</span>", "${postStats(st.post, Store)}<span>Treats kept</span>", 1],
+  ["40_ui.js", "<span>Bumps</span><b>${r.hits}</b>", "${postStats(st.post, Store)}<span>Bumps</span><b>${r.hits}</b>", 1],
+  ["40_ui.js", "<span>Best distance</span><b>${fmt(best)} m</b>", "${postStats(st.post, Store)}<span>Best distance</span><b>${fmt(best)} m</b>", 1],
+  ["50_main.js", "    if (st.ev.length) onEvents(st);", "    if (st.post) {\n      const first = st.post.total === 0;\n      postFeedback(st, GROUND, Audio, Input, FX, Store);\n      if (first && st.post.total && !auto && !['qa', 'demo'].some(k => new URLSearchParams(location.search).has(k))) award('rideemagi');\n    }\n    if (st.ev.length) onEvents(st);", 1],
   // Local coaching and input recovery, preserved when importing a new game build.
   ["10_core.js", "addEventListener('blur', () => this.clear());",
     "addEventListener('blur', () => { this.clear(); if (this.enabled) App.pause(); });", 1],
@@ -52,7 +63,7 @@ export const PATCHES = [
   ["32_render.js", "  // treats + letters (leave the corner for the pause button)\n  const rx = W - View.padR;",
     "  // Show the next star target or a live distance to beat during an endless run.\n  const rx = W - View.padR;\n  drawGoal(g, goalFor(st), rx, top + (narrow && st.mode === 'level' && !st.def.boss ? 104 : 66), P, inkText, blit);", 1],
   ["40_ui.js", "      return `<div class=\"card center\"><h2>Paused</h2><p class=\"small\">${name}</p>",
-    "      const goal = goalFor(st);\n      const objective = goal.stars ? goal.stars + (goal.stars === 1 ? ' star / ' : ' stars / ') + goal.text : goal.text;\n      return `<div class=\"card center\"><h2>Paused</h2><p class=\"small\">${name}</p>\n        <div class=\"stat\"><span>Distance</span><b>${fmt(st.x / PX_PER_M)} m</b><span>${goal.stars ? 'Goal' : 'Pace'}</span><b>${esc(objective)}</b></div>", 1],
+    "      const goal = goalFor(st);\n      const objective = goal.stars ? goal.stars + (goal.stars === 1 ? ' star / ' : ' stars / ') + goal.text : goal.text;\n      return `<div class=\"card center\"><h2>Paused</h2><p class=\"small\">${name}</p>\n        <div class=\"stat\"><span>Distance</span><b>${fmt(st.x / PX_PER_M)} m</b><span>${goal.stars ? 'Goal' : 'Pace'}</span><b>${esc(objective)}</b></div>${st.post ? '<p class=small>' + (earned('rideemagi') ? 'Star earned. ' : 'Star challenge. ') + esc(GOALS.rideemagi) + '</p>' : ''}", 1],
   ["50_main.js", "    if (cfg.mode === 'level') { Save.d.lastLevel = cfg.li; Save.save(); }",
     "    if (!window.__auto && !['qa', 'demo'].some(flag => new URLSearchParams(location.search).has(flag))) rememberGame('rideemagi');\n    if (cfg.mode === 'level') { Save.d.lastLevel = cfg.li; Save.save(); }", 1],
   ["50_main.js", "function frame(now) {",
@@ -169,6 +180,9 @@ export function build(code, art) {
     '// Ride \'Em, AGI!: AGI-1 and her cat. Change the game, or the tool\'s patches, and run the tool again.\n' +
     "import { rememberGame } from '../collection.js';\n" +
     "import { runGoal, drawGoal, updatePad } from './coach.js';\n" +
+    "import { award, GOALS, earned } from '../trophies.js';\n" +
+    "import { createPost, postFeedback, postStats } from './post.js';\n" +
+    "import { festival, postLane, postHud } from './parade.js';\n" +
     "import { Site } from './site.js';\n" +
     "import { Ranked } from './ranked.js';\n" +
     PICTURES.map((p) => `import PIC_${p.toUpperCase()} from './${p}.webp';\n`).join('') +

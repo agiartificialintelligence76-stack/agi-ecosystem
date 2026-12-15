@@ -1,3 +1,4 @@
+import { tourNote, gold } from './tour.js';
 // HEARTBEAT (2026-11-08): the highway, drawn in perspective from AGI-1's stage down to the hit line: four lanes, the
 // beat's lines rolling down with the notes, hearts (the notes), ribbons (holds), the hit line (a string of heart beads
 // with a hollow heart per lane), the lanes lighting up when pressed, and everything a run says on top of it: the
@@ -326,6 +327,7 @@ export function createHighway(sprites) {
             drawHeart(ctx, sprites.missed, laneX(L, n.lane, p.k), p.y, size, clamp(0.85 + s * 2, 0, 0.85));
           } else {
             drawHeart(ctx, fever > 0.5 ? sprites.fever[n.lane] : sprites.notes[n.lane], laneX(L, n.lane, p.k), p.y, size, fadeIn);
+            if (tourNote(n.i)) gold(ctx, laneX(L, n.lane, p.k), p.y - 1, size * .29, true);
           }
         }
       }

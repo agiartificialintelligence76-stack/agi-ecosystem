@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { checkLines } from './helpers/agi1-lines.js';
-import { R, HZ, DAILY, dailySeed, stop, createRun, aim, position, hold, release, cancel, tick, pilot } from '../src/games/skyhook/rules.js';
+import { R, HZ, DAILY, dailySeed, stop, createRun, aim, position, hold, release, cancel, tick, pilot, relayCenter, boost } from '../src/games/skyhook/rules.js';
 import { LINES, say, shareText } from '../src/games/skyhook/lines.js';
 
 function launch(s, angle) {
@@ -148,4 +148,23 @@ test('skyhook: commentary is short, lowercase, original and family friendly', ()
     assert.equal(say(key, lines.length), lines[0]);
     for (const line of lines) assert.equal(line.toLowerCase(), line);
   }
+});
+
+test('skyhook: a single relay input per flight links three different windows', () => {
+  const s = createRun({seed:7});
+  for (let i=0;i<7;i++) {
+    hold(s);
+    s.angle = s.gold.center;
+    release(s);
+    if (i < 6) while (s.elapsed < relayCenter(s)*s.duration) tick(s);
+    assert.equal(boost(s),i<6);
+    assert.equal(boost(s),null);
+    let result;
+    while (!result) result=tick(s);
+    assert.equal(result.bonus,i<6 ? 100+25*Math.min(i,4) : 0);
+    while (s.phase==='dock') tick(s);
+  }
+  assert.equal(s.relays,6);
+  assert.equal(s.relayChain,0);
+  assert.equal(s.stamps,3);
 });

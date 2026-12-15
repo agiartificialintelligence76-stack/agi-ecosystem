@@ -24,6 +24,13 @@ export class Board {
     for (let i = 0; i < this.N2; i++) if (pz.kind[i] !== DEAD) this.units += pz.kind[i] === BRIDGE ? 2 : 1;
     this.paths = Array.from({ length: this.K }, () => []);
     this.history = [];
+    // First petal is the tutorial pair. The remaining order is unique to this board.
+    this.petals = pz.pairs.map((_, i) => i).sort((a, b) => {
+      if (a === 0 || b === 0) return a - b;
+      return pz.pairs[a].t - pz.pairs[b].t;
+    });
+    this.bloom = 0;
+    this.bloomHistory = [];
     this.moves = 0;
     this.lastColor = -1;
     this.undos = 0;
@@ -207,6 +214,12 @@ export class Board {
     if (!dg) return [];
     return dg.base.map((P, o) => (o !== dg.c && this.view[o].length < P.length ? o : -1)).filter((o) => o >= 0);
   }
+  remember(paths) {
+    this.history.push(paths);
+    this.bloomHistory.push(this.bloom);
+    if (this.history.length > 200) { this.history.shift(); this.bloomHistory.shift(); }
+  }
+
   // let go: the drag's board is kept → { changed, c, connected (newly), cleared }
   end({ tap = false } = {}) {
     const dg = this.drag;
@@ -219,8 +232,14 @@ export class Board {
     const changed = next.some((P, o) => !same(P, dg.base[o]));
     const was = this.connected(dg.c, dg.base[dg.c]);
     if (changed) {
-      this.history.push(dg.base.map((P) => (P.length < 2 ? [] : P)));
-      if (this.history.length > 200) this.history.shift();
+      this.remember(dg.base.map((P) => (P.length < 2 ? [] : P)));
+      // Each step must leave the whole previous chain connected. Undo restores it.
+      if (this.bloom >= 0) {
+        if (this.petals.slice(0, this.bloom).some(c => !this.connected(c, next[c]))) this.bloom = -1;
+        else if (!was && this.connected(dg.c, next[dg.c])) {
+          this.bloom = this.petals[this.bloom] === dg.c ? this.bloom + 1 : -1;
+        }
+      }
       this.paths = next;
       if (dg.c !== this.lastColor) { this.moves++; this.lastColor = dg.c; }
     }
@@ -240,6 +259,7 @@ export class Board {
   undo() {
     if (this.drag || !this.history.length) return false;
     this.paths = this.history.pop();
+    this.bloom = this.bloomHistory.pop();
     this.view = this.paths;
     this.undos++;
     this.lastColor = -1;
@@ -249,7 +269,8 @@ export class Board {
   restart() {
     if (this.drag) this.cancel();
     if (!this.paths.some((P) => P.length)) return false;
-    this.history.push(this.paths.map((P) => P.slice()));
+    this.remember(this.paths.map((P) => P.slice()));
+    this.bloom = 0;
     this.paths = this.paths.map(() => []);
     this.view = this.paths;
     this.moves = 0;
@@ -269,7 +290,8 @@ export class Board {
       if (!(same(P, sol[o]) || same(P.slice().reverse(), sol[o]))) c = o;
     }
     if (c < 0) return -1;
-    this.history.push(this.paths.map((P) => P.slice()));
+    this.remember(this.paths.map((P) => P.slice()));
+    this.bloom = -1;
     const taken = new Set(sol[c].map((_, k) => this.unitOf(sol[c], k)));
     this.paths = this.paths.map((P, o) => {
       if (o === c) return sol[c].slice();

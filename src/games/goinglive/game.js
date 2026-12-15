@@ -14,6 +14,7 @@
 // The rules are ./econ.js (her career), ./room.js (her room’s grid) and ./stream.js (a live stream), pure; ./ai.js plays
 // them (the tile’s preview, the balance tool, the tests); ./actor.js moves her; this file is the page.
 import './style.css';
+import { award } from '../trophies.js';
 import { createShell } from '../kit/shell.js';
 import { createLoop } from '../kit/loop.js';
 import { keyboard } from '../kit/input.js';
@@ -21,7 +22,7 @@ import { DEMO, SEED, QUERY, REDUCED } from '../kit/env.js';
 import { clamp } from '../kit/fx.js';
 import { itemOf, topicOf, TUNE, HOMES, homeOf, boxOf, ITEMS } from './data.js';
 import {
-  tick, drain, startVideo, newIdeas, buy, openBox, tapBox, boxLeft, placeFromInv, autoSpot, moveHome, buyPerk, liveReady, liveNeed, liveStart, liveDone,
+  tick, drain, cutVideo, startVideo, newIdeas, buy, openBox, tapBox, boxLeft, placeFromInv, autoSpot, moveHome, buyPerk, liveReady, liveNeed, liveStart, liveDone,
   catchDrone, zap, pet, comeBack, rankOf, grantBox, openMystery, got,
 } from './econ.js';
 import { canPlace, move as roomMove, store as roomStore, layer } from './room.js';
@@ -44,6 +45,7 @@ const shell = createShell({
   howTo: {
     intro: 'AGI-1 just started streaming: zero followers, one bare bedroom. Make her videos, fill her room and take her to #1 trending.',
     steps: [
+      ['Cut on the beat', 'While recording, tap Cut or press X when the needle enters green for extra views. Gold also adds followers. You have one cut per video. Skipping it is fine.'],
       ['Make videos', 'Tap one of her three video ideas down below. She records it at her desk while the clock runs down, then the views and new followers come in.'],
       ['Ride the trends', 'Each idea has two topics. Ideas about a trending topic (🔥) get more, two trending topics much more.'],
       ['Fill her room', 'Spend views in the Shop. Things come in a box: tap it, drag the thing where you like, tap ✓. Every thing helps the topics shown on it: a better room makes better videos.'],
@@ -124,6 +126,7 @@ const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(
 resetHer();
 
 const ui = createUI(shell.stage, {
+  cut: editVideo,
   idea(k) { if (mode !== 'hub' || placing) return; makeVideo(k); },
   newIdeas() { if (newIdeas(c)) { sfx.pick(); ui.forceRender(); } },
   shop() { if (mode === 'hub' && !placing) openShop(); },
@@ -235,6 +238,17 @@ function openMysteryBox(uid) {
     onPlace(id) { close(); startPlacing(id, { from: 'inv' }); },
     onClose: close,
   }), boxOf(b.tier).name);
+}
+function editVideo() {
+  if (mode !== 'hub' || placing || busy()) return;
+  const grade = cutVideo(c);
+  if (!grade) return;
+  if (grade === 'perfect') award('goinglive');
+  if (grade === 'rough') sfx.nope(); else sfx.combo();
+  shell.haptic(grade === 'perfect' ? [10, 35, 18] : 8);
+  shell.toast(grade === 'perfect' ? 'Perfect cut · +50% views, +25% followers'
+    : grade === 'clean' ? 'Clean cut · +20% views' : 'Off beat · original take kept', grade === 'rough' ? 'info' : 'good');
+  persist();
 }
 function makeVideo(k) {
   const u = startVideo(c, k);
@@ -543,10 +557,11 @@ keyboard({ ' ': 'act', Enter: 'act' }, {
     }
   },
 });
-keyboard({ 1: 'i1', 2: 'i2', 3: 'i3', s: 'shop', d: 'edit', l: 'live', c: 'book', z: 'zoom', f: 'flip', ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', Backspace: 'store', Delete: 'store' }, {
+keyboard({ x: 'cut', 1: 'i1', 2: 'i2', 3: 'i3', s: 'shop', d: 'edit', l: 'live', c: 'book', z: 'zoom', f: 'flip', ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', Backspace: 'store', Delete: 'store' }, {
   blocked: busy,
   down(name) {
     if (mode !== 'hub') return;
+    if (name === 'cut') { editVideo(); return; }
     if (placing) {
       const d = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] }[name];
       if (d) {
@@ -644,6 +659,7 @@ function frame() {
     happy: Boolean(S && S.combo >= 10),
   }, mode === 'title' ? 'title' : mode === 'live' ? 'live' : 'room');
   if (mode === 'live' && S) ui.live.hud(S);
+  if (mode === 'hub') ui.cutFrame(c);
   if (mode === 'hub') { const h = herAt(), r = ui.rect(); ui.sayAt(h.x - r.x, h.y - r.y - 4, (R.band.top || 0) + 4); }
   fChip.set(c.followers); vChip.set(Math.floor(c.views));
   if (mode === 'hub') { hubT -= 1 / 60; if (hubT <= 0) { hubT = 0.2; ui.hub(c); } }

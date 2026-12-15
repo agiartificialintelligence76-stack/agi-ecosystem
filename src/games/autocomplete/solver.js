@@ -133,7 +133,7 @@ export function surpriseOf(word, pick) {
 // a path for typed letters (lower case): every tile's letters in turn, the last tile maybe only begun (a token typed
 // half way). → { path, partial (letters of the last tile still to type), complete } or null. Prefers a path that
 // keeps the one before (`prev`), then whole tiles, then fewer tiles (tokens are worth more).
-export function typedPath(tiles, letters, prev = []) {
+export function typedPath(tiles, letters, prev = [], route = null) {
   if (!letters) return null;
   const found = [];
   const path = [];
@@ -166,7 +166,8 @@ export function typedPath(tiles, letters, prev = []) {
   }
   if (!found.length) return null;
   const keep = (p) => { let k = 0; while (k < p.length && k < prev.length && p[k] === prev[k]) k++; return k; };
-  found.sort((a, b) => (a.partial > 0) - (b.partial > 0) || keep(b.path) - keep(a.path) || a.path.length - b.path.length
+  const courier = p => route && p[0] === route.from ? (p.at(-1) === route.to ? 2 : 1) : 0;
+  found.sort((a, b) => (a.partial > 0) - (b.partial > 0) || courier(b.path) - courier(a.path) || keep(b.path) - keep(a.path) || a.path.length - b.path.length
     || a.path.join(',').localeCompare(b.path.join(',')));
   const best = found[0];
   return { path: best.path, partial: best.partial, complete: best.partial === 0 };

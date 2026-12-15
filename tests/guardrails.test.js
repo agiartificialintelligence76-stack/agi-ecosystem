@@ -409,3 +409,19 @@ test('balance sanity: a reasonable build holds wave 10 on THE CHAT; filters alon
   const weak = play('filters');
   assert.ok(weak.hearts < good.hearts, 'counters matter: filters alone leak (disguised and shielded ones)');
 });
+
+test('circuits link through a lane, pulse only with three towers and split when sold', () => {
+  const S = createSim({ circuits: true, compute: 300 });
+  const a = S.build('filter', 1, 3), b = S.build('filter', 3, 3), c = S.build('filter', 4, 3);
+  assert.equal(a.network, 3);
+  assert.equal(S.links.filter(link => link.bridge).length, 1);
+  assert.equal(S.drain().filter(e => e.type === 'circuit').at(-1).size, 3);
+  const enemy = S._spawn('ignore', 0, 1, 5);
+  enemy.age = 1;
+  S.update(1 / 60);
+  assert.ok(enemy.hp < enemy.max);
+  assert.ok(S.drain().some(e => e.type === 'arc'));
+  S.sell(b.id);
+  assert.equal(S.links.length, 0);
+  assert.equal(c.network, 1);
+});
