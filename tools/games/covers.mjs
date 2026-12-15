@@ -57,6 +57,7 @@ export const COVERS = {
   scalinglaws: { lines: ['SCALING', 'LAWS'], bg: '#0d0626', bg2: '#5a1f7a', accent: '#3ff0c3', line: 'Pick the gates. Grow her model. Top the benchmark.', tag: 'Crowd runner', small: true },
   webscraper: { lines: ['WEB', 'SCRAPER'], bg: '#1b1040', bg2: '#2f5a4a', accent: '#3ff0c3', line: 'Swallow the city, one cone at a time. Then the towers.', tag: 'Swallow arena' },
   hotfix: { lines: ['HOT', 'FIX'], bg: '#120a2e', bg2: '#4a1056', accent: '#ff4da6', line: 'Drag one chip. Chain the combos. Squash her bugs.', tag: 'Combo puzzle' },
+  starfold: { lines: ['STAR', 'FOLD'], bg: '#0a1030', bg2: '#4456a8', accent: '#ffcb62', line: 'Fold the sky. Match the stars. Make a chord.', tag: 'Paper puzzle' },
 };
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');

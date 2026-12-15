@@ -109,6 +109,8 @@
 /games/webscraper/ /webscraper 200
 /games/hotfix /hotfix 200
 /games/hotfix/ /hotfix 200
+/games/starfold /starfold 200
+/games/starfold/ /starfold 200
 
 # Dynamic splat rewrites (keep at bottom; max 100 dynamic rules on Cloudflare Pages)
 /launch/* /launch 200

@@ -1,0 +1,322 @@
+import { SIZE, x, y } from './rules.js';
+import { crane, glint, glow, landscape, mix, poly } from './sky.js';
+
+const TAU = Math.PI * 2;
+const clamp = t => Math.min(1, Math.max(t, 0));
+const ease = t => .5 - .5 * Math.cos(Math.PI * clamp(t));
+const STEP = 94;
+const cx = i => 65 + STEP * x(i);
+const cy = i => 65 + STEP * y(i);
+const PAPER = '#fff4d5';
+const colors = [
+  ['#ffce43', '#fff597', '#ff992e', '#ed612c'],
+  ['#50f0dc', '#b8fff0', '#18bdcb', '#167ab4'],
+  ['#ff7790', '#ffd1b0', '#fa416b', '#b42063'],
+  ['#c5a0ff', '#fbe2ff', '#996bff', '#6340c7'],
+];
+
+function line(c, a, b, u, v, color, width = 1) {
+  c.beginPath();
+  c.moveTo(a, b);
+  c.lineTo(u, v);
+  c.strokeStyle = color;
+  c.lineWidth = width;
+  c.stroke();
+}
+
+function ring(c, x, y, r, color, width) {
+  c.beginPath();
+  c.arc(x, y, r, 0, TAU);
+  c.strokeStyle = color;
+  c.lineWidth = width;
+  c.stroke();
+}
+
+function star(c, px, py, radius, kind, tilt = 0) {
+  const [light, high, mid, dark] = colors[kind];
+  const points = [5, 4, 6, 8][kind];
+  const inner = [.59, .47, .62, .67][kind];
+  c.save();
+  c.translate(px, py);
+  c.rotate(tilt);
+  c.scale(radius, radius);
+  const pos = i => {
+    const a = Math.PI * i / points;
+    const r = i % 2 ? inner : 1;
+    return [r * Math.sin(a), -r * Math.cos(a)];
+  };
+  c.lineJoin = 'round';
+  c.beginPath();
+  for (let i = 0; i < 2 * points; i++) c.lineTo(...pos(i));
+  c.closePath();
+  c.save();
+  c.translate(0, .1);
+  c.strokeStyle = '#080d30';
+  c.lineWidth = .19;
+  c.stroke();
+  c.restore();
+  c.strokeStyle = high;
+  c.lineWidth = .085;
+  c.stroke();
+  for (let i = 0; i < 2 * points; i++) {
+    const fill = (i % 2 ? [high, light, mid, light] : [light, mid, dark, mid])[Math.floor(i * 2 / points)];
+    poly(c, fill, 0, 0, ...pos(i), ...pos(i + 1));
+  }
+  // Little cut-paper faces. Point count and eyes distinguish even similar hues.
+  c.lineWidth = .061;
+  c.lineCap = 'round';
+  c.strokeStyle = '#20173f';
+  c.fillStyle = '#20173f';
+  for (const dir of [-1, 1]) {
+    const a = dir * .217;
+    c.beginPath();
+    if (kind === 2) {
+      c.arc(a, .016, .083, Math.PI * 1.1, Math.PI * 1.9);
+      c.stroke();
+    } else {
+      c.ellipse(a, -.02, .058, kind === 3 ? .072 : .118, 0, 0, TAU);
+      c.fill();
+    }
+  }
+  c.beginPath();
+  c.arc(0, .092, .091, .16, Math.PI - .16);
+  c.stroke();
+  c.restore();
+}
+
+function chart(c) {
+  const ink = c.createLinearGradient(70, 0, 580, 620);
+  ink.addColorStop(0, '#253d76');
+  ink.addColorStop(.55, '#162858');
+  ink.addColorStop(1, '#251c52');
+  c.fillStyle = ink;
+  c.fillRect(0, 0, 600, 600);
+  glow(c, 418, 122, 300, '#248aff26');
+  glow(c, 0, 550, 370, '#cf85ff23');
+  // Fine astronomical markings and a dotted lattice, behind the pieces.
+  for (const r of [208, 274, 282]) ring(c, 300, 300, r, '#aec5ff28', 1.4);
+  for (let i = 0; i < 120; i++) {
+    const d = i % 5 ? 275 : 269;
+    const a = i * TAU / 120;
+    const u = Math.cos(a), v = Math.sin(a);
+    line(c, 300 + d * u, 300 + d * v, 300 + 281 * u, 300 + 281 * v, '#d4dcff46', i % 5 ? 1.1 : 2);
+  }
+  for (let i = 0; i < 240; i++) {
+    const x = 12 + i * 997 % 576, y = 12 + (i * i * 193 + 7 * i) % 576;
+    glint(c, x, y, 1 + i % 3, '#b5d5ff42');
+  }
+  for (let i = 0; i < SIZE; i++) {
+    const d = cx(i);
+    line(c, 18, d, 582, d, '#a1cbff21', 1.25);
+    line(c, d, 18, d, 582, '#a1cbff21', 1.25);
+    for (let j = 0; j < SIZE; j++) glint(c, d, cx(j), 6, '#c4d7ff7a');
+  }
+  c.strokeStyle = '#fdd594a3';
+  c.lineWidth = 1.8;
+  c.strokeRect(10, 10, 580, 580);
+  for (let i = 0; i < 4; i++) {
+    c.translate(600, 0);
+    c.rotate(Math.PI / 2);
+    poly(c, '#ffce8b', 0, 0, 32, 0, 0, 32);
+    line(c, 0, 42, 42, 0, '#ffce8b', 2);
+    glint(c, 300, 10, 9);
+  }
+}
+
+export function createRenderer(canvas) {
+  const c = canvas.getContext('2d', { alpha: false });
+  const scene = document.createElement('canvas');
+  const sheet = document.createElement('canvas');
+  const sprites = colors.map((_, i) => {
+    const s = document.createElement('canvas');
+    s.width = s.height = 240;
+    const ctx = s.getContext('2d');
+    glow(ctx, 120, 120, 120, colors[i][0] + '65');
+    star(ctx, 120, 120, 77, i);
+    return s;
+  });
+  let w, h, dpr, mobile, box, title;
+
+  function layout(isTitle, rect) {
+    const width = canvas.clientWidth, height = canvas.clientHeight;
+    const scale = Math.min(devicePixelRatio || 1, 2, 3200 / Math.max(1, width));
+    box = rect;
+    if (width === w && height === h && scale === dpr && title === isTitle) return;
+    w = width;
+    h = height;
+    dpr = scale;
+    title = isTitle;
+    mobile = w <= 720 && w < h;
+    scene.width = canvas.width = Math.round(w * dpr);
+    scene.height = canvas.height = Math.round(h * dpr);
+    const bg = scene.getContext('2d');
+    bg.scale(dpr, dpr);
+    landscape(bg, w, h, title, mobile);
+    sheet.width = sheet.height = Math.min(1500, Math.ceil(Math.min(w, h) * dpr));
+    const map = sheet.getContext('2d');
+    map.scale(sheet.width / 600, sheet.height / 600);
+    chart(map);
+  }
+
+  function at(p, board) {
+    const target = local(p);
+    let best = -1, nearest = 53;
+    for (let i = 0; i < board.length; i++) {
+      if (board[i] == null) continue;
+      const dist = Math.hypot(cx(i) - target.x, cy(i) - target.y);
+      if (dist < nearest) { nearest = dist; best = i; }
+    }
+    return best;
+  }
+
+  function local(p) {
+    return { x: (p.x - box.left) * 600 / box.width, y: (p.y - box.top) * 600 / box.width };
+  }
+
+  function pieces(board, t, focus, cursor, hits, lift, size) {
+    for (let i = 0; i < board.length; i++) {
+      const kind = board[i];
+      if (kind === null) continue;
+      const highlight = focus >= 0 && board[focus] === kind;
+      const pair = hits?.some(p => p.includes(i));
+      const x = cx(i), y = cy(i);
+      c.save();
+      if (focus >= 0 && !highlight && !pair) c.globalAlpha *= .54;
+      if (highlight || pair) {
+        ring(c, x, y, 43, colors[kind][0], 2.7);
+        if (pair) ring(c, x, y, 47, '#fff3d96b', 2);
+      }
+      if (cursor === i) {
+        c.globalAlpha = 1;
+        c.strokeStyle = PAPER;
+        c.lineWidth = 3;
+        c.strokeRect(x - 44, y - 44, 88, 88);
+      }
+      c.translate(x, y + Math.sin(t * 2 + i * 3) * 1.4);
+      c.rotate(.07 * Math.sin(i * 15 + t * 1.4));
+      const r = (i === focus ? 66 : pair ? 63 : 58) * size * (pair ? lift : 1);
+      c.drawImage(sprites[kind], -r, -r, 2 * r, 2 * r);
+      c.restore();
+    }
+  }
+
+  function draw({ t, board, focus, cursor, target, drag, hits, turn, elapsed, reduced, entering }) {
+    if (!w || !h) return;
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.drawImage(scene, 0, 0);
+    c.scale(dpr, dpr);
+    if (reduced) t = 0;
+    if (title) {
+      const size = mobile ? Math.min(.78 * w, .315 * h) : Math.min(.46 * w, .72 * h);
+      crane(c, w * (mobile ? .5 : .737), h * (mobile ? .218 : .452), size, t, star);
+      return;
+    }
+    if (!box?.width || !board) return;
+    c.translate(box.left, box.top);
+    c.scale(box.width / 600, box.width / 600);
+    c.fillStyle = '#080b2f91';
+    c.fillRect(-4, 3, 608, 609);
+    c.fillStyle = '#f4c992';
+    c.fillRect(-3, -3, 606, 606);
+    c.drawImage(sheet, 0, 0, 600, 600);
+    const size = reduced ? 1 : .55 + .45 * ease(entering / .24);
+    const folding = turn && !reduced && elapsed < .46;
+    if (turn) {
+      focus = turn.a;
+      target = turn.b;
+      hits = turn.pairs;
+    }
+    if (focus < 0 || (target < 0 && !drag)) {
+      pieces(board, t, focus, cursor, hits, 1, size);
+      return;
+    }
+    const a = cx(focus), b = cy(focus);
+    const end = target >= 0 ? { x: cx(target), y: cy(target) } : drag;
+    const dx = end.x - a, dy = end.y - b;
+    const distance = Math.hypot(dx, dy);
+    if (distance < 5) {
+      pieces(board, t, focus, cursor, null, 1, size);
+      return;
+    }
+    const u = dx / distance, v = dy / distance;
+    const ox = (a + end.x) / 2, oy = (b + end.y) / 2;
+    const pulse = folding ? Math.sin(Math.PI * elapsed / .46) : 0;
+    const axis = (d, l) => [ox + u * d - v * l, oy + v * d + u * l];
+    function half(dir) {
+      c.beginPath();
+      c.moveTo(...axis(0, -1200));
+      c.lineTo(...axis(dir * 1200, -1200));
+      c.lineTo(...axis(dir * 1200, 1200));
+      c.lineTo(...axis(0, 1200));
+      c.clip();
+    }
+    c.save();
+    c.beginPath();
+    c.rect(0, 0, 600, 600);
+    c.clip();
+    if (!turn || folding) {
+      c.save();
+      half(-1);
+      c.fillStyle = folding ? '#090f2b99' : '#a2c8ff33';
+      c.fillRect(0, 0, 600, 600);
+      c.restore();
+      const guides = hits.length ? hits : [[focus, -1]];
+      for (const [i, j] of guides) {
+        const color = colors[(turn?.board ?? board)[i]][0];
+        const ex = j < 0 ? end.x : cx(j), ey = j < 0 ? end.y : cy(j);
+        line(c, cx(i), cy(i), ex, ey, color + '38', 15);
+        line(c, cx(i), cy(i), ex, ey, color, 4);
+        const f = reduced ? .5 : t * 1.35 % 1;
+        glint(c, mix(cx(i), ex, f), mix(cy(i), ey, f), 12, PAPER);
+      }
+      c.setLineDash([10, 7]);
+      line(c, ...axis(0, -1100), ...axis(0, 1100), PAPER, 3);
+      c.setLineDash([]);
+    }
+    if (!turn) {
+      pieces(board, t, focus, cursor, hits, 1, size);
+      if (target < 0) ring(c, end.x, end.y, 30, PAPER, 3);
+    } else if (folding) {
+      // Project the leaf onto the chart as it hinges from 0 to 180 degrees
+      // and back. Clip in sheet space so unrelated stars unfold in place.
+      const k = Math.cos(Math.PI * pulse);
+      c.save();
+      half(1);
+      pieces(elapsed < .23 ? turn.board : board, t, -1, -1, hits, k < -.9 ? .7 : 1, 1);
+      c.restore();
+      c.save();
+      if (Math.abs(k) > .001) {
+        c.translate(ox, oy);
+        c.transform(1 + (k - 1) * u * u, (k - 1) * u * v, (k - 1) * u * v, 1 + (k - 1) * v * v, 0, 0);
+        c.translate(-ox, -oy);
+        half(-1);
+        c.globalAlpha = k < 0 ? .63 : 1;
+        c.drawImage(sheet, 0, 0, 600, 600);
+        c.fillStyle = k < 0 ? '#9aabff70' : '#fff3be28';
+        c.fillRect(0, 0, 600, 600);
+        c.globalAlpha = 1;
+        pieces(elapsed < .23 ? turn.board : board, t, -1, -1, null, 1, 1);
+      }
+      c.restore();
+    } else {
+      pieces(board, t, -1, -1, null, 1, 1);
+    }
+    c.restore();
+    if (turn && elapsed > .19 && !reduced) {
+      const p = clamp((elapsed - .19) / .49);
+      for (const [i, j] of hits) {
+        const shade = colors[turn.board[i]][0];
+        c.globalAlpha = 1 - p;
+        ring(c, cx(j), cy(j), 23 + 62 * p, shade, 6 * (1 - p));
+        for (let n = 0; n < 12; n++) {
+          const ang = n * TAU / 12 + i;
+          const r = 12 + (n % 2 ? 98 : 63) * (1 - (1 - p) ** 3);
+          glint(c, cx(j) + Math.cos(ang) * r, cy(j) + Math.sin(ang) * r + p * p * 18,
+            (1 - p) * 14, n % 2 ? PAPER : shade);
+        }
+      }
+      c.globalAlpha = 1;
+    }
+  }
+  return { at, local, draw, layout };
+}

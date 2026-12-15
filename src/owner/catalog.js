@@ -52,6 +52,7 @@ export const BUILTIN_PAGES = Object.freeze([
   { path: '/games/scalinglaws', title: "SCALING LAWS" },
   { path: '/games/webscraper', title: "WEB SCRAPER" },
   { path: '/games/hotfix', title: "HOTFIX" },
+  { path: '/games/starfold', title: "STARFOLD" },
   { path: '/cloakmesh', title: 'CloakMesh' },
   { path: '/studio', title: 'AGI Studio' },
   { path: '/studio/explore', title: 'Studio · Explore' },
@@ -100,6 +101,7 @@ const ALIASES = Object.freeze({
   '/scalinglaws': '/games/scalinglaws',
   '/webscraper': '/games/webscraper',
   '/hotfix': '/games/hotfix',
+  '/starfold': '/games/starfold',
 });
 
 export function normalizePath(value = '/') {

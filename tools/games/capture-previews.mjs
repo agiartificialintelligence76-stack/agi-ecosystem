@@ -6,7 +6,7 @@
 // It opens each game in Chromium (Playwright) with a fake clock, so every frame is stepped exactly (1/30 s) however slow
 // the machine draws (a 3D game in a software renderer included), screenshots it, and encodes the frames with ffmpeg:
 //   public/images/games/<id>.mp4   480 × 480, H.264, 30 fps, about 6 s, no sound, fast start (Safari and every phone)
-//   public/images/games/<id>.webp  600 × 600, a still from the loop (the tile's picture until the loop plays)
+//   public/images/games/<id>.webp  600 × 600 by default, a still from the loop (the tile's picture until the loop plays)
 // The ten arcade-kit games play themselves with `?demo&seed=…` (their own AI); Ride 'Em, AGI! with its QA autopilot
 // (`window.__auto`); SKYBREAK with its QA input replay (`?qa`); VLAD RUNNER 2049 and TRENCHING SIMULATOR with a few
 // scripted presses. Needs a running site (`npx vite`), Playwright's Chromium and ffmpeg.
@@ -50,6 +50,7 @@ export const RECIPES = {
   scalinglaws: kit('scalinglaws', 7, { poster: 0.5 }),
   webscraper: kit('webscraper', 7, { poster: 0.5 }),
   hotfix: kit('hotfix', 7, { poster: 0.5 }),
+  starfold: kit('starfold', 7, { poster: 0.5, posterSize: SIZE }),
   // its own QA autopilot plays a real run (the menu's Play, then the bot)
   rideemagi: {
     url: '/games/rideemagi', init: 'window.__auto = true;', warm: 2400, dur: 6000, poster: 0.5, vp: [768, 480], crop: [30, 0, 480, 480],
@@ -155,8 +156,9 @@ async function capture(browser, id, r) {
   execFileSync(ffmpeg, ['-y', '-loglevel', 'error', '-framerate', String(fps), '-i', join(dir, 'f%04d.jpg'), '-r', String(FPS),
     '-vf', `${cropOf(r)}scale=${SIZE}:${SIZE}:flags=lanczos,format=yuv420p`, '-c:v', 'libx264', '-profile:v', 'high', '-level', '4.0',
     '-preset', 'slow', '-crf', '27', '-g', String(FPS * 2), '-movflags', '+faststart', '-an', mp4]);
+  const posterSize = r.posterSize || 600;
   const pick = join(dir, `f${String(Math.min(n - 1, Math.round(n * r.poster))).padStart(4, '0')}.jpg`);
-  execFileSync(ffmpeg, ['-y', '-loglevel', 'error', '-i', pick, '-vf', `${cropOf(r)}scale=600:600:flags=lanczos`, '-quality', '82', webp]);
+  execFileSync(ffmpeg, ['-y', '-loglevel', 'error', '-i', pick, '-vf', `${cropOf(r)}scale=${posterSize}:${posterSize}:flags=lanczos`, '-quality', '82', webp]);
   console.log(`  → ${mp4} (${Math.round(statSync(mp4).size / 1024)} KB), ${webp} (${Math.round(statSync(webp).size / 1024)} KB)`);
   rmSync(dir, { recursive: true, force: true });
   return errors;

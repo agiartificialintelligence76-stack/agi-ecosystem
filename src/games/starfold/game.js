@@ -1,0 +1,283 @@
+import { createShell, el } from '../kit/shell.js';
+import { createLoop } from '../kit/loop.js';
+import { pointer } from '../kit/input.js';
+import { DEMO, SEED, REDUCED } from '../kit/env.js';
+import { fmt } from '../kit/fx.js';
+import { createRun, dailySeed, makeSky, fold, preview, neighbor, x, y, SIZE, DAILY_SKIES } from './rules.js';
+import { createRenderer } from './render.js';
+import { say, shareText } from './lines.js';
+import { createSound } from './sound.js';
+import './style.css';
+
+const root = document.getElementById('ak-root');
+const shell = createShell({
+  game: 'starfold', name: 'STARFOLD', root,
+  howTo: {
+    intro: 'Every sky is a sheet of paper. Clear it before you run out of folds.',
+    steps: [
+      ['Fold', 'Drag a star onto another of the same shape, or tap them both. Release over empty sky to cancel.'],
+      ['Find the chord', 'The dotted line is your crease. All matching pairs that meet across it disappear together. Everything else unfolds.'],
+      ['Save folds', 'Clear a sky to get the next sky’s par in folds. Keep up to three spares. Get one extra on every third sky, space permitting.'],
+      ['Score', 'A fold scores 100 × pairs squared. Chain multi-pair folds for a rising bonus. Meet par or better for 250 extra.'],
+      ['Daily Run', 'Eight skies, the same worldwide. A new set arrives at midnight UTC. Play as often as you like.'],
+    ],
+    touch: [['Drag or tap twice', 'Pair two matching stars']],
+    keys: [['Mouse', 'Drag or click two stars'], ['Arrows', 'Move between stars. Left and right wrap across rows.'], ['Space / Enter', 'Select or fold'], ['Backspace', 'Let go'], ['Esc / P', 'Pause']],
+  },
+  onPause: cancel,
+  onRestart: () => start(run.mode),
+  onQuit: () => queueMicrotask(title),
+});
+const sound = createSound(shell.audio);
+const score = shell.chip('Score', 0, { accent: true });
+const canvas = el('canvas', { class: 'sf-canvas', tabindex: -1, 'aria-label': 'Star chart. Drag one star onto its twin or use the arrows and Space.' });
+const art = createRenderer(canvas);
+const skyLabel = el('b');
+const par = el('span', 'sf-par');
+const folds = el('strong');
+const hint = el('span');
+const result = el('div', { class: 'sf-result', hidden: true });
+const box = el('div', 'sf-box', result);
+const caption = el('div', { class: 'sf-voice', role: 'status' },
+  el('img', { src: '/images/landing/agi1-face.webp', alt: 'AGI-1', width: 41, height: 41 }), hint);
+const keyHint = el('span', 'ak-sr');
+caption.append(keyHint);
+const panel = el('div', 'sf-panel', el('div', 'sf-table',
+  el('div', 'sf-header', skyLabel, par, folds), box, caption));
+shell.stage.append(canvas, panel);
+
+let run, focus = -1, target = -1, cursor = -1, hits = [], drag, press;
+let turn, elapsed = 0, entering = 0, t = 0, idle = 0, botMoves, botTime;
+const playing = () => shell.state === 'play' && !DEMO && !turn && !run.over;
+const empty = Array(SIZE * SIZE).fill(null);
+const firstStar = () => run.board.findIndex(v => v !== null);
+const speak = key => { hint.textContent = say(key, run.seed + run.sky * 3 + run.pairs); };
+const layout = () => art.layout(shell.state === 'title', box.getBoundingClientRect());
+new ResizeObserver(layout).observe(shell.stage);
+new ResizeObserver(layout).observe(box);
+
+function title() {
+  panel.hidden = true;
+  run = null;
+  const { day } = dailySeed(), best = shell.store.best('daily:' + day);
+  const logo = el('h1', { class: 'ak-logo', 'aria-label': 'STARFOLD' },
+    el('span', 'ak-logo-line', 'STAR'), el('span', 'ak-logo-line is-accent', 'FOLD'));
+  shell.title({
+    logo, tagline: 'Fold the sky. Pair the stars.',
+    play: 'Play endless', onPlay: () => start('run'), best: shell.store.best(),
+    modes: [{ label: 'Daily Run', sub: best ? 'Today’s best  ·  ' + fmt(best) : '8 skies  ·  Same puzzle worldwide', onClick: () => start('daily') }],
+    fine: '✦   6.3 ASTRA ULTRA   ✦', keysHint: false,
+  });
+  layout();
+}
+
+function hud() {
+  skyLabel.textContent = run.mode === 'daily' ? 'Daily ' + run.sky + '/' + DAILY_SKIES : 'Sky ' + String(run.sky).padStart(2, '0');
+  par.textContent = 'Par ' + run.par;
+  folds.textContent = run.folds + (run.folds === 1 ? ' fold' : ' folds');
+  folds.classList.toggle('sf-low', run.folds <= 1);
+  score.set(run.score, { pop: run.score > 0 && !REDUCED && !DEMO });
+  canvas.setAttribute('aria-label', skyLabel.textContent + ', ' + folds.textContent + ' left. Use arrows to pick a star and Space to select it.');
+}
+
+function cancel() {
+  focus = target = -1;
+  press = drag = null;
+  hits = [];
+  idle = 0;
+  keyHint.textContent = '';
+  if (!turn) {
+    result.hidden = true;
+    if (run) par.textContent = 'Par ' + run.par;
+  }
+}
+
+function start(mode) {
+  const options = mode === 'daily' ? dailySeed() : { seed: SEED || (DEMO ? 7 : crypto.getRandomValues(new Uint32Array(1))[0]) };
+  run = createRun({ mode, ...options });
+  cursor = -1;
+  turn = null;
+  cancel();
+  entering = 0;
+  panel.hidden = false;
+  shell.started();
+  hud();
+  layout();
+  if (DEMO) {
+    botMoves = makeSky(run.seed, 1).moves;
+    botTime = 0;
+  } else {
+    canvas.focus({ preventScroll: true });
+    sound.start();
+    hint.textContent = 'drag a star onto its twin, or tap both.';
+  }
+}
+
+function end() {
+  sound.end(run.won);
+  shell.over({
+    title: run.won ? 'All eight skies!' : 'Out of folds',
+    score: run.score, bestKey: run.mode === 'daily' ? 'daily:' + run.day : 'best',
+    label: run.mode === 'daily' ? 'Daily Run · ' + run.day : 'Endless points',
+    stats: [['Skies cleared', run.cleared], ['Perfect skies', run.perfect], ['Pairs', run.pairs], ['Best fold', run.bestFold + (run.bestFold === 1 ? ' pair' : ' pairs')]],
+    line: say(run.won ? 'won' : 'over', run.pairs),
+    share: shareText(run), onAgain: () => start(run.mode), onMenu: title,
+  });
+}
+
+function select(i) {
+  focus = i;
+  target = -1;
+  hits = [];
+  drag = null;
+  idle = 0;
+  if (!DEMO) sound.pick(run.board[i]);
+}
+
+function aim(i) {
+  if (i === focus || run.board[i] !== run.board[focus]) i = -1;
+  if (i === target) return;
+  target = i;
+  hits = preview(run.board, focus, i);
+  if (hits.length) {
+    if (!DEMO) sound.preview(hits.length);
+    par.textContent = hits.length + (hits.length === 1 ? ' pair' : ' pairs!');
+  } else par.textContent = 'Par ' + run.par;
+}
+
+function drop(i) {
+  const event = fold(run, focus, i);
+  if (!event) {
+    cancel();
+    if (i >= 0) { speak('miss'); sound.miss(); }
+    return;
+  }
+  turn = event;
+  cancel();
+  elapsed = 0;
+  const n = event.pairs.length;
+  result.hidden = true;
+  result.textContent = (event.perfect ? 'Perfect' : n > 1 ? n + ' pairs' : 'Pair') + '  +' + fmt(event.points);
+  if (!DEMO) {
+    sound.release(n);
+    shell.haptic(n > 1 ? [12, 28, 16] : 9);
+    speak(event.perfect ? 'perfect' : event.clear ? 'clear' : run.folds <= 1 ? 'low' : n > 2 ? 'multi' : n === 2 ? 'double' : 'single');
+  }
+}
+
+function resolveTurn(dt) {
+  const before = elapsed;
+  elapsed += dt;
+  if (before < .22 && elapsed >= .22) {
+    result.hidden = false;
+    if (turn.clear && !DEMO && !run.over) sound.clear(turn.sky);
+  }
+  if (elapsed < (turn.clear || run.over ? .94 : .63)) return;
+  entering = turn.clear ? 0 : 1;
+  turn = null;
+  result.hidden = true;
+  hud();
+  if (cursor >= 0) cursor = firstStar();
+  if (run.over) {
+    if (DEMO) start('run'); else end();
+  } else if (DEMO && !botMoves.length) {
+    botMoves = makeSky(run.seed, run.sky).moves;
+  } else if (run.sky === 2 && !run.used) {
+    hint.textContent = 'look for two pairs on the same crease.';
+  }
+}
+
+pointer(canvas, {
+  down(p) {
+    if (!playing() || press || !p.primary) return;
+    cursor = -1;
+    canvas.focus({ preventScroll: true });
+    const i = art.at(p, run.board);
+    if (i < 0) { cancel(); return; }
+    press = { id: p.id, cell: i, prior: focus };
+    if (focus < 0) select(i);
+    else aim(i);
+  },
+  hover(p) {
+    if (!playing()) return;
+    const i = art.at(p, run.board);
+    canvas.classList.toggle('sf-hover', i >= 0);
+    if (focus >= 0) aim(i);
+  },
+  move(p) {
+    if (!playing() || press?.id !== p.id || Math.hypot(p.dx, p.dy) < 5) return;
+    if (!drag && press.cell !== focus) {
+      // Ignore a little finger jitter on the second tap of a pair.
+      if (art.at(p, run.board) === press.cell) return;
+      select(press.cell);
+    }
+    drag = art.local(p);
+    aim(art.at(p, run.board));
+  },
+  up(p) {
+    if (!playing() || press?.id !== p.id) return;
+    const prior = press.prior;
+    press = null;
+    if (p.event.type !== 'pointerup') { cancel(); return; }
+    const i = art.at(p, run.board);
+    if (!drag && i === focus && prior < 0) return;
+    if (i === focus) { cancel(); return; }
+    drop(i);
+  },
+});
+
+addEventListener('keydown', e => {
+  if (e.defaultPrevented || !playing() || press || e.altKey || e.metaKey || e.ctrlKey ||
+      e.target.closest?.('a, button, input, select')) return;
+  const arrow = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key);
+  if (!arrow && ![' ', 'Enter', 'Backspace'].includes(e.key)) return;
+  e.preventDefault();
+  if (e.repeat && !arrow) return;
+  if (e.key === 'Backspace') { cancel(); return; }
+  if (cursor < 0) cursor = firstStar();
+  else if (arrow) cursor = neighbor(run.board, cursor, e.key);
+  if (!arrow) {
+    if (focus < 0) select(cursor);
+    else if (focus === cursor) { cancel(); }
+    else drop(cursor);
+  } else if (focus >= 0) aim(cursor);
+  const kind = run.board[cursor];
+  if (!turn && kind != null) keyHint.textContent = ' ' + ['Gold', 'Mint', 'Rose', 'Lilac'][kind] +
+    ' star, row ' + (y(cursor) + 1) + ', column ' + (x(cursor) + 1) + (cursor === focus ? ', selected' : '');
+});
+
+function demo(dt) {
+  botTime += dt;
+  const [a, b] = botMoves[0];
+  if (botTime >= .22 && focus < 0) select(a);
+  if (botTime >= .37) aim(b);
+  if (botTime >= .93) {
+    botTime = 0;
+    botMoves.shift();
+    drop(b);
+  }
+}
+
+if (DEMO) start('run');
+else title();
+
+createLoop({
+  paused: () => shell.state === 'pause' || shell.state === 'over',
+  update(dt) {
+    t += dt;
+    if (!run) return;
+    entering += dt;
+    if (turn) resolveTurn(dt);
+    else if (DEMO) demo(dt);
+    else if (focus < 0) idle += dt;
+  },
+  render() {
+    // On the first sky, silently demonstrate the crease until the first press.
+    const guide = run && run.sky === 1 && !DEMO && !turn && cursor < 0 && focus < 0 &&
+      idle > 1.35 && (REDUCED || idle % 4 < 3);
+    const a = guide ? firstStar() : focus;
+    const b = guide ? run.board.lastIndexOf(run.board[a]) : target;
+    art.draw({ t, board: turn?.clear ? empty : run?.board, turn, elapsed, entering,
+      focus: a, target: b, cursor, hits: guide ? preview(run.board, a, b) : hits, drag, reduced: REDUCED });
+  },
+}).start();

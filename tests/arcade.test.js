@@ -197,7 +197,8 @@ test("the games' rules: its games and their ids, a player's id, plays a report, 
     // (2026-11-13) and OVERTHINKING, (2026-11-14) and GROWTH STOCK, then GOING LIVE
     'overthinking', 'growthstock', 'goinglive', 'finalanswer',
     // (2026-11-24) five more on the kit
-    'contextwindow', 'toomanytabs', 'scalinglaws', 'webscraper', 'hotfix']);
+    'contextwindow', 'toomanytabs', 'scalinglaws', 'webscraper', 'hotfix',
+    'starfold']);
   assert.equal(GAMES.vladrunner2049.name, 'VLAD RUNNER 2049');
   assert.equal(GAMES.vladrunner2049.path, '/games/vladrunner2049');
   assert.equal(GAMES.skybreak.name, 'SKYBREAK');

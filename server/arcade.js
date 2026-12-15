@@ -398,6 +398,11 @@ export const LOOK_GAMES = Object.freeze({
     promo: 'other games, coins, tokens, channels, groups, services',
     advice: 'financial advice or price talk (buy, sell, pump, moon)',
   }),
+  starfold: Object.freeze({
+    what: '"STARFOLD", a paper puzzle where you fold the night sky to overlap matching stars. A single crease can match several pairs at once. Comments about symmetry, controls, scores, difficulty, the Daily Run and AGI-1 are part of reviewing it',
+    promo: 'other games, coins, tokens, channels, groups, services',
+    advice: 'financial advice or price talk (buy, sell, pump, dump)',
+  }),
 });
 export function lookSystem(game) {
   const g = LOOK_GAMES[isGame(game) && Object.hasOwn(LOOK_GAMES, game) ? game : 'rideemagi'];

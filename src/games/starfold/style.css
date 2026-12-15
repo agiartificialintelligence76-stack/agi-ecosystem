@@ -1,0 +1,166 @@
+/* The shared kit handles menus and safe area insets. The paper chart and
+   its canvas use the same measured box, including on a rotated phone. */
+.ak[data-ak-game="starfold"] {
+  --ak-bg: #0a1030;
+  --ak-ink: #0b1335;
+  --ak-fg: #fff7df;
+  --ak-paper: #fff6df;
+  --ak-accent: #ffcb62;
+  --ak-violet: #4941ab;
+  --ak-lav: #cbcffa;
+}
+[data-ak-game="starfold"] .ak-screen-scrim { display: none; }
+[data-ak-game="starfold"] .ak-title {
+  justify-items: start;
+  padding-left: max(3vw, var(--ak-safe-l));
+  padding-block: calc(60px + var(--ak-safe-t)) calc(20px + var(--ak-safe-b));
+}
+[data-ak-game="starfold"] .ak-title-body {
+  width: 47vw;
+  gap: clamp(8px, 1.5vh, 18px);
+}
+[data-ak-game="starfold"] .ak-kicker { letter-spacing: .27em; color: #bddaff; }
+[data-ak-game="starfold"] .ak-kicker b { background: #64e8d9; }
+[data-ak-game="starfold"] .ak-logo {
+  margin: .05em 0 0;
+  letter-spacing: -.049em;
+  font-stretch: 119%;
+  transform: rotate(-4deg);
+}
+[data-ak-game="starfold"] .ak-logo-line {
+  font-size: min(9.8vw, 15.2vh, 156px);
+  line-height: .82;
+  -webkit-text-stroke: .055em #0d163e;
+  text-shadow: 0 .047em 0 #eb9872, 0 .094em 0 #12193e;
+}
+[data-ak-game="starfold"] .ak-logo-line.is-accent {
+  text-shadow: 0 .047em 0 #e87b48, 0 .094em 0 #12193e;
+}
+[data-ak-game="starfold"] .ak-tagline {
+  margin: .35em 0 .1em;
+  font-size: clamp(23px, min(3vw, 4.5vh), 40px);
+  text-shadow: 0 2px 9px #071632;
+}
+[data-ak-game="starfold"] .ak-title-actions {
+  width: min(320px, 94%);
+  gap: 14px;
+}
+[data-ak-game="starfold"] .ak-title .ak-btn-play { font-size: 18px; padding-inline: 10px; }
+[data-ak-game="starfold"] .ak-title .ak-fine {
+  font: 650 10px var(--ak-mono);
+  color: #f4cf98;
+  letter-spacing: .22em;
+  white-space: pre;
+}
+[data-ak-game="starfold"] .ak-link { text-underline-offset: .25em; }
+[data-ak-game="starfold"] .ak-title-meta { text-shadow: 0 2px 6px #051336; }
+.sf-panel {
+  position: absolute;
+  inset: calc(64px + var(--ak-safe-t)) calc(13px + var(--ak-safe-r)) calc(12px + var(--ak-safe-b)) calc(13px + var(--ak-safe-l));
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  container-type: size;
+}
+.sf-table {
+  width: min(100cqw, 100cqh - 122px, 840px);
+  display: grid;
+  grid-template-rows: 40px auto 56px;
+  gap: 12px;
+  justify-items: center;
+}
+.sf-box { width: 100%; aspect-ratio: 1; position: relative; }
+.sf-header, .sf-voice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  border-radius: 9px;
+  background: #0b1436e8;
+  border: 1px solid #a7bfff5c;
+}
+.sf-header {
+  padding: 0 14px;
+  font: 830 clamp(12px, 2.8cqw, 16px) var(--ak-display);
+  letter-spacing: .05em;
+  font-stretch: 110%;
+  text-transform: uppercase;
+}
+.sf-header strong { color: #ffd37b; }
+.sf-header .sf-low { color: #ff97a9; }
+.sf-par { color: #a3efea; font: 700 .95em var(--ak-mono); }
+.sf-voice {
+  justify-content: center;
+  gap: 10px;
+  padding: 4px 12px;
+  font: 600 clamp(13px, 2.7cqw, 16px)/1.13 var(--ak-sans);
+}
+.sf-voice img {
+  background: #cadaff;
+  border-radius: 50%;
+  border: 2px solid #ffdfaa;
+  object-fit: cover;
+  flex: none;
+}
+.sf-result {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%,-50%) rotate(-4deg);
+  white-space: nowrap;
+  padding: .44em .8em;
+  color: #0a1234;
+  background: #ffd272;
+  border: 3px solid #0a1234;
+  border-radius: 9px;
+  box-shadow: 0 5px 0 #0a1234;
+  text-transform: uppercase;
+  font: 900 clamp(17px, 5cqmin, 35px) var(--ak-display);
+}
+.sf-hover { cursor: grab; }
+.sf-canvas:active { cursor: grabbing; }
+@media (prefers-reduced-motion: no-preference) {
+  .sf-result { animation: sf-bounce .25s cubic-bezier(.18,1.8,.39,1) both; }
+  @keyframes sf-bounce { from { scale: .72; } }
+}
+@media (max-width: 720px) and (orientation: portrait) {
+  [data-ak-game="starfold"] .ak-title {
+    padding: max(34vh, 145px) calc(18px + var(--ak-safe-r)) calc(15px + var(--ak-safe-b)) calc(18px + var(--ak-safe-l));
+    justify-items: center;
+  }
+  [data-ak-game="starfold"] .ak-title-body { width: 100%; gap: min(1.35vh, 12px); }
+  [data-ak-game="starfold"] .ak-logo-line { font-size: min(18.8vw, 10.5vh, 108px); }
+  [data-ak-game="starfold"] .ak-tagline { font-size: clamp(20px, 3.5vh, 30px); }
+  [data-ak-game="starfold"] .ak-title .ak-kicker { display: none; }
+}
+@media (max-height: 690px) {
+  [data-ak-game="starfold"] .ak-title-body { gap: 8px; }
+  [data-ak-game="starfold"] .ak-title-actions { gap: 10px; }
+  [data-ak-game="starfold"] .ak-title .ak-btn { min-height: 46px; padding-block: 7px; }
+  [data-ak-game="starfold"] .ak-title .ak-fine { margin: 2px 0; }
+}
+@media (max-height: 530px) and (orientation: landscape) {
+  [data-ak-game="starfold"] .ak-title { padding-block: calc(46px + var(--ak-safe-t)) calc(7px + var(--ak-safe-b)); }
+  [data-ak-game="starfold"] .ak-title-body { width: 49vw; gap: 5px; }
+  [data-ak-game="starfold"] .ak-title .ak-kicker,
+  [data-ak-game="starfold"] .ak-title .ak-fine { display: none; }
+  [data-ak-game="starfold"] .ak-logo { display: flex; }
+  [data-ak-game="starfold"] .ak-logo-line { font-size: min(7vw, 14vh); }
+  [data-ak-game="starfold"] .ak-tagline { font-size: 21px; }
+  [data-ak-game="starfold"] .ak-title .ak-btn-play { font-size: 15px; }
+  .sf-panel { top: calc(53px + var(--ak-safe-t)); bottom: calc(8px + var(--ak-safe-b)); }
+  .sf-table {
+    width: min(100cqw, 99cqh + 202px);
+    grid-template: 42px auto / min(99cqh, 60cqw) 1fr;
+    column-gap: 16px;
+    align-items: end;
+    align-content: center;
+  }
+  .sf-header { grid-column: 2; grid-row: 1; flex-wrap: wrap; gap: 4px; font-size: 12px; min-height: 42px; padding: 4px 8px; }
+  .sf-par { display: none; }
+  .sf-voice { grid-column: 2; grid-row: 2; align-self: start; flex-direction: column; padding: 12px; text-align: center; font-size: 14px; }
+  .sf-box { grid-column: 1; grid-row: 1 / span 2; align-self: center; }
+}
+[data-ak-game="starfold"][data-ak-demo] .sf-panel { inset: 14px; }
+[data-ak-game="starfold"][data-ak-demo] .sf-table { display: block; width: min(100cqw, 100cqh); }
+[data-ak-game="starfold"][data-ak-demo] :is(.sf-header,.sf-voice) { display: none; }

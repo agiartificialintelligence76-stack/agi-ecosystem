@@ -57,6 +57,7 @@ export const GAMES = {
   scalinglaws: { name: "SCALING LAWS", path: '/games/scalinglaws', genre: 'Arcade', kit: true },
   webscraper: { name: "WEB SCRAPER", path: '/games/webscraper', genre: 'Action', kit: true },
   hotfix: { name: "HOTFIX", path: '/games/hotfix', genre: 'Puzzle', kit: true },
+  starfold: { name: "STARFOLD", path: '/games/starfold', genre: 'Puzzle', kit: true },
 };
 
 export const isGame = (id) => typeof id === 'string' && Object.prototype.hasOwnProperty.call(GAMES, id);
