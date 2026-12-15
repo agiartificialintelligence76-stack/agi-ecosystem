@@ -180,7 +180,7 @@ function bitSprites(s, dpr) {
 // ---------- a frame of the board ----------
 // cam: { s, ox, oy, clip: { x, y, w, h } } (the maze's tile size, where its top-left corner is, the visible window)
 // F: the game's effects (fx state, timers); now: seconds (for animation)
-export function drawBoard(ctx, view, S, cam, F, now) {
+export function drawBoard(ctx, view, S, cam, F, now, playing = false) {
   const s = cam.s, ox = cam.ox, oy = cam.oy, M = S.maze;
   const X = (x) => ox + (x + 0.5) * s, Y = (y) => oy + (y + 0.5) * s;
   ctx.save();
@@ -223,6 +223,29 @@ export function drawBoard(ctx, view, S, cam, F, now) {
       const d = (x + y * 0.7 + 30 - wave) % 34;
       ctx.drawImage(d >= 0 && d < 1.6 ? B.bright : B.normal, X(x) - half, Y(y) - half, B.size, B.size);
     }
+  }
+  // The shortest screens follow the letter vertically. Keep the final
+  // few bits legible even when their rows are outside the camera.
+  if (playing && S.phase === 'play' && S.bitsLeft <= 6) {
+    const top = cam.clip.y + s * 0.5, bottom = cam.clip.y + cam.clip.h - s * 0.5;
+    const radius = s * (REDUCED ? 0.4 : 0.4 + 0.07 * Math.sin(now * 5));
+    ctx.save();
+    ctx.strokeStyle = C.honey; ctx.lineWidth = Math.max(1.6, s * 0.09);
+    ctx.fillStyle = C.ink; ctx.lineJoin = 'round';
+    for (let i = 0; i < S.bits.length; i++) {
+      if (!S.bits[i]) continue;
+      const x = X(i % W), y = Y(Math.floor(i / W));
+      ctx.beginPath();
+      if (y < top || y > bottom) {
+        const edge = y < top ? top : bottom, d = (y < top ? -1 : 1) * s * 0.34;
+        ctx.moveTo(x, edge + d); ctx.lineTo(x - s * 0.35, edge - d);
+        ctx.lineTo(x + s * 0.35, edge - d); ctx.closePath(); ctx.fill();
+      } else {
+        ctx.arc(x, y, radius, 0, TAU);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
   }
   // keys, the receipt, the repeater
   for (const k of S.keys) {

@@ -3,7 +3,7 @@ import { createLoop } from '../kit/loop.js';
 import { pointer } from '../kit/input.js';
 import { DEMO, SEED, REDUCED } from '../kit/env.js';
 import { fmt } from '../kit/fx.js';
-import { createRun, dailySeed, makeSky, fold, preview, neighbor, x, y, SIZE, DAILY_SKIES } from './rules.js';
+import { createRun, dailySeed, makeSky, fold, preview, forecast, neighbor, x, y, SIZE, DAILY_SKIES } from './rules.js';
 import { createRenderer } from './render.js';
 import { say, shareText } from './lines.js';
 import { createSound } from './sound.js';
@@ -15,7 +15,7 @@ const shell = createShell({
   howTo: {
     intro: 'Every sky is a sheet of paper. Clear it before you run out of folds.',
     steps: [
-      ['Fold', 'Drag a star onto another of the same shape, or tap them both. Release over empty sky to cancel.'],
+      ['Fold', 'Drag a star onto another of the same shape, or tap them both. Hold over a twin to see the score. Release over empty sky to cancel.'],
       ['Find the chord', 'The dotted line is your crease. All matching pairs that meet across it disappear together. Everything else unfolds.'],
       ['Save folds', 'Clear a sky to get the next sky’s par in folds. Keep up to three spares. Get one extra on every third sky, space permitting.'],
       ['Score', 'A fold scores 100 × pairs squared. Chain multi-pair folds for a rising bonus. Meet par or better for 250 extra.'],
@@ -41,7 +41,8 @@ const box = el('div', 'sf-box', result);
 const caption = el('div', { class: 'sf-voice', role: 'status' },
   el('img', { src: '/images/landing/agi1-face.webp', alt: 'AGI-1', width: 41, height: 41 }), hint);
 const keyHint = el('span', 'ak-sr');
-caption.append(keyHint);
+const quote = el('strong', { class: 'sf-quote', hidden: true });
+caption.append(quote, keyHint);
 const panel = el('div', 'sf-panel', el('div', 'sf-table',
   el('div', 'sf-header', skyLabel, par, folds), box, caption));
 shell.stage.append(canvas, panel);
@@ -85,6 +86,8 @@ function cancel() {
   press = drag = null;
   hits = [];
   idle = 0;
+  quote.hidden = true;
+  hint.hidden = false;
   keyHint.textContent = '';
   if (!turn) {
     result.hidden = true;
@@ -131,6 +134,9 @@ function select(i) {
   hits = [];
   drag = null;
   idle = 0;
+  quote.hidden = true;
+  hint.hidden = false;
+  par.textContent = 'Par ' + run.par;
   if (!DEMO) sound.pick(run.board[i]);
 }
 
@@ -139,8 +145,16 @@ function aim(i) {
   if (i === target) return;
   target = i;
   hits = preview(run.board, focus, i);
+  quote.hidden = DEMO || !hits.length;
+  hint.hidden = !quote.hidden;
   if (hits.length) {
-    if (!DEMO) sound.preview(hits.length);
+    if (!DEMO) {
+      sound.preview(hits.length);
+      const next = forecast(run, hits);
+      const bonus = next.perfect ? 'perfect clear' : next.clear ? 'sky clear'
+        : run.folds === 1 ? 'last fold!' : next.chain > 1 ? 'chain ' + next.chain : 'on release';
+      quote.textContent = '+' + fmt(next.points) + ' pts · ' + bonus;
+    }
     par.textContent = hits.length + (hits.length === 1 ? ' pair' : ' pairs!');
   } else par.textContent = 'Par ' + run.par;
 }

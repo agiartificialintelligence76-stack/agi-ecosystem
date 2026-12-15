@@ -13,6 +13,19 @@ export const PICKUP_RADIUS = 40;
 export const IFRAMES = 0.6;           // invulnerable this long after a hit
 export const CRIT_CHANCE = 0.05;
 
+// Focus the rescue marker on one reachable heart when health is low.
+// Pickups already flying toward the player need no guidance.
+export function rescueHeart(player, pickups) {
+  if (player.dead || player.hp > player.maxHp / 2) return null;
+  let closest = null, distance = Infinity;
+  for (const item of pickups) {
+    if (item.kind !== 'heart' || item.pulled) continue;
+    const d = (item.x - player.x) ** 2 + (item.y - player.y) ** 2;
+    if (d < distance) { closest = item; distance = d; }
+  }
+  return closest;
+}
+
 // ---------- weapons: every level spelled out (what it does, and what the card says) ----------
 // Stats: dmg (per hit), cd (seconds between shots), count, pierce, r (area radius), len/w (beam), speed, range, tick, slow
 export const WEAPONS = [

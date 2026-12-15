@@ -1,7 +1,7 @@
 import { createShell, el } from '../kit/shell.js';
 import { createLoop } from '../kit/loop.js';
 import { DEMO, SEED, REDUCED } from '../kit/env.js';
-import { LEVELS, createRun, flip, reset, advance, nearest, shareText } from './rules.js';
+import { LEVELS, createRun, flip, reset, advance, nearest, neighbor, shareText } from './rules.js';
 import { createRenderer } from './render.js';
 import { say } from './lines.js';
 import './style.css';
@@ -18,7 +18,7 @@ const shell = createShell({
       ['Daily Run', 'Everyone gets the same ten gardens until midnight UTC.'],
     ],
     touch: [['Tap', 'Flip a mirror']],
-    keys: [['Click', 'Flip a mirror'], ['Arrows', 'Cycle mirrors'], ['Space / Enter', 'Flip selected mirror'], ['R', 'Reset garden'], ['H', 'Hint'], ['Esc / P', 'Pause']],
+    keys: [['Click', 'Flip a mirror'], ['Arrows', 'Left and right cycle mirrors. Up and down jump rows.'], ['Space / Enter', 'Flip selected mirror'], ['R', 'Reset garden'], ['H', 'Hint'], ['Esc / P', 'Pause']],
   },
   onRestart: () => begin(Boolean(run.day)),
   onQuit: () => queueMicrotask(title),
@@ -67,7 +67,16 @@ function hud(text) {
   blooms.textContent = run.light.lit.length + '/' + run.board.buds.length + ' awake';
   score.set(run.score, { pop: !!run.earned && !REDUCED && !DEMO });
   speech.textContent = text;
-  canvas.setAttribute('aria-label', garden.textContent + ', ' + blooms.textContent + '. Use arrows to select a mirror and Space to flip it.');
+  describeMirror();
+}
+
+function describeMirror() {
+  const { mirrors, n } = run.board;
+  const cell = mirrors[cursor];
+  const angle = run.mask & (1 << cursor) ? 'backslash' : 'slash';
+  canvas.setAttribute('aria-label', garden.textContent + ', ' + blooms.textContent +
+    '. Mirror row ' + (Math.floor(cell / n) + 1) + ', column ' + (cell % n + 1) + ', ' + angle +
+    '. Arrows select, Space flips.');
 }
 
 function enter() {
@@ -116,18 +125,24 @@ function turn(index, assist = false) {
     const notes = run.earned ? [523, 659, 784, 988, 1175] : opened ? [659, 988] : [];
     notes.forEach((freq, i) => shell.audio.tone({ freq, dur: .48, vol: .15, at: .04 + i * .075 }));
   }
-  const key = run.earned ? 'bloom' : assist ? 'hint' : 'turn';
+  const dark = !run.light.segments.some(segment => segment.to === run.board.mirrors[index]);
+  const key = run.earned ? 'bloom' : assist ? 'hint' : dark ? 'dark' : 'turn';
   hud(say(key, run.seed + run.level + run.moves));
 }
 
 function help() {
-  if (ready()) turn(nearest(run.board, run.mask).flip, true);
+  if (!ready()) return;
+  hover = -1;
+  turn(nearest(run.board, run.mask).flip, true);
+  canvas.focus({ preventScroll: true });
 }
 
 function rewind() {
   if (!ready()) return;
   reset(run);
+  hover = -1;
   cursor = 0;
+  canvas.focus({ preventScroll: true });
   shell.audio.sfx('back');
   hud('back to the start. turns still count!');
 }
@@ -151,8 +166,8 @@ window.addEventListener('keydown', e => {
   if (key === 'h') help();
   else if (key === 'r') rewind();
   else if (key.startsWith('arrow')) {
-    const count = run.board.mirrors.length;
-    cursor = (cursor + count + (key === 'arrowleft' || key === 'arrowup' ? -1 : 1)) % count;
+    cursor = neighbor(run.board, cursor, key);
+    describeMirror();
     canvas.focus({ preventScroll: true });
   } else if ((key === ' ' || key === 'enter') && !e.target.closest('button,a')) turn(cursor);
   else return;

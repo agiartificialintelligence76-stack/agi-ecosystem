@@ -377,6 +377,15 @@ export function createRenderer() {
     if (sel && sel.type === 'classifier' && sel.stats.reveal > sel.stats.range) range(ctx, sel.x, sel.y, sel.stats.reveal, COLORS.mint, false, true);
     if (ui.preview && sel) range(ctx, sel.x, sel.y, ui.preview, COLORS.honey, false, true);
     if (ui.hoverTower && ui.hoverTower !== sel && ui.hoverTower.stats.range) range(ctx, ui.hoverTower.x, ui.hoverTower.y, ui.hoverTower.stats.range, TOWERS[ui.hoverTower.type].color, false);
+    // Light only the reachable stretch of each lane. Gold beyond the mint
+    // strip is the extra reach of the upgrade currently under the pointer.
+    const gh = ui.ghost;
+    if (gh?.ok && gh.tx != null) {
+      coverage(ctx, sim, gh.tx + 0.5, gh.ty + 0.5, TOWERS[gh.type].levels[0].range, COLORS.mint);
+    } else if (sel && !gh && !sel.broken) {
+      if (ui.preview) coverage(ctx, sim, sel.x, sel.y, ui.preview, COLORS.honey);
+      coverage(ctx, sim, sel.x, sel.y, sel.stats.range, COLORS.mint);
+    }
     const mark = (tile, color, dashed) => {
       if (!tile) return;
       const X = bx(tile.tx, tile.ty), Y = by(tile.tx, tile.ty);
@@ -388,6 +397,26 @@ export function createRenderer() {
     if (ui.radialTile) mark(ui.radialTile, COLORS.honey);
     else if (ui.hover && !ui.ghost && !ui.hoverTower) mark(ui.hover, 'rgba(255,250,240,.5)', true);
     if (ui.cursor && !ui.ghost) mark(ui.cursor, COLORS.mint);
+  }
+  function coverage(ctx, sim, x, y, radius, color) {
+    if (!radius) return;
+    ctx.save();
+    ctx.beginPath(); ctx.rect(0, 0, boardW(), boardH()); ctx.clip();
+    ctx.beginPath(); ctx.arc(bx(x, y), by(x, y), radius * V.S, 0, TAU); ctx.clip();
+    ctx.beginPath();
+    for (const path of sim.map.paths) {
+      for (const seg of path.segs) {
+        const len = Math.min(seg.len, path.leak - seg.d0);
+        if (len <= 0) break;
+        const endX = seg.ax + seg.dx * len, endY = seg.ay + seg.dy * len;
+        ctx.moveTo(bx(seg.ax, seg.ay), by(seg.ax, seg.ay));
+        ctx.lineTo(bx(endX, endY), by(endX, endY));
+      }
+    }
+    ctx.lineCap = 'round';
+    ctx.lineWidth = Math.max(5, V.S * 0.22); ctx.strokeStyle = INK; ctx.stroke();
+    ctx.lineWidth = Math.max(2.5, V.S * 0.12); ctx.strokeStyle = color; ctx.stroke();
+    ctx.restore();
   }
   function range(ctx, mx, my, r, color, strong, dashed = false) {
     const X = bx(mx, my), Y = by(mx, my), R = r * V.S;

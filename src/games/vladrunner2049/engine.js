@@ -1,6 +1,20 @@
 // VLAD RUNNER 2049 — deterministic, local-only belt-scrolling combat.
 // World positions and velocities use pixels / seconds. No DOM, wall clock, random global, service or persistence.
 export const FIXED_DT = 1 / 60;
+export const COMBO_WINDOW = 3;
+const SPECIAL_COST = 35, DODGE_COOLDOWN = .72, TAG_COOLDOWN = 1.5;
+
+// Fractions of the resource or cooldown for each first-player control.
+// These tell the player when a meter is full, even while finishing a move.
+export function actionMeters(s) {
+  const p = s.players[0];
+  return {
+    special: Math.min(1, p.energy / SPECIAL_COST),
+    duo: s.duo / 100,
+    dodge: Math.max(0, 1 - p.dodgeCooldown / (DODGE_COOLDOWN * s.mods.dodge)),
+    tag: Math.max(0, 1 - p.tagCooldown / TAG_COOLDOWN),
+  };
+}
 export const DISTRICTS = Object.freeze([
   Object.freeze({ id: 'neon', name: 'Neon Downpour', subtitle: 'Break the city lockdown', width: 5000,
     boss: 'warden', bossName: 'The Neon Warden', color: '#35d6ff', encounters: Object.freeze([900, 2050, 3350, 4520]) }),
@@ -148,7 +162,7 @@ export function createGame({ mode = 'story', seed = 'vlad-runner-2049', characte
 export function switchCharacter(s, index = 0) {
   const p = s?.players?.[index];
   if (!p || s.status !== 'playing' || s.coop || p.dead || p.tagCooldown > 0 || p.hurtTime > 0 || p.dodgeTime > 0 || p.attack) return false;
-  p.kind = p.kind === 'vlad' ? 'agi' : 'vlad'; p.tagCooldown = 1.5; p.tagBufferTime = 0; p.invuln = Math.max(p.invuln, .22);
+  p.kind = p.kind === 'vlad' ? 'agi' : 'vlad'; p.tagCooldown = TAG_COOLDOWN; p.tagBufferTime = 0; p.invuln = Math.max(p.invuln, .22);
   effect(s, 'burst', p, .45); emit(s, 'tag', p); return true;
 }
 function spawnEnemy(s, kind, x, y) {
@@ -224,7 +238,7 @@ function hitEnemy(s, e, p, attack) {
     e.pose = 'hurt'; e.animTime = 0; e.moveX = 0; e.moveY = 0; e.vx = p.face * (e.boss ? 45 : attack.knockback || 110);
     if (attack.launch && !e.boss) { e.vz = attack.launch; e.z = Math.max(e.groundZ + 8, e.z); e.knockdown = 'air';
       e.knockdownDuration = Math.max(.3,2*attack.launch/GRAVITY); e.knockdownTime = e.knockdownDuration; e.knockdownProgress = 0; }
-    s.combo++; s.maxCombo = Math.max(s.combo, s.maxCombo); s.comboTime = 3; s.stats.hits++;
+    s.combo++; s.maxCombo = Math.max(s.combo, s.maxCombo); s.comboTime = COMBO_WINDOW; s.stats.hits++;
     const multiplier = 1 + Math.min(4, Math.floor(s.combo / 8));
     s.score += Math.round((12 + damage * .45) * multiplier); s.duo = Math.min(100, s.duo + 2 * s.mods.duo);
     p.energy = Math.min(p.maxEnergy, p.energy + 4);
@@ -264,8 +278,8 @@ function beginAttack(s, p, type) {
   if (p.attack || p.cooldown > 0 || p.hurtTime > 0 || p.dodgeTime > 0 || p.dead) return false;
   let a;
   if (type === 'special') {
-    if (p.energy < 35) return false;
-    p.energy -= 35; p.invuln = Math.max(p.invuln, .58); s.stats.specials++;
+    if (p.energy < SPECIAL_COST) return false;
+    p.energy -= SPECIAL_COST; p.invuln = Math.max(p.invuln, .58); s.stats.specials++;
     a = { kind: type, damage: p.kind === 'vlad' ? 44 : 38, range: p.kind === 'vlad' ? 220 : 270, width: 130,
       impactAt: .15, activeUntil: .25, duration: .58, cancelAt: .49, stage: 3,
       crush: true, radial: true, launch: 400, knockback: 270, stun: .65 };
@@ -346,7 +360,7 @@ function updatePlayer(s, p) {
   const recovery = p.attack ? p.attack.age >= p.attack.activeUntil : p.attackTime <= 0;
   if (p.dodgeBuffer > 0 && recovery && p.dodgeCooldown <= 0 && p.hurtTime <= 0 && p.z - p.groundZ < 20) {
     const dx = norm > .1 ? ux : p.face, dy = norm > .1 ? uy : 0;
-    p.dodgeTime = .24; p.invuln = Math.max(p.invuln, .29); p.dodgeCooldown = .72 * s.mods.dodge;
+    p.dodgeTime = .24; p.invuln = Math.max(p.invuln, .29); p.dodgeCooldown = DODGE_COOLDOWN * s.mods.dodge;
     p.perfectDodgeUsed = false;
     p.attack = null; p.attackTime = 0; p.cooldown = 0; p.dodgeBuffer = 0; p.moveX = 0; p.moveY = 0;
     p.vx = dx * 590; p.vy = dy * 320; p.face = dx ? Math.sign(dx) : p.face; p.pose = 'run'; p.animTime = 0; s.stats.dodges++;

@@ -8,6 +8,12 @@ import {
 } from './world.js';
 
 export const STEP = Object.freeze({ up: [1, 0], down: [-1, 0], left: [0, -1], right: [0, 1] });
+// Check both move samples and the final pointer position. A fast flick on
+// a busy phone may arrive as just a down and an up.
+export function swipeDirection(dx, dy) {
+  if (Math.hypot(dx, dy) < 22) return null;
+  return Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up');
+}
 export const QUEUE = 2;            // presses kept while a hop is in the air
 export const IDLE_WARN = 4.2;      // the drone shows up…
 export const IDLE_GRAB = 7;        // …and takes you

@@ -21,6 +21,11 @@ export const LINES = {
     'look at those little solar panels go.',
     'midnight looks good in pink.',
   ],
+  dark: [
+    'that mirror is in shadow. lead the beam to it.',
+    'no sun here yet. try turning a lit mirror.',
+    'saving that angle for later. it needs a beam.',
+  ],
   hint: [
     'i nudged one. your turn.',
     'a tiny favor from the night shift.',

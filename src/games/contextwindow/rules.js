@@ -64,6 +64,13 @@ export function frontRun(S) {
   while (n < b.length && b[n].c === b[0].c) n++;
   return n;
 }
+// Offer a safe color to extend a pair or commit a thought. Never suggest spam.
+export function tokenCue(token, color, run) {
+  if (run === 2 && (token.kind === 'wild' || (token.kind === 'color' && token.c === color))) return 'match';
+  if (run >= 3 && token.kind === 'color' && token.c !== color) return 'commit';
+  return null;
+}
+
 export const drain = (S) => S.events.splice(0, S.events.length);
 const emit = (S, type, data = {}) => { S.events.push({ type, ...data }); };
 

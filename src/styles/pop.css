@@ -633,7 +633,7 @@
    checks on what's live, a pink "We're here"; each coming-soon page its own color block (stake mint, giveaways honey;
    games.html is AGI games' own page since 2026-10-19, below) */
 [data-skin='pop'] .rm-hero {
-  margin-top: -72px; padding-top: calc(72px + clamp(22px, 3.2vw, 44px)); padding-bottom: clamp(30px, 4vw, 52px);
+  margin-top: -72px; padding-top: calc(72px + clamp(14px, 2.1vw, 34px)); padding-bottom: clamp(24px, 2.7vw, 40px);
   color: #fff; background: var(--pop-violet); border-bottom: 3px solid var(--pop-ink);
   --fg: #fff; --fg-2: rgb(255 255 255 / .9); --fg-3: rgb(255 255 255 / .82); --line: rgb(255 255 255 / .35); --kicker-dot: var(--pop-honey);
 }
@@ -796,7 +796,7 @@
    hard shadow, stuck over the top of its E; then the shelf on lavender, its ratings and reviews on paper, what's coming on
    honey: white cards with ink outlines and hard shadows, honey stars with ink outlines */
 [data-skin='pop'] .gm-hero {
-  margin-top: -72px; padding-top: calc(72px + clamp(22px, 3.2vw, 44px)); padding-bottom: clamp(30px, 4vw, 52px);
+  margin-top: -72px; padding-top: calc(72px + clamp(14px, 2.1vw, 34px)); padding-bottom: clamp(24px, 2.7vw, 40px);
   color: #fff; background: var(--pop-violet); border-bottom: 3px solid var(--pop-ink);
   --fg: #fff; --fg-2: rgb(255 255 255 / .9); --fg-3: rgb(255 255 255 / .82); --line: rgb(255 255 255 / .35); --kicker-dot: var(--pop-honey);
 }
@@ -834,7 +834,7 @@
 }
 /* the picker (2026-11-08): a tighter lavender band; sticker tiles (white, ink outline, hard shadow) that hop up under the
    mouse, a honey "Play" and a pink "New" sticker; the filters white pills, the picked one ink */
-[data-skin='pop'] main > .gm-shelf { padding-block: clamp(36px, 5vw, 64px) clamp(52px, 6vw, 84px); }
+[data-skin='pop'] main > .gm-shelf { padding-block: clamp(22px, 2.6vw, 42px) clamp(52px, 6vw, 84px); }
 [data-skin='pop'] .gm-shelf-title { font-family: var(--display); font-weight: 900; font-stretch: 112%; letter-spacing: -0.02em; }
 [data-skin='pop'] .gm-shelf-n { color: var(--pop-ink); background: var(--pop-honey); border: 2px solid var(--pop-ink); box-shadow: 2px 2px 0 var(--pop-ink); font-weight: 700; }
 [data-skin='pop'] .gm-filter {
@@ -1059,3 +1059,15 @@
   --sb-thumb: var(--pop-violet); --sb-hover: var(--pop-pink); --sb-active: var(--pop-honey);
 }
 :root[data-skin='pop'][data-theme='dark'] { --sb-track: #1c1036; --sb-edge: var(--pop-lav-2); --sb-thumb: var(--pop-violet-2); }
+
+[data-skin='pop'] .gm-search { border: 2px solid var(--edge); background: var(--bg); box-shadow: 0 3px 0 var(--shade); }
+[data-skin='pop'] .gm-search:focus-within { outline-color: var(--pop-violet); }
+[data-skin='pop'] .gm-finder .gm-saved { height: 42px; }
+[data-skin='pop'] .gm-saved[aria-pressed='true'] .gm-heart-icon { stroke: var(--pop-pink); }
+[data-skin='pop'] .gm-feature .gm-art-ic { box-shadow: none; }
+[data-skin='pop'][data-theme='dark'] .gm-search { background: #1d0e40; border-color: var(--pop-lav-2); }
+@media (max-width: 680px) {
+  [data-skin='pop'] .gm-hero { padding-top: calc(64px + 14px); padding-bottom: 21px; }
+  [data-skin='pop'] main > .gm-shelf { padding-top: 22px; }
+  [data-skin='pop'] .gm-shelf .gm-shelf-title { font-stretch: 97%; }
+}

@@ -111,6 +111,9 @@ export function position(s) {
 
 function arrive(s) {
   const { hit, perfect } = s.flight;
+  // Follow the orbit's spin and take the shortest turn across the angle seam.
+  const delta = wrap((s.angle - s.arc.center) * s.anchor.spin + Math.PI) - Math.PI;
+  const miss = hit ? null : delta < 0 ? 'early' : 'late';
   const end = position(s);
   const fast = s.turn < TAU;
   const points = hit ? 100 + (perfect ? 100 : 0) + (fast ? 25 : 0) + Math.min(s.chain, 5) * 20 : 0;
@@ -132,7 +135,7 @@ function arrive(s) {
     s.angle = Math.atan2(end.y - s.anchor.y, end.x - s.anchor.x);
   } else s.angle = s.arc.center - s.anchor.spin * 1.55;
   s.turn = 0;
-  return { hit, perfect, points, refund, fast, x: end.x, y: end.y };
+  return { hit, perfect, points, refund, fast, miss, x: end.x, y: end.y };
 }
 
 export const DOCK = 52;

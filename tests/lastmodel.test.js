@@ -393,3 +393,14 @@ test('no money talk anywhere in the game: no buy, sell, prices, gains or coins',
     for (const s of strings) assert.doesNotMatch(s.replace(/TOKEN STREAM/gi, ''), MONEY, `${f}: “${s}”`);
   }
 });
+
+test('rescue marker points only to the nearest loose heart at half health or lower', () => {
+  const player = { hp: 50, maxHp: 100, x: 31, y: -10 };
+  const heart = { kind: 'heart', x: 45, y: -8 };
+  const items = [{ ...heart, x: 30, pulled: true }, { ...heart, kind: 'cache', x: 31 },
+    { ...heart, x: -5 }, heart];
+  assert.equal(R.rescueHeart(player, items), heart);
+  assert.equal(R.rescueHeart({ ...player, hp: 51 }, items), null);
+  assert.equal(R.rescueHeart({ ...player, dead: true }, items), null);
+  assert.equal(R.rescueHeart(player, []), null);
+});

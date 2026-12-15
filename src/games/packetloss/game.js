@@ -27,7 +27,7 @@ const shell = createShell({
   howTo: {
     intro: 'You’re AGI-1’s love letter. Pick up every bit in the maze to deliver it, and dodge the lag.',
     steps: [
-      ['Collect every bit', 'The letter keeps moving; you steer. Turn early: it takes the turn at the next junction.'],
+      ['Collect every bit', 'The letter keeps moving; you steer. Turn early to take the next junction. The final six bits get golden rings. Arrows point to any off screen.'],
       ['Grab a key', 'Encrypted: the gremlins scramble and run. Touch them to quarantine them for 200, 400, 800, 1600.'],
       ['Packet loss', 'A gremlin knocks out a signal bar and scatters some of your bits: pick them up again. Out of bars: connection lost.'],
       ['Know the lag', 'PING chases you. JITTER dashes and wanders. THROTTLE cuts you off and slows you inside its ring. ECHO replays your path 2.5 s behind: don’t stop, don’t double back.'],
@@ -591,7 +591,7 @@ const loop = createLoop({
     comms.tick();
     ctx.save();
     if (!REDUCED) F.shake.apply(ctx, view.w / 2, view.h / 2);
-    drawBoard(ctx, view, S, cam, F, now);
+    drawBoard(ctx, view, S, cam, F, now, mode === 'play');
     // effects in the maze's own space (clipped to the play area, never over the bar)
     ctx.save();
     const pa = mode === 'title' ? { x: 0, y: 0, w: view.w, h: view.h } : lay.area;

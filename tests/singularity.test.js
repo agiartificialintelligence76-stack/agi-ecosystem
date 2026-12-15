@@ -20,6 +20,20 @@ const mind = (fn) => { const s = E.newMind(); fn?.(s); return s; };
 
 // ---------- its content ----------
 
+test('build estimates count only the remaining seconds of a Frenzy and never spend anything', () => {
+  const s = E.newMind();
+  assert.equal(E.waitForBuild(s, E.rates(s), 15), Infinity);
+  s.owned[0] = 10;
+  s.flops = 20;
+  s.frenzy = 3;
+  const r = E.rates(s);
+  assert.equal(E.waitForBuild(s, r, s.flops), 0);
+  close(E.waitForBuild(s, r, s.flops + 2 * r.total), 2);
+  close(E.waitForBuild(s, r, s.flops + 3 * r.total + 10 * r.base), 13);
+  assert.equal(s.flops, 20);
+  assert.equal(s.frenzy, 3);
+});
+
 test('twelve machines, each needing more and making more than the one before', () => {
   assert.equal(N, 12);
   assert.equal(GENS.length, 12);

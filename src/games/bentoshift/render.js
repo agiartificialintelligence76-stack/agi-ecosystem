@@ -1,5 +1,5 @@
 import { INK, CREAM, RED, TEAL, rect, oval, path, guest, sparkle, food, shop } from './art.js';
-import { wants, HZ } from './rules.js';
+import { wants, HZ, FOODS, REFILL } from './rules.js';
 
 const seatX = i => 140 + 260 * i;
 
@@ -58,11 +58,18 @@ function diner(c, g, i, time) {
   rect(c,x-99,384,198*left,12,6,left < .3 ? '#ff6746' : '#60eab0');
 }
 
-function plate(c, p, [x,y], guide, keys) {
+function plate(c, p, [x,y], guide, keys, count) {
   oval(c,x,y+7,58,56,'#180f26c9');
   oval(c,x,y,57,56,p.refill ? '#68858a' : CREAM,5,guide ? '#ffdc43' : INK);
   oval(c,x,y,48,47,p.refill ? '#456270' : '#fff9e8',4,guide ? RED : TEAL);
   if (p.refill) {
+    if (count != null) {
+      c.beginPath();
+      c.arc(x,y,40,-Math.PI/2,Math.PI*(1.5-2*p.refill/REFILL));
+      c.lineWidth = 6;
+      c.strokeStyle = '#b8fcdf';
+      c.stroke();
+    }
     for (let n=-1;n<=1;n++) oval(c,x+n*17,y,5,5,'#9fbfbc');
     return;
   }
@@ -71,7 +78,10 @@ function plate(c, p, [x,y], guide, keys) {
     oval(c,x+37,y+37,16,16,INK,3,CREAM);
     text(c,p.kind+1,x+37,y+37,22);
   }
-  if (guide) sparkle(c,x-43,y-35,17,'#fff36c');
+  if (count > 1) {
+    oval(c, x-35, y-35, 21, 21, count === 3 ? '#ffd457' : '#6cf5c1', 4, INK);
+    text(c, count, x-35, y-36, 29, INK);
+  } else if (guide) sparkle(c,x-43,y-35,17,'#fff36c');
 }
 
 function flight(c, fx, age) {
@@ -115,7 +125,8 @@ export function createRenderer(canvas) {
     c.lineJoin = c.lineCap = 'round';
   }
   new ResizeObserver(layout).observe(canvas);
-  return function draw(run, time, effects, reduced, keys) {
+  const demand = new Uint8Array(FOODS.length);
+  return function draw(run, time, effects, reduced, keys, showOrders) {
     c.drawImage(backdrop,0,0,800,740);
     const t = reduced ? 0 : time;
     if (!run) {
@@ -129,9 +140,13 @@ export function createRenderer(canvas) {
       for(const x of [104,696]) sparkle(c,x,311,40+7*Math.sin(t*3),'#fff086');
       return;
     }
-    run.guests.forEach((g,i) => diner(c,g,i,t));
+    demand.fill(0);
+    run.guests.forEach((g,i) => {
+      diner(c,g,i,t);
+      if (!g.rest) demand[wants(g)]++;
+    });
     run.belt.forEach((p,i) => plate(c,p,plateAt(run,i,reduced),
-      !run.started && i===1 && (!t || t%2<1.5),keys));
+      !run.started && i===1 && (!t || t%2<1.5),keys,showOrders ? demand[p.kind] : null));
     if (!reduced) for (const fx of effects) flight(c,fx,(run.elapsed-fx.at)/HZ);
   };
 }

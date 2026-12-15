@@ -9,6 +9,18 @@ import { createBot, think, playRun } from '../src/games/contextwindow/ai.js';
 import { LINES, TIPS, endLine, shareText } from '../src/games/contextwindow/lines.js';
 import { checkLines } from './helpers/agi1-lines.js';
 
+test('context window / cues separate a third match from a commit without recommending spam', () => {
+  const same = { kind: 'color', c: 0 }, other = { kind: 'color', c: 1 };
+  assert.equal(C.tokenCue(same, 0, 1), null);
+  assert.equal(C.tokenCue(same, 0, 2), 'match');
+  assert.equal(C.tokenCue({ kind: 'wild' }, 0, 2), 'match');
+  assert.equal(C.tokenCue(other, 0, 2), null);
+  assert.equal(C.tokenCue(other, 0, 3), 'commit');
+  for (const t of [same, { kind: 'wild' }, { kind: 'spam', c: C.SPAM }, { kind: 'clear' }]) {
+    assert.equal(C.tokenCue(t, 0, 4), null);
+  }
+});
+
 const { createRun, step, turn, drain, frontRun, points, TUNE, SPAM } = C;
 // a run with an empty board, her heading right from (1, 5), and the tokens we put down
 function lab(tokens = [], opts = {}) {

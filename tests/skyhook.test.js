@@ -53,6 +53,20 @@ test('skyhook: painted release windows match ray intersections in both direction
   assert.equal(spins.size, 2);
 });
 
+test('skyhook: timing feedback follows spin, including after a full lap', () => {
+  for (const seed of [7, 3679, 48757, 746354]) {
+    for (const [delta, miss] of [[-.7, 'early'], [0, null], [.7, 'late']]) {
+      const s = createRun({ seed });
+      hold(s);
+      s.angle = s.arc.center + (delta + 2 * Math.PI) * s.anchor.spin;
+      release(s);
+      let result;
+      for (let i = 0; i < HZ && !result; i++) result = tick(s);
+      assert.equal(result.miss, miss);
+    }
+  }
+});
+
 test('skyhook: cancel, double input and late presses cannot spend stamps', () => {
   const s = createRun();
   assert.equal(release(s), false);

@@ -36,6 +36,7 @@
   font-family: var(--ak-display); font-weight: 850; font-stretch: 120%; font-size: 11px; letter-spacing: .12em; text-transform: uppercase;
 }
 .jw-sub:empty { display: none; }
+.jw-warning { color: var(--ak-ink); background: #ff9979; border: 2px solid var(--ak-ink); letter-spacing: .04em; }
 .jw-sub.is-best { background: var(--ak-honey); color: var(--ak-ink); border: 2px solid var(--ak-ink); }
 .jw-hud-hearts { display: none; }
 .ak[data-ak-state='title'] .jw-hud { display: none; }

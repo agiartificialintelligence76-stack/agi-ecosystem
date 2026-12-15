@@ -119,6 +119,24 @@ export function createRun({ seed = 1, day = '', level = 0 } = {}) {
   return load({ seed: day ? dailySeed(day) : seed, day, score: 0, total: 0, perfect: 0, done: false }, level);
 }
 
+// Horizontal moves read across rows and wrap through every mirror. Vertical
+// moves jump to the closest column on the next populated row, skipping gaps.
+export function neighbor({ n, mirrors }, index, key) {
+  const cell = mirrors[index];
+  const up = key === 'arrowup', down = key === 'arrowdown';
+  const sign = up || key === 'arrowleft' ? -1 : 1;
+  const row = i => Math.floor(i / n);
+  const wrap = (delta, length) => ((sign * delta + length) % length) || length;
+  let best = index, rank = Infinity;
+  for (const [i, next] of mirrors.entries()) {
+    const distance = up || down
+      ? wrap(row(next) - row(cell), n) * n + Math.abs(next % n - cell % n)
+      : wrap(next - cell, n * n);
+    if (distance < rank) { best = i; rank = distance; }
+  }
+  return best;
+}
+
 export function flip(run, index, hint = false) {
   if (run.light.solved || !Number.isInteger(index) || index < 0 || index >= run.board.mirrors.length) return false;
   run.mask ^= 1 << index;

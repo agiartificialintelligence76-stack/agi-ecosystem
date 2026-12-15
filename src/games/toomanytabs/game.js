@@ -21,8 +21,8 @@ const shell = createShell({
     intro: 'AGI-1 has way too many tabs open. Close them all before her browser freezes.',
     steps: [
       ['Tap a tab', 'Only tabs with nothing on top of them can be tapped. It drops into her taskbar at the bottom.'],
-      ['Three alike close', 'Three of the same tab in the taskbar close together. Close them quickly in a row for a streak.'],
-      ['Seven is too many', 'Seven tabs in the taskbar with no three alike and the browser freezes.'],
+      ['Three alike close', 'Three of the same tab in the taskbar close together. The gold bar shows how long you have to chain another triple.'],
+      ['Seven is too many', 'Seven without a match freezes the browser. At five or six, gold checks mark tabs that complete a triple.'],
       ['Helpers', 'Undo takes back a tab, Shuffle mixes the pile, Tab out parks three taskbar tabs on a shelf. One of each per board.'],
       ['Stars', 'Close every tab fast for three stars. Stars open new wallpapers.'],
     ],
@@ -59,10 +59,18 @@ if (!Number.isInteger(save.level) || save.level < 1) save.level = 1;
 if (!save.stars || typeof save.stars !== 'object') save.stars = {};
 if (!save.tips || typeof save.tips !== 'object') save.tips = {};
 if (!WALLPAPERS.some((w) => w.id === save.wall)) save.wall = 'grid';
-const persist = () => { if (!QA) shell.store.update((d) => Object.assign(d, save)); };
+// Keep the kit's current bests and counters when changing wallpaper or unlocking a level.
+const persist = () => {
+  if (!QA && !DEMO) shell.store.update(d => {
+    d.level = save.level;
+    d.stars = save.stars;
+    d.tips = save.tips;
+    d.wall = save.wall;
+  });
+};
 const totalStars = () => Object.values(save.stars).reduce((a, b) => a + (Number(b) || 0), 0);
 
-let S = null, run = null, bot = null, botT = 0, clock = 0, settleAt = 0, endAt = 0, endKind = '', hover = null, focus = -1;
+let S = null, run = null, bot = null, botT = 0, clock = 0, settleAt = 0, endAt = 0, endKind = '', hover = null;
 const playing = () => Boolean(S && run && !run.attract && shell.state === 'play' && !S.over && !bot);
 
 // ---------- layout ----------
@@ -74,7 +82,8 @@ function layout() {
   const cs = getComputedStyle(safe);
   const st = parseFloat(cs.paddingTop) || 0, sb = parseFloat(cs.paddingBottom) || 0, sl = parseFloat(cs.paddingLeft) || 0, sr = parseFloat(cs.paddingRight) || 0;
   const barB = DEMO ? st + 2 : shell.bar.getBoundingClientRect().bottom - box.top;
-  const rowH = row.hidden ? 0 : row.getBoundingClientRect().height + 10;
+  // Keep two short lines of commentary clear of the seven tray slots.
+  const rowH = row.hidden ? 0 : row.getBoundingClientRect().height + 58;
   layoutBoard(R, { w, h, dpr, top: barB, bottom: (DEMO ? 8 : rowH) + sb + 4, floor: sb + 4, left: sl, right: sr });
 }
 new ResizeObserver(() => layout()).observe(shell.stage);
@@ -83,7 +92,13 @@ new ResizeObserver(() => layout()).observe(shell.stage);
 function tapTile(t) {
   if (!playing() || !t) return;
   if (!isFree(S, t)) { fx.blocked(R, t.id); snd.blocked(); shell.haptic(6); if (Math.random() < 0.3) her.say(say('blocked')); return; }
-  if (S.tray.length >= TRAY) return;
+  // A fast follow-up tap can arrive while the seventh tab is still flying.
+  // Resolve the pending triple before deciding whether there is room.
+  if (S.tray.length >= TRAY) {
+    settle(S);
+    flush();
+    if (S.over) return;
+  }
   const from = t.where === 'board' ? tilePos(R, t) : R.vis.get(t.id);
   if (pick(S, t.id)) { flush(from); settleAt = clock + 0.17; }
 }
@@ -100,7 +115,13 @@ keyboard({ ArrowLeft: 'prev', ArrowUp: 'prev', ArrowRight: 'next', ArrowDown: 'n
     if (name === 'undo' || name === 'shuffle' || name === 'out') { useHelper(name); return; }
     const list = choices();
     if (!list.length) return;
-    if (name === 'take') { if (hover) tapTile(hover); return; }
+    if (name === 'take') {
+      if (list.includes(hover)) tapTile(hover);
+      else hover = list[0];
+      return;
+    }
+    let focus = list.indexOf(hover);
+    if (focus < 0 && name === 'prev') focus = 0;
     focus = (focus + (name === 'next' ? 1 : -1) + list.length) % list.length;
     hover = list[focus];
   },
@@ -108,6 +129,7 @@ keyboard({ ArrowLeft: 'prev', ArrowUp: 'prev', ArrowRight: 'next', ArrowDown: 'n
 function useHelper(id) {
   if (!playing()) return;
   settle(S); flush();
+  if (S.over) return;
   const ok = id === 'undo' ? undo(S) : id === 'shuffle' ? shuffle(S) : tabOut(S);
   if (!ok) { snd.blocked(); shell.toast(S.boosters[id] <= 0 ? 'Used up on this board' : id === 'undo' ? 'Nothing to undo' : id === 'out' ? 'The shelf is full' : 'Nothing to shuffle', 'warn'); return; }
   flush();
@@ -176,7 +198,7 @@ function newBoard(level, seed) {
   fx.reset(R);
   R.hideDeep = level >= 8;
   recount(R, S);
-  settleAt = 0; endAt = 0; endKind = ''; hover = null; focus = -1;
+  settleAt = 0; endAt = 0; endKind = ''; hover = null;
   layout();
 }
 function begin(mode, level) {
@@ -344,7 +366,7 @@ createLoop({
     if (!S || !R.L) return;
     const dt = Math.min(0.05, frameDt);
     if (shell.state !== 'pause') fx.update(R, dt);
-    draw(R, S, dt, { time: clock, wallpaperId: run?.attract ? 'grid' : save.wall, hover: playing() ? hover : null, attract: run?.attract, rush: run?.mode === 'rush' && !run.attract ? Math.max(0, run.rushLeft) : null });
+    draw(R, S, dt, { time: clock, wallpaperId: run?.attract ? 'grid' : save.wall, hover: playing() ? hover : null, guides: playing(), attract: run?.attract, rush: run?.mode === 'rush' && !run.attract ? Math.max(0, run.rushLeft) : null });
   },
   paused: () => shell.state === 'pause',
 }).start();

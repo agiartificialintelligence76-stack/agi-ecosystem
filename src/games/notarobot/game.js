@@ -30,7 +30,7 @@ const shell = createShell({
     intro: 'AGI-1 wants into the humans-only internet. Pass its silly human checks for her, one tiny check at a time.',
     steps: [
       ['Read the command', 'Each check slams in with one word or two: TICK IT!, ONLY CATS!, SLIDE IT!… then do it before the fuse burns out.'],
-      ['Get stamped', 'VERIFIED HUMAN for a pass, a bonus when you\'re quick. Every 5 passes, everything gets faster.'],
+      ['Get stamped', 'The clock shows your speed bonus. Catch +5 in gold or +3 in mint. Five passes raise the tempo.'],
       ['Mind the suspicion', 'A fail lights a suspicion light. Four lights and she\'s caught. Pass a FINAL VERIFICATION (every 15) to fix one.'],
     ],
     touch: [['Tap', 'Tick, pick, press'], ['Drag', 'Slide, turn, smile, sign'], ['Hold', 'Hold… let go'], ['Hands off', 'DON\'T! means don\'t']],

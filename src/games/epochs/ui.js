@@ -83,13 +83,20 @@ export function createConsole({ onAct, touch }) {
       }
     },
     // the run's state: which epoch, how many ticks, what the big button says
-    state({ epoch, K, t, T, status, rewinding }) {
+    state({ epoch, K, t, T, status, rewinding, next, bodies }) {
       for (let i = 0; i < slotEls.length; i++) {
         const s = slotEls[i];
         const used = i < epoch - 1, cur = i === epoch - 1;
         s.className = `ep-slot${used ? ` is-used t${i % 4}` : ''}${cur ? ' is-live' : ''}`;
-        s.textContent = cur ? 'you' : `v${i + 1}`;
-        s.setAttribute('aria-label', cur ? `Epoch ${i + 1}: you, now` : used ? `Epoch ${i + 1}: echo v${i + 1}` : `Epoch ${i + 1}: not yet`);
+        // Echoes replay inputs, even when a crate or the live player now blocks that move.
+        const show = used && status === 'play' && !rewinding;
+        const action = show ? (bodies[i] ? 5 : next[i] + 1) : -1;
+        const glyph = ['·', '↑', '→', '↓', '←', '×'][action] || '';
+        const label = cur ? 'you, now' : used ? `echo v${i + 1}` : 'not yet';
+        const details = ['wait', 'up', 'right', 'down', 'left', 'gone'][action];
+        s.textContent = cur ? 'you' : `v${i + 1}${glyph}`;
+        s.title = details ? `${label} · ${details}` : label;
+        s.setAttribute('aria-label', `Epoch ${i + 1}: ${s.title}`);
       }
       for (let i = 0; i < tickEls.length; i++) tickEls[i].className = i < t ? (rewinding ? 'is-on is-back' : 'is-on') : i === t ? 'is-next' : '';
       ticks.setAttribute('aria-valuenow', String(t));

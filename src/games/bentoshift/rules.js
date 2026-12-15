@@ -5,7 +5,7 @@ export const DAILY_TICKS = 60 * HZ;
 export const FOODS = ['Salmon', 'Maki', 'Rice ball', 'Egg', 'Dango'];
 export const SEATS = 3;
 export const PLATES = FOODS.length * 2;
-const REFILL = 105;
+export const REFILL = 105;
 const TURNOVER = 147;
 
 export function dailySeed(date = new Date()) {

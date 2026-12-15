@@ -24,7 +24,7 @@ import { logo, titleExtra, ladderCard, settingsCard, resultCard } from './ui.js'
 import { createDemo, rigTick, demoSeed } from './demo.js';
 
 const HOWTO = {
-  intro: 'First to seven. Your goal is the mint one; hers is pink. Hit the puck into her slot and keep it out of yours.',
+  intro: 'First to seven. Your goal is the mint one; hers is pink. Hit the puck into her slot and keep it out of yours. A gold chevron marks where a direct shot is headed.',
   steps: [
     ['Move your mallet', 'It follows your finger (or mouse) anywhere in your half. It can’t cross the air gap in the middle.'],
     ['Hit hard', 'Your mallet’s speed goes into the puck: flick through it for a fast shot, bank it off the rails to get past her.'],

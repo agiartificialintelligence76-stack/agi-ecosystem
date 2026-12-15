@@ -23,6 +23,7 @@ const shell = createShell({
     touch: [['Tap or swipe', 'Move one square'], ['Tap the cat', 'Wait a turn'], ['Hint', 'Show the next step']],
     keys: [['Click or arrows', 'Move one square'], ['Space', 'Wait a turn'], ['H', 'Show the next step'], ['Esc / P', 'Pause']],
   },
+  onPause: () => { buffered = null; },
   onRestart: () => start(run.mode),
   onQuit: () => queueMicrotask(title),
 });
@@ -31,6 +32,7 @@ const score = shell.chip('Score', 0, { accent: true });
 const canvas = el('canvas', { class: 'cb-canvas', tabindex: -1, 'aria-label': 'Museum floor. Arrows to move, Space to wait, H for a hint.' });
 const art = createRenderer(canvas);
 const roomLabel = el('b'), hearts = el('span', 'cb-hearts'), moves = el('strong');
+const par = el('span', 'cb-par');
 const words = el('span'), hintButton = el('button', { class: 'cb-hint', type: 'button' }, 'Hint');
 const result = el('div', { class: 'cb-result', hidden: true });
 const box = el('div', 'cb-box', result);
@@ -38,16 +40,18 @@ const caption = el('div', 'cb-voice',
   el('img', { src: '/images/landing/agi1-face.webp', alt: 'AGI-1', width: 41, height: 41 }),
   el('div', { role: 'status' }, words), hintButton);
 const panel = el('div', 'cb-panel', el('div', 'cb-table',
-  el('div', 'cb-header', roomLabel, hearts, moves), box, caption));
+  el('div', 'cb-header', roomLabel, hearts, par, moves), box, caption));
 shell.stage.append(canvas, panel);
 
-let run, action, suggested, hover, demoPath;
+let run, action, suggested, hover, demoPath, buffered;
 let time = 0, age = 0, delay = 0;
 const layout = () => art.layout(shell.state === 'title', box.getBoundingClientRect());
 new ResizeObserver(layout).observe(shell.stage);
 new ResizeObserver(layout).observe(box);
 const speak = key => { words.textContent = say(key, run.seed + run.level + run.turn + run.hearts); };
-const ready = () => !DEMO && shell.state === 'play' && !action && !run.over;
+const active = () => !DEMO && shell.state === 'play' && !run.over;
+const ready = () => active() && !action;
+const changingRoom = () => ['escape', 'caught', 'timeout'].includes(action.type);
 
 function title() {
   panel.hidden = true;
@@ -68,6 +72,8 @@ function hud() {
   roomLabel.textContent = run.mode === 'daily' ? 'Daily ' + run.level + '/' + DAILY : 'Room ' + run.level;
   hearts.textContent = '♥'.repeat(run.hearts) + '♡'.repeat(3 - run.hearts);
   hearts.setAttribute('aria-label', run.hearts + ' lives');
+  par.textContent = 'Par ' + run.room.par;
+  par.classList.toggle('cb-spent', run.hinted || run.turn >= run.room.par);
   const left = run.room.limit - run.turn;
   moves.textContent = left + (left === 1 ? ' move' : ' moves');
   moves.classList.toggle('cb-low', left <= 3);
@@ -77,7 +83,7 @@ function hud() {
 function start(mode) {
   const options = mode === 'daily' ? dailySeed() : { seed: SEED || (DEMO ? 7 : crypto.getRandomValues(new Uint32Array(1))[0]) };
   run = createRun({ mode, ...options });
-  suggested = hover = action = null;
+  buffered = suggested = hover = action = null;
   result.hidden = true;
   panel.hidden = false;
   shell.started();
@@ -107,6 +113,7 @@ function finish() {
 function showHint() {
   if (!ready()) return;
   suggested = hint(run);
+  hud();
   if (suggested == null) words.textContent = 'too far to escape. you can retry after the alarm.';
   else if (suggested === run.pos) words.textContent = 'tap the cat to wait. no par bonus this room.';
   else speak('hint');
@@ -139,6 +146,15 @@ function move(to) {
   else words.textContent = 'fish first, then the door. par is ' + run.room.par + '.';
 }
 
+// Accept one move during a paw hop. A repeat tap never queues a wait, and
+// danger tiles always require a fresh press after the floor has switched.
+function requestMove(to) {
+  if (!active()) return;
+  if (!action) move(to);
+  else if (!changingRoom() && buffered == null && to !== run.pos &&
+      legal(run.room, run.pos, to) && !hot(run.room, to, run.turn)) buffered = to;
+}
+
 const offsets = { left: -1, right: 1, down: SIZE, up: -SIZE };
 pointer(canvas, {
   down(p) {
@@ -150,16 +166,16 @@ pointer(canvas, {
     canvas.classList.toggle('cb-hover', legal(run.room, run.pos, hover));
   },
   tap(p) {
-    if (!ready() || !p.primary) return;
+    if (!active() || !p.primary) return;
     const to = art.at(p);
-    if (to >= 0) move(to);
+    if (to >= 0) requestMove(to);
   },
   swipe(p, dir) {
-    if (ready() && p.primary) move(run.pos + offsets[dir]);
+    if (active() && p.primary) requestMove(run.pos + offsets[dir]);
   },
 });
 window.addEventListener('keydown', e => {
-  if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || !ready()) return;
+  if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || !active()) return;
   if (e.key === ' ' && e.target.closest?.('button,a')) return;
   const key = e.key.toLowerCase();
   const dir = { w: 'up', a: 'left', s: 'down', d: 'right' }[key] || key.replace('arrow', '');
@@ -167,7 +183,7 @@ window.addEventListener('keydown', e => {
   e.preventDefault();
   if (e.repeat) return;
   if (key === 'h') showHint();
-  else move(run.pos + (offsets[dir] || 0));
+  else requestMove(run.pos + (offsets[dir] || 0));
 });
 
 if (DEMO) start('run');
@@ -180,12 +196,17 @@ createLoop({
     if (!run) return;
     if (action) {
       age += dt;
-      const transition = ['escape', 'caught', 'timeout'].includes(action.type);
+      const transition = changingRoom();
       if (age < (transition ? .75 : .14)) return;
       result.hidden = true;
       if (transition) hud();
       action = null;
       if (run.over) return DEMO ? start('run') : finish();
+      if (buffered != null) {
+        const next = buffered;
+        buffered = null;
+        move(next);
+      }
       if (DEMO && !demoPath.length) demoPath = route(run.room, {}, true);
     }
     if (DEMO && (delay -= dt) <= 0) {

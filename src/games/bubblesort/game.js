@@ -14,7 +14,7 @@ import { clamp, fmt, rng } from '../kit/fx.js';
 import { shareUrl } from '../kit/share.js';
 import { LAUNCHER, DEADLINE_Y, LIMIT, MEMORY } from './grid.js';
 import { clampAngle, MIN_ANGLE, MAX_ANGLE } from './path.js';
-import { Game, starsFor, ENDLESS } from './rules.js';
+import { Game, starsFor, ENDLESS, createForecast } from './rules.js';
 import { LEVELS, levelAt, PER_BANK } from './levels.js';
 import { chooseShot } from './ai.js';
 import { Scene, computeLayout, drawPanel, NEXT_AT } from './view.js';
@@ -25,6 +25,7 @@ import { line, endLine, shareText } from './lines.js';
 import { createSay, levelsCard, clearCard, failCard, svg } from './ui.js';
 import { demoGame, DEMO_TIMES, attractGame } from './demo.js';
 
+const forecast = createForecast();
 const FACE = '/images/landing/agi1-face.webp';
 const BUST = '/images/agi1-live-2d.webp';
 const TAGLINE = 'Match three. Drop the rest. Sort it all out.';
@@ -34,7 +35,7 @@ const shell = createShell({
   howTo: {
     intro: 'Pop three or more of a colour, and everything that was hanging from them falls. A dropped bubble scores double the one before it.',
     steps: [
-      ['Aim, then let go', 'The dotted guide is the real path, bounces and all, and the ghost shows where it sticks.'],
+      ['Aim, then let go', 'The dotted path shows bounces. Mint rings mark matches, gold arrows mark bubbles that will fall.'],
       ['Match three, drop the rest', 'Three of a colour pop. Whatever they held up falls: the bigger the drop, the bigger the score.'],
       ['Mind the misses', 'A shot that pops nothing lights a pip. When they\'re all lit, the whole stack comes down a row. Past the dashed line, it\'s over.'],
       ['Three pops in a row', 'The meter fills and you get a special: SORT lines two rows up by colour, WILD joins the biggest group, BOMB clears around it.'],
@@ -553,6 +554,7 @@ const loop = createLoop({
       else if (playing() || shell.state === 'pause') { if (!TOUCH || ptr || now - keyAt < 2.5) guide = game.path(aim); }
     }
     draw(g, L, scene, {
+      forecast: guide && playing() ? forecast(game, guide.cell) : null,
       t: performance.now() / 1000, game, guide, aim, cancel: Boolean(ptr && ptr.cancel), mode, def, panel, sheet, dpr: view.dpr,
       face: loaded(imgFace) ? imgFace : null, bust: loaded(imgBust) ? imgBust : null, faceHop,
       nervous: Boolean(game && game.status === 'play' && game.danger && mode !== 'title'),

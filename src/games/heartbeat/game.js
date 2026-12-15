@@ -25,7 +25,7 @@ import { createStage } from './stage.js';
 import { createHighway, stickerText, pill, setFont } from './highway.js';
 import { createMusic, COVER } from './music.js';
 import { createSelect, settingsCard, syncCard, recordKey, fmtMs } from './screens.js';
-import { approachOf, clampOffset, clampSpeed, withArticle, SPEED, GRADES } from './rules.js';
+import { approachOf, clampOffset, clampSpeed, withArticle, medianHitMs, SPEED, GRADES } from './rules.js';
 import { endLine, STAGE } from './lines.js';
 
 // each song's chart, loaded when it's picked (its own small file in the build)
@@ -124,7 +124,7 @@ const charts = new Map();        // id → its chart file
 let danceData = null;            // the chart of the song the setlist is previewing (her dancing)
 const down = [false, false, false, false];
 const flash = [0, 0, 0, 0], missFlash = [0, 0, 0, 0], holding = [false, false, false, false];
-const pointers = new Map();      // pointerId → lane
+const inputs = new Map();        // pointerId or key code → lane
 let judgment = null, comboAge = 9, feverV = 0, feverAge = 9, cheer = 0, bubble = null, stamp = null, introAlpha = 0;
 let lastFever = false, sparkleT = 0;
 
@@ -313,7 +313,7 @@ async function playSelected() {
 function resetFx() {
   parts.clear();
   for (let l = 0; l < 4; l++) { down[l] = false; flash[l] = 0; missFlash[l] = 0; holding[l] = false; }
-  pointers.clear();
+  inputs.clear();
   judgment = null; comboAge = 9; feverV = 0; feverAge = 9; cheer = 0; stamp = null; lastFever = false;
   hearts.length = 0;
   pausedAt = null; resumeTo = null;
@@ -350,7 +350,7 @@ function pauseRun() {
   music.stop();
   run.pauseHolds();
   clock.hold(true);
-  pointers.clear();
+  inputs.clear();
   for (let l = 0; l < 4; l++) down[l] = false;
 }
 
@@ -390,6 +390,8 @@ function finishRun() {
   records[key] = isBest ? rec : { ...prev, fc: prev.fc || rec.fc, ap: prev.ap || rec.ap };
   shell.store.update((d) => { d.records = { ...records }; });
   const c = r.counts;
+  const offset = medianHitMs(r.notes);
+  const timing = offset === 0 ? 'On beat' : `${Math.abs(offset)} ms ${offset < 0 ? 'early' : 'late'}`;
   const extra = st ? el('p', { class: `hb-stamp is-${st === 'ALL PERFECT' ? 'ap' : 'fc'}` }, st) : null;
   shell.over({
     score,
@@ -401,6 +403,7 @@ function finishRun() {
       ['Accuracy', `${acc.toFixed(2)}%`],
       ['Max combo', fmt(r.maxCombo)],
       ['Notes', `${fmt(r.units)}`],
+      ...(offset == null ? [] : [['Median hit', timing, { wide: true }]]),
       ['Perfect · Great · Good · Miss', `${c.perfect} · ${c.great} · ${c.good + c.break} · ${c.miss}`, { wide: true }],
     ],
     line: endLine({ stamp: st, grade, isBest: isBest && Boolean(prev) }, pick),
@@ -429,20 +432,25 @@ function release(lane, stamp) {
   if (mode !== 'play' || shell.state !== 'play') return;
   run.release(lane, clock.at(eventPerf(stamp, performance.now())));
 }
+// A lane can be held by more than one finger, a key and a finger, or
+// several equivalent keys. Only the last release ends a ribbon.
+function letGo(source, stamp) {
+  const lane = inputs.get(source);
+  if (lane == null) return;
+  inputs.delete(source);
+  for (const other of inputs.values()) if (other === lane) return;
+  release(lane, stamp);
+}
 pointer(canvas, {
   down(p) {
     if (mode !== 'play' || shell.state !== 'play' || !L) return;
     if (p.y < L.top - 8) return;
     const lane = laneAt(L, p.x);
-    pointers.set(p.id, lane);
+    inputs.set(p.id, lane);
     press(lane, p.event?.timeStamp);
   },
   up(p) {
-    const lane = pointers.get(p.id);
-    if (lane == null) return;
-    pointers.delete(p.id);
-    if ([...pointers.values()].includes(lane)) return;      // another finger still on it
-    release(lane, p.event?.timeStamp);
+    letGo(p.id, p.event?.timeStamp);
   },
 });
 const typing = (e) => /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName || '');
@@ -451,15 +459,16 @@ addEventListener('keydown', (e) => {
   if (lane == null || e.ctrlKey || e.metaKey || e.altKey || typing(e)) return;
   if (mode !== 'play' || shell.state !== 'play') return;
   e.preventDefault();
-  if (e.repeat || down[lane]) return;
+  if (e.repeat) return;
+  inputs.set(e.code, lane);
+  if (down[lane]) return;
   press(lane, e.timeStamp);
 });
-addEventListener('keyup', (e) => {
-  const lane = KEYS[e.code];
-  if (lane == null || !down[lane]) return;
-  release(lane, e.timeStamp);
+addEventListener('keyup', (e) => letGo(e.code, e.timeStamp));
+addEventListener('blur', () => {
+  inputs.clear();
+  for (let l = 0; l < 4; l++) if (down[l]) release(l, performance.now());
 });
-addEventListener('blur', () => { for (let l = 0; l < 4; l++) if (down[l]) release(l, performance.now()); });
 
 // ---------- what a run's events do on screen ----------
 function receptor(lane) { return { x: laneX(L, lane, 1), y: L.hitY - 2 }; }

@@ -31,7 +31,7 @@ const shell = createShell({
       ['Plant your 2nd Safety Net', 'Rung 5 (1,000) is your built-in floor. From Rung 7 to 14, plant your custom shield anywhere on the ladder — clear that rung to lock it forever.'],
       ['Use 4+ Lifelines', '50:50 slices two decoys, Ask Chat polls AGI-1’s live audience, Ask AGI-1 gives her personal clue, and Double Dip gives you two shots. Clear Rung 10 to unlock Switch!'],
       ['Beat the Clock for Stage Fever', 'Quick answers fill your Speed Bonus Pot (kept even if you walk away). Nail 3 in a row to ignite Stage Fever (×1.5 speed bonus).'],
-      ['Walk Away or Go All-In', 'Bank your cleared haul anytime before locking in (except during Double Dip or High Voltage mode).'],
+      ['Walk Away or Go All-In', 'Press Walk to compare your bank with a miss. Press it again to leave. Unavailable in Double Dip or High Voltage.'],
     ],
     touch: [['Tap once', 'Highlight option'], ['Tap again', 'Lock Final Answer'], ['Ladder button', 'Peek ladder & plant floor']],
     keys: [['A–D or 1–4', 'Highlight / lock option'], ['Enter · Space', 'Lock in / Next rung'], ['5 · 6 · 7 · 8 · 9', 'Use lifelines'], ['F · W · L', 'Set floor · Walk · Ladder'], ['Esc · P', 'Pause']],
@@ -356,6 +356,7 @@ function handleSetFloor(targetIndex) {
 
 function handleWalkAway() {
   if (phase !== 'ask' || !run) return;
+  if (!ui.confirmWalk(run)) return;
   const res = walkAway(run);
   if (!res.ok) return;
   phase = 'reveal';

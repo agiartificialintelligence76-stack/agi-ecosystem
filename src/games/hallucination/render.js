@@ -194,9 +194,13 @@ export function createRenderer() {
       ctx.lineWidth = 4.2; ctx.strokeStyle = C.pink; ctx.stroke();
       ctx.restore();
     }
-    // the keyboard's magnifier: the same spot on both pictures
-    if (G.reticle?.on) {
-      const x = P.x + G.reticle.x * k, y = P.y + G.reticle.y * k, r = Math.max(14, 22 * Math.min(1.4, k * 1.1));
+    // Compare exactly the same source point, even at the image edges.
+    if (G.reticle?.on && G.phase.kind === 'play') {
+      const x = P.x + G.reticle.x * k, y = P.y + G.reticle.y * k, r = clamp(45 * k, 36, 68);
+      ctx.save();
+      ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.clip();
+      ctx.drawImage(i === 0 ? G.picA : G.picB, 2 * P.x - x, 2 * P.y - y, 2 * P.w, 2 * P.h);
+      ctx.restore();
       ctx.save();
       ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.lineWidth = 6; ctx.strokeStyle = 'rgba(23,10,54,0.55)'; ctx.stroke();
       ctx.lineWidth = 3; ctx.strokeStyle = C.mint; ctx.stroke();

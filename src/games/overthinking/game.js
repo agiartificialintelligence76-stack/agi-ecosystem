@@ -28,7 +28,7 @@ const shell = createShell({
     intro: 'It’s midnight and AGI-1 can’t stop thinking. Sort her thoughts before her context fills up.',
     steps: [
       ['Draw a loop', 'Drag a ribbon of light around thoughts of one kind, then lift. Crossing your own line closes it too.'],
-      ['One kind per loop', 'A loop with two kinds in it scatters them and breaks her train of thought.'],
+      ['One kind per loop', 'Check the score before lifting. A mixed loop scatters the thoughts and breaks your streak.'],
       ['Go big', 'A loop is worth 10 × thoughts × thoughts. Loops in a row build her train of thought, up to ×5.'],
       ['Don’t lift', 'Cross your own line and keep drawing: every extra loop in one stroke is worth more.'],
       ['Watch her context', 'It fills as she keeps thinking. Four seconds over the top and she spirals.'],
@@ -427,7 +427,7 @@ function frame(alpha, dt) {
   const pv = S.pen.down ? preview(S) : null;
   draw(R, S, {
     alpha: freeze > 0 ? 1 : alpha, hf: S.clock / cfg.hourLen + cfg.startHour + run.dawn * 0.2,
-    colors: ribbonOf(save.ribbon).colors, pv,
+    colors: ribbonOf(save.ribbon).colors, pv, showValue: !bot && !run.ended,
     hover: keyPen || (playing() ? hover : null), keyPen: Boolean(keyPen),
     fillK: cfg.zen ? 0 : k, hint: run.hint?.r && !run.ended ? run.hint : null, dim: run.mode === 'title' ? 0.42 : 0, sunrise: run.dawn,
   });

@@ -95,6 +95,7 @@
   padding: 4px 12px;
   font: 600 clamp(13px, 2.7cqw, 16px)/1.13 var(--ak-sans);
 }
+.sf-quote { color: #ffd37b; font-weight: 800; }
 .sf-voice img {
   background: #cadaff;
   border-radius: 50%;

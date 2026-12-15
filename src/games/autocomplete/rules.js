@@ -8,6 +8,7 @@
 //   glitch tiles (Endless, from 90 s): one at a time; play it within 3 words for ×2, or it corrupts and costs context.
 //   Daily: today's board for everyone (its seed from the date), 2 minutes. Zen: no clock, no glitches.
 import { LETTER_VALUE } from './tiles.js';
+import { surpriseOf, tokensIn } from './solver.js';
 
 export const lengthMult = (n) => (n <= 3 ? 1 : n === 4 ? 1.5 : n === 5 ? 2 : n === 6 ? 3 : 4);
 export const SURPRISE = Object.freeze({ predictable: 1, surprise: 1.5, longer: 2 });
@@ -22,6 +23,15 @@ export function scoreWord({ word, tokens = 0, kind = 'predictable', glitch = fal
   const base = letterSum(word);
   const mult = lengthMult(word.length) * (1 + TOKEN_BONUS * tokens) * (SURPRISE[kind] ?? 1) * (glitch ? GLITCH_MULT : 1) * (hinted ? HINT_MULT : 1);
   return { base, mult, points: Math.max(5, Math.round(base * mult * 2) * 5) };
+}
+
+// The live readout and the score on release must use exactly the same modifiers.
+export function scorePath(tiles, path, word, guess, hint) {
+  const hinted = hint?.word === word;
+  const kind = hinted ? 'predictable' : surpriseOf(word, guess?.word ?? null);
+  const glitch = path.some((i) => tiles[i].glitch);
+  const { points } = scoreWord({ word, tokens: tokensIn(tiles, path), kind, glitch, hinted });
+  return { points, kind, glitch, hinted };
 }
 
 // ---------- the context window ----------

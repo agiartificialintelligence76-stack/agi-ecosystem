@@ -6,7 +6,7 @@
 // bubble, the joystick). Reads the sim and the effects; changes nothing in them.
 import { discSprite, CHUNK } from './art.js';
 import { SHOT, BULLET, CRATE } from './sim.js';
-import { KINDS, WEAPONS, PASSIVES, ENEMIES, MAX_LEVEL } from './rules.js';
+import { KINDS, WEAPONS, PASSIVES, ENEMIES, MAX_LEVEL, rescueHeart } from './rules.js';
 import { REDUCED } from '../kit/env.js';
 import { NUM_LIFE } from './effects.js';
 
@@ -573,21 +573,38 @@ export function createRenderer({ view, art, demo: isDemo = false }) {
     });
     ctx.imageSmoothingEnabled = true;
   }
-  // arrows at the screen's edge to a boss or a cache off the screen
+  // Edge markers for the boss, caches and the nearest heart at low health.
   function arrows(sim, t, hud) {
     const u = dpr * ui;
     const targets = [];
     if (sim.boss && !sim.boss.dead) targets.push([sim.boss.x, sim.boss.y, '#ff4da6']);
     for (const k of sim.K) if (k.kind === 'cache') targets.push([k.x, k.y, '#ffc933']);
-    for (const [wx, wy, col] of targets) {
+    const heart = !isDemo && rescueHeart(sim.player, sim.K);
+    if (heart) targets.push([heart.x, heart.y, '#ff759e', F.heart]);
+    for (const [wx, wy, col, icon] of targets) {
       const x = sx(wx), y = sy(wy);
       const m = 26 * u;
-      if (x > m && x < W - m && y > hud.top * dpr + m && y < H - m) continue;
-      const cx = W / 2, cy = H / 2;
+      const pulse = REDUCED ? 1 : 1 + 0.12 * Math.sin(t * 8);
+      const left = hud.safeL * dpr + m, right = W - hud.safeR * dpr - m;
+      const top = hud.top * dpr + m + (sim.boss && !sim.boss.dead ? 68 : 24) * u;
+      const bottom = H - hud.safeB * dpr - m;
+      if (x > left && x < right && y > top && y < bottom) {
+        if (icon) {
+          ctx.beginPath(); ctx.arc(x, y - 2 * S, 13 * S * pulse, 0, TAU);
+          ctx.lineWidth = 4 * u; ctx.strokeStyle = INK; ctx.stroke();
+          ctx.lineWidth = 2 * u; ctx.strokeStyle = col; ctx.stroke();
+        }
+        continue;
+      }
+      // Intersect the ray with a rectangle below the XP and boss bars.
+      const cx = (left + right) / 2, cy = (top + bottom) / 2;
       const a = Math.atan2(y - cy, x - cx);
-      const k = Math.min((W / 2 - m) / Math.abs(Math.cos(a) || 1e-6), (H / 2 - m - 20 * u) / Math.abs(Math.sin(a) || 1e-6));
-      const ax = cx + Math.cos(a) * k, ay = cy + Math.sin(a) * k + 10 * u;
-      const pulse = 1 + 0.12 * Math.sin(t * 8);
+      const k = Math.min((right - cx) / Math.abs(Math.cos(a) || 1e-6), (bottom - cy) / Math.abs(Math.sin(a) || 1e-6));
+      const ax = cx + Math.cos(a) * k, ay = cy + Math.sin(a) * k;
+      if (icon) {
+        const ix = ax - 19 * u * Math.cos(a), iy = ay - 19 * u * Math.sin(a);
+        ctx.drawImage(icon.img, icon.x, icon.y, icon.w, icon.h, ix - 10 * u, iy - 10 * u, 20 * u, 20 * u);
+      }
       ctx.save();
       ctx.translate(ax, ay); ctx.rotate(a); ctx.scale(pulse, pulse);
       ctx.beginPath(); ctx.moveTo(11 * u, 0); ctx.lineTo(-7 * u, -9 * u); ctx.lineTo(-3 * u, 0); ctx.lineTo(-7 * u, 9 * u); ctx.closePath();

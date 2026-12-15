@@ -70,8 +70,11 @@ export function createAudio({ latency = 'interactive' } = {}) {
   }
 
   // the first gesture starts sound (and wakes it again after the tab was hidden)
+  // A pointer or key in a pause menu is also a browser audio gesture.
+  // Keep it from restarting music until the player actually resumes.
+  let paused = false;
   const unlock = () => {
-    if (DEMO) return;
+    if (DEMO || paused) return;
     const c = ensure();
     if (c && c.state !== 'running') c.resume().catch(() => {});
   };
@@ -167,8 +170,8 @@ export function createAudio({ latency = 'interactive' } = {}) {
     musicBus: () => (ensure(), musicBus),
     sfxBus: () => (ensure(), sfxBus),
     // pause and resume everything (the tab hidden, the game paused)
-    suspend() { if (ctx && ctx.state === 'running') ctx.suspend().catch(() => {}); },
-    resume() { if (ctx && ctx.state !== 'running' && !DEMO) ctx.resume().catch(() => {}); },
+    suspend() { paused = true; if (ctx) ctx.suspend().catch(() => {}); },
+    resume() { paused = false; if (ctx && !DEMO) ctx.resume().catch(() => {}); },
   };
   return api;
 }

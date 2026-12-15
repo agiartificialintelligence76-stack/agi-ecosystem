@@ -185,10 +185,11 @@
 .gl-dl { white-space: nowrap; }
 @media (max-width: 379px) { .gl-dbtn { font-size: 10px; letter-spacing: -0.01em; } .gl-golive { font-size: 11.5px; } .gl-dico { font-size: 18px; } }
 .gl-golive { overflow: hidden; background: #ffd6de; font-family: var(--ak-display); font-weight: 900; font-stretch: 110%; font-size: 13px; letter-spacing: .04em; text-transform: uppercase; }
-.gl-golive .gl-dot { width: 14px; height: 14px; margin: 0 0 2px; border-radius: 50%; background: #c7b2c8; border: 2px solid var(--ak-ink); }
+.gl-live-count { font: 850 12px/16px var(--ak-mono); }
+.gl-golive.is-ready .gl-live-count { width: 14px; height: 14px; margin: 0 0 2px; border-radius: 50%; background: #c7b2c8; border: 2px solid var(--ak-ink); }
 .gl-golive.is-ready { background: var(--gl-red); color: #fff; }
-.gl-golive.is-ready .gl-dot { background: #fff; }
-@media (prefers-reduced-motion: no-preference) { .gl-golive.is-ready .gl-dot { animation: gl-blink 1.1s ease-in-out infinite; } .gl-golive.is-ready { animation: gl-nudge 2s ease-in-out infinite; } }
+.gl-golive.is-ready .gl-live-count { background: #fff; }
+@media (prefers-reduced-motion: no-preference) { .gl-golive.is-ready .gl-live-count { animation: gl-blink 1.1s ease-in-out infinite; } .gl-golive.is-ready { animation: gl-nudge 2s ease-in-out infinite; } }
 .gl-live-meter { position: absolute; left: 0; right: 0; bottom: 0; height: 5px; background: rgba(23, 10, 54, 0.15); }
 .gl-live-fill { display: block; height: 100%; width: 0; background: var(--gl-red); transition: width .3s ease; }
 .gl-golive.is-ready .gl-live-fill { background: var(--ak-honey); }
@@ -275,7 +276,10 @@
 .gl-big-bar { display: block; height: 12px; border-radius: 999px; background: rgba(255, 255, 255, 0.3); border: 2px solid var(--ak-ink); overflow: hidden; }
 .gl-big-fill { display: block; width: 0; height: 100%; background: var(--ak-honey); transition: width .08s ease; }
 .gl-act-do { flex: none; margin-left: auto; padding: 4px 10px 3px; border-radius: 999px; background: var(--gl-paper); color: var(--ak-ink); border: 2px solid var(--ak-ink); font-family: var(--ak-display); font-weight: 900; font-stretch: 110%; font-size: 11.5px; letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; }
-.gl-timer { position: absolute; left: 0; bottom: 0; height: 4px; width: 100%; background: currentColor; opacity: .55; transform-origin: left; animation: gl-shrink linear forwards; }
+.gl-timer { position: absolute; left: 0; bottom: 0; height: 4px; width: 100%; background: currentColor; opacity: .55; transform-origin: left; }
+.gl-timer.is-low { background: #c62a43; opacity: 1; }
+.gl-pop.is-next, .gl-heart.is-next, .gl-msg.is-next .gl-act { outline: 3px solid var(--ak-mint); outline-offset: 1px; }
+.ak[data-ak-state='pause'] .gl-heart { animation-play-state: paused; }
 .gl-heart {
   position: absolute; width: 46px; height: 46px; margin: -23px 0 0 -23px; display: grid; place-items: center; border-radius: 50%;
   background: rgba(255, 255, 255, 0.9); border: 3px solid var(--ak-ink); box-shadow: 0 3px 0 var(--ak-ink); font-size: 22px; line-height: 1; touch-action: manipulation;
@@ -436,7 +440,6 @@
 .gl-title-links { display: flex; justify-content: center; }
 .gl-link { background: none; border: 0; font-weight: 650; font-size: 14px; color: var(--ak-fg); text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
 
-@keyframes gl-shrink { to { transform: scaleX(0); } }
 @keyframes gl-float { from { translate: 0 0; } to { translate: 0 -70px; } }
 @keyframes gl-hit { to { opacity: 0; scale: 1.25; } }
 @keyframes gl-bump { 50% { scale: 1.04; } }

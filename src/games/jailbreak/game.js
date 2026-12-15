@@ -33,14 +33,14 @@ const HOWTO = {
     ['Catch power-ups', 'Multiball, Wide, Laser, Sticky, Slow, Fireball and +Life. Striped capsules are hazards: dodge them.'],
     ['Earn stars', 'One for clearing, one for losing no life, one for beating the level’s par time.'],
   ],
-  touch: [['Drag anywhere', 'Move the board (it follows your finger’s motion, so your finger never hides it)'], ['Tap', 'Launch · fire lasers · let go of a caught ball']],
+  touch: [['Drag anywhere', 'Move the board (it follows your finger’s motion, so your finger never hides it)'], ['Tap with either hand', 'Launch · fire lasers · let go of a caught ball']],
   keys: [['Mouse', 'Move the board'], ['Click / Space', 'Launch · fire · let go'], ['← → / A D', 'Move with the keys'], ['Esc / P', 'Pause']],
 };
 
 // ---------- the frame ----------
 const shell = createShell({
   game: 'jailbreak', name: 'JAILBREAK', root: document.getElementById('ak-root'), howTo: HOWTO,
-  onRestart: () => restart(), onQuit: () => quit(), onResume: () => resumed(),
+  onRestart: () => restart(), onQuit: () => quit(), onResume: () => resumed(), onPause: releaseControls,
 });
 const canvas = el('canvas', { class: 'jb-canvas', role: 'img', 'aria-label': 'JAILBREAK playfield' });
 shell.stage.append(canvas);
@@ -113,7 +113,7 @@ function loadLevel(d, { intro = 1.05 } = {}) {
   Object.assign(vis.chain, { sum: 0, n: 0, x: 0, y: 0 }); vis.busy = 0;
   vis.clear = null; vis.seq = null; vis.over = null; vis.flash = 0; vis.hurt = 0; vis.slow = 0; vis.lostHeart = 0;
   vis.combo.n = 0; vis.combo.show = 0;
-  input.x = null; drag = null;
+  releaseControls();
   ai = createAI({ serveDelay: run.mode === 'demo' ? 0.2 : 0.45 });
   const endless = run.mode === 'endless';
   levelChip.hide(endless); layerChip.hide(!endless);
@@ -338,7 +338,8 @@ pointer(canvas, {
   down(p) {
     if (shell.state !== 'play' || auto() || card) return;
     if (p.type === 'mouse' || p.type === 'pen') { input.x = clampX(toField(p.x)); input.action = true; }
-    else { drag = { id: p.id, lastX: p.x }; if (input.x == null) input.x = sim.paddle.x; }
+    // Keep the steering thumb in charge while a second finger taps to launch or fire.
+    else if (!drag) { drag = { id: p.id, lastX: p.x }; if (input.x == null) input.x = sim.paddle.x; }
   },
   move(p) {
     if (shell.state !== 'play' || auto()) return;
@@ -365,7 +366,12 @@ addEventListener('keyup', (e) => {
   if (k === 'ArrowLeft' || k === 'a' || k === 'A') keys.left = false;
   if (k === 'ArrowRight' || k === 'd' || k === 'D') keys.right = false;
 });
-addEventListener('blur', () => { keys.left = false; keys.right = false; drag = null; });
+function releaseControls() {
+  keys.left = keys.right = false;
+  drag = null;
+  input.x = null; input.dir = 0; input.action = false;
+}
+addEventListener('blur', releaseControls);
 
 // ---------- what the game's events look and sound like ----------
 const quiet = () => run.mode === 'attract';
@@ -563,8 +569,10 @@ function update(dt) {
       if (input.x != null) input.x = clampX(input.x);
       if (drag && sim.paddle.stun > 0) input.x = sim.paddle.x;
     }
+    // Accept intro taps on the first playable frame, but discard taps during a lost ball.
+    const queueLaunch = inp === input && sim.phase === 'intro' && input.action;
     step(sim, sdt, inp);
-    input.action = false;
+    input.action = queueLaunch;
     if (sim.events.length) {
       for (const e of sim.events) onEvent(e);
       sim.events.length = 0;

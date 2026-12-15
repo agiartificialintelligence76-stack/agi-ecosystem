@@ -25,7 +25,7 @@ import {
   catchDrone, zap, pet, comeBack, rankOf, grantBox, openMystery, got,
 } from './econ.js';
 import { canPlace, move as roomMove, store as roomStore, layer } from './room.js';
-import { createStream, step, tap, drain as drainStream } from './stream.js';
+import { createStream, step, tap, priorityTarget, drain as drainStream } from './stream.js';
 import { createPlayer, playStep, resetPlayer, pickIdea, pickBuy, PROFILES } from './ai.js';
 import { fresh, load, saveOf, earned } from './progress.js';
 import { nameOf, colorOf, chatLine, askOf, botLine, botName, raidLine, techOf, say, pick, TIPS, endLine, liveShare, giftText, questText } from './lines.js';
@@ -53,7 +53,7 @@ const shell = createShell({
       ['Little visitors', 'Tap the fan-mail drone for a gift, zap the spam bots, pet her cat. Her old videos keep earning while you’re away.'],
     ],
     touch: [['Tap', 'Ideas, boxes, her things, the drone, bots'], ['Drag', 'Her room sideways · a thing to its place']],
-    keys: [['1–3', 'Make that idea'], ['← →', 'Look around her room'], ['S · D · L · C', 'Shop · Decorate · Go live · Collection'], ['Z', 'Zoom out / in'], ['Arrows · Enter · F', 'Move, place, flip a thing'], ['Space / Enter (live)', 'Take the most urgent thing'], ['Esc / P', 'Pause']],
+    keys: [['1–3', 'Make that idea'], ['← →', 'Look around her room'], ['S · D · L · C', 'Shop · Decorate · Go live · Collection'], ['Z', 'Zoom out / in'], ['Arrows · Enter · F', 'Move, place, flip a thing'], ['Space / Enter (live)', 'Take the highlighted task'], ['Esc / P', 'Pause']],
   },
   onPause() { persist(); },
   // back from the pause card: what her old videos earned while the tab was hidden, if that’s waiting
@@ -538,8 +538,7 @@ keyboard({ ' ': 'act', Enter: 'act' }, {
   down() {
     if (mode === 'hub' && placing) { placeOk(); return; }
     if (mode === 'live' && S && !S.over) {
-      const big = S.targets.find((x) => x.kind === 'big');
-      const x = big || [...S.targets].sort((a, b) => (a.life - a.age) - (b.life - b.age))[0];
+      const x = priorityTarget(S.targets);
       if (x) { tap(S, x.id); flushLive(); }
     }
   },
@@ -644,7 +643,7 @@ function frame() {
     ghost: placing ? { id: placing.id, x: placing.x, y: placing.y, on: placing.on, flip: placing.flip, ok: placing.ok } : null,
     happy: Boolean(S && S.combo >= 10),
   }, mode === 'title' ? 'title' : mode === 'live' ? 'live' : 'room');
-  if (mode === 'live' && S) ui.live.hud({ viewers: S.viewers, hype: S.hype, combo: S.combo, t: S.t, dur: S.dur });
+  if (mode === 'live' && S) ui.live.hud(S);
   if (mode === 'hub') { const h = herAt(), r = ui.rect(); ui.sayAt(h.x - r.x, h.y - r.y - 4, (R.band.top || 0) + 4); }
   fChip.set(c.followers); vChip.set(Math.floor(c.views));
   if (mode === 'hub') { hubT -= 1 / 60; if (hubT <= 0) { hubT = 0.2; ui.hub(c); } }

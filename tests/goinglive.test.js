@@ -22,7 +22,7 @@ import {
   moveHome, canPerk, buyPerk, perkCost, slotsOf, liveNeed, liveReady, liveStart, liveWorth, liveDone, catchDrone, zap, pet, awayGain, comeBack,
   idleRate, invCount, reachOf, bestIdea, videosPerStream, grantBox, openMystery, boxPool, got, gotCount, levelBox, dupViews, ownedOf, setBonus,
 } from '../src/games/goinglive/econ.js';
-import { createStream, step, tap, drain as drainS, targetOf, KINDS as TARGETS } from '../src/games/goinglive/stream.js';
+import { createStream, step, tap, drain as drainS, targetOf, priorityTarget, KINDS as TARGETS } from '../src/games/goinglive/stream.js';
 import { PROFILES, createPlayer, playStream, playCareer, pickIdea, pickBuy, career } from '../src/games/goinglive/ai.js';
 import { STICKERS, stickerOf, fresh, load, saveOf, earned, levelFor } from '../src/games/goinglive/progress.js';
 import { NAMES, nameOf, chatLine, askOf, botLine, botName, raidLine, techOf, say, TIPS, endLine, shareText, liveShare, questText, giftText } from '../src/games/goinglive/lines.js';
@@ -45,6 +45,16 @@ const isOpen = (c, id) => openTopics(c).some((t) => t.id === id);
 function runStream(S, fn) { while (!S.over) { fn?.(S); step(S, dt); } return S.over; }
 
 // ---------- what the game is made of ----------
+test('a live shortcut follows the earliest deadline unless she needs several taps', () => {
+  const a = { kind: 'heart', age: 0, life: 2 };
+  const b = { kind: 'bot', age: 3, life: 4 };
+  const c = { kind: 'big', age: 0, life: 7 };
+  assert.equal(priorityTarget([]), null);
+  assert.equal(priorityTarget([a, b]), b);
+  assert.equal(priorityTarget([a, b, c]), c);
+  assert.equal(priorityTarget([a, { ...a }]), a);
+});
+
 test('topics: ten, four to start and the rest opening level by level, each with its big moment for going live', () => {
   assert.deepEqual(TOPIC_IDS, ['chat', 'gaming', 'cute', 'funny', 'music', 'art', 'cooking', 'tech', 'cozy', 'dance']);
   assert.deepEqual(TOPICS.map((t) => t.level), [1, 1, 1, 1, 3, 5, 8, 11, 14, 18]);

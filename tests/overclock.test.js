@@ -9,7 +9,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { seg, circle, arc, createWorld, stepWorld, makeBall, probe, probeFlipper, flipper, BALL_R, MAX_V } from '../src/games/overclock/physics.js';
 import { buildTable, FLIPPERS, PLUNGER, DRAIN_Y, RAMP_LINE, RAMP_MIN_V, W, H } from '../src/games/overclock/table.js';
 import * as rules from '../src/games/overclock/rules.js';
-import { createSim, stepSim, launchSpeed, SKILL_BANDS, DT, inPlay } from '../src/games/overclock/sim.js';
+import { createSim, stepSim, launchSpeed, laneAtPull, SKILL_BANDS, DT, inPlay } from '../src/games/overclock/sim.js';
 import { createAI, think } from '../src/games/overclock/ai.js';
 import * as D from '../src/games/overclock/dmd.js';
 import { LINES, endLine } from '../src/games/overclock/lines.js';
@@ -349,4 +349,15 @@ test('the display: every mission\'s name fits it, its words are its own, and AGI
     if (['physics.js', 'table.js', 'rules.js', 'sim.js', 'ai.js', 'dmd.js'].includes(f)) assert.doesNotMatch(code, /Math\.random/, `${f} is seeded`);
     assert.doesNotMatch(code, /fetch\(|XMLHttpRequest|https?:\/\//, f);
   }
+});
+
+test('the launch cue uses the calibrated plunger bands including their exact boundaries', () => {
+  for (const pull of [0, .1, .19999, .81, 1]) assert.equal(laneAtPull(pull), null);
+  for (const band of SKILL_BANDS) {
+    assert.equal(laneAtPull((band.p0 + band.p1) / 2), band.lane);
+    assert.equal(laneAtPull(band.p1), band.lane);
+  }
+  assert.equal(laneAtPull(.2), 2);
+  assert.equal(laneAtPull(.4001), 1);
+  assert.equal(laneAtPull(.6001), 0);
 });

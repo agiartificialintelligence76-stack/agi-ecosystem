@@ -30,6 +30,6 @@ export const TIPS = Object.freeze({
   rivals: 'A portal clearly bigger than another can swallow it. Grow, then hunt.',
 });
 export const typeName = (type) => TYPES[type]?.name || type;
-export const shareText = ({ mode, rank, score, pct }) => mode === 'solo'
+export const shareText = ({ mode, day, rank, score, pct }) => mode === 'solo'
   ? `I scraped ${pct}% of the city in WEB SCRAPER on agi1.app 💜 can you beat it?`
-  : `I came #${rank} in WEB SCRAPER with ${score.toLocaleString('en-US')} data on agi1.app 💜 can you beat it?`;
+  : `I came #${rank} in WEB SCRAPER${day ? ' daily ' + day : ''} with ${score.toLocaleString('en-US')} data on agi1.app 💜 can you beat it?`;

@@ -9,7 +9,7 @@ import {
   entX, vehicleAt, raftAt, trainAt, trainWarning, trainArrive, trainEta, hazardAt, blockedAt,
 } from '../src/games/jaywalk/world.js';
 import {
-  createRun, step, press, scoreOf, hopPlan, carriedOff, QUEUE, IDLE_GRAB, IDLE_WARN, BACK_GRAB, MILESTONE,
+  createRun, step, press, swipeDirection, scoreOf, hopPlan, carriedOff, QUEUE, IDLE_GRAB, IDLE_WARN, BACK_GRAB, MILESTONE,
 } from '../src/games/jaywalk/rules.js';
 import { crossable, think, goodCols } from '../src/games/jaywalk/pilot.js';
 import { CHARACTERS, looksOf, bank, unlock, canUnlock, pick, affordable, nextGoal, charOf } from '../src/games/jaywalk/chars.js';
@@ -451,4 +451,12 @@ test('its page: the intro first, no inline styles or scripts, nothing from other
     assert.doesNotMatch(src, /setAttribute\(\s*['"]style|\.innerHTML\s*=|\beval\s*\(|new Function\b|https?:\/\/(?!www\.w3\.org)/, f);
     assert.doesNotMatch(src, /\bfetch\s*\(|XMLHttpRequest|WebSocket|sendBeacon/, `${f}: asks nothing of anyone`);
   }
+});
+
+test('a flick gets one direction even when the only motion sample is on release', () => {
+  assert.equal(swipeDirection(9, 8), null);
+  assert.equal(swipeDirection(22, 0), 'right');
+  assert.equal(swipeDirection(-41, -15), 'left');
+  assert.equal(swipeDirection(19, 44), 'down');
+  assert.equal(swipeDirection(-6, -26), 'up');
 });

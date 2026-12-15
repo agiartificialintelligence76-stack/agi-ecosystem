@@ -105,7 +105,9 @@
 }
 .gs-order.is-ready { background: #c4f6e4; }
 .gs-order-bot { flex: none; font-size: 20px; line-height: 1; }
-.gs-order-main { flex: 1 1 auto; min-width: 0; display: grid; gap: 1px; }
+.gs-order-main { flex: 1 1 auto; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; border: 0; padding: 0; font: inherit; background: transparent; color: inherit; text-align: left; cursor: pointer; }
+.gs-order-main .gs-order-text { text-decoration: underline; text-underline-offset: 2px; }
+.gs-chip.is-requested { outline: 3px solid var(--ak-violet); outline-offset: 1px; }
 .gs-order-text { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; font-weight: 800; }
 .gs-order-meta { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-family: var(--ak-mono); font-size: 11px; color: var(--gs-dim); }
 .gs-btn-order {

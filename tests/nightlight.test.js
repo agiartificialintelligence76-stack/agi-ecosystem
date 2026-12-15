@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createRun, makeBoard, trace, flip, nearest, advance, reset, LEVELS, shareText } from '../src/games/nightlight/rules.js';
+import { createRun, makeBoard, trace, flip, nearest, neighbor, advance, reset, LEVELS, shareText } from '../src/games/nightlight/rules.js';
 import { LINES, say } from '../src/games/nightlight/lines.js';
 import { checkLines } from './helpers/agi1-lines.js';
 
@@ -39,6 +39,27 @@ test('nightlight: prisms split sideways, buds transmit light, and loops terminat
   assert.equal(loop.solved, false);
   assert.equal(loop.lit.length, 2);
   assert.ok(loop.segments.length <= board.n ** 2 * 4);
+});
+
+test('nightlight: arrows reach every mirror in spatial order and skip empty rows', () => {
+  const board = { n: 5, mirrors: [14, 1, 22, 10] };
+  assert.equal(neighbor(board, 1, 'arrowdown'), 3);
+  assert.equal(neighbor(board, 0, 'arrowup'), 1);
+  assert.equal(neighbor(board, 1, 'arrowup'), 2);
+  assert.equal(neighbor(board, 2, 'arrowdown'), 1);
+  assert.equal(neighbor(board, 3, 'arrowright'), 0);
+  assert.equal(neighbor(board, 1, 'arrowleft'), 2);
+  for (let i = 0; i < LEVELS; i++) {
+    const b = makeBoard(18, i);
+    const seen = new Set();
+    let idx = 0;
+    for (const _ of b.mirrors) {
+      seen.add(idx);
+      idx = neighbor(b, idx, 'arrowright');
+    }
+    assert.equal(seen.size, b.mirrors.length);
+    assert.equal(idx, 0);
+  }
 });
 
 test('nightlight: resetting does not erase the cost of hints or extra turns', () => {

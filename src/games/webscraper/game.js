@@ -9,7 +9,7 @@ import { pointer, keyboard } from '../kit/input.js';
 import { DEMO, SEED, QUERY } from '../kit/env.js';
 import { fmt, fmtTime, clamp } from '../kit/fx.js';
 import { createHer } from '../kit/her.js';
-import { createRound, update, drain, ranking, rankOf, share, stars, dailySeed, TYPE_IDS, RIMS, TUNE } from './rules.js';
+import { createRound, update, drain, canSwallow, ranking, rankOf, share, stars, dailySeed, TYPE_IDS, RIMS, TUNE } from './rules.js';
 import { createBrain, think } from './ai.js';
 import { createRenderer, layout as layoutCity, draw, fx } from './render.js';
 import { createSound } from './sound.js';
@@ -23,14 +23,15 @@ const shell = createShell({
     steps: [
       ['Steer', 'Drag anywhere: the portal goes the way you pull (or use the arrows / WASD).'],
       ['Start small', 'Only things smaller than the portal fall in: cones and boba cups first, then cars, houses, towers.'],
-      ['Rivals', 'Three rival scrapers are eating the same city. A portal clearly bigger than another swallows it whole.'],
+      ['Rivals', 'A + marks a rival you can swallow. An ! means they can swallow you. Keep moving as you both grow.'],
       ['Two minutes', 'The most data when time’s up wins. Swallowed? You’re back, smaller, a moment later.'],
       ['Scrape it all', 'No rivals: swallow as much of the city as you can for stars.'],
     ],
     touch: [['Drag', 'Steer']],
     keys: [['Arrows / WASD', 'Steer'], ['Mouse drag', 'Steer'], ['Esc / P', 'Pause']],
   },
-  onRestart() { if (run && !run.attract) begin(run.mode); },
+  onPause() { stick = null; },
+  onRestart() { if (run && !run.attract) begin(run.daily ? 'daily' : run.mode); },
   onQuit() { queueMicrotask(toTitle); },
 });
 
@@ -75,9 +76,20 @@ new ResizeObserver(() => layout()).observe(shell.stage);
 
 // ---------- steering: a joystick wherever the finger goes down ----------
 pointer(canvas, {
-  down(p) { if (playing()) stick = { x0: p.x, y0: p.y, x: p.x, y: p.y }; },
-  move(p) { if (stick) { stick.x = p.x; stick.y = p.y; } },
-  up() { stick = null; },
+  down(p) { if (!stick && playing()) stick = { id: p.id, x0: p.x, y0: p.y, x: p.x, y: p.y }; },
+  move(p) {
+    if (stick?.id !== p.id) return;
+    stick.x = p.x; stick.y = p.y;
+    // Carry the joystick with a long swipe. Reversing now takes one thumb's
+    // width even after dragging all the way across a phone.
+    const dx = p.x - stick.x0, dy = p.y - stick.y0;
+    const distance = Math.hypot(dx, dy);
+    if (distance > 46) {
+      stick.x0 = p.x - dx * 46 / distance;
+      stick.y0 = p.y - dy * 46 / distance;
+    }
+  },
+  up(p) { if (stick?.id === p.id) stick = null; },
 });
 const keys = keyboard({ ArrowUp: 'up', w: 'up', ArrowDown: 'down', s: 'down', ArrowLeft: 'left', a: 'left', ArrowRight: 'right', d: 'right' }, { blocked: () => shell.state !== 'play' });
 function myWish() {
@@ -183,7 +195,7 @@ function ending() {
     title: solo ? `${'★'.repeat(st)}${'☆'.repeat(3 - st)}` : rank === 1 ? 'Biggest scraper in town' : `#${rank} of ${S.holes.length}`,
     stats: [['Biggest', `${(S.me.best * 2).toFixed(1)} m`], ['Things', fmt(S.me.eaten)], ...(solo ? [['Scrapbook', `${save.book.length}/${TYPE_IDS.length}`]] : [['Rivals scraped', String(S.me.kills)], ['Got scraped', String(S.me.deaths)]])],
     line: say((solo ? st >= 2 : rank === 1) ? 'win' : 'lose'),
-    share: shareText({ mode: run.mode, rank, score: S.me.score, pct }),
+    share: shareText({ mode: run.mode, day: run.daily?.key, rank, score: S.me.score, pct }),
     extra: el('div', 'ws-over-extra', standings, opened.length ? el('p', 'ws-unlock', '✦ New rim: ', el('b', null, opened.map((r) => r.name).join(', '))) : null),
     onAgain: () => begin(run.daily ? 'daily' : run.mode), onMenu: () => toTitle(),
   });
@@ -245,7 +257,7 @@ createLoop({
         if (boardT <= 0 && !board.hidden) { boardT = 0.3; drawBoard(); }
         if (!DEMO) {
           her.status(S.me.dead > 0 ? 'scraped… back soon' : `${(S.me.r * 2).toFixed(1)} m wide`);
-          const danger = S.holes.some((o) => !o.you && o.dead <= 0 && o.r >= S.me.r * 1.14 && Math.hypot(o.x - S.me.x, o.y - S.me.y) < o.r + S.me.r + 3);
+          const danger = S.holes.some((o) => canSwallow(o, S.me) && Math.hypot(o.x - S.me.x, o.y - S.me.y) < o.r + S.me.r + 3);
           if (danger && clock - warned > 6) { warned = clock; speak('danger'); her.mood('worried'); }
         }
       }

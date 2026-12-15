@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createGame, stepGame, switchCharacter, chooseUpgrade, DISTRICTS, UPGRADES, FIXED_DT } from '../src/games/vladrunner2049/engine.js';
+import { createGame, stepGame, switchCharacter, chooseUpgrade, DISTRICTS, UPGRADES, FIXED_DT, actionMeters } from '../src/games/vladrunner2049/engine.js';
 
 const run = (s, seconds, input = {}) => { for (let i = 0; i < Math.round(seconds * 60); i++) stepGame(s, Array.isArray(input) ? input : [input], FIXED_DT); return s; };
 function encounter(options = {}) {
@@ -484,4 +484,22 @@ test('a subset of normal grunts flank an engaged runner once, with a bounded rou
     if(difficulty==='normal') { assert.ok(e.flankUsed); assert.ok(crossed,'the grunt reaches the opposite side while its teammate engages'); assert.equal(e.flankTime,0); }
     else { assert.equal(e.flankUsed,false); assert.equal(crossed,false,'story keeps the direct, more forgiving approach'); }
   }
+});
+
+test('action meters follow the current runner and the upgraded dodge timer', () => {
+  const s = createGame({ seed: 'meters' });
+  const p = s.players[0];
+  s.mods.dodge = .8;
+  stepGame(s, [{ dodge: true }], FIXED_DT);
+  assert.equal(actionMeters(s).dodge, 0);
+  run(s, .3);
+  const halfway = actionMeters(s).dodge;
+  assert.ok(halfway > .45 && halfway < .55);
+  run(s, .4);
+  assert.ok(switchCharacter(s));
+  p.energy = 70;
+  s.duo = 25;
+  assert.deepEqual(actionMeters(s), { special: 1, duo: .25, dodge: 1, tag: 0 });
+  p.energy = 7;
+  assert.equal(actionMeters(s).special, .2);
 });

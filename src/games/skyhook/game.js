@@ -142,7 +142,8 @@ const cues = {
   gold: 'Release for gold!',
   flight: 'In flight',
   dock: 'Delivered!',
-  miss: 'Missed · Try again',
+  early: 'Too early',
+  late: 'Too late',
   refund: 'Bonus stamp!',
 };
 
@@ -152,7 +153,7 @@ function guide() {
     const path = aim(run);
     if (path.hit) next = path.perfect ? 'gold' : 'hit';
   }
-  if (next === 'dock' && !event.hit) next = 'miss';
+  if (next === 'dock' && !event.hit) next = event.miss;
   if (next === 'dock' && event.refund) next = 'refund';
   if (next === cue) return;
   if (next === 'hit' && cue !== 'gold') tone(660, 784, .15);
@@ -181,7 +182,7 @@ createLoop({
       if (run.over) return end();
       if (!DEMO) {
         hud();
-        const key = result.refund ? 'refund' : result.perfect ? 'perfect' : result.hit ? 'caught' : 'miss';
+        const key = result.refund ? 'refund' : result.perfect ? 'perfect' : result.hit ? 'caught' : result.miss;
         voice.textContent = say(key, run.seed + run.delivered + run.stamps);
         if (result.hit) jingle(result.perfect ? [587, 740, 880, 1175] : [523, 784]);
         else tone(260, 92, .49);

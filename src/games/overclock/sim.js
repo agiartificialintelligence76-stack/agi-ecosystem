@@ -33,6 +33,11 @@ export function launchSpeed(p) {
   }
   return 2250 + ((p - 0.8) / 0.2) * 250;
 }
+// Boundaries belong to the lower band, just as in launchSpeed.
+export function laneAtPull(p) {
+  if (p < SKILL_BANDS[0].p0) return null;
+  return SKILL_BANDS.find(b => p <= b.p1)?.lane ?? null;
+}
 export const bandOf = (lane) => SKILL_BANDS.find((b) => b.lane === lane);
 
 export function createSim({ seed = 1, demo = false } = {}) {

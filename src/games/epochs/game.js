@@ -28,7 +28,7 @@ const shell = createShell({
     intro: 'Each try is an epoch. When a new one starts, every earlier try replays as an echo of AGI-1, move for move, in step with you.',
     steps: [
       ['Move', 'Each move is one tick. Waiting is a move too.'],
-      ['Start a new epoch', 'The world resets and your last try becomes an echo: v1, v2… She does exactly what you did.'],
+      ['Start a new epoch', 'The world resets and your last try becomes an echo: v1, v2… Each echo badge shows her next recorded input. A dot means wait.'],
       ['Let your echoes help', 'Echoes hold plates, push boxes and even take a laser hit for you. You reach the exit.'],
       ['Stars', 'Solve it, then try it in fewer epochs and fewer moves (par).'],
     ],
@@ -185,7 +185,8 @@ function syncHud() {
   chipLevel.set(def.id);
   chipEpoch.set(`${run.epoch}/${L.K}`);
   chipTicks.set(`${run.t}/${L.T}`);
-  con.state({ epoch: run.epoch, K: L.K, t: run.t, T: L.T, status: st, rewinding: scene.rewind > 0 });
+  con.state({ epoch: run.epoch, K: L.K, t: run.t, T: L.T, status: st, rewinding: scene.rewind > 0,
+    next: run.nextInputs(), bodies: run.world.bs });
   // the first world: when she stands on a plate with an epoch to spare, the big button says what's next
   if ((def.id === '1-1' || def.id === '1-2') && mode === 'play' && st === 'play' && run.epoch < L.K) {
     const p = run.world.bp[run.world.n - 1];

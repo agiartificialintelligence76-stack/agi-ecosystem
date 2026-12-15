@@ -37,12 +37,17 @@ const shell = createShell({
       ['Keep it in balance', 'If People, Safety, Compute or Heart runs empty or overflows, the lab is done. Last as many days as you can.'],
       ['Collect the endings', 'There are sixteen ways it can end. Eight are secret, at the end of a story that takes a few choices.'],
     ],
-    touch: [['Drag', 'Lean the card; let go past the edge to choose'], ['Tap a button', 'Choose that side']],
+    touch: [['Drag', 'Lean the card; let go past the edge to choose'], ['Tap half the card', 'Preview the affected meters without choosing'], ['Tap a button', 'Choose that side']],
     keys: [['← →', 'Lean the card that way'], ['Again / Enter', 'Choose it'], ['Mouse', 'Drag the card, or click a button'], ['Esc / P', 'Pause']],
   },
   onRestart: () => newRun(),
   onQuit: () => toTitle(),
-  onPause: () => sound.music(false),
+  onPause: () => {
+    hand.held = false;
+    hand.pid = null;
+    canvas.classList.remove('is-dragging');
+    sound.music(false);
+  },
   onResume: () => { if (mode === 'play') sound.music(true); },
 });
 const sound = createSound(shell.audio);
@@ -381,7 +386,8 @@ pointer(canvas, {
     if (mode === 'ending') { skipEnding(); return; }
     if (mode !== 'play' || shell.state !== 'play' || !hand.card || DEMO) return;
     if (hand.phase === 'deal' && hand.t < DEAL_T * 0.55) return;
-    hand.held = true; hand.pid = p.id; hand.grab = hand.x; hand.dragX = hand.x; hand.keyLean = 0; hand.lastX = p.x; hand.lastT = 0; hand.vel = 0;
+    if (hand.held || !p.primary) return;
+    hand.held = true; hand.pid = p.id; hand.grab = hand.x; hand.dragX = hand.x; hand.lastX = p.x; hand.lastT = 0; hand.vel = 0;
     canvas.classList.add('is-dragging');
   },
   move(p) {
@@ -391,17 +397,22 @@ pointer(canvas, {
     if (dt > 0.004) { hand.vel = lerp(hand.vel, (p.x - hand.lastX) / dt, 0.6); hand.lastX = p.x; hand.lastT = p.t; }
   },
   tap(p) {
-    // a tap doesn't choose: the card wiggles toward that side (drag it, or use the buttons)
-    if (mode !== 'play' || !hand.card || hand.phase !== 'idle' || DEMO) return;
-    hand.v += (p.x < L.card.cx ? -1 : 1) * 520;
-    sound.lean();
+    if (!p.primary || mode !== 'play' || shell.state !== 'play' || !hand.card || hand.phase !== 'idle' || DEMO) return;
+    const { cx, cy, w, h } = L.card;
+    if (Math.abs(p.x - cx) > w / 2 || Math.abs(p.y - cy) > h / 2) return;
+    // A steady lean gives touch players as long as they need to read the dots.
+    previewSide(p.x < cx ? 'left' : 'right');
   },
   up(p) {
     if (!hand.held || p.id !== hand.pid) return;
     hand.held = false; hand.pid = null;
     canvas.classList.remove('is-dragging');
-    if (p.event?.type === 'pointercancel' || !hand.card) return;
-    const lean = hand.dragX / leanDist();
+    if (p.event?.type !== 'pointerup' || !hand.card || shell.state !== 'play') return;
+    if (Math.abs(p.dx) <= 12) return;
+    // Measure from the press, not the leaned pose, so a preview never
+    // shortens the swipe needed to commit.
+    hand.keyLean = 0;
+    const lean = p.dx / leanDist();
     const flick = Math.abs(lean) > 0.4 && Math.sign(hand.vel) === Math.sign(lean) && Math.abs(hand.vel) > 700;
     if (Math.abs(lean) >= 1 || flick) {
       const side = lean < 0 ? 'left' : 'right';
@@ -409,17 +420,26 @@ pointer(canvas, {
     }
   },
 });
+function previewSide(side) {
+  hint = false;
+  hand.keyLean = side === 'left' ? -1 : 1;
+  sound.lean();
+  const dots = dotsOf(run, side, hand.card);
+  const changes = METERS.filter(k => dots[k]).map(k =>
+    METER_NAMES[k] + (dots[k] === 2 ? ' large change' : ' small change'));
+  announce(hand.card[side].label + '. ' + (changes.join(', ') || 'No meter changes.'));
+}
 keyboard({ ArrowLeft: 'left', a: 'left', ArrowRight: 'right', d: 'right', Enter: 'go', ' ': 'go', Space: 'go' }, {
   down(name, e) {
     if (mode === 'ending') { skipEnding(); return; }
     const onChoice = e?.target?.closest?.('.al-choice');
-    if (name === 'go' && onChoice) { pickFromButton(onChoice.classList.contains('al-choice-left') ? 'left' : 'right'); return; }
+    if (name === 'go' && onChoice && !hand.keyLean) { pickFromButton(onChoice.classList.contains('al-choice-left') ? 'left' : 'right'); return; }
     if (mode !== 'play' || !hand.card) return;
     hint = false;
     if (name === 'go') { if (hand.keyLean) { const s = hand.keyLean < 0 ? 'left' : 'right'; if (hand.phase === 'deal') buffered = s; else commit(s); } return; }
     const dir = name === 'left' ? -1 : 1;
     if (hand.keyLean === dir) { if (hand.phase === 'deal') buffered = name; else commit(name); }
-    else { hand.keyLean = dir; sound.lean(); }
+    else previewSide(name);
   },
   blocked: () => DEMO || shell.state !== 'play' || (mode !== 'play' && mode !== 'ending'),
 });
@@ -548,7 +568,7 @@ function drawPlay(ctx) {
     }
     if (hint && hand.phase === 'idle' && Math.abs(x) < 6) {
       const F = hand.face.F;
-      R.drawHint(ctx, C.cx - C.w / 2 + F.win.x + F.win.w / 2, C.cy - C.h / 2 + F.win.y + 26, time, TOUCH ? 'drag the card' : 'drag it, or use ← →');
+      R.drawHint(ctx, C.cx - C.w / 2 + F.win.x + F.win.w / 2, C.cy - C.h / 2 + F.win.y + 26, time, TOUCH ? 'tap a side to preview' : 'drag it, or use ← →');
     }
   }
   // the lab goes dark around the culprit meter, then the ending's card rises over it

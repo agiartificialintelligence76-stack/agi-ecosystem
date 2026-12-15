@@ -1148,7 +1148,8 @@ test('AGI games\' script: its numbers, its reviews and rating it; text only, sty
     "{ findWallets, signInWithWallet, explainWalletError } from '../lib/wallet.js'", "{ isGame, STARS } from './list.js'",
     "{ WALLET_STEPS, NO_WALLET, BADGE, starsPath, starsLabel, pickText, fillWidth, countText, barWidth, dateText, adjustStats, placeReview, mergeMine, appendPage, BOX, moreText, meText, savedText, deletedText, reviewError, gameOfHash, rateHash, gameStats, shownText, } from './words.js'",
     "{ startBoards } from './leaderboard.js'",     // (2026-10-22: the leaderboards' section, its test below)
-    "{ GAMES } from './list.js'", "{ SHELF, FILTERS, SORTS, sortShelf, inFilter, pickOrder, previewOf } from './shelf.js'"]);   // (2026-11-08: the picker, then the game picker)
+    "{ GAMES } from './list.js'", "{ SHELF, FILTERS, SORTS, sortShelf, inFilter, pickOrder, previewOf } from './shelf.js'",
+    "{ collection, collectible, favorite, HEART, matchesGame, pickGames } from './collection.js'"]);   // (2026-11-08: the picker, then the game picker)
   assert.doesNotMatch(code, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|innerText|\beval\(|new Function/, 'text only (textContent), never HTML from strings');
   assert.doesNotMatch(code, /\.style\.(?!setProperty)|setAttribute\('style'/, 'its CSS variables through the CSS object model (the CSP allows no style attributes)');
   // its wallet: only its address here (the sign-in's one signature is src/lib/wallet.js's); tests/wallet.test.js guards the rest

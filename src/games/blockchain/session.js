@@ -3,8 +3,8 @@
 // chain's links, labels, a piece dragged (or picked with the keys) with its landing spot and the lines it would clear,
 // AGI-1's lines, the end of the run. The player, the demo's player (./bot.js) and the title's little board each drive
 // one; ./render.js draws it. Its clock is the game loop's (paused with it); sounds, buzzes and lines go out through hooks.
-import { PIECES, N, CELLS, fits, apply } from './rules.js';
-import { createGame, play, room, inTray } from './run.js';
+import { PIECES, N, CELLS, fits } from './rules.js';
+import { createGame, play, room, inTray, resolvePlacement } from './run.js';
 import { Particles, Shake, FloatText, ease, clamp, lerp } from '../kit/fx.js';
 import { REDUCED } from '../kit/env.js';
 import { HEX, PAPER, DISPLAY } from './art.js';
@@ -377,15 +377,16 @@ export class Session {
     if (x == null) { this.ghost = null; return; }
     if (cur && cur.x === x && cur.y === y && cur.t === p) return;
     // which lines it would clear, and their blocks
-    let rows = 0, cols = 0;
+    let rows = 0, cols = 0, gain = 0, breaksChain = false;
     const cells = new Set();
     if (ok) {
-      const b = this.s.board.slice();
-      const a = apply(b, p, x, y);
+      const { a, pts, ch } = resolvePlacement(this.s.board.slice(), p, x, y, this.s.chain, this.s.misses);
+      gain = pts.total;
+      breaksChain = ch.broke;
       rows = a.rows; cols = a.cols;
       for (const { i } of a.cleared) cells.add(i);
     }
-    this.ghost = { x, y, t: p, ok, rows, cols, cells, t0: this.time };
+    this.ghost = { x, y, t: p, ok, rows, cols, cells, gain, breaksChain, t0: this.time };
     this.sfx('hover', y);
   }
   endDrag() {

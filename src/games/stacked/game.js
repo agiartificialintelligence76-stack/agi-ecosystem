@@ -215,9 +215,13 @@ function cutFx(ev) {
     scene.project(k === 'x' ? ex : ex + t * half, y, k === 'z' ? ez : ez + t * half, P);
     parts.burst({ x: P.x, y: P.y, count: 3, speed: [40, 150], life: [0.3, 0.6], size: [3, 6], colors: [color, '#170a36'], gravity: 520, drag: 1.5, shape: 'square', spin: 8 });
   }
-  if (ev.close) {
+  if (!DEMO || ev.close) {
     scene.project(ex, y + 0.4, ez, P);
-    floats.add({ x: clampX(P.x), y: clampY(P.y - 18), text: 'CLOSE ONE!', color: '#ff4da6', size: 20, life: 0.9, rise: 36 });
+    const text = ev.close ? 'CLOSE ONE!' : `${Math.abs(ev.timingMs)} ms ${ev.timingMs < 0 ? 'EARLY' : 'LATE'}`;
+    floats.items = floats.items.filter(f => f.tag !== 'perfect');
+    floats.add({ x: clampX(P.x), y: clampY(P.y - 18), text, color: ev.close ? '#ff4da6' : '#fffaf0',
+      size: ev.close ? 20 : 16, life: 0.8, rise: REDUCED ? 0 : 36 });
+    floats.items[floats.items.length - 1].tag = 'landing';
   }
 }
 const clampX = (x) => Math.min(Math.max(x, 90), fxView.w - 90);
@@ -292,6 +296,8 @@ function drop(source) {
 }
 
 function onLand(ev) {
+  // A new landing replaces the previous timing cue.
+  floats.items = floats.items.filter(f => f.tag !== 'landing');
   scene.land(ev);
   syncMoving(true);
   const top = L.topOf(run);

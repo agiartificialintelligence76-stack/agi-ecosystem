@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createRun, dailySeed, makeSky, preview, fold, neighbor, SIZE, DAILY_SKIES } from '../src/games/starfold/rules.js';
+import { createRun, dailySeed, makeSky, preview, fold, forecast, neighbor, SIZE, DAILY_SKIES } from '../src/games/starfold/rules.js';
 import { LINES, say, shareText } from '../src/games/starfold/lines.js';
 import { createSound } from '../src/games/starfold/sound.js';
 import { checkLines } from './helpers/agi1-lines.js';
@@ -72,6 +72,22 @@ test('choosing the wrong twin splits a chord and spends a spare', () => {
   assert.equal(fold(run, 5, 10).perfect, false);
   assert.equal(run.score, 200);
   assert.equal(run.folds, run.par + 1);
+});
+
+test('aiming previews chain and perfect rewards, without spending a fold', () => {
+  const run = createRun({ seed: 52, mode: 'daily' });
+  assert.equal(forecast(run, []), null);
+  while (!run.over) {
+    for (const [a, b] of makeSky(run.seed, run.sky).moves) {
+      const before = structuredClone(run);
+      const estimate = forecast(run, preview(run.board, a, b));
+      assert.deepEqual(run, before);
+      const { clear, perfect, points } = fold(run, a, b);
+      assert.deepEqual(estimate, { chain: run.chain, clear, perfect, points });
+      assert.equal(run.score - before.score, points);
+    }
+  }
+  assert.ok(run.won);
 });
 
 test('keyboard navigation wraps across rows and visits every star, even on sparse sheets', () => {

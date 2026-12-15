@@ -44,6 +44,10 @@ test('only what’s smaller than the portal, and over it, falls in; the portal g
 test('a clearly bigger portal swallows a smaller one, which comes back small a moment later', () => {
   const S = createRound({ mode: 'battle', seed: 3 });
   const [me, rival] = S.holes;
+  const target = { r: 1, dead: 0 };
+  assert.equal(WS.canSwallow({ r: TUNE.holeEat - 0.001, dead: 0 }, target), false);
+  assert.equal(WS.canSwallow({ r: TUNE.holeEat, dead: 0 }, target), true);
+  assert.equal(WS.canSwallow({ r: TUNE.holeEat, dead: 1 }, target), false);
   me.r = 3; me.area = Math.PI * 9;
   rival.x = me.x + 0.5; rival.y = me.y; rival.r = 1; rival.area = Math.PI;
   update(S, 1 / 30, still);
@@ -80,6 +84,7 @@ test('the rivals’ minds play whole rounds; a sharper mind usually wins; the sa
 
 test('her lines', () => {
   checkLines(LINES);
+  assert.match(shareText({ mode: 'battle', day: '2026-12-15', rank: 1, score: 5000 }), /WEB SCRAPER daily 2026-12-15/);
   assert.match(shareText({ mode: 'battle', rank: 1, score: 5000 }), /#1 in WEB SCRAPER with 5,000 data on agi1\.app/);
   assert.ok(TYPE_IDS.length >= 20);
 });

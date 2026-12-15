@@ -2,8 +2,8 @@
 // a city of server towers, the road's stripes rushing past, gates of glass with their maths on them, saws, walls, holes,
 // rival crowds, crystals, the benchmark staircase at the end, and her crowd of little parameters running in a sunflower.
 import { Particles, FloatText, Shake, roundRect, clamp, lerp, rgba, TAU } from '../kit/fx.js';
-import { REDUCED } from '../kit/env.js';
-import { formation, unitAt, sawX, opText, isGood, MULTS, TUNE, params } from './rules.js';
+import { DEMO, REDUCED } from '../kit/env.js';
+import { formation, unitAt, sawX, gateSide, opText, isGood, MULTS, TUNE, params } from './rules.js';
 
 const INK = '#170a36', PAPER = '#fffaf0', MINT = '#3ff0c3', PINK = '#ff4da6', HONEY = '#ffc933', RED = '#ff5a5f', SKY = '#59c8ff';
 const DISPLAY = "'AK Display', 'Arial Black', system-ui, sans-serif";
@@ -108,7 +108,7 @@ function ground(R) {
 
 function quad(ctx, a, b, c, d) { ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.lineTo(c.x, c.y); ctx.lineTo(d.x, d.y); ctx.closePath(); }
 
-function drawGates(R, it, time) {
+function drawGates(R, it, selected) {
   const { ctx } = R;
   for (let side = 0; side < 2; side++) {
     const x0 = side ? 0.03 : -0.97, x1 = side ? 0.97 : -0.03;
@@ -125,6 +125,10 @@ function drawGates(R, it, time) {
     // the posts
     ctx.fillStyle = INK;
     for (const p of [a, b]) ctx.fillRect(p.x - a.s * 0.02, p.y - a.s * 0.82, a.s * 0.04, a.s * 0.82);
+    if (side === selected) {
+      ctx.lineWidth = Math.max(3, a.s * 0.045); ctx.strokeStyle = HONEY;
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+    }
     // its maths
     const size = Math.max(9, a.s * 0.34);
     ctx.font = `900 ${size}px ${DISPLAY}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -246,6 +250,27 @@ export function draw(R, S, dt, { time = 0, attract = false } = {}) {
   drawStairs(R, S, time);
   // what's on the track, far to near
   const vis = S.items.filter((it) => it.z > R.camZ + 0.4 && it.z < R.camZ + 60).sort((a, b) => b.z - a.z);
+  const guide = !attract && !DEMO && S.phase === 'run' && !S.over;
+  let next = null;
+  if (guide) {
+    for (const it of vis) {
+      if (it.kind === 'gates' && !it.done && it.z - S.z < 10) next = it;
+    }
+  }
+  // The lead units can get close to a rail while the middle is still clear.
+  if (guide && Math.abs(S.x) + f.r > TUNE.edge - 0.06) {
+    const side = Math.sign(S.x);
+    ctx.lineJoin = 'round';
+    for (let i = 0; i < 3; i++) {
+      const z = S.z + 0.55 + i * 0.52;
+      const p = project(R, side * 0.93, z);
+      const d = p.s * 0.064;
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y - d); ctx.lineTo(p.x - side * d, p.y); ctx.lineTo(p.x, p.y + d);
+      ctx.strokeStyle = INK; ctx.lineWidth = d * 0.85; ctx.stroke();
+      ctx.strokeStyle = HONEY; ctx.lineWidth = d * 0.46; ctx.stroke();
+    }
+  }
   let drewCrowd = false;
   const crowd = () => {
     drewCrowd = true;
@@ -270,7 +295,7 @@ export function draw(R, S, dt, { time = 0, attract = false } = {}) {
   for (const it of vis) {
     if (!drewCrowd && it.z < lead - 0.2) crowd();
     switch (it.kind) {
-      case 'gates': drawGates(R, it, time); break;
+      case 'gates': drawGates(R, it, it === next ? gateSide(S.x) : -1); break;
       case 'saw': drawSaw(R, it, time); break;
       case 'wall': drawWall(R, it); break;
       case 'pit': drawPit(R, it, time); break;

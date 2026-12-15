@@ -3,7 +3,7 @@
 // ./art.js, made once per size.
 import { roundRect, star, ease } from '../kit/fx.js';
 import { C as COL, INK, makeStone, makeBack, makeFace, makePortrait, heartPath } from './art.js';
-import { PINK, MINT } from './rules.js';
+import { PINK, MINT, landing } from './rules.js';
 import { LEVELS } from './levels.js';
 
 const TAU = Math.PI * 2;
@@ -99,15 +99,14 @@ export function createRenderer({ reduced = false } = {}) {
       g.fillStyle = '#ffffff';
       roundRect(g, x + Cc * 0.06, b.y + Cc * 0.12, Cc * 0.88, b.h - Cc * 0.24, Cc * 0.44); g.fill();
       g.globalAlpha = 1;
-      let r = -1;
-      for (let k = 0; k < 6; k++) if (!M.cells[k * 7 + c]) { r = k; break; }
+      const r = landing(M.cells, c);
       if (r >= 0) {
         const who = M.turn;
         g.globalAlpha = 0.55 * M.ghost;
         g.strokeStyle = who === PINK ? COL.pink : COL.mint;
         g.lineWidth = Math.max(2, Cc * 0.06);
         g.setLineDash([Cc * 0.12, Cc * 0.1]);
-        g.lineDashOffset = -t * Cc * 0.5;
+        g.lineDashOffset = reduced ? 0 : -t * Cc * 0.5;
         g.beginPath(); g.arc(L.cx(c), L.cy(r), L.hole * 0.78, 0, TAU); g.stroke();
         g.setLineDash([]);
         g.globalAlpha = 1;
@@ -116,9 +115,18 @@ export function createRenderer({ reduced = false } = {}) {
 
     // her threats (the training wheels, 1B to 13B)
     if (M.hint.length && M.phase === 'input') {
-      const k = 0.5 + 0.5 * Math.sin(t * 6.5);
+      const k = reduced ? .5 : 0.5 + 0.5 * Math.sin(t * 6.5);
       for (const h of M.hint) {
         const x = L.cx(h.col), y = L.cy(h.row);
+        if (M.hover === h.col) {
+          // Join the threatened stones to the empty hole only while checking this column.
+          g.save();
+          g.strokeStyle = COL.honey; g.lineWidth = Math.max(2, Cc * .07);
+          g.setLineDash([Cc * .12, Cc * .13]);
+          g.beginPath();
+          for (const i of h.line) g.lineTo(L.cx(i % 7), L.cy(Math.floor(i / 7)));
+          g.stroke(); g.restore();
+        }
         g.strokeStyle = COL.honey; g.lineWidth = Math.max(2.5, Cc * 0.075);
         g.globalAlpha = 0.6 + 0.4 * k;
         g.beginPath(); g.arc(x, y, L.hole * (0.82 + 0.1 * k), 0, TAU); g.stroke();

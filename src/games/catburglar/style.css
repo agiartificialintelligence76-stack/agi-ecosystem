@@ -85,6 +85,11 @@
   text-transform: uppercase;
 }
 .cb-header strong { color: #ffd37b; }
+.cb-par { color: #b4fbe6; font: 750 .98em var(--ak-mono); }
+.cb-par.cb-spent { color: #ccbacc; text-decoration: line-through; }
+@container (width < 345px) {
+  .cb-header { padding-inline: 8px; font-size: 11px; letter-spacing: .02em; }
+}
 .cb-header .cb-low { color: #ff97a9; }
 .cb-hearts { color: #ff6c65; font: 700 1.32em sans-serif; }
 .cb-voice {

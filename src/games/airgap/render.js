@@ -7,7 +7,7 @@
 // draws that, then the moving parts in the table's own units (turned a quarter on a sideways screen), then the words.
 import { W, H, MID, CORNER, PUCK_R, MOUTH, mouthOf } from './physics.js';
 import { RAIL, dirToTable } from './layout.js';
-import { chipPos, CHIP_R, isOn, lagged } from './match.js';
+import { chipPos, CHIP_R, isOn, lagged, goalThreat } from './match.js';
 import { roundRect, star, clamp, ease, TAU } from '../kit/fx.js';
 
 export const C = {
@@ -280,6 +280,22 @@ function drawFrame(R, ctx, S) {
   for (const side of [0, 1]) {
     if (isOn(M, side, 'patch')) drawPatch(ctx, side, M.active[side], S.t);
     if (S.flash[side] > 0) goalFlash(ctx, side, S.flash[side]);
+  }
+  // A slot marker stays behind the playfield, including in split-puck rallies.
+  if (S.mode === 'vs' || S.mode === '2p') {
+    for (const p of M.pucks) {
+      const warning = goalThreat(M, p);
+      if (!warning) continue;
+      ctx.save();
+      ctx.translate(warning.x, warning.side === 0 ? H : 0);
+      if (warning.side === 1) ctx.scale(1, -1);
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = C.honey; ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.moveTo(-16, RAIL - 6); ctx.lineTo(0, 9); ctx.lineTo(16, RAIL - 6);
+      ctx.stroke();
+      ctx.restore();
+    }
   }
   drawDigits(R, ctx, S);
   // the chip

@@ -331,3 +331,26 @@ html.ak-page body { -webkit-tap-highlight-color: transparent; }
 @keyframes ak-her-droop { 40%, 70% { transform: translateY(4px) rotate(7deg); filter: saturate(.6); } }
 @media (max-width: 400px) { .ak-her-status { font-size: 15px; } .ak-her-say { font-size: 17px; } }
 .ak[data-ak-demo] .ak-her-say { display: none !important; }
+
+/* Favorites live on the title only, leaving the full HUD width for play. */
+.ak:not([data-ak-state='title']) .ak-save { display: none; }
+.ak .ak-save[aria-pressed='false'] { background: var(--ak-paper); }
+.ak .ak-save[aria-pressed='true'] { background: #ffb4d6; }
+.ak-save[aria-pressed='true'] svg { fill: #ff5297; }
+.ak-save:hover svg { fill: #ff92c6; }
+.ak-history { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px; margin: 9px 0 0; font-size: 13px; color: var(--ak-ink); }
+.ak-history b { font-family: var(--ak-mono); }
+.ak-history strong { background: #85f6d2; color: #140b2e; font-size: 12px; padding: 2px 7px; border-radius: 9px; }
+.ak-history-bars { display: flex; align-items: end; gap: 2px; margin-right: 3px; }
+.ak-history-bars i { font: normal 16px/1 var(--ak-mono); color: var(--ak-ink); }
+.ak-history-bars .is-best { color: #c42574; }
+.ak-score-actions { gap: 7px; }
+.ak-score-actions .ak-btn { gap: 5px; padding-inline: 3px; min-width: 0; font-size: 12px; letter-spacing: 0; }
+.ak-score-actions .ak-btn svg { width: 16px; height: 16px; }
+.ak-copy-text { resize: none; color: var(--ak-ink); background: var(--ak-paper); border: 2px solid; padding: 8px; font-size: 16px; width: 100%; border-radius: 10px; }
+.ak-help .ak-controls { grid-template-columns: fit-content(48%) minmax(0,1fr); }
+.ak-help .ak-controls dt { white-space: normal; overflow-wrap: anywhere; }
+.ak-card :focus-visible { outline: 3px solid var(--ak-violet); outline-offset: 2px; }
+@media (max-width: 390px), (max-height: 520px) {
+  .ak-score-actions .ak-btn svg { display: none; }
+}

@@ -365,7 +365,7 @@ pointer(canvas, {
     blades.down(p.id, x, y, vt);
   },
   move(p) {
-    if (phase !== 'run' || !world || world.over) return;
+    if (phase !== 'run' || shell.state !== 'play' || !world || world.over) return;
     const list = typeof p.event.getCoalescedEvents === 'function' ? p.event.getCoalescedEvents() : null;
     if (list && list.length > 1) {
       const r = canvas.getBoundingClientRect();
@@ -373,7 +373,11 @@ pointer(canvas, {
     } else feed(p.id, p.x / scale, p.y / scale, p.event.timeStamp);
   },
   up(p) {
-    if (world) bladeUp(world, p.id);
+    if (world && p.event.type === 'pointerup' && phase === 'run' && shell.state === 'play') {
+      const x = p.x / scale, y = p.y / scale;
+      bladeUp(world, p.id, x, y, p.event.timeStamp);
+      blades.move(p.id, x, y, vt);
+    } else if (world) bladeUp(world, p.id);
     blades.up(p.id);
   },
 });

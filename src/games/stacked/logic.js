@@ -154,9 +154,15 @@ export function stepRun(run, dt) {
 }
 
 // the floor where it was `rewind` seconds ago (a tap's own delay on a touchscreen): never before it appeared
-export function offsetAt(run, rewind = 0) {
+function poseAt(run, rewind) {
   const back = Math.min(Math.max(0, rewind), run.age);
-  return back > 0 ? swing(run.offset, -run.dir, run.speed * back).offset : run.offset;
+  if (!back) return { offset: run.offset, dir: run.dir };
+  const pose = swing(run.offset, -run.dir, run.speed * back);
+  return { offset: pose.offset, dir: -pose.dir };
+}
+
+export function offsetAt(run, rewind = 0) {
+  return poseAt(run, rewind).offset;
 }
 
 // a floor that just appeared is still far beyond the edge: a tap that soon is a double tap, never an aim (it would
@@ -169,11 +175,13 @@ export const tooEarly = (run) => run.age < (heightOf(run) === 0 ? EARLY.first : 
 export function dropRun(run, { rewind = 0 } = {}) {
   if (run.over || !run.moving) return null;
   const top = topOf(run);
-  const off = offsetAt(run, rewind);
+  const { offset: off, dir } = poseAt(run, rewind);
   const moving = { ...run.moving };
   if (run.axis === 'x') moving.x = top.x + off; else moving.z = top.z + off;
   const r = resolveDrop(top, moving, run.axis, { streak: run.streak, speed: run.speed });
   const ev = { ...r, n: moving.n, moving, below: top, speed: run.speed, points: pointsFor(r.kind, r.streak) };
+  // Signed timing of the judged drop, including a return trip from either edge.
+  ev.timingMs = Math.round(off * dir / run.speed * 1000);
   if (r.kind === 'miss') {
     run.over = true;
     run.moving = null;

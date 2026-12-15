@@ -406,6 +406,19 @@ export function createRenderer() {
       if (t < 0) continue;
       const p = PIECES[t];
       const fit = se.busy || fitsAnywhere(s.board, p);
+      // Use the lifted piece's empty socket for a live forecast, out from under the finger.
+      if ((sel || se.drag?.slot === k) && se.ghost?.ok && !se.drag?.bot) {
+        const gh = se.ghost;
+        const color = gh.breaksChain ? CORAL : gh.cells.size ? HEX[2] : PAPER;
+        const fs = Math.min(C * .4, sl.w / 7);
+        pill(g, '+' + fmt(gh.gain), sl.cx, sl.cy, fs, color, 'center');
+        if (gh.breaksChain) {
+          font(g, 800, Math.round(sl.w / 10), MONO);
+          g.fillStyle = CORAL;
+          g.fillText('WILL BREAK', sl.cx, sl.cy + sl.h * .27);
+        }
+        continue;
+      }
       if (se.drag && se.drag.slot === k) {
         // its home while it's out: a dashed outline
         drawPiece(g, p, sl.cx, sl.cy, ts, tspr, tspr.hole);

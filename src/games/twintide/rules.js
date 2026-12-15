@@ -49,6 +49,9 @@ export function createRun({ mode = 'endless', seed = 1, day = '' } = {}) {
 export const separation = run => IN + (OUT - IN) * run.open / TRAVEL;
 export const speed = run => Math.min(3.15, 1.82 + 0.027 * run.gates);
 
+// The two landing rings use exactly the same margin as a scored catch.
+export const linedUp = (row, x) => Math.abs(x - row.target) <= (row.gold ? 28 : 26);
+
 export function step(run, held) {
   if (run.over) return null;
   run.tick++;
@@ -56,9 +59,9 @@ export function step(run, held) {
   const row = run.rows[0];
   if (run.tick < row.tick) return null;
   run.rows.shift();
-  const distance = Math.abs(separation(run) - row.target);
-  const hit = !row.gold && distance > 56;
-  const caught = distance <= (row.gold ? 28 : 26);
+  const x = separation(run);
+  const hit = !row.gold && Math.abs(x - row.target) > 56;
+  const caught = linedUp(row, x);
   let points = 0, heal = false;
   if (row.gold) {
     if (caught) {

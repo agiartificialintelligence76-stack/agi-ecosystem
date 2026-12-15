@@ -15,13 +15,15 @@ export const LINES = {
     'the cat gets a gold star.',
     'please sign here with a paw print.',
   ],
-  miss: [
-    'that one is taking the scenic route.',
-    'the void gets mail too.',
-    'a slight detour of several light years.',
-    'next orbit is free. take your time.',
-    'the mint stripe is your launch pad.',
-    'return to sender. that means us.',
+  early: [
+    'a little early. hold longer next time.',
+    'early launch! wait for the mint stripe.',
+    'too soon. wait for the mint stripe.',
+  ],
+  late: [
+    'a little late. let go sooner on mint.',
+    'past the stripe. release a touch sooner.',
+    'late launch! try the start of the mint arc.',
   ],
   refund: [
     'three gold in a row. have a stamp!',

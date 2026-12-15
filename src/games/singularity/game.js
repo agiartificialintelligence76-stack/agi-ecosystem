@@ -166,7 +166,15 @@ function build(k, { hold = false } = {}) {
   if (!playing()) return;
   const before = s.owned[k];
   const n = E.build(s, k, amount);
-  if (!n) { if (!hold) { sound.nope(); ui.shake(ui.row(k)); } return; }
+  if (!n) {
+    if (!hold) {
+      sound.nope();
+      ui.shake(ui.row(k));
+      const shortage = E.plan(s, k, amount).cost - s.flops;
+      shell.toast(F.need(shortage) + ' more FLOPs needed', 'warn', 1350);
+    }
+    return;
+  }
   const m0 = E.milestones(before), m1 = E.milestones(s.owned[k]);
   refresh();
   core.built(k, n);

@@ -231,6 +231,26 @@ export class World {
     this.events.push({ type: 'cut', rope: id, seg: s, x, y, taut });
     return true;
   }
+  // A tap picks just the nearest live segment, even where two ropes overlap.
+  ropeAt(x, y, reach) {
+    if (this.status !== 'play' || Math.hypot(x - this.c.x, y - this.c.y) <= COOKIE_R) return null;
+    let best = reach * reach, hit = null;
+    for (const r of this.ropes) {
+      if (r.cut) continue;
+      const p = r.chain.p;
+      for (let i = 0; i < r.chain.n; i++) {
+        const o = i * 4;
+        const t = closestT(p[o], p[o + 1], p[o + 4], p[o + 5], x, y);
+        const dx = p[o] + t * (p[o + 4] - p[o]) - x;
+        const dy = p[o + 1] + t * (p[o + 5] - p[o + 1]) - y;
+        if (dx * dx + dy * dy < best) {
+          best = dx * dx + dy * dy;
+          hit = { id: r.id, seg: i };
+        }
+      }
+    }
+    return hit;
+  }
   // swipe a→b across the page: every rope it crosses is cut (where it crosses) → how many
   cutAlong(ax, ay, bx, by) {
     if (this.status !== 'play') return 0;

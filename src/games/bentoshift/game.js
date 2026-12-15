@@ -14,7 +14,7 @@ const shell = createShell({
     intro: 'Three hungry friends. Two dishes per tray. One very busy chef.',
     steps: [
       ['Tap the belt', 'Pick a plate matching a big dish. The little dish is next. Your first pick starts the clock.'],
-      ['Share a plate', 'Every matching diner gets a bite. Double serves score four times as much. Triples score nine times as much and restore a heart.'],
+      ['Share a plate', 'Every matching diner gets a bite. Plate badges count the diners sharing it. Double serves score four times as much. Triples score nine times as much and restore a heart.'],
       ['Plan ahead', 'Try serving the bunny first to line up a triple. Keep a streak for a multiplier every five hits, up to 5×.'],
       ['Mind the bars', 'A wrong plate costs everyone one second. An empty timer costs a heart. Lose all three hearts and the shift ends.'],
       ['Daily Run', 'Survive 60 seconds. Everyone gets the same orders in each seat until midnight UTC.'],
@@ -160,5 +160,5 @@ createLoop({
     }
     while (effects.length && run.elapsed-effects[0].at > HZ*.72) effects.shift();
   },
-  render() { draw(run,t,effects,REDUCED,!TOUCH && !DEMO); },
+  render() { draw(run,t,effects,REDUCED,!TOUCH && !DEMO,!DEMO); },
 }).start();

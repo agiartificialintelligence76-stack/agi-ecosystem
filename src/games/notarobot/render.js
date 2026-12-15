@@ -8,7 +8,7 @@ import { REDUCED } from '../kit/env.js';
 import { INK, LW, C, DISPLAY, MONO, SERIF, font, sticker, words, rr, inked, circle, check, cross, hand, moustache, arrowCursor } from './art.js';
 import { W, H } from './checks/util.js';
 import { commandOf, keysOf } from './checks/index.js';
-import { bpmFor } from './tempo.js';
+import { bpmFor, speedBonus } from './tempo.js';
 
 // a quick pulse on every beat of the soundtrack (1 on the beat, gone a quarter-beat later)
 export const beatOf = (t, tempo) => (REDUCED ? 0 : Math.max(0, 1 - ((t * bpmFor(tempo)) / 60 % 1) * 4));
@@ -145,6 +145,21 @@ export function createRenderer() {
     g.textAlign = 'left'; g.textBaseline = 'middle';
     const addr = boss ? `human-check://final-${run.boss ? run.boss.idx + 1 : 3}of3` : `human-check://gate-${pad2(run.played)}`;
     g.fillStyle = C.ink2; g.fillText(addr, ax + 27, ay + ah / 2 + 1);
+    if (!run.demo && (run.phase === 'play' || run.phase === 'bumper' || run.phase === 'step')) {
+      // The live speed award uses the exact same cutoffs as the stamp.
+      const bonus = boss || run.cur.def.noBonus ? 0 : speedBonus(run.el, run.T).bonus;
+      const remaining = Math.ceil((run.T - run.el) * 10) / 10;
+      const label = (bonus ? '+' + bonus + '  ' : '') + remaining.toFixed(1) + 's';
+      const right = ax + aw - 3;
+      font(g, 850, 13, MONO);
+      const w = g.measureText(label).width + 16;
+      rr(g, right - w, ay + 2, w, ah - 4, 10);
+      g.fillStyle = remaining <= 1 ? '#ff8fb8' : bonus === 5 ? C.honey : bonus ? C.mint : C.lav;
+      g.fill();
+      g.fillStyle = INK;
+      g.textAlign = 'right';
+      g.fillText(label, right - 8, ay + ah / 2 + 1);
+    }
   }
   function fuse(g, left, t, hot, boss) {
     const x0 = 12, x1 = WIN_W - 12, y = CHROME + 1;

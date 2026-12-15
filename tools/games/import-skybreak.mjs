@@ -40,10 +40,41 @@ export const RUNTIME = ['characters/agi1-high.vsplat', 'environment/launch-plaza
   'motions/manifest.json', 'motions/idle.glb'];
 export const FONTS = ['geist.woff2', 'mono.woff2', 'FONT-LICENSE.txt'];
 // the site's own files in its folder, never written or removed by this tool
-export const OWN = ['page.js', 'site.js', 'keyart.webp'];
+export const OWN = ['page.js', 'site.js', 'guide.js', 'guide.css', 'keyart.webp'];
 
 // [file, its text now, what it becomes, how many times it's there]
 export const PATCHES = [
+  // Keep the arcade compass, recent games and multi-touch controls across upstream imports.
+  ["main.js", "import { PriceChart } from './hud.js';\nimport { ZONE_LOOKS }",
+    "import { PriceChart } from './hud.js';\nimport { attachCompass } from './guide.js';\nimport './guide.css';\nimport { rememberGame } from '../collection.js';\nimport { ZONE_LOOKS }", 1],
+  ["main.js", "let renderer, physics, input, chart,",
+    "let renderer, physics, input, compass, chart,", 1],
+  ["main.js", "  physics.setHazards(world.hazards);\n  progress",
+    "  physics.setHazards(world.hazards);\n  compass = attachCompass(world, physics, input);\n  progress", 1],
+  ["main.js", "return p ? { x: p.x, y: p.y + .08, z: p.z }",
+    "return p ? { id: p.id, x: p.x, y: p.y + .08, z: p.z }", 1],
+  ["main.js", "  renderer.facing = 90;   // she turned to face the title's camera; the run starts facing the climb",
+    "  compass.reset(saved?.id ?? jump?.id);\n  if (!qa && !params.has('demo')) rememberGame('skybreak');\n  renderer.facing = 90;", 1],
+  ["main.js", "  physics.reset(mode === 'rift' && checkpoint ? checkpoint : world.spawn);",
+    "  const destination = mode === 'rift' && checkpoint ? checkpoint : world.spawn;\n  physics.reset(destination);\n  compass.reset(destination.id);", 1],
+  ["main.js", "physics.step(PHYSICS.fixedStep, controls); accumulator",
+    "physics.step(PHYSICS.fixedStep, controls); compass.land(physics.player.supportId); accumulator", 1],
+  ["main.js", "function updateHud() {\n  const p = physics.player;",
+    "function updateHud() {\n  if (state === 'playing') compass.update();\n  const p = physics.player;", 1],
+  ["input.js", "export class Input {\n  constructor(canvas,onPause,onRecover){",
+    "import { bindTouchButtons } from './guide.js';\nexport class Input {\n  constructor(canvas, onPause, onRecover) {", 1],
+  ["input.js", "    const hold=(id,on,off)=>{const b=document.getElementById(id);if(!b)return;\n      b.addEventListener('pointerdown',e=>{e.preventDefault();b.setPointerCapture?.(e.pointerId);b.classList.add('down');on();});\n      for(const name of ['pointerup','pointercancel','lostpointercapture'])b.addEventListener(name,()=>{if(!b.classList.contains('down'))return;b.classList.remove('down');off();});};\n    hold('touch-jump',()=>{this.keys.add('Space');this.jumpPressed=true;},()=>this.keys.delete('Space'));\n    hold('touch-grapple',()=>{this.keys.add('KeyE');this.grapplePressed=true;},()=>{this.keys.delete('KeyE');this.grappleReleased=true;});\n",
+    "    const hold = bindTouchButtons(this);\n    hold('touch-jump',()=>{this.touchJump=true;this.jumpPressed=true;},()=>{this.touchJump=false;});\n    hold('touch-grapple',()=>{this.touchGrapple=true;this.grapplePressed=true;},()=>{this.touchGrapple=false;this.grappleReleased=true;});\n", 1],
+  ["input.js", "  clear(){this.keys.clear();this.jumpPressed=false;this.grapplePressed=false;this.grappleReleased=true;this.drag=false;this.touchRoll=false;this.releaseStick?.();for(const b of document.querySelectorAll?.('#touch-controls .down')||[])b.classList.remove('down');}\n",
+    "  clear() {\n    this.releaseStick();\n    this.releaseButtons();\n    this.keys.clear();\n    this.jumpPressed = this.grapplePressed = this.drag = false;\n    this.grappleReleased = true;\n  }\n", 1],
+  ["input.js", "const jump=this.keys.has('Space')||!!pad",
+    "const jump=this.keys.has('Space')||this.touchJump||!!pad", 1],
+  ["input.js", "const grapple=this.keys.has('KeyE')||!!pad",
+    "const grapple=this.keys.has('KeyE')||this.touchGrapple||!!pad", 1],
+  ["input.js", "    const pad=Array.from(navigator.getGamepads?.()||[]).find(gamepad=>gamepad&&gamepad.connected!==false);",
+    "    let pad;\n    try { pad = Array.from(navigator.getGamepads?.() || []).find(device => device && device.connected !== false); }\n    catch { /* Play continues on keyboard or touch if the browser blocks controllers. */ }", 1],
+  ["input.js", "if(e.target.closest('input,textarea,select'))return;",
+    "if(e.target.closest('input,textarea,select')||e.ctrlKey||e.metaKey||e.altKey)return;", 1],
   ['renderer.js', 'const asset = path => `${import.meta.env.BASE_URL}${path}`;', 'const asset = path => `/games/skybreak/${path}`;', 1],
   // hard rule 8 (nothing on the site promises gains): its sky's chart billboards chart the game's own made-up $SKY (its
   // altitude, like its ticker), never $AGI's price, and the flag on the Moon is AGI-1's, not the token's
@@ -54,6 +85,10 @@ export const PATCHES = [
 ];
 // [its text now, what it becomes, how many times it's there] in its markup
 export const MARKUP_PATCHES = [
+  ["<div id=\"bag\" class=\"bag\">",
+    "<button id=\"bearing\" aria-label=\"Face the next platform\" title=\"Face the next platform (C)\"><svg id=\"needle\" aria-hidden=\"true\" viewBox=\"0 0 24 24\"><path fill=\"currentColor\" d=\"M12 1 22 22 12 17 2 22Z\"/></svg><span><b id=\"bearing-label\">NEXT</b><strong id=\"bearing-distance\"></strong></span></button><div class=\"bag\" id=\"bag\">", 1],
+  ["<p class=\"help-note\"><b>Gamepad:",
+    "<p class=\"help-note\">Tap the compass or press <kbd>C</kbd> to face the next landing. The distance is to its center. <b>Gamepad:", 1],
   // (2026-11-08) its title screen's back button goes to the arcade, and its kicker says AGI GAMES · BETA (a game's
   // start screen since that day, not a page's header)
   ['<a class="exit-pill" href="./" aria-label="Skybreak home"><svg aria-hidden="true"><use href="#i-back"/></svg><span>HOME</span></a>',

@@ -41,6 +41,8 @@ test('the crowd is a sunflower that never gets wider than the road allows (it ge
 });
 
 test('a gate pair: the side the crowd is on is the one it runs through', () => {
+  assert.equal(S0.gateSide(-0.001), 0);
+  assert.equal(S0.gateSide(0), 1);
   const L = lab([{ kind: 'gates', z: 3, ops: [{ t: 'x', v: 2 }, { t: '-', v: 5 }] }]);
   run1(L, 1, -0.6);
   assert.equal(L.n, 20);
@@ -110,6 +112,9 @@ test('its own player passes most levels (a careful one), and Endless lasts a whi
 
 test('her lines', () => {
   checkLines(LINES);
+  assert.match(shareText({ mode: 'daily', day: '2026-12-15', params: '30B', progress: 47 }), /47% through the SCALING LAWS daily for 2026-12-15/);
+  assert.doesNotMatch(shareText({ mode: 'campaign', level: 3, params: '20B', progress: 0 }), /passed/);
+  assert.doesNotMatch(shareText({ mode: 'campaign', level: 4, params: '1B', step: 0 }), /step 0/);
   assert.match(shareText({ mode: 'campaign', level: 3, params: '200B', step: 9 }), /level 3 of SCALING LAWS with 200B/);
   void drain;
 });

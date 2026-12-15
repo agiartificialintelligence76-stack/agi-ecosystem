@@ -1,9 +1,18 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { BETWEEN, DAILY, HEARTS, IN, OUT, TRAVEL, createRun, dailySeed, pilot, separation, speed, step } from '../src/games/twintide/rules.js';
+import { BETWEEN, DAILY, HEARTS, IN, OUT, TRAVEL, createRun, dailySeed, pilot, separation, speed, step, linedUp } from '../src/games/twintide/rules.js';
 import { LINES, say, shareText } from '../src/games/twintide/lines.js';
 import { createSound } from '../src/games/twintide/sound.js';
 import { checkLines } from './helpers/agi1-lines.js';
+
+test('TWIN TIDE · catch rings distinguish sun and pearl tolerances on either side', () => {
+  for (const gold of [true, false]) for (const side of [-1, 1]) {
+    const margin = gold ? 28 : 26;
+    const row = { gold, target: gold ? BETWEEN : OUT };
+    assert.equal(linedUp(row, row.target + margin * side), true);
+    assert.equal(linedUp(row, row.target + (margin + 1) * side), false);
+  }
+});
 
 function reach(run, held) {
   let event;

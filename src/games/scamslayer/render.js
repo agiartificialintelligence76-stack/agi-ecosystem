@@ -3,7 +3,8 @@
 // shadows, the halves, the shards, the blades, the floating words, and over everything the banners, the flashes, the
 // frost of Freeze, the speed lines of Frenzy and the rug's carpet unrolling.
 import { ease, clamp, fmt, fmtTime, roundRect } from '../kit/fx.js';
-import { REDUCED } from '../kit/env.js';
+import { DEMO, REDUCED } from '../kit/env.js';
+import { RULES } from './engine.js';
 import { KINDS } from './kinds.js';
 import { buildSprites, createHalves, createSplats, mk, INK, PAPER } from './art.js';
 import { buildScene } from './scene.js';
@@ -501,6 +502,26 @@ export function createRenderer() {
     ctx.restore();
   }
 
+  // Float a small combo countdown clear of the fingertip. A second hit
+  // shows how close the player is to the first bonus.
+  function chainClock(ctx, world) {
+    for (const blade of world.blades.values()) {
+      if (blade.n < 2) continue;
+      const left = 1 - (world.clock - blade.lastHit) / RULES.comboWindow;
+      if (left <= 0) continue;
+      const x = clamp(blade.x + (blade.x < world.W / 2 ? 55 : -55), 30, world.W - 30);
+      const y = clamp(blade.y - 57, world.top + 32, world.H - 32);
+      const bonus = blade.n >= RULES.comboMin;
+      ctx.fillStyle = INK;
+      ctx.beginPath(); ctx.arc(x, y, 26, 0, Math.PI * 2); ctx.fill();
+      ctx.lineWidth = 4; ctx.strokeStyle = bonus ? '#3ff0c3' : '#ffc933';
+      ctx.beginPath(); ctx.arc(x, y, 22, -Math.PI / 2, (2 * left - .5) * Math.PI); ctx.stroke();
+      ctx.font = `900 16px ${FONT}`; ctx.fillStyle = PAPER;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(bonus ? 'x' + blade.n : blade.n + '/' + RULES.comboMin, x, y + 1);
+    }
+  }
+
   // ---------- the frame ----------
   // state: { world, fx, blades, t, hud (bool), shownScore, lives, timeLeft, power, double, beatBest, freezeA, mode, palette }
   R.frame = (ctx, state) => {
@@ -534,6 +555,7 @@ export function createRenderer() {
     state.blades.draw(ctx, state.vt, { width: 22, palette: state.palette });
     fx.drawFloats(ctx);
     fx.top.draw(ctx);
+    if (!DEMO && world && state.hud && !world.over) chainClock(ctx, world);
     ctx.restore();
     ctx.restore();
     drawOverlays(ctx, world, state);

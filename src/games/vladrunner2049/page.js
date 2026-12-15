@@ -2,13 +2,14 @@
 // tap listeners before the game's own, so a key or a tap that skips the intro never reaches the game.
 import '../intro.js';
 import './style.css';
-import { createGame, stepGame, chooseUpgrade, DISTRICTS } from './engine.js';
+import { createGame, stepGame, chooseUpgrade, DISTRICTS, actionMeters, COMBO_WINDOW } from './engine.js';
 import { createRenderer } from './render.js';
 import { createAudio } from './audio.js';
 import { createInput } from './input.js';
 import { readSave, writeSave, recordRun, bestRecord, dailySeed, ACHIEVEMENTS } from './save.js';
 import { OPENING, CHAPTERS, CONFRONTATIONS, ENDING } from './story.js';
 import { Site } from './site.js';
+import { rememberGame } from '../collection.js';
 
 const root = document.getElementById('vr-root');
 root.innerHTML = `
@@ -48,11 +49,11 @@ root.innerHTML = `
         <div class="vr-hud-actions"><button data-do="pause" aria-label="Pause game">Ⅱ</button><button data-do="fullscreen" aria-label="Enter fullscreen">⛶</button></div>
       </header>
       <div class="vr-boss" hidden><span></span><progress aria-label="Boss health" max="100" value="100"></progress></div>
-      <div class="vr-combo" hidden><b>0</b><span>HIT COMBO</span><strong>D</strong></div>
+      <div class="vr-combo" hidden><b>0</b><span>HIT COMBO</span><strong>D</strong><progress aria-label="Seconds to extend combo" max="${COMBO_WINDOW}" value="0"></progress></div>
       <div class="vr-banner" hidden><small></small><b></b><p></p></div>
       <div class="vr-banter" hidden><b></b><span></span></div>
       <div class="vr-duo"><span>DUO SYNC</span><progress aria-label="Duo attack charge" max="100" value="0"></progress><b>BUILD YOUR COMBO</b></div>
-      <div class="vr-controls-bar"><span><kbd>WASD</kbd> MOVE</span><span><kbd>J</kbd> COMBO</span><span><kbd>K</kbd> HEAVY</span><span><kbd>SPACE</kbd> JUMP</span><span><kbd>SHIFT</kbd> DODGE</span><span><kbd>L</kbd> SPECIAL</span><span class="vr-tag-key"><kbd>Q</kbd> SWITCH</span><span><kbd>E</kbd> DUO</span></div>
+      <div class="vr-controls-bar"><span><kbd>WASD</kbd> MOVE</span><span><kbd>J</kbd> COMBO</span><span><kbd>K</kbd> HEAVY</span><span><kbd>SPACE</kbd> JUMP</span><span data-charge="dodge"><kbd>SHIFT</kbd> DODGE</span><span data-charge="special"><kbd>L</kbd> SPECIAL</span><span class="vr-tag-key" data-charge="tag"><kbd>Q</kbd> SWITCH</span><span data-charge="duo"><kbd>E</kbd> DUO</span></div>
       <div class="vr-touch"><div class="vr-stick" role="group" aria-label="Movement joystick"><div class="vr-stick-knob"></div></div><div class="vr-touch-actions"><button data-action="tag" aria-label="Switch character">TAG</button><button data-action="duo" aria-label="Duo attack">DUO</button><button data-action="special" aria-label="Special attack">SPECIAL</button><button data-action="dodge" aria-label="Dodge">DODGE</button><button data-action="jump" aria-label="Jump">JUMP</button><button data-action="heavy" aria-label="Heavy attack">HEAVY</button><button data-action="attack" class="vr-touch-hit" aria-label="Attack">HIT</button></div></div>
       <p class="vr-phone-note">Landscape gives you more room to fight.</p>
       <p class="vr-sr" id="vr-live" aria-live="polite"></p>
@@ -205,6 +206,8 @@ function startRun(sameSeed = false, skipStory = false) {
   audio.setScene?.('game');
   currentSeed = mode === 'daily' ? dailySeed() : sameSeed && currentSeed ? currentSeed : `${Date.now()}-${crypto.getRandomValues(new Uint32Array(1))[0]}`;
   state = createGame({mode,seed:currentSeed,character,coop,difficulty:$('#vr-assist').checked ? 'story' : 'normal'});
+  const params = new URLSearchParams(location.search);
+  if (!window.__auto && !params.has('demo') && !params.has('qa')) rememberGame('vladrunner2049');
   Site.play(); // counts the run for agi1.app/games (players and plays, never who)
   lastEvent=0; endRecorded=false; lastResult=null; endingShown=false; paused=false; hudAt=0; lastTime=0;
   title.hidden=true; play.hidden=false; root.classList.add('vr-in-game'); root.classList.toggle('vr-coop',coop);
@@ -221,16 +224,21 @@ function openDialog(kind,heading,kicker='VLAD RUNNER 2049') {
   if (!dialogKind) { focusBeforeModal = document.activeElement; dialogWasPaused=paused; }
   dialogKind=kind; paused=true; audio.setPaused(state?.status==='playing'); input.setEnabled(false); input.clear(); modal.replaceChildren();
   modal.append(el('p','vr-eyebrow',kicker)); const h=el('h2','',heading); h.id='vr-modal-title'; modal.append(h);
-  title.inert=true; play.inert=true; canvas.inert=true; modalWrap.hidden=false; modal.focus(); return modal;
+  title.inert=true; play.inert=true; canvas.inert=true; modalWrap.hidden=false; modal.scrollTop=0; modal.focus(); return modal;
 }
 function closeDialog(resume=true) {
+  // A field manual or settings visit from pause must never restart combat.
+  if(resume && state?.status==='playing' && ['help','settings'].includes(dialogKind)) {
+    showPauseMenu();
+    return;
+  }
   const wasOpen=Boolean(dialogKind); dialogKind=''; modalWrap.hidden=true; title.inert=false; play.inert=false; canvas.inert=false;
   if(resume) { paused=dialogWasPaused; if(state?.status==='playing') { paused=false; input.setEnabled(true); } audio.setPaused(paused && state?.status==='playing'); }
   input.clear(); resetTouchVisuals(); lastTime=0;
   if(resume && state?.status==='playing')canvas.focus({preventScroll:true});
   else if(wasOpen && focusBeforeModal?.isConnected) focusBeforeModal.focus({preventScroll:true});
 }
-function dialogClose(label = state ? 'BACK TO THE CITY' : 'BACK') { modal.append(button(label,()=>closeDialog(),'vr-button vr-button-bright')); }
+function dialogClose(label = state ? 'BACK TO PAUSE' : 'BACK') { modal.append(button(label,()=>closeDialog(),'vr-button vr-button-bright')); }
 function help() {
   openDialog('help','MAKE SOME NOISE.','FIELD MANUAL / CONTROLS');
   const guide=el('div','vr-move-guide');
@@ -264,9 +272,23 @@ function records() {
   } else modal.append(el('p','vr-empty','Your first run is waiting.'));
   dialogClose();
 }
+// Both sets of controls show the same progress. Never disable a button
+// during cooldown since the engine buffers the player's next action.
+function charge(action, fraction) {
+  for(const control of $$('[data-charge="'+action+'"], [data-action="'+action+'"]')) {
+    control.classList.toggle('is-ready',fraction>=1);
+    control.classList.toggle('is-charging',fraction<1);
+    if(fraction<1) control.style.setProperty('--charge',Math.round(100*Math.max(0,fraction))+'%');
+  }
+}
+
 function pauseGame() {
   if(!state || state.status!=='playing' || dialogKind) return;
+  showPauseMenu();
+}
+function showPauseMenu() {
   openDialog('pause','TAKE A BREATHER.','GAME PAUSED');
+  modal.append(el('p','vr-dialog-copy',state.objective));
   modal.append(el('p','vr-dialog-copy',`${state.district.name} · ${fmt(state.score)} points · ${timeText(state.elapsed)}`));
   const actions=el('div','vr-dialog-actions');actions.append(button('RESUME',()=>closeDialog(),'vr-button vr-button-bright'),button('CONTROLS',help),button('OPTIONS',settings),button('RESTART RUN',()=>startRun(true)),button('BACK TO TITLE',toTitle));modal.append(actions);
 }
@@ -353,9 +375,11 @@ function updateHUD() {
   $('.vr-district').textContent=state.district.name;$('.vr-score').textContent=String(Math.floor(state.score)).padStart(6,'0');$('.vr-objective').textContent=state.objective;
   $('.vr-route').value=['upgrade','victory'].includes(state.status)?100:Math.min(100,Math.max(...state.players.map(p=>p.x))/(state.district.encounters.at(-1)+160)*100);
   const combo=$('.vr-combo');combo.hidden=state.combo<2;combo.querySelector('b').textContent=state.combo;combo.querySelector('strong').textContent=state.style;
-  const duo=$('.vr-duo');duo.querySelector('progress').value=state.duo;duo.classList.toggle('is-ready',state.duo>=100);duo.querySelector('b').textContent=state.duo>=100?'E · UNLEASH DUO':`${Math.floor(state.duo)}% · BUILD YOUR COMBO`;
+  combo.querySelector('progress').value=state.comboTime;
+  combo.classList.toggle('is-fading',state.comboTime < .8);
+  const duo=$('.vr-duo');duo.querySelector('progress').value=state.duo;duo.classList.toggle('is-ready',state.duo>=100);duo.querySelector('b').textContent=state.duo>=100?(save.settings.touch || matchMedia('(pointer:coarse)').matches ? 'DUO READY' : 'E · UNLEASH DUO'):`${Math.floor(state.duo)}% · BUILD YOUR COMBO`;
   const boss=$('.vr-boss');boss.hidden=!state.boss||state.boss.dead;if(!boss.hidden){boss.querySelector('span').textContent=state.boss.name;boss.querySelector('progress').max=state.boss.maxHp;boss.querySelector('progress').value=state.boss.hp;}
-  $('[data-action="special"]').classList.toggle('is-ready',state.players[0].energy>=35);$('[data-action="duo"]').classList.toggle('is-ready',state.duo>=100);
+  for (const [action, fraction] of Object.entries(actionMeters(state))) charge(action, fraction);
 }
 function readEvents() {
   for(const e of state.events) if(e.id>lastEvent){lastEvent=e.id;

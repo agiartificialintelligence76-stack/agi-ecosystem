@@ -40,6 +40,7 @@ const shell = createShell({
     keys: [['← → or A D', 'Steer'], ['↑ W or Space', 'Boost'], ['Hold and drag', 'Steer with the mouse'], ['P or Esc', 'Pause']],
   },
   onRestart: () => newRun(),
+  onPause: releaseControls,
   onQuit: () => toTitle(),
 });
 
@@ -85,20 +86,26 @@ const boostBtn = el('button', { class: 'rt-boost', type: 'button', 'aria-label':
 shell.stage.append(boostBtn);
 let boostPressed = false;
 boostBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); boostPressed = true; });
-boostBtn.addEventListener('click', () => { boostPressed = true; });
+// A pointer fires on contact. Click is also emitted on release, sometimes
+// much later when boost has refilled. Accept only keyboard or AT clicks here.
+boostBtn.addEventListener('click', e => { if (e.detail === 0) boostPressed = true; });
+const boostDetail = boostBtn.querySelector('small');
 let btnState = '', btnP = -1;
 function drawBoostButton() {
   const show = mode === 'play' && shell.state === 'play';
   if (boostBtn.hidden === show) boostBtn.hidden = !show;
   if (!show || !run) return;
-  const p = Math.round(run.boost * 100) / 100;
-  if (p !== btnP) { btnP = p; boostBtn.style.setProperty('--p', String(p)); }
   const s = run.boostT > 0 ? 'active' : run.boost >= 1 ? 'ready' : 'charging';
-  if (s !== btnState) {
-    btnState = s;
+  const percent = Math.floor(run.boost * 100);
+  if (s !== btnState || percent !== btnP) {
+    btnState = s; btnP = percent;
     boostBtn.dataset.state = s;
-    boostBtn.setAttribute('aria-label', s === 'ready' ? 'Boost: ready' : s === 'active' ? 'Boosting' : 'Boost: charging');
-    boostBtn.querySelector('small').textContent = s === 'ready' ? (TOUCH ? 'tap!' : 'space') : s === 'active' ? 'go go go' : TOUCH ? 'charging' : 'space';
+    boostBtn.style.setProperty('--p', String(percent / 100));
+    const detail = s === 'ready' ? (TOUCH ? 'tap!' : 'space')
+      : s === 'active' ? (Math.ceil(run.boostT * 10) / 10).toFixed(1) + 's' : percent + '%';
+    boostDetail.textContent = detail;
+    boostBtn.setAttribute('aria-label', s === 'ready' ? 'Boost ready'
+      : s === 'active' ? 'Boost remaining ' + detail : 'Boost charge ' + detail);
   }
 }
 
@@ -129,7 +136,13 @@ pointer(canvas, {
   },
   up(p) {
     ptrs.delete(p.id);
-    if (steerPtr && steerPtr.id === p.id) { steerPtr = null; for (const s of ptrs.values()) steerPtr = s; }
+    if (steerPtr && steerPtr.id === p.id) {
+      steerPtr = null;
+      for (const s of ptrs.values()) steerPtr = s;
+      // Hand steering back to a finger still on the screen without snapping
+      // all the way to the road position it had before the handoff.
+      if (steerPtr && run) { steerPtr.ax = steerPtr.x; steerPtr.apx = run.x; }
+    }
   },
 });
 function readInput() {
@@ -168,8 +181,13 @@ function resetFx() {
   parts.clear(); floats.clear(); hud.reset();
   shake.trauma = 0;
   fx.boost = 0; fx.squash = 1; fx.tilt = 0; fx.fromZone = null; fx.zoneFade = 1; fx.flash = 0;
-  ptrs.clear(); steerPtr = null; boostPressed = false; keys.clear();
+  releaseControls();
 }
+function releaseControls() {
+  ptrs.clear(); steerPtr = null; boostPressed = false; keys.clear();
+  input.steer = 0; input.target = null; input.boost = false;
+}
+addEventListener('blur', releaseControls);
 
 function newRun() {
   const seed = DEMO ? (SEED || 7) + demoRuns * 977 : SEED ? SEED + demoRuns * 977 : ((Math.random() * 2 ** 31) >>> 0) || 1;

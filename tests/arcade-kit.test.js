@@ -189,6 +189,70 @@ test('the kit never leaves a game paused with nothing on screen (2026-11-16: the
   // the bar's pause button, paused with no card showing: the pause card again (it did nothing)
   assert.match(shell, /pauseBtn\.addEventListener\('click', \(\) => \{ if \(state === 'pause' && layer\.hidden\) pauseCard\(\); else pause\(\); \}\);/);
   // Restart and Quit leave the pause first, so a game closing its card in onRestart or onQuit gets no pause card back
-  assert.match(shell, /restart\.addEventListener\('click', \(\) => \{ hideLayer\(\); state = 'play'; opts\.onRestart\?\.\(\); \}\);/);
+  assert.match(shell, /restart\.addEventListener\('click', \(\) => \{\s*hideLayer\(\);\s*state = 'play';\s*root\.dataset\.akState = state;\s*audio\.resume\(\);\s*opts\.onRestart\(\);\s*\}\);/);
   assert.match(shell, /function quitToTitle\(\) \{\s*state = 'title';[^}]*opts\.onQuit\?\.\(\);/);
+});
+
+test('the arcade shelf finds titles and mechanics and deals every eligible pick once', async () => {
+  const { SHELF } = await import('../src/games/shelf.js');
+  const { matchesGame, pickGames, collectible } = await import('../src/games/collection.js');
+  const find = q => SHELF.filter(g => matchesGame(g, q)).map(g => g.id);
+  assert.deepEqual(find('Star fold'), ['starfold']);
+  assert.deepEqual(find('BENTO-shift'), ['bentoshift']);
+  assert.ok(find('mirror').includes('nightlight'));
+  assert.ok(find('3d golf').includes('gradient'));
+  assert.equal(find('   ').length, SHELF.length);
+  assert.equal(find('?!').length, 0);
+  assert.equal(collectible('trenchingsimulator'), false);
+  const games = SHELF.filter(g => collectible(g.id));
+  const first = pickGames(SHELF, Date.UTC(2026, 11, 15), () => .25);
+  const other = pickGames(SHELF, Date.UTC(2026, 11, 15, 23), () => .75);
+  const deck = games.map(() => first().id);
+  assert.equal(deck[0], other().id);
+  assert.deepEqual(new Set(deck), new Set(games.map(g => g.id)));
+  assert.notEqual(first().id, deck.at(-1));
+});
+
+test('favorites and recents stay separate, bounded and safe with bad data', async () => {
+  const { collection, rememberGame, favorite } = await import('../src/games/collection.js');
+  assert.deepEqual(collection({ saved: ['__proto__', 1, 'twintide', 'twintide'], recent: {} }), { saved: ['twintide'], recent: [] });
+  assert.equal(favorite('trenchingsimulator'), false);
+  assert.ok(favorite('twintide'));
+  const games = ['hotfix', 'airgap', 'skyhook', 'contextwindow', 'bentoshift', 'catburglar', 'nightlight', 'starfold', 'rideemagi'];
+  for (const g of games) rememberGame(g);
+  rememberGame('skyhook');
+  rememberGame('skyhook');
+  rememberGame('trenchingsimulator');
+  const { recent, saved } = collection();
+  assert.deepEqual(saved, ['twintide']);
+  assert.equal(recent.length, 8);
+  assert.deepEqual(recent.slice(0, 3), ['skyhook', 'rideemagi', 'starfold']);
+  assert.ok(!recent.includes('hotfix'));
+  assert.equal(favorite('twintide'), false);
+  assert.deepEqual(collection().saved, []);
+});
+
+test('result history compares the same mode, respects lower scores and caps local storage', async () => {
+  const { addResult } = await import('../src/games/kit/results.js');
+  let history;
+  const record = (score, bestKey = 'best', lower = false) => {
+    const r = addResult(history, { score, bestKey, lower });
+    history = r.next;
+    return r;
+  };
+  assert.equal(record(1).change, null);
+  assert.equal(record(2).change, 1);
+  assert.equal(record(4, 'daily:2026-12-15').change, null);
+  assert.equal(record(3, 'daily:2026-12-16').change, null);
+  assert.equal(record(10, 'best', true).change, null);
+  assert.equal(record(7, 'best', true).change, 3);
+  for (let i = 3; i <= 7; i++) record(i);
+  assert.deepEqual(history[0].scores, [3, 4, 5, 6, 7]);
+  for (let i = 0; i < 100; i++) record(i, 'round-' + i);
+  assert.equal(history.length, 8);
+  assert.equal(addResult(history, { score: NaN }), null);
+  assert.equal(addResult(history, { score: 2, best: null }), null);
+  assert.equal(addResult([null, { key: 'high:best', scores: ['a'] }], { score: 2 }).last, undefined);
+  const { scoreText } = await import('../src/games/kit/share.js');
+  assert.equal(scoreText({ text: '  SKYHOOK 125  ', path: '/games/skyhook' }), 'SKYHOOK 125\nhttps://agi1.app/games/skyhook');
 });

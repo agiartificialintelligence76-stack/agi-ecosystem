@@ -9,7 +9,7 @@ import { pointer, keyboard } from '../kit/input.js';
 import { DEMO, SEED, QUERY } from '../kit/env.js';
 import { fmt, clamp } from '../kit/fx.js';
 import { createHer } from '../kit/her.js';
-import { createRun, turn, choose, setTarget, startAt, dragTime, adjacent, xy, dailySeed, PATCHES, ALL_BUGS, KINDS, W, H } from './rules.js';
+import { createRun, turn, choose, setTarget, startAt, dragTime, adjacent, findGroups, xy, dailySeed, PATCHES, ALL_BUGS, KINDS, W, H } from './rules.js';
 import { createBot, plan, pickPatch } from './ai.js';
 import { createRenderer, layout as layoutBoard, draw, fx, cellAt, cellCenter, bugAt, bugSlots } from './render.js';
 import { createSound } from './sound.js';
@@ -22,7 +22,7 @@ const shell = createShell({
     intro: 'Bugs are crawling through AGI-1’s code. Squash them with combos.',
     steps: [
       ['Drag a chip', 'Press any chip and drag it around the board (diagonals too). It swaps with every chip it passes over. You have a few seconds.'],
-      ['Make lines', 'Let go: every line of 3+ of a kind clears. Each group is a combo; new chips fall in and can make more.'],
+      ['Make lines', 'Mint rings show what will clear on release. Every line of 3+ of a kind clears. Each group is a combo; new chips fall in and can make more.'],
       ['Hit the bugs', 'Logic, Memory, Vision and Voice hit the targeted bug (tap one to target it). ×2 under a bug: it’s weak to that kind. ½: it resists it.'],
       ['Stay up', 'Green Debug chips heal her uptime. When a bug’s countdown hits 0 it bites. Some corrupt chips into junk or lock them.'],
       ['Go deeper', 'Clear a floor, pick a patch, go deeper. Every fifth floor is a boss.'],
@@ -31,7 +31,7 @@ const shell = createShell({
     keys: [['Mouse drag', 'Move a chip'], ['Arrows + Space', 'Pick up, move, drop'], ['1 · 2 · 3', 'Target a bug'], ['Esc / P', 'Pause']],
   },
   onResume() { if (run?.offer && phase === 'offer') offerCard(); },
-  onRestart() { if (run && !attract) begin(run.mode); },
+  onRestart() { if (run && !attract) begin(run.daily ? 'daily' : run.mode); },
   onQuit() { queueMicrotask(toTitle); },
 });
 
@@ -52,7 +52,14 @@ const AUTO = QA && QUERY.has('auto');
 let save = shell.store.read();
 if (!Array.isArray(save.seen)) save.seen = [];
 if (!save.tips || typeof save.tips !== 'object') save.tips = {};
-const persist = () => { if (!QA) shell.store.update((d) => Object.assign(d, save)); };
+// The kit owns bests and run counters. Never overwrite them with an old snapshot.
+const persist = () => {
+  if (!QA && !DEMO) shell.store.update(d => {
+    d.seen = save.seen;
+    d.tips = save.tips;
+    if (save.bestFloor) d.bestFloor = save.bestFloor;
+  });
+};
 
 let run = null, attract = false, bot = null, phase = 'idle', clock = 0;
 let drag = null, cursor = 0, show = null, queue = [], step = null, stepT = 0, combo = 0, popping = null, shownHp = new Map(), shownUp = 100, thinkT = 0, botPath = null;
@@ -70,14 +77,17 @@ function layout() {
   const L = layoutBoard(R, { w, h, dpr, top: barB, bottom: sb + 6, left: sl, right: sr });
   her.node.style.top = `${Math.round(L.herY + (L.herRow - her.node.offsetHeight) / 2)}px`;
   her.node.style.left = `${Math.round(L.bar.x)}px`;
-  her.node.classList.toggle('is-up', Boolean(L.wide));
+  // Leave the board exposed even when she speaks during a drag.
+  her.node.style.setProperty('--hf-say-width', Math.round(L.bar.w) + 'px');
+  her.node.classList.toggle('is-compact', L.bugs.h < 222);
+  if (!DEMO && L.bugs.h >= 222) L.bugs.h -= 44;
 }
 new ResizeObserver(() => layout()).observe(shell.stage);
 
 // ---------- the drag ----------
-function pickUp(i, x, y) {
+function pickUp(i, x, y, pointerId = null) {
   if (phase !== 'idle' || !playing() || i < 0 || run.cells[i].lock) return false;
-  drag = { path: [i], cells: run.cells.slice(), id: run.cells[i].id, x, y, left: dragTime(run), started: false };
+  drag = { pointerId, groups: [], path: [i], cells: run.cells.slice(), id: run.cells[i].id, x, y, left: dragTime(run), started: false };
   phase = 'drag';
   snd.pick(); shell.haptic(6);
   return true;
@@ -93,6 +103,7 @@ function moveTo(c) {
     if (drag.cells[next].lock || !adjacent(at, next)) return;
     [drag.cells[at], drag.cells[next]] = [drag.cells[next], drag.cells[at]];
     drag.path.push(next);
+    if (!bot) drag.groups = findGroups(drag.cells);
     drag.started = true;
     snd.swap(drag.path.length); shell.haptic(4);
   }
@@ -106,19 +117,23 @@ function drop() {
 }
 pointer(canvas, {
   down(p) {
-    if (!playing()) return;
+    if (!playing() || !p.primary) return;
     const b = bugAt(R, run.bugs, p.x, p.y);
     if (b >= 0 && phase === 'idle') { if (setTarget(run, b)) shell.audio.sfx('tap'); return; }
-    pickUp(cellAt(R, p.x, p.y), p.x, p.y);
+    pickUp(cellAt(R, p.x, p.y), p.x, p.y, p.id);
   },
-  move(p) { if (drag && phase === 'drag') { drag.x = p.x; drag.y = p.y; moveTo(cellAt(R, clamp(p.x, R.L.bx + 1, R.L.bx + R.L.bw - 1), clamp(p.y, R.L.by + 1, R.L.by + R.L.bh - 1))); } },
-  up() { if (phase === 'drag') drop(); },
+  move(p) { if (drag?.pointerId === p.id && phase === 'drag' && playing()) { drag.x = p.x; drag.y = p.y; moveTo(cellAt(R, clamp(p.x, R.L.bx + 1, R.L.bx + R.L.bw - 1), clamp(p.y, R.L.by + 1, R.L.by + R.L.bh - 1))); } },
+  up(p) {
+    if (phase !== 'drag' || drag?.pointerId !== p.id) return;
+    if (p.event.type === 'pointerup' && playing()) drop();
+    else { drag = null; phase = 'idle'; } // Interrupted touches never spend a turn.
+  },
 });
 // keys: arrows move a cursor; Space picks up and drops; arrows move the held chip
 keyboard({ ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', a: 'left', d: 'right', w: 'up', s: 'down', ' ': 'act', Enter: 'act', 1: 't1', 2: 't2', 3: 't3' }, {
   blocked: () => shell.state !== 'play',
   down(name) {
-    if (!playing()) return;
+    if (!playing() || drag?.pointerId != null) return;
     if (name[0] === 't') { setTarget(run, Number(name[1]) - 1); return; }
     if (name === 'act') {
       if (phase === 'idle') { const p = cellCenter(R, cursor); pickUp(cursor, p.x, p.y); } else if (phase === 'drag') drop();
@@ -127,7 +142,7 @@ keyboard({ ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'do
     const p = xy(drag ? drag.path[drag.path.length - 1] : cursor);
     const d = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] }[name];
     const nx = clamp(p.x + d[0], 0, W - 1), ny = clamp(p.y + d[1], 0, H - 1), next = ny * W + nx;
-    if (drag) { moveTo(next); const q = cellCenter(R, next); drag.x = q.x; drag.y = q.y; } else cursor = next;
+    if (drag) { moveTo(next); cursor = drag.path.at(-1); const q = cellCenter(R, cursor); drag.x = q.x; drag.y = q.y; } else cursor = next;
   },
 });
 
@@ -384,7 +399,7 @@ createLoop({
     draw(R, { ...run, bugs: bugsView }, cells, shell.state === 'pause' ? 0 : dt, {
       time: clock, held: drag ? { id: drag.id, x: drag.x, y: drag.y } : null,
       timer: drag && drag.started && !bot ? clamp(drag.left / dragTime(run), 0, 1) : null,
-      combo, popping, attract, uptime: shownUp,
+      combo, popping, attract, uptime: shownUp, matches: drag?.started ? drag.groups : null,
     });
     // the keyboard's cursor
     if (!drag && !attract && phase === 'idle' && playing() && document.documentElement.dataset.hfKeys === '1') {

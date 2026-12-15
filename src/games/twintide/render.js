@@ -1,5 +1,5 @@
-import { OUT, speed, separation } from './rules.js';
-import { REDUCED } from '../kit/env.js';
+import { OUT, speed, separation, linedUp } from './rules.js';
+import { DEMO, REDUCED } from '../kit/env.js';
 
 const PI = Math.PI, TAU = PI * 2;
 const ink = '#062d43', cream = '#fff6dc', sun = '#ffbd42';
@@ -274,6 +274,21 @@ export function createRenderer(canvas) {
           const off = (i * 23 + flow * 1.3) % 90;
           ring(c, side * x, 65 + off, 12 + off * .21, '#b0f5db77', 1.8, 26, .42, 2.72);
         }
+      }
+      // The next pair will land here. Show the timing line even on still
+      // water, so the halfway point of a switch is visible on a small phone.
+      const next = run.rows[0];
+      if (next && !DEMO && !run.over) {
+        const aligned = linedUp(next, x);
+        const color = next.gold ? '#ffd457' : '#baffec';
+        c.save();
+        c.setLineDash(aligned ? [] : [5, 6]);
+        for (const side of [-1, 1]) {
+          const tx = next.target * side;
+          ring(c, tx, 0, 25, '#042837a8', 5);
+          ring(c, tx, 0, 25, aligned ? color : color + 'bc', aligned ? 3.5 : 2);
+        }
+        c.restore();
       }
       for (const row of run.rows) {
         const y = (run.tick - row.tick) * pace;

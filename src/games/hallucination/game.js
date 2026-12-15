@@ -41,10 +41,10 @@ function start() {
         ['Be quick', 'Finds close together build a combo. Time left when a scene is done turns into points.'],
         ['Ask her, or blink', 'Ask her and she confesses one. Blink flicks the redraw over the memory: whatever changed jumps.'],
       ],
-      touch: [['Tap', 'Circle a difference'], ['Ask her', 'A hint: 2 a run, one more every 3 scenes'], ['Blink', 'Flick the pictures: 2 a run']],
-      keys: [['Click', 'Circle a difference'], ['Arrows', 'Move the magnifier'], ['Space', 'Check under the magnifier'], ['H', 'Ask her for a hint'], ['B', 'Blink'], ['P', 'Pause']],
+      touch: [['Tap', 'Circle a difference'], ['Drag', 'Compare both pictures at 2× without guessing'], ['Ask her', 'A hint: 2 a run, one more every 3 scenes'], ['Blink', 'Flick the pictures: 2 a run']],
+      keys: [['Click', 'Circle a difference'], ['Drag', 'Compare both pictures at 2× without guessing'], ['Arrows', 'Move the magnifier'], ['Space', 'Check under the magnifier'], ['H', 'Ask her for a hint'], ['B', 'Blink'], ['P', 'Pause']],
     },
-    onPause: () => { keys.clear(); },
+    onPause: () => { keys.clear(); stopComparing(); },
     onRestart: () => (G.run?.mode === 'daily' ? startDaily() : newRun()),
     onQuit: () => toTitle(),
   });
@@ -152,6 +152,7 @@ function start() {
     ensurePictures(true);
     G.phase = intro ? { kind: 'in', t0: G.now } : { kind: 'play', t0: G.now };
     G.lowSec = 99;
+    stopComparing();
     G.reticle.x = 200; G.reticle.y = 150;
   }
   function sceneFor(run) {
@@ -182,7 +183,7 @@ function start() {
     sfx.start();
     audio.music(music);
     if (runs === 1) setTimeout(() => { if (G.run && G.run.found === 0 && G.mode === 'play') speak(pick(LINES.start), 3); }, 900);
-    if (firstEver) setTimeout(() => { if (G.run && G.run.found === 0 && G.mode === 'play') shell.toast(TOUCH ? 'Tap what changed, on either picture' : 'Click what changed, on either picture', '', 3200); }, 1300);
+    if (firstEver) setTimeout(() => { if (G.run && G.run.found === 0 && G.mode === 'play') shell.toast(TOUCH ? 'Tap to mark. Drag to compare at 2×.' : 'Click to mark. Drag to compare at 2×.', '', 3200); }, 1300);
     announce(`Scene ${G.run.level}. Find the five things she made up.`);
   }
   // ---------- the daily scene ----------
@@ -288,6 +289,7 @@ function start() {
       picA = renderPicture(document.createElement('canvas'), G.sc, 'a', V.w, V.h, view.dpr);
       picB = renderPicture(document.createElement('canvas'), G.sc, 'b', V.w, V.h, view.dpr);
     }
+    stopComparing();
     G.blink = { t0: G.now, dur: RULES.blinkTime + 0.3, picA, picB };
     shell.stage.classList.add('hl-blinking');
     sfx.blink();
@@ -501,9 +503,16 @@ function start() {
   const canTapDemo = () => G.run && !G.run.cleared && !G.run.over && (G.phase.kind === 'play' || (G.phase.kind === 'in' && G.now - G.phase.t0 > 0.35));
 
   // ---------- input ----------
+  // A deliberate drag inspects both pictures for free. Only a click or
+  // tap spends a guess, and cancelled touches never cost time.
+  let compare = null;
+  function stopComparing() {
+    if (compare) G.reticle.on = false;
+    compare = null;
+  }
   pointer(canvas, {
     down(p) {
-      if (G.mode !== 'play' || shell.state !== 'play' || !L) return;
+      if (!p.primary || G.mode !== 'play' || !canTap() || !L) return;
       G.reticle.on = false;
       if (G.blink) {
         const V = L.blinkView, k = V.w / 400;
@@ -511,7 +520,24 @@ function start() {
         return;
       }
       const h = pickPicture(L, p.x, p.y, 10);
-      if (h.pic >= 0) handleTap(h.x, h.y, h.pic, L.k);
+      if (h.pic >= 0) compare = { ...h, id: p.id, dragging: false };
+    },
+    move(p) {
+      if (!compare || compare.id !== p.id || !canTap()) return;
+      if (!compare.dragging && Math.hypot(p.dx, p.dy) < 10) return;
+      compare.dragging = true;
+      const card = L.pics[compare.pic];
+      G.reticle.on = true;
+      G.reticle.x = clamp((p.x - card.x) / L.k, 0, 400);
+      G.reticle.y = clamp((p.y - card.y) / L.k, 0, 300);
+    },
+    up(p) {
+      if (!compare || compare.id !== p.id) return;
+      const start = compare;
+      stopComparing();
+      if (p.event.type === 'pointerup' && !start.dragging && !G.blink && Math.hypot(p.dx, p.dy) < 10) {
+        handleTap(start.x, start.y, start.pic, L.k);
+      }
     },
   });
   const keys = keyboard({ ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' }, {

@@ -21,6 +21,8 @@ export const UPGRADES = Object.freeze([
 ]);
 
 // ---------- what a gate does ----------
+// The crowd may straddle both lanes. Its centre alone selects the gate.
+export const gateSide = (x) => x < 0 ? 0 : 1;
 export function apply(op, n) {
   switch (op.t) {
     case '+': return n + op.v;
@@ -193,7 +195,7 @@ export function update(S, dt, tx = S.tx) {
     switch (it.kind) {
       case 'gates':
         if (it.z <= S.z && it.z > z0 - 1e-9) {
-          const side = S.x < 0 ? 0 : 1, op = it.ops[side], before = S.n;
+          const side = gateSide(S.x), op = it.ops[side], before = S.n;
           S.n = Math.min(99999, apply(op, S.n));
           it.done = true; it.side = side;
           S.stats.gates++;

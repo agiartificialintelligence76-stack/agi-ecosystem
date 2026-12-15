@@ -176,6 +176,18 @@ export function createRun({ seed = 1, mode = 'run', day = '' } = {}) {
   return run;
 }
 
+// All the pairs on one crease are disjoint. Aiming can quote the actual reward
+// before the paper moves, including the chain and the final par bonus.
+export function forecast(run, pairs) {
+  const n = pairs.length;
+  if (run.over || !n) return null;
+  const chain = n > 1 ? Math.min(5, run.chain + 1) : 0;
+  const clear = run.board.filter(k => k !== null).length === n * 2;
+  const perfect = clear && run.used + 1 <= run.par;
+  const points = 100 * n * n + 50 * n * Math.max(0, chain - 1) + (perfect ? 250 : 0);
+  return { chain, clear, perfect, points };
+}
+
 // Invalid drops cost nothing. Return the old sheet for animation so drawing
 // and input never have to mutate a partially resolved turn.
 export function fold(run, a, b) {
@@ -183,6 +195,7 @@ export function fold(run, a, b) {
   const pairs = preview(run.board, a, b);
   const n = pairs.length;
   if (!n) return null;
+  const { chain, clear, perfect, points } = forecast(run, pairs);
   const { board, sky } = run;
   run.board = board.slice();
   for (const [i, j] of pairs) run.board[i] = run.board[j] = null;
@@ -190,10 +203,7 @@ export function fold(run, a, b) {
   run.used++;
   run.pairs += n;
   run.bestFold = Math.max(n, run.bestFold);
-  run.chain = n > 1 ? Math.min(5, run.chain + 1) : 0;
-  const clear = run.board.every(k => k === null);
-  const perfect = clear && run.used <= run.par;
-  const points = 100 * n * n + 50 * n * Math.max(0, run.chain - 1) + (perfect ? 250 : 0);
+  run.chain = chain;
   run.score += points;
   if (clear) {
     run.cleared++;

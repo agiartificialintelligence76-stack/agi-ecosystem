@@ -9,7 +9,7 @@ import { createLoop } from '../kit/loop.js';
 import { keyboard } from '../kit/input.js';
 import { Particles, Shake, FloatText, rng, fmt, fmtTime, clamp, approach, ease } from '../kit/fx.js';
 import { DEMO, SEED, TOUCH, REDUCED } from '../kit/env.js';
-import { createSim, stepSim, waiting, hurryBonus } from './sim.js';
+import { createSim, stepSim, waiting, laneAtPull, hurryBonus } from './sim.js';
 import { createAI, think } from './ai.js';
 import { W, H, MID, PLUNGER, SOCKET } from './table.js';
 import { createRenderer, trackTrails, FRAME, C } from './render.js';
@@ -29,7 +29,7 @@ const HOWTO = {
     ['Run hot', 'Every hit warms the board. Full heat is OVERCLOCK: 20 seconds of double points.'],
     ['Missions', 'The display gives you one at a time. Four done lights AGI MODE at the socket.'],
   ],
-  touch: [['Left half', 'Left flipper (and the upper one)'], ['Right half', 'Right flippers'], ['Hold & let go', 'Plunger, while a ball waits'], ['Swipe up', 'Nudge (three quick ones tilt)']],
+  touch: [['Left half', 'Left flipper (and the upper one)'], ['Right half', 'Right flippers'], ['Hold & let go', 'Plunger, while a ball waits'], ['Two-finger swipe up', 'Nudge (three quick ones tilt)']],
   keys: [['← / Z / Shift', 'Left flipper'], ['→ / M / Shift', 'Right flippers'], ['Space / ↓', 'Hold & let go: plunger'], ['↑', 'Nudge'], ['Right click', 'Right flipper'], ['Esc / P', 'Pause']],
 };
 
@@ -137,7 +137,20 @@ function setMusic(kind) {
 const touches = new Map();      // pointerId → { side, x0, y0, t0, plunger, drag }
 const keys = { left: false, right: false, plunge: false };
 const ptr = { left: false, right: false, plunge: false, pull: null };
-function releaseAll() { touches.clear(); keys.left = keys.right = keys.plunge = false; ptr.left = ptr.right = ptr.plunge = false; ptr.pull = null; kb?.clear?.(); }
+function releaseAll() {
+  touches.clear();
+  keys.left = keys.right = keys.plunge = false;
+  ptr.left = ptr.right = ptr.plunge = false;
+  ptr.pull = null;
+  flickT.L = flickT.R = 0;
+  kb.clear();
+  // Cancelling a hold (pause, losing focus) must not launch a ball on resume.
+  if (S && mode === 'play') {
+    S.input.nudge = false;
+    if (waiting(S) && !S.plunger.auto) S.plunger.pull = 0;
+  }
+}
+addEventListener('blur', releaseAll);
 const playing = () => shell.state === 'play' && mode === 'play' && S && !S.over;
 let lay = null;
 function sideOf(x) { return x < view.w / 2 ? 'L' : 'R'; }
@@ -181,11 +194,17 @@ const onUp = (e) => {
   if (!t) return;
   touches.delete(e.pointerId);
   // a quick tap while a ball waits: a flipper flick (the skill lane moves), not a plunge
-  if (t.plunger && !t.drag && performance.now() - t.t0 < 170 && S) {
-    S.plunger.pull = 0;
-    flick(t.tapSide);
-  }
   syncPointers();
+  if (t.plunger && !ptr.plunge && ptr.pull == null && !keys.plunge && S && !S.plunger.auto) {
+    if (e.type !== 'pointerup') S.plunger.pull = 0;
+    else if (!t.drag && performance.now() - t.t0 < 170) {
+      S.plunger.pull = 0;
+      flick(t.tapSide);
+    }
+  } else if (!t.plunger && e.type === 'pointerup' && S && !S.prev[t.side === 'L' ? 'left' : 'right']) {
+    // A tap between frames still presses the flipper.
+    flick(t.side);
+  }
 };
 canvas.addEventListener('pointerup', onUp);
 canvas.addEventListener('pointercancel', onUp);
@@ -197,7 +216,11 @@ canvas.addEventListener('pointermove', (e) => {
   const y = e.clientY - r.top;
   t.y = y;
   // two fingers sweeping up together: a nudge
-  if (!t.plunger && t.y0 - y > 70 && touches.size >= 2 && !t.nudged) { t.nudged = true; nudge(); }
+  if (!t.plunger && t.y0 - y > 70 && touches.size >= 2 && !t.nudged) {
+    // Fingers in one gesture can cross the threshold in different frames.
+    for (const finger of touches.values()) finger.nudged = true;
+    nudge();
+  }
   if (t.plunger && !t.drag && y - t.y0 > 24 && inPlungerZone(t.x0, t.y0)) t.drag = true;
   syncPointers();
 });
@@ -210,7 +233,10 @@ const kb = keyboard({
   Space: 'plunge', ArrowDown: 'plunge', ArrowUp: 'nudge', KeyW: 'nudge',
 }, {
   down(name) { if (name === 'nudge') nudge(); else keys[name] = true; },
-  up(name) { if (name !== 'nudge') keys[name] = false; },
+  up(name) {
+    if (name !== 'nudge') keys[name] = false;
+    if (S && (name === 'left' || name === 'right') && !S.prev[name]) flick(name === 'left' ? 'L' : 'R');
+  },
   blocked: () => !playing(),
 });
 
@@ -673,17 +699,23 @@ function drawBubble(ctx) {
   ctx.restore();
 }
 function drawHints(ctx) {
-  // the first ball of a run: how to plunge, once
-  if (!S || S.phase !== 'launch' || S.R.ball > 1 || S.stats.balls > 1) return;
+  // Show the lane being aimed at even when the side meter is tiny on a phone.
+  if (!S || S.phase !== 'launch' || !waiting(S) || S.plunger.auto) return;
+  const pull = S.plunger.pull;
+  if (!pull && S.stats.balls > 1) return;
+  const target = 'RAM'[S.R.skillLane];
+  const aligned = laneAtPull(pull) === S.R.skillLane;
   const p = toScreen(MID, 560);
-  const txt = TOUCH ? 'HOLD ANYWHERE · LET GO' : 'HOLD SPACE · LET GO';
+  const txt = pull > 0
+    ? (aligned ? `RELEASE FOR ${target}!` : `AIM FOR ${target}   ${Math.round(pull * 100)}%`)
+    : TOUCH ? 'HOLD ANYWHERE · LET GO' : 'HOLD SPACE · LET GO';
   const size = clamp(lay.s * 22, 11, 16);
   ctx.font = `900 ${size}px 'AK Display', sans-serif`;
   const w = ctx.measureText(txt).width + 18, h = size + 12;
   const x = p.x - w / 2, y = p.y;
-  const bob = Math.sin(performance.now() / 260) * 3;
+  const bob = REDUCED || pull > 0 ? 0 : Math.sin(performance.now() / 260) * 3;
   ctx.fillStyle = C.ink; roundRectPath(ctx, x + 2, y + 3 + bob, w, h, h / 2); ctx.fill();
-  ctx.fillStyle = C.honey; roundRectPath(ctx, x, y + bob, w, h, h / 2); ctx.fill();
+  ctx.fillStyle = aligned ? C.mint : C.honey; roundRectPath(ctx, x, y + bob, w, h, h / 2); ctx.fill();
   ctx.strokeStyle = C.ink; ctx.lineWidth = 2; roundRectPath(ctx, x, y + bob, w, h, h / 2); ctx.stroke();
   ctx.fillStyle = C.ink; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillText(txt, x + w / 2, y + h / 2 + bob + 1);

@@ -121,3 +121,17 @@ button:focus-visible,a:focus-visible,input:focus-visible,summary:focus-visible{o
   .vr-story-footer{min-height:44px;padding:0;gap:16px}.vr-story-key-hint{font-size:9px;letter-spacing:.6px}.vr-story-next{font-size:28px;min-width:110px;min-height:40px;padding:3px 17px 5px;border-width:3px;box-shadow:2px 2px 0 #252129}
   .vr-story.is-level .vr-story-page{grid-template-rows:22px auto minmax(0,1fr) auto 43px;gap:3px}.vr-story-level{font-size:20px;margin-bottom:3px;letter-spacing:2px}.vr-story-heading h2{font-size:31px;padding:3px 19px 5px;border-width:3px;letter-spacing:1px;box-shadow:1px 1px 0 #252129}.vr-story.is-level .vr-story-text{font-size:20px;line-height:1.12}.vr-story.is-level .vr-story-footer{min-height:43px;padding-top:0}.vr-story.is-level .vr-story-next{font-size:29px;min-width:135px;min-height:39px;padding:3px 20px 6px}.vr-story.is-level .vr-story-key-hint{font-size:9px;max-width:115px}
 }
+
+/* Last-hit timer and action meters use simulation time, including hit stops. */
+.vr-combo progress{--fill:#ffda83;appearance:none;align-self:center;width:90%;max-width:100px;height:9px;margin-top:4px;border:2px solid var(--ink);border-radius:8px;background:#392a49;overflow:hidden}
+.vr-combo.is-fading progress{--fill:#ff726f}
+.vr-combo progress::-webkit-progress-bar{background:#392a49}
+.vr-combo progress::-webkit-progress-value{background:var(--fill)}
+.vr-combo progress::-moz-progress-bar{background:var(--fill)}
+.vr-touch-actions button.is-charging,.vr-controls-bar [data-charge].is-charging{position:relative}
+.vr-touch-actions button.is-charging::after,.vr-controls-bar [data-charge].is-charging::after{
+  content:"";position:absolute;left:12%;right:12%;bottom:3px;height:4px;border-radius:4px;
+  background:linear-gradient(to right,#9753ce var(--charge),#44345455 var(--charge));pointer-events:none
+}
+.vr-controls-bar [data-charge].is-charging::after{bottom:-8px;background:linear-gradient(to right,#edb1ff var(--charge),#fff5 var(--charge))}
+.vr-controls-bar [data-charge=special].is-ready kbd,.vr-controls-bar [data-charge=duo].is-ready kbd{background:#dfafff}

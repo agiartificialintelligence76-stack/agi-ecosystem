@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync, statSync } from 'node:fs';
 import {
-  WINDOW, WORTH, FEVER_AT, HOLD_GRACE, MAX_SCORE, judge, gradeOf, withArticle, maxValue, maxComboSum, scoreOf,
+  WINDOW, WORTH, FEVER_AT, HOLD_GRACE, MAX_SCORE, judge, medianHitMs, gradeOf, withArticle, maxValue, maxComboSum, scoreOf,
   accuracyOf, stampOf, approachOf, clampOffset, clampSpeed, SPEED, OFFSET,
 } from '../src/games/heartbeat/rules.js';
 import { createRun, MISS_GRACE } from '../src/games/heartbeat/engine.js';
@@ -539,4 +539,12 @@ test('her songs play as they are: nothing muffles them, no noise on top, room to
   assert.match(game, /audioLatency: 'balanced',/);
   assert.match(read('src/games/kit/shell.js'), /const audio = createAudio\(\{ latency: opts\.audioLatency \}\);/);
   assert.match(read('src/games/kit/audio.js'), /export function createAudio\(\{ latency = 'interactive' \} = \{\}\) \{[\s\S]*new AC\(\{ latencyHint: latency \}\)/);
+});
+
+test('median hit timing ignores misses, hold tails and outliers', () => {
+  const hits = [-.06, -.04, -.03, -.01, -.02, .13].map(err => ({ head: judge(err), err }));
+  assert.equal(medianHitMs(hits.slice(0, 5)), null);
+  assert.equal(medianHitMs([...hits, { head: 'miss', err: 0 }, { head: null }, { tail: 'perfect' }]), -25);
+  assert.equal(medianHitMs(hits.map(n => ({ ...n, err: -n.err }))), 25);
+  assert.equal(medianHitMs([...hits, { head: 'perfect', err: -.01 }]), -20);
 });

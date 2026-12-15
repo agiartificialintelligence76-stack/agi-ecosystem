@@ -3,6 +3,10 @@
 // rule 8): a score, the game's name and its address.
 const SITE = 'https://agi1.app';
 
+export function scoreText({ text, path }) {
+  return text.trim() + '\n' + SITE + path;
+}
+
 export function shareUrl({ text, path }) {
   const url = `${SITE}${path}`;
   const q = new URLSearchParams({ text, url });

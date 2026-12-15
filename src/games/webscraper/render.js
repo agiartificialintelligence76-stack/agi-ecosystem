@@ -2,8 +2,8 @@
 // things drawn every frame as small extruded stickers), the portals as glowing swirls in the ground, things tipping in
 // and spinning down as they fall, names and sizes over the portals, arrows at the screen's edge pointing at rivals.
 import { Particles, FloatText, Shake, roundRect, clamp, rgba, shade, TAU } from '../kit/fx.js';
-import { REDUCED } from '../kit/env.js';
-import { TYPES } from './rules.js';
+import { DEMO, REDUCED } from '../kit/env.js';
+import { TYPES, canSwallow } from './rules.js';
 
 const INK = '#170a36', PAPER = '#fffaf0';
 const DISPLAY = "'AK Display', 'Arial Black', system-ui, sans-serif";
@@ -130,6 +130,17 @@ function tag(ctx, x, y, text, fill, size) {
   ctx.fillStyle = INK; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(text, x, y + 1);
 }
 
+// A shape as well as a color so the signal never depends on the portal skin.
+function sizeBadge(ctx, me, rival, x, y) {
+  const threat = canSwallow(rival, me);
+  if (!threat && !canSwallow(me, rival)) return;
+  ctx.fillStyle = threat ? '#ff7386' : '#77ffcd';
+  ctx.lineWidth = 2; ctx.strokeStyle = INK;
+  ctx.beginPath(); ctx.arc(x, y, 9, 0, TAU); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = INK; ctx.font = `900 14px ${DISPLAY}`;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(threat ? '!' : '+', x, y + 1);
+}
 export function draw(R, S, dt, { time = 0, rim = '#3ff0c3', attract = false } = {}) {
   const { ctx, L } = R;
   if (!L) return;
@@ -179,6 +190,13 @@ export function draw(R, S, dt, { time = 0, rim = '#3ff0c3', attract = false } = 
     const p = toS(h.x, h.y);
     tag(ctx, p.x, p.y - h.r * s - 14, h.you ? 'YOU' : h.name, h.you ? (rim === 'rainbow' ? '#ff4da6' : rim) : h.color, clamp(h.r * s * 0.2, 11, 18));
   }
+  if (!attract && !DEMO) for (const h of live) {
+    if (h.you) continue;
+    const p = toS(h.x, h.y);
+    if (p.x > 0 && p.x < L.w && p.y > L.top && p.y < L.h) {
+      sizeBadge(ctx, me, h, clamp(p.x, 11, L.w - 11), clamp(p.y, L.top + 12, L.h - 11));
+    }
+  }
   R.parts.draw(ctx);
   R.floats.draw(ctx);
   ctx.restore();
@@ -188,13 +206,20 @@ export function draw(R, S, dt, { time = 0, rim = '#3ff0c3', attract = false } = 
     const p = toS(h.x, h.y);
     if (p.x > 0 && p.x < L.w && p.y > L.top && p.y < L.h) continue;
     const cx = L.w / 2, cy = L.top + playH / 2, a = Math.atan2(p.y - cy, p.x - cx);
-    const ex = clamp(cx + Math.cos(a) * L.w, 22, L.w - 22), ey = clamp(cy + Math.sin(a) * playH, L.top + 22, L.h - 22);
+    // Intersect the bearing with the viewport instead of clamping the two
+    // coordinates independently, which bunched diagonal arrows in corners.
+    const dx = Math.cos(a), dy = Math.sin(a);
+    const length = Math.min((L.w / 2 - 22) / Math.abs(dx), (playH / 2 - 22) / Math.abs(dy));
+    const ex = cx + dx * length, ey = cy + dy * length;
     ctx.save(); ctx.translate(ex, ey); ctx.rotate(a);
     ctx.fillStyle = h.color; ctx.strokeStyle = INK; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.moveTo(12, 0); ctx.lineTo(-8, -9); ctx.lineTo(-8, 9); ctx.closePath(); ctx.fill(); ctx.stroke();
     ctx.restore();
-    ctx.fillStyle = PAPER; ctx.font = `800 10px ${DISPLAY}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(h.r >= me.r * 1.14 ? '!' : '', ex, ey + 18);
+    if (!DEMO) sizeBadge(ctx, me, h, ex - dx * 18, ey - dy * 18);
+    else {
+      ctx.fillStyle = PAPER; ctx.font = `800 10px ${DISPLAY}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      if (canSwallow(h, me)) ctx.fillText('!', ex, ey + 18);
+    }
   }
   // swallowed: the screen dims until she's back
   if (me.dead > 0 && !attract) {

@@ -12,7 +12,7 @@ import {
 } from '../src/games/bubblesort/grid.js';
 import { trace, snap, clampAngle, MIN_ANGLE, MAX_ANGLE } from '../src/games/bubblesort/path.js';
 import {
-  groupOf, floating, sortRow, sortRowsFor, resolve, around, wildColour, dropValue, dropTotal, comboMult, Game,
+  groupOf, floating, sortRow, sortRowsFor, resolve, createForecast, around, wildColour, dropValue, dropTotal, comboMult, Game,
   endlessBoard, rowMaker, starsFor, ENDLESS, METER, DROP_CAP,
 } from '../src/games/bubblesort/rules.js';
 import { LEVELS, BANKS, PER_BANK, levelAt } from '../src/games/bubblesort/levels.js';
@@ -23,6 +23,25 @@ import { rng } from '../src/games/kit/fx.js';
 
 const deg = (d) => (d * Math.PI) / 180;
 const cellsOf = (b) => { const out = []; b.each((x, r, c) => out.push([r, c, x.k])); return out; };
+
+test('forecast follows swaps and real shots without changing the board or random sequence', () => {
+  const g = new Game({ mode: 'endless', seed: 7 });
+  const other = new Game({ mode: 'endless', seed: 7 });
+  const preview = createForecast();
+  for (const angle of [deg(90), deg(110), deg(20)]) {
+    const { cell } = g.path(angle);
+    preview(g, cell);
+    g.swap(); other.swap();
+    const result = preview(g, cell);
+    assert.equal(preview(g, cell), result);
+    assert.deepEqual(g.board, other.board);
+    const shot = g.fire(angle);
+    assert.deepEqual(shot, other.fire(angle));
+    assert.deepEqual(result.pops, shot.pops);
+    assert.deepEqual(result.drops, shot.drops);
+    assert.deepEqual(g.queue, other.queue);
+  }
+});
 
 // ---------- the grid ----------
 test('grid: 11 across on wide rows, 10 on narrow ones, offset by half a bubble; the parity flips which is which', () => {

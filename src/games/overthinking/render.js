@@ -3,7 +3,7 @@
 // and the moon; her thoughts glow in it; your ribbon is light with a white core that fades from its old end. Loops
 // tighten like a lasso and the thoughts in them pop one after another. Everything is drawn on one 2D canvas in CSS
 // pixels (the page's layout says where the field is); "reduce motion" gets no shake, flashes or drifting.
-import { Particles, FloatText, Shake, ease, clamp, lerp } from '../kit/fx.js';
+import { Particles, FloatText, Shake, ease, clamp, lerp, roundRect } from '../kit/fx.js';
 import { REDUCED } from '../kit/env.js';
 import { sprite, glow, drawFace, mix, rgba, lightOf, colorOf, INK } from './art.js';
 import { TUNE } from './sim.js';
@@ -500,6 +500,21 @@ function drawOverlays(R, S, o) {
     for (let i = 0; i < 8; i++) { const q = (i / 8) * TAU + (REDUCED ? 0 : R.time * 2), d = i % 2 ? rr * 0.45 : rr * 1.7 * tw; ctx[i ? 'lineTo' : 'moveTo'](x + Math.cos(q) * d, y + Math.sin(q) * d); }
     ctx.closePath(); ctx.fill();
     if (o.keyPen && !S.pen.down) { ctx.beginPath(); ctx.arc(x, y, L.sc * 0.7, 0, TAU); ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.lineWidth = 2; ctx.setLineDash([5, 5]); ctx.stroke(); ctx.setLineDash([]); }
+  }
+
+  // Place the readout at the opposite end of the field from the hand.
+  if (o.showValue && o.pv?.n) {
+    const { verdict, n, pts } = o.pv;
+    const mixed = verdict === 'mixed';
+    const text = mixed ? 'MIXED' : (verdict === 'dismiss' ? 'LET GO' : n + (n === 1 ? ' THOUGHT' : ' THOUGHTS')) + '  +' + pts;
+    const x = L.fx + L.fw / 2;
+    const y = L.fy + (S.pen.y * L.sc < L.fh / 2 ? L.fh - 21 : 21);
+    const size = clamp(L.fw * 0.033, 12, 17);
+    ctx.font = `900 ${size}px ${DISPLAY}`; ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
+    const w = ctx.measureText(text).width + 24;
+    ctx.fillStyle = INK; ctx.strokeStyle = mixed ? '#ff7497' : '#8efbe6'; ctx.lineWidth = 2;
+    roundRect(ctx, x - w / 2, y - 15, w, 30, 15); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = ctx.strokeStyle; ctx.fillText(text, x, y + 1);
   }
 
   // a deep breath: everything cool and slow; chamomile: warm

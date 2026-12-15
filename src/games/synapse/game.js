@@ -315,7 +315,10 @@ function onRelease(s, res) {
   if (res.connected) {
     const st = b.stats();
     announce(`${COLORS[res.c].name} connected. ${st.pairs} of ${st.total} pairs, ${st.pct} percent of cells.`);
-    if (sc.ghost) {
+    if (st.pairs === st.total && st.filled < st.units) {
+      const left = st.units - st.filled;
+      shell.toast(`Fill ${left} more ${left === 1 ? 'space' : 'spaces'} marked in gold`, '', 1900);
+    } else if (sc.ghost) {
       sc.ghost = null;
       bubble.show(say('firstPair', pick), 3600);
     } else if (b.paths[res.c].length >= 11 && Math.random() < 0.35) bubble.show(say('journey', pick), 2600);
@@ -679,9 +682,17 @@ pointer(canvas, {
     dragId = null; finger = null; hoverCell = -1;
     canvas.style.cursor = '';
     if (!sc.board.drag) return;
-    const tap = p.event?.type === 'pointerup' && p.t < 0.32 && Math.hypot(p.dx, p.dy) < 10;
-    onRelease(sc, sc.board.end({ tap }));
     if (sc.ghost) sc.ghost.hold = false;
+    if (p.event.type !== 'pointerup') {
+      sc.board.cancel();
+      sc.cutCount = 0;
+      return;
+    }
+    // Fast swipes can lift in the next cell before its first pointermove arrives.
+    if (p.x !== lastPt.x || p.y !== lastPt.y) walk(lastPt.x, lastPt.y, p.x, p.y);
+    if (!sc.board.drag) return;
+    const tap = !sc.board.drag.moved && p.t < 0.32 && Math.hypot(p.dx, p.dy) < 10;
+    onRelease(sc, sc.board.end({ tap }));
   },
   hover(p) {
     if (!playing() || p.type !== 'mouse' || !L) return;
@@ -815,6 +826,7 @@ const loop = createLoop({
       ghostFinger = { x: pa.x + (pz.x - pa.x) * f, y: pa.y + (pz.y - pa.y) * f, down: G.t > 0, alpha: 0.75 };
     }
     renderer.draw(g, {
+      showGaps: mode === 'play' && !b.drag && sc.phase === 'play' && sc.stats.pairs === sc.stats.total && sc.stats.pct < 100,
       board: b, t: sc.t, drag: finger || (fingerPx && fingerPx.down ? fingerPx : null),
       hoverCell: finger ? hoverCell : fingerPx && fingerPx.down ? b.head : -1,
       cursor: mode === 'play' && !TOUCH && cursor >= 0 && keyUser ? cursor : -1,

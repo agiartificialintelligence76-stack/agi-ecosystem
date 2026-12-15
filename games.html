@@ -78,16 +78,33 @@
           <div class="gm-hero-text">
             <p class="kicker gm-kicker">AGI games</p>
             <h1 class="gm-title" id="gm-title"><span class="gm-word">GAME</span> <span class="gm-beta">beta</span></h1>
-            <p class="gm-sub">Free games, right in your browser.</p>
-            <p class="gm-lede">No wallet needed to play. It's a beta, so there are no prizes yet. Connect a wallet only if you'd like to rate a game: a free signature, never a transaction.</p>
-            <p class="gm-say"><img src="/images/landing/agi1-face.webp" alt="" width="36" height="36" /><span><b>AGI-1:</b> forty-four games now 💜 i gave a cat the museum keys. the golden fish is missing. totally unrelated. try cat burglar or one of the other four new games. no prizes yet, just bragging rights.</span></p>
+            <p class="gm-sub">Free to play. No wallet needed.</p>
+            <p class="gm-lede">Connect a wallet only to leave a rating. One free signature, no transaction.</p>
+            <p class="gm-say"><img src="/images/landing/agi1-face.webp" alt="" width="36" height="36" /><span><b>AGI-1:</b> forty-four games now 💜 beat my pick. no prizes yet, just bragging rights.</span></p>
           </div>
-          <div class="gm-art" aria-hidden="true">
-            <svg class="gm-stamp" viewBox="0 0 200 200" aria-hidden="true">
-              <defs><path id="gm-ring" d="M100 100m-78 0a78 78 0 1 1 156 0a78 78 0 1 1-156 0"/></defs>
-              <text class="gm-stamp-text"><textPath href="#gm-ring" textLength="486" lengthAdjust="spacing">BETA · FREE TO PLAY · NO WALLET NEEDED · </textPath></text>
-            </svg>
-            <div class="gm-art-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7.6 7.5h8.8a4.6 4.6 0 0 1 4.5 5.6l-.8 3.6a2.3 2.3 0 0 1-3.9 1.1L14.1 16H9.9l-2.1 1.8a2.3 2.3 0 0 1-3.9-1.1l-.8-3.6a4.6 4.6 0 0 1 4.5-5.6Z"/><path d="M8.2 10.4v3.2M6.6 12h3.2"/><path d="M15.6 10.8h.01M17.6 13h.01" stroke-width="2.4"/></svg></div>
+          <div class="gm-feature" data-gm-feature>
+            <a class="gm-feature-link" href="/games/skyhook" data-gm-feature-link>
+              <span class="gm-feature-screen">
+                <img src="/images/games/skyhook.webp" alt="" width="480" height="480" data-gm-feature-img />
+                <video muted loop playsinline preload="none" disablepictureinpicture disableremoteplayback aria-hidden="true" tabindex="-1" data-gm-feature-video></video>
+              </span>
+              <span class="gm-feature-copy" aria-live="polite" aria-atomic="true">
+                <span class="gm-feature-tag">✦ AGI-1’s pick</span>
+                <strong data-gm-feature-name>SKYHOOK</strong>
+                <span class="gm-feature-line" data-gm-feature-line>Swing through space and deliver parcels</span>
+                <span class="gm-feature-play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3v18l15-9z" fill="currentColor"/></svg>Play</span>
+              </span>
+            </a>
+            <button type="button" class="gm-shuffle" data-gm-shuffle aria-label="Shuffle game picks" title="Shuffle game picks" hidden>
+              <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h2c5 0 9 12 14 12h2m-3-3 3 3-3 3M3 18h2c2 0 3.5-1.5 5-3.5m4-5C16 7 17 6 19 6h2m-3-3 3 3-3 3"/></svg>
+            </button>
+            <div class="gm-art" aria-hidden="true">
+              <svg class="gm-stamp" viewBox="0 0 200 200" aria-hidden="true">
+                <defs><path id="gm-ring" d="M100 100m-78 0a78 78 0 1 1 156 0a78 78 0 1 1-156 0"/></defs>
+                <text class="gm-stamp-text"><textPath href="#gm-ring" textLength="486" lengthAdjust="spacing">BETA · FREE TO PLAY · NO WALLET NEEDED · </textPath></text>
+              </svg>
+              <div class="gm-art-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7.6 7.5h8.8a4.6 4.6 0 0 1 4.5 5.6l-.8 3.6a2.3 2.3 0 0 1-3.9 1.1L14.1 16H9.9l-2.1 1.8a2.3 2.3 0 0 1-3.9-1.1l-.8-3.6a4.6 4.6 0 0 1 4.5-5.6Z"/><path d="M8.2 10.4v3.2M6.6 12h3.2"/><path d="M15.6 10.8h.01M17.6 13h.01" stroke-width="2.4"/></svg></div>
+            </div>
           </div>
         </div>
       </section>
@@ -102,12 +119,21 @@
         <div class="wrap">
           <header class="gm-shelf-head">
             <h2 class="gm-shelf-title" id="gm-shelf-title">Pick a game <span class="gm-shelf-n">44</span></h2>
-            <p class="gm-text">Tap one to play. Every game runs right here, on a phone or a computer. No sign-in or wallet needed to play: runs are counted, never who.</p>
+            <div class="gm-finder" data-gm-finder hidden>
+              <label class="gm-search">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5" stroke-linecap="round"/></svg>
+                <input type="search" placeholder="Search games" aria-label="Search games by title or genre" spellcheck="false" autocomplete="off" maxlength="80" enterkeyhint="go" data-gm-search />
+                <kbd aria-hidden="true">/</kbd>
+              </label>
+              <button class="gm-filter gm-saved" type="button" aria-pressed="false" data-gm-saved>Favorites <span class="gm-filter-n">0</span></button>
+            </div>
+            <p class="gm-text sr-only">Tap one to play. Every game runs right here, on a phone or a computer. No sign-in or wallet needed to play: runs are counted, never who.</p>
           </header>
           <div class="gm-tools">
             <div class="gm-filters" role="group" aria-label="Show games">
               <button class="gm-filter" type="button" aria-pressed="true" data-gm-filter="all">All <span class="gm-filter-n" aria-hidden="true">44</span></button>
               <button class="gm-filter" type="button" aria-pressed="false" data-gm-filter="new">New <span class="gm-filter-n" aria-hidden="true">5</span></button>
+              <button class="gm-filter gm-recent" type="button" aria-pressed="false" data-gm-recent hidden>Recent</button>
               <button class="gm-filter" type="button" aria-pressed="false" data-gm-filter="arcade">Arcade <span class="gm-filter-n" aria-hidden="true">21</span></button>
               <button class="gm-filter" type="button" aria-pressed="false" data-gm-filter="action">Action <span class="gm-filter-n" aria-hidden="true">13</span></button>
               <button class="gm-filter" type="button" aria-pressed="false" data-gm-filter="puzzle">Puzzle <span class="gm-filter-n" aria-hidden="true">18</span></button>
@@ -124,6 +150,9 @@
             </label>
           </div>
           <p class="sr-only" data-gm-shown role="status" aria-live="polite"></p>
+          <div class="gm-empty" data-gm-empty hidden>
+            <p></p><button type="button" data-gm-reset>Show all games</button>
+          </div>
           <ul class="gm-grid" data-gm-grid>
             <li class="gm-tile" data-gm-game="trenchingsimulator" data-gm-tags="chill">
               <a class="gm-tile-link" href="/games/trenchingsimulator">

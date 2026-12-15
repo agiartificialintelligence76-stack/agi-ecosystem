@@ -16,6 +16,7 @@ import { itemSprite, mysterySprite, boxSprite } from './pixel.js';
 import { STICKERS } from './progress.js';
 import { questText, shareText } from './lines.js';
 import { linesOf } from './uses.js';
+import { priorityTarget } from './stream.js';
 
 const NF = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
 export const fmt = (n) => (Math.abs(n) < 1000 ? String(Math.round(n)) : NF.format(n));
@@ -89,7 +90,8 @@ export function createUI(stage, on) {
   const shopBtn = dockBtn('🛒', 'Shop', () => on.shop());
   const editBtn = dockBtn('✏️', 'Decorate', () => on.edit());
   const liveFill = el('i', 'gl-live-fill');
-  const liveBtn = el('button', { class: 'gl-dbtn gl-golive', type: 'button', onclick: () => on.live() }, el('span', { class: 'gl-dot', 'aria-hidden': 'true' }), el('span', 'gl-dl', 'Go live'), el('span', 'gl-live-meter', liveFill));
+  const liveCount = el('span', { class: 'gl-live-count', 'aria-hidden': 'true' });
+  const liveBtn = el('button', { class: 'gl-dbtn gl-golive', type: 'button', onclick: () => on.live() }, liveCount, el('span', 'gl-dl', 'Go live'), el('span', 'gl-live-meter', liveFill));
   const bookBtn = dockBtn('📒', 'Collection', () => on.collection());
   const moreBtn = dockBtn('☰', 'More', () => on.more());
   const dock = el('div', 'gl-dock', shopBtn, editBtn, liveBtn, bookBtn, moreBtn);
@@ -183,6 +185,8 @@ export function createUI(stage, on) {
     bookBtn.badge.hidden = true;
     const lv = Math.min(1, c.live / liveNeed(c));
     liveFill.style.width = `${(lv * 100).toFixed(0)}%`;
+    const progress = liveReady(c) ? '' : c.live + '/' + liveNeed(c);
+    if (liveCount.textContent !== progress) liveCount.textContent = progress;
     liveBtn.classList.toggle('is-ready', liveReady(c));
     liveBtn.setAttribute('aria-label', liveReady(c) ? 'Go live: ready' : `Go live: ${c.live} of ${liveNeed(c)} videos`);
   }
@@ -193,7 +197,7 @@ export function createUI(stage, on) {
     while (chatList.childElementCount > 46) chatList.firstElementChild.remove();
     chatList.scrollTop = chatList.scrollHeight;
   }
-  const timer = (life) => { const i = el('i', 'gl-timer'); i.style.animationDuration = `${life}s`; return i; };
+  const timer = () => el('i', 'gl-timer');
   function msg({ name, color, text, her = false }) {
     const who = el('b', 'gl-who', `${name}`);
     if (color) who.style.color = color;
@@ -208,7 +212,7 @@ export function createUI(stage, on) {
       const who = el('b', 'gl-who', info.name);
       if (x.kind === 'ask') who.style.color = info.color;
       const b = el('button', { class: 'gl-act', type: 'button', onpointerdown: tapIt, onclick: (e) => { if (e.detail === 0) on.tap(x.id); } },
-        who, el('span', 'gl-act-text', ` ${info.text}`), el('span', 'gl-act-do', x.kind === 'ask' ? 'Answer' : 'Ban'), timer(x.life));
+        who, el('span', 'gl-act-text', ` ${info.text}`), el('span', 'gl-act-do', x.kind === 'ask' ? 'Answer' : 'Ban'), timer());
       node = el('li', `gl-msg is-${x.kind}`, b);
       chatAdd(node);
     } else if (x.kind === 'heart') {
@@ -223,16 +227,17 @@ export function createUI(stage, on) {
         clip: ['gl-clip', [el('span', null, '🎬'), el('span', null, 'CLIP IT!')]],
         big: ['gl-big', [el('span', 'gl-big-text', info.text), el('span', 'gl-big-bar', el('i', 'gl-big-fill'))]],
       }[x.kind];
-      node = el('button', { class: `gl-pop ${parts[0]}`, type: 'button', onpointerdown: tapIt, onclick: (e) => { if (e.detail === 0) on.tap(x.id); } }, ...parts[1], timer(x.life));
+      node = el('button', { class: `gl-pop ${parts[0]}`, type: 'button', onpointerdown: tapIt, onclick: (e) => { if (e.detail === 0) on.tap(x.id); } }, ...parts[1], timer());
       pops.append(node);
     }
-    byId.set(x.id, { node, kind: x.kind });
+    byId.set(x.id, { node, kind: x.kind, bar: node.querySelector('.gl-timer') });
     return node;
   }
   function settle(id, hit, info = {}) {
     const t = byId.get(id); if (!t) return;
     byId.delete(id);
     const { node, kind } = t;
+    node.classList.remove('is-next');
     if (kind === 'ask') {
       node.replaceChildren(el('b', 'gl-who', info.name || ''), el('span', null, ` ${info.text || ''}`));
       node.className = 'gl-msg';
@@ -251,7 +256,19 @@ export function createUI(stage, on) {
     t.node.querySelector('.gl-big-fill').style.width = `${Math.min(100, (taps / need) * 100)}%`;
     t.node.classList.remove('is-bump'); void t.node.offsetWidth; t.node.classList.add('is-bump');
   }
-  function liveHud({ viewers: v, hype: h, combo, t, dur }) {
+  function liveHud({ viewers: v, hype: h, combo, t, dur, targets = [] }) {
+    // Use the actual stream clock. Independent CSS animations kept ticking
+    // during pauses and could show an empty bar for a still-live prompt.
+    const next = priorityTarget(targets);
+    for (const x of targets) {
+      const item = byId.get(x.id);
+      if (!item) continue;
+      item.node.classList.toggle('is-next', x === next);
+      if (item.bar) {
+        item.bar.style.transform = 'scaleX(' + Math.max(0, 1 - x.age / x.life).toFixed(3) + ')';
+        item.bar.classList.toggle('is-low', x.life - x.age < 1);
+      }
+    }
     const vt = full(v);
     if (last.v !== vt) { viewers.textContent = vt; last.v = vt; }
     const ct = clock(Math.ceil(dur - t));

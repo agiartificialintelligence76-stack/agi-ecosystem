@@ -25,7 +25,7 @@ const shell = createShell({
   howTo: {
     intro: 'Fill whole rows and columns on the 8 × 8 board to clear them. Clear again and again to grow your chain.',
     steps: [
-      ['Drag a piece', 'Pick any of your three pieces and drop it on the board. Pieces never turn.'],
+      ['Drag a piece', 'Pick any of your three pieces and drop it on the board. Watch its empty slot for the points you would earn. Red warns of a broken chain.'],
       ['Clear lines', 'A full row or column clears. Clear several in one drop for a much bigger score.'],
       ['Keep the chain alive', 'Every clear adds a link and multiplies your points. Three drops in a row without a clear break it.'],
       ['Mind the room', 'When none of your pieces fits anywhere, the run is over. A new tray comes once all three are placed.'],

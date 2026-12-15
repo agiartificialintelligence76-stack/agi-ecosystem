@@ -10,7 +10,7 @@ import { makeTile, census, drawTile, LETTER_VALUE, TOKENS } from '../src/games/a
 import { solve, predict, lockLength, surpriseOf, typedPath, stepPath, adjacent, wordOf, hintWord, NEIGHBORS, COLS, ROWS, SIZE } from '../src/games/autocomplete/solver.js';
 import { newBoard, refill, checkBoard, GUARANTEE } from '../src/games/autocomplete/board.js';
 import {
-  scoreWord, lengthMult, letterSum, CONTEXT, drainAt, refillFor, newContext, drainContext, addContext, GLITCH, newGlitch, glitchDue,
+  scoreWord, scorePath, lengthMult, letterSum, CONTEXT, drainAt, refillFor, newContext, drainContext, addContext, GLITCH, newGlitch, glitchDue,
   startGlitch, glitchAfterWord, pickGlitchCell, dayKey, daySeed, DAILY, newTally, tallyWord,
 } from '../src/games/autocomplete/rules.js';
 import { LINES, say, endLine, shareText } from '../src/games/autocomplete/lines.js';
@@ -23,6 +23,18 @@ const dict = createDict(new Uint32Array(bin.buffer, bin.byteOffset, bin.byteLeng
 const rot13 = (s) => s.replace(/[a-z]/g, (c) => String.fromCharCode(((c.charCodeAt(0) - 84) % 26) + 97));
 // a board from rows of tile letters ('th', 'ing'… are tokens)
 const boardOf = (rows) => rows.flatMap((r) => r.split(' ').map((s) => makeTile(s)));
+
+test('a score preview includes token and glitch modifiers, and discounts her hint', () => {
+  const tiles = boardOf(['th e n']);
+  tiles[1].glitch = 1;
+  const path = [0, 1, 2], guess = { word: 'the' };
+  const plain = scorePath(tiles, path, 'then', guess, null);
+  assert.equal(plain.kind, 'longer');
+  assert.equal(plain.points, scoreWord({ word: 'then', tokens: 1, kind: 'longer', glitch: true }).points);
+  const withHint = scorePath(tiles, path, 'then', guess, { word: 'then' });
+  assert.equal(withHint.kind, 'predictable');
+  assert.equal(withHint.points, scoreWord({ word: 'then', tokens: 1, glitch: true, hinted: true }).points);
+});
 
 test('the dictionary: sorted, unique, a–z, 3 to 15 letters, the size we built, lean to send', () => {
   const words = [...dict.words()];

@@ -371,8 +371,14 @@ export function createRenderer() {
       const size = fitFont(g, s.word, 900, DISPLAY, Math.round(h * 0.36), 10, wl - 18);
       g.font = `900 ${size}px ${DISPLAY}`; g.textAlign = 'center'; g.textBaseline = 'middle';
       g.fillStyle = s.valid ? COLOR.ink : COLOR.ink2;
-      g.fillText(s.word, x + wl / 2, cy + size * 0.05);
-      if (s.valid) {
+      // With predictions hidden, keep the validity dot to avoid revealing a guessed word.
+      const preview = s.valid && !s.hidden && s.points;
+      g.fillText(s.word, x + wl / 2, cy + size * 0.05 - (preview ? h * .14 : 0), wl - 14);
+      if (preview) {
+        g.font = `800 ${Math.max(9, Math.round(h * .24))}px ${DISPLAY}`;
+        g.fillStyle = '#04745b';
+        g.fillText('+' + s.points, x + wl / 2, cy + h * .22, wl - 14);
+      } else if (s.valid) {
         const tw = g.measureText(s.word).width;
         const dx = Math.min(x + wl - 7, x + wl / 2 + tw / 2 + 7);
         g.beginPath(); g.arc(dx, cy - size * 0.32, Math.max(3.5, h * 0.07), 0, TAU); g.fillStyle = '#12b886'; g.fill();

@@ -191,6 +191,19 @@ export function resolve(board, r, c, k) {
   return out;
 }
 
+// Resolve only when aiming at a new cell or after a swap, shot or row push.
+export function createForecast() {
+  let previous = null;
+  return (game, { r, c }) => {
+    const { board, loaded, fired, rows } = game;
+    if (!previous || previous.board !== board || previous.loaded !== loaded || previous.fired !== fired ||
+        previous.rows !== rows || previous.r !== r || previous.c !== c) {
+      previous = { board, loaded, fired, rows, r, c, result: resolve(board.clone(), r, c, loaded) };
+    }
+    return previous.result;
+  };
+}
+
 // ---------- Endless's rows ----------
 // A new top row, made a little clumpy (a bubble often copies the one beside it or under it), so there's always
 // something to aim for. `palette`: how many colours; `stones`: the chance of a stone.

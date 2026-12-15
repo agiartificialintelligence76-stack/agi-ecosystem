@@ -313,6 +313,24 @@ export function createRenderer() {
         g.fillStyle = '#ffffff'; g.fill(); g.lineWidth = Math.max(1.5, C * 0.035); g.strokeStyle = INK; g.stroke();
       }
     }
+    // All pairs connected but the fill is short. Mark the exact missing lane on a bridge.
+    if (o.showGaps) {
+      g.save();
+      g.strokeStyle = '#ffc933'; g.lineWidth = Math.max(2, C * .052);
+      for (let i = 0; i < N2; i++) {
+        if (pz.kind[i] === DEAD) continue;
+        const x = cx(i), y = cy(i), r = C * .32;
+        if (pz.kind[i] === BRIDGE) {
+          g.beginPath();
+          if (!board.own[i]) { g.moveTo(x - r, y); g.lineTo(x + r, y); }
+          if (!board.own[N2 + i]) { g.moveTo(x, y - r); g.lineTo(x, y + r); }
+          g.stroke();
+        } else if (!board.own[i]) {
+          roundRect(g, x - r, y - r, r * 2, r * 2, r * .45); g.stroke();
+        }
+      }
+      g.restore();
+    }
     // the keyboard's cursor
     if (o.cursor >= 0) {
       const x = L.x + (o.cursor % n) * C, y = L.y + ((o.cursor / n) | 0) * C;

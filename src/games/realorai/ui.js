@@ -65,7 +65,7 @@ const face = (cls = 'rai-face') => {
 const word = (g) => (g === 'ai' ? 'AI' : 'REAL');
 
 // ---------- the dock: the buttons and the clock (asking), then the reveal ----------
-export function createDock({ onChoice, onNext, onWhy, touch }) {
+export function createDock({ onChoice, onNext, onWhy, touch, study, onStudy }) {
   // the status row: the streak's flame meter (Streak) or the day's ten pips (Daily), and the score against AGI-1
   const flame = ICON.flame();
   const mult = h('b', 'rai-mult', '×1');
@@ -118,7 +118,12 @@ export function createDock({ onChoice, onNext, onWhy, touch }) {
   const cluesHead = h('p', 'rai-kicker');
   const clues = h('ol', 'rai-clues');
   const credit = h('p', 'rai-credit');
-  const more = h('div', 'rai-more', cluesHead, clues);
+  const studyToggle = h('input');
+  studyToggle.type = 'checkbox';
+  studyToggle.checked = study;
+  studyToggle.addEventListener('change', () => onStudy(studyToggle.checked));
+  const studyLabel = h('label', 'rai-study', studyToggle, 'Always show clues');
+  const more = h('div', 'rai-more', cluesHead, clues, studyLabel);
   const why = h('button', 'rai-why', 'Why?');
   why.type = 'button';
   const fill = h('i', 'rai-fill');
@@ -221,7 +226,7 @@ export function createDock({ onChoice, onNext, onWhy, touch }) {
       clues.hidden = !list.length;
       credit.textContent = res.pic.credit || '';
       credit.hidden = !res.pic.credit;
-      more.hidden = !expanded || !list.length;
+      more.hidden = !expanded;
       why.hidden = !auto || !list.length;
       nextLabel.textContent = last ? 'See results' : 'Next';
       next.classList.toggle('is-auto', Boolean(auto));
@@ -229,7 +234,7 @@ export function createDock({ onChoice, onNext, onWhy, touch }) {
       api.autoFill(0);
       revealInner.scrollTop = 0;
     },
-    expand() { more.hidden = !clues.childElementCount; why.hidden = true; next.classList.remove('is-auto'); next.classList.add('is-primary'); api.autoFill(0); },
+    expand() { more.hidden = false; why.hidden = true; next.classList.remove('is-auto'); next.classList.add('is-primary'); api.autoFill(0); },
     autoFill(k) { fill.style.transform = `scaleX(${Math.max(0, Math.min(1, k))})`; },
     // where the dock sits (CSS pixels), and how it lays itself out ('tall': under the photo, 'wide': beside it)
     place(rect, shape) {

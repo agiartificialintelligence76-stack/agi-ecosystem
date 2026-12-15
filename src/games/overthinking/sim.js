@@ -355,11 +355,24 @@ export function judge(list) {
   if (kinds.size > 1) return { verdict: 'mixed', kind: null, n: list.length };
   return { verdict: 'pure', kind: kinds.size ? [...kinds][0] : list[0].kind, n: list.length };
 }
-// what lifting the pen right now would do: null (nothing to close), or { verdict, kind, n, ids }
+// Use exactly the same bonuses when showing a possible loop as when resolving it.
+function loopValue(S, list, verdict) {
+  const n = list.length;
+  const eureka = list.some((t) => t.kind === 'eureka');
+  const dismiss = verdict === 'dismiss';
+  const trainMul = Math.min(TUNE.trainMax, 1 + Math.floor(S.train / TUNE.trainStep));
+  const flMul = Math.min(TUNE.flourishMax, 1 + 0.5 * S.pen.loops);
+  const pts = Math.round((dismiss ? 100 * n : 10 * n * n) * (eureka ? 2 : 1) * trainMul * flMul);
+  return { pts, trainMul, flMul, eureka, dismiss };
+}
+
+// What lifting now would close. Points exclude the separate empty-field bonus.
 export function preview(S) {
   if (!closable(S)) return null;
   const list = inside(S, S.pen.pts);
-  return { ...judge(list), ids: list.map((t) => t.id) };
+  const j = judge(list);
+  const pts = j.verdict === 'mixed' || j.verdict === 'empty' ? 0 : loopValue(S, list, j.verdict).pts;
+  return { ...j, pts, ids: list.map((t) => t.id) };
 }
 
 const snapOf = (t) => ({ id: t.id, kind: t.kind, x: t.x, y: t.y, r: t.r });
@@ -386,11 +399,7 @@ function closeLoop(S, poly, how) {
   const ids = new Set(list.map((t) => t.id));
   S.thoughts = S.thoughts.filter((t) => !ids.has(t.id));
   const n = list.length;
-  const eureka = list.some((t) => t.kind === 'eureka');
-  const dismiss = j.verdict === 'dismiss';
-  const trainMul = Math.min(TUNE.trainMax, 1 + Math.floor(S.train / TUNE.trainStep));
-  const flMul = Math.min(TUNE.flourishMax, 1 + 0.5 * S.pen.loops);
-  const pts = Math.round((dismiss ? 100 * n : 10 * n * n) * (eureka ? 2 : 1) * trainMul * flMul);
+  const { pts, trainMul, flMul, eureka, dismiss } = loopValue(S, list, j.verdict);
   S.score += pts;
   S.train++; S.trainT = TUNE.trainT;
   S.pen.loops++; S.loopsClosed++;

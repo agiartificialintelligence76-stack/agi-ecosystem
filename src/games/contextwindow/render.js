@@ -2,8 +2,8 @@
 // pink / mint / sky / violet). Her cursor is her face; her tail is a chain of sticker tiles in the order she ate them, the
 // thought she's holding outlined and breathing; the strip over the board is her context window, 24 slots, newest first.
 import { Particles, FloatText, Shake, roundRect, star, clamp, lerp, ease, rgba, shade, TAU } from '../kit/fx.js';
-import { REDUCED } from '../kit/env.js';
-import { COLORS, SPAM, TUNE, frontRun } from './rules.js';
+import { REDUCED, DEMO } from '../kit/env.js';
+import { COLORS, SPAM, TUNE, frontRun, tokenCue } from './rules.js';
 
 export const PAL = Object.freeze({
   honey: '#ffc933', pink: '#ff4da6', mint: '#3ff0c3', sky: '#59c8ff', violet: '#9b7bff', spam: '#8f88a6',
@@ -171,7 +171,26 @@ export function draw(R, S, alpha, dt, { trail = 'sticker', time = 0, attract = f
     ctx.moveTo(x + cell * 0.7, y + cell / 2); ctx.lineTo(x + cell * 0.7, y + cell - 2); ctx.stroke();
   }
 
-  for (const t of S.tokens) drawToken(R, t, time);
+  const run = frontRun(S);
+  for (const t of S.tokens) {
+    drawToken(R, t, time);
+    if (attract || DEMO || S.over || run < 2 || t.age < 0.12) continue;
+    const cue = tokenCue(t, S.body[0].c, run);
+    if (!cue) continue;
+    const p = cellCenter(R, t.x, t.y);
+    // Corners mark the third token. A complete ring marks a safe commit.
+    const d = cell * 0.48;
+    ctx.beginPath();
+    if (cue === 'match') {
+      for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+        ctx.moveTo(p.x + sx * d, p.y + sy * d * 0.48);
+        ctx.lineTo(p.x + sx * d, p.y + sy * d);
+        ctx.lineTo(p.x + sx * d * 0.48, p.y + sy * d);
+      }
+    } else roundRect(ctx, p.x - d, p.y - d, d * 2, d * 2, d * 0.56);
+    ctx.strokeStyle = PAL.ink; ctx.lineWidth = 4; ctx.stroke();
+    ctx.strokeStyle = cue === 'match' ? PAL.mint : PAL.honey; ctx.lineWidth = 2; ctx.stroke();
+  }
 
   // her tail: connectors first, then the tiles from the oldest to the newest
   const k = S.over ? 1 : clamp(alpha, 0, 1);
@@ -191,7 +210,6 @@ export function draw(R, S, alpha, dt, { trail = 'sticker', time = 0, attract = f
     prev = p;
   }
   ctx.stroke();
-  const run = frontRun(S);
   const breathe = 1 + Math.sin(time * 7) * 0.05;
   for (let i = S.body.length - 1; i >= 0; i--) {
     const s = S.body[i], p = pos[i];

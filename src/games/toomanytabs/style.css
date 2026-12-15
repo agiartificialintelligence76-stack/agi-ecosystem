@@ -11,6 +11,7 @@
   display: flex; align-items: center; justify-content: center; gap: 8px; pointer-events: none;
 }
 .tt-row > * { pointer-events: auto; }
+.tt-row .ak-her-say { bottom: calc(100% + 7px); max-width: min(90vw, 380px); font-size: 15px; padding: 4px 9px; }
 .tt-row .ak-her { position: relative; left: auto; bottom: auto; flex: 0 1 auto; min-width: 0; margin-right: auto; pointer-events: none; }
 .tt-help {
   position: relative; flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 48px; padding: 6px 14px 6px 10px; border-radius: 999px;
@@ -62,6 +63,7 @@
 /* a phone held sideways: AGI-1 and the helpers under the taskbar, on the right */
 @media (orientation: landscape) and (max-height: 600px) {
   .tt-row { left: 58%; justify-content: center; }
+  .tt-row .ak-her-say { max-width: min(37vw, 300px); font-size: 14px; }
   .tt-row .ak-her-main { display: none; }
   .tt-row .ak-her { padding: 3px; margin-right: 0; }
   .tt-help { padding: 6px 10px 6px 8px; font-size: 11px; min-height: 44px; }

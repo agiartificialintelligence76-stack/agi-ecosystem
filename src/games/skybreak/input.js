@@ -5,11 +5,12 @@
 const STICK_EDGE = .92;           // pushed this far (of its reach), the stick sprints
 const FOLLOW_RATE = 1;            // radians a second the camera turns with you, stick fully sideways
 const RECOVER_HOLD = 450;         // milliseconds RECOVER is held before it takes you back
+import { bindTouchButtons } from './guide.js';
 export class Input {
-  constructor(canvas,onPause,onRecover){
+  constructor(canvas, onPause, onRecover) {
     this.canvas=canvas;this.keys=new Set();this.yaw=0;this.pitch=.34;this.distance=7.6;this.jumpPressed=false;this.grapplePressed=false;this.grappleReleased=false;this.lastJumpHeld=false;this.lastGrappleHeld=false;this.active=false;this.drag=false;this.touch={x:0,z:0};
     this.lookScale=1;this.follow=true;this.stickId=null;this.touchSprint=false;this.touchRoll=false;
-    window.addEventListener('keydown',e=>{if(e.target.closest('input,textarea,select'))return;if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)&&this.active)e.preventDefault();if(!e.repeat){if(e.code==='Escape')onPause();if(e.code==='KeyR'&&this.active)onRecover();if(e.code==='Space')this.jumpPressed=true;if(e.code==='KeyE')this.grapplePressed=true;}this.keys.add(e.code);});
+    window.addEventListener('keydown',e=>{if(e.target.closest('input,textarea,select')||e.ctrlKey||e.metaKey||e.altKey)return;if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)&&this.active)e.preventDefault();if(!e.repeat){if(e.code==='Escape')onPause();if(e.code==='KeyR'&&this.active)onRecover();if(e.code==='Space')this.jumpPressed=true;if(e.code==='KeyE')this.grapplePressed=true;}this.keys.add(e.code);});
     window.addEventListener('keyup',e=>{this.keys.delete(e.code);if(e.code==='KeyE')this.grappleReleased=true;});
     window.addEventListener('blur',()=>{this.clear();if(this.active)onPause(true);});
     canvas.addEventListener('contextmenu',e=>e.preventDefault());
@@ -52,21 +53,27 @@ export class Input {
     for(const name of ['pointerup','pointercancel','lostpointercapture'])zone?.addEventListener(name,e=>{if(e.pointerId===this.stickId)release();});
 
     // JUMP and SWING hold like Space and E; ROLL holds like Q (roll as you land)
-    const hold=(id,on,off)=>{const b=document.getElementById(id);if(!b)return;
-      b.addEventListener('pointerdown',e=>{e.preventDefault();b.setPointerCapture?.(e.pointerId);b.classList.add('down');on();});
-      for(const name of ['pointerup','pointercancel','lostpointercapture'])b.addEventListener(name,()=>{if(!b.classList.contains('down'))return;b.classList.remove('down');off();});};
-    hold('touch-jump',()=>{this.keys.add('Space');this.jumpPressed=true;},()=>this.keys.delete('Space'));
-    hold('touch-grapple',()=>{this.keys.add('KeyE');this.grapplePressed=true;},()=>{this.keys.delete('KeyE');this.grappleReleased=true;});
+    const hold = bindTouchButtons(this);
+    hold('touch-jump',()=>{this.touchJump=true;this.jumpPressed=true;},()=>{this.touchJump=false;});
+    hold('touch-grapple',()=>{this.touchGrapple=true;this.grapplePressed=true;},()=>{this.touchGrapple=false;this.grappleReleased=true;});
     hold('touch-roll',()=>{this.touchRoll=true;},()=>{this.touchRoll=false;});
     // RECOVER: held for a moment (its ring fills) so a stray thumb never throws a climb away
     let arm=0;const rec=document.getElementById('touch-recover');
     hold('touch-recover',()=>{rec.classList.add('arming');arm=setTimeout(()=>{arm=0;rec.classList.remove('arming');if(this.active)onRecover();},RECOVER_HOLD);},()=>{clearTimeout(arm);arm=0;rec.classList.remove('arming');});
   }
-  clear(){this.keys.clear();this.jumpPressed=false;this.grapplePressed=false;this.grappleReleased=true;this.drag=false;this.touchRoll=false;this.releaseStick?.();for(const b of document.querySelectorAll?.('#touch-controls .down')||[])b.classList.remove('down');}
+  clear() {
+    this.releaseStick();
+    this.releaseButtons();
+    this.keys.clear();
+    this.jumpPressed = this.grapplePressed = this.drag = false;
+    this.grappleReleased = true;
+  }
   sample(anchor,dt=0){
     let lx=(this.keys.has('KeyD')||this.keys.has('ArrowRight')?1:0)-(this.keys.has('KeyA')||this.keys.has('ArrowLeft')?1:0)+this.touch.x;
     let lz=(this.keys.has('KeyW')||this.keys.has('ArrowUp')?1:0)-(this.keys.has('KeyS')||this.keys.has('ArrowDown')?1:0)+this.touch.z;
-    const pad=Array.from(navigator.getGamepads?.()||[]).find(gamepad=>gamepad&&gamepad.connected!==false);
+    let pad;
+    try { pad = Array.from(navigator.getGamepads?.() || []).find(device => device && device.connected !== false); }
+    catch { /* Play continues on keyboard or touch if the browser blocks controllers. */ }
     if(pad){
       lx+=Math.abs(pad.axes[0])>.15?pad.axes[0]:0;
       lz-=Math.abs(pad.axes[1])>.15?pad.axes[1]:0;
@@ -78,8 +85,8 @@ export class Input {
     if(this.follow&&this.stickId!==null&&!this.drag&&dt>0&&this.touch.z>-.35){const side=this.touch.x;this.yaw-=side*Math.abs(side)*FOLLOW_RATE*this.lookScale*dt;}
     let x=Math.cos(this.yaw)*lx-Math.sin(this.yaw)*lz,z=-Math.sin(this.yaw)*lx-Math.cos(this.yaw)*lz;
     const len=Math.hypot(x,z);if(len>1){x/=len;z/=len;}
-    const jump=this.keys.has('Space')||!!pad?.buttons[0]?.pressed;
-    const grapple=this.keys.has('KeyE')||!!pad?.buttons[5]?.pressed;
+    const jump=this.keys.has('Space')||this.touchJump||!!pad?.buttons[0]?.pressed;
+    const grapple=this.keys.has('KeyE')||this.touchGrapple||!!pad?.buttons[5]?.pressed;
     // The physics controller consumes edges, not just held buttons. Aggregate
     // the devices so releasing a keyboard key cannot detach a held gamepad rope.
     const input={x,z,jump,

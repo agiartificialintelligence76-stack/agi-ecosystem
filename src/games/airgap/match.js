@@ -5,7 +5,7 @@
 import { len, dsin, dcos } from './dmath.js';
 import { rng as makeRng } from '../kit/fx.js';
 import {
-  W, H, MID, PUCK_R, MALLET_R, BIG, buildWalls, makePuck, makeMallet, stepPhysics, scored,
+  W, H, MID, PUCK_R, MALLET_R, BIG, mouthOf, goalY, buildWalls, makePuck, makeMallet, stepPhysics, scored,
   PUCK_MAX, TURBO_MAX, MALLET_MAX, DRAG, TURBO_DRAG,
 } from './physics.js';
 
@@ -64,6 +64,19 @@ export function serve(M, side, { quiet = false } = {}) {
 export const isOn = (M, side, kind) => M.active[side]?.kind === kind;
 export const lagged = (M, side) => isOn(M, 1 - side, 'lag');
 export const splitOn = (M) => isOn(M, 0, 'split') || isOn(M, 1, 'split');
+
+// The slot can warn about a direct shot, never about future rebounds or saves.
+// Drag slows both axes equally, so it changes arrival time but not the intercept.
+export function goalThreat(M, puck) {
+  if (M.phase !== 'play' || puck.ghost > 0 || puck.lost || !puck.vy) return null;
+  const side = puck.vy > 0 ? 0 : 1;
+  if (isOn(M, side, 'firewall')) return null;
+  const t = (goalY(side) - puck.y) / puck.vy;
+  if (t < 0 || t > 0.42) return null;
+  const [l, r] = mouthOf(isOn(M, side, 'patch'));
+  const x = puck.x + puck.vx * t;
+  return x < l + puck.r || x > r - puck.r ? null : { side, x };
+}
 
 function refreshWalls(M) {
   const patch = [isOn(M, 0, 'patch'), isOn(M, 1, 'patch')], fw = [isOn(M, 0, 'firewall'), isOn(M, 1, 'firewall')];

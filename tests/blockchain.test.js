@@ -8,12 +8,28 @@ import {
   nextChain, linksLeft, multiplier, points, SCORE, CHAIN_GRACE,
 } from '../src/games/blockchain/rules.js';
 import { dealTray, weightOf, canClear, DEAL } from '../src/games/blockchain/gen.js';
-import { createGame, play, stuck, room, inTray, deal } from '../src/games/blockchain/run.js';
+import { createGame, play, stuck, room, inTray, deal, resolvePlacement } from '../src/games/blockchain/run.js';
 import { chooseMove, demoOpening, messyBoard, boardValue } from '../src/games/blockchain/ai.js';
 import { LINES, END, END_BEST, END_CLOSE, say, endLine, shareText } from '../src/games/blockchain/lines.js';
 import { rng } from '../src/games/kit/fx.js';
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+test('the tray forecast matches a drop, including the last link and perfect clears', () => {
+  for (const fill of [0, N - 1]) {
+    const s = createGame({ seed: 7, tray: [0, 0, 0] });
+    s.chain = 3;
+    s.misses = CHAIN_GRACE;
+    s.board.fill(1, 0, fill);
+    const before = s.board.slice();
+    const forecast = resolvePlacement(s.board.slice(), PIECES[0], fill, 0, s.chain, s.misses);
+    assert.deepEqual(s.board, before);
+    const r = play(s, 0, fill, 0);
+    assert.equal(forecast.pts.total, r.points);
+    assert.equal(forecast.ch.broke, r.broke);
+    assert.equal(forecast.perfect, fill > 0);
+  }
+});
+
 const P = (id) => PIECES[PIECE[id]];
 // a board from a picture: '.' empty, a digit a color (1-7), '#' color 1
 const board = (rows) => {

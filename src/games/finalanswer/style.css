@@ -11,6 +11,19 @@
   --fa-rim: rgba(228, 217, 255, 0.28);
 }
 
+/* The compact ladder already shows the rung. Give a seven-digit haul room
+   beside the streak even on narrow phones. */
+@media (max-width: 660px) {
+  .ak[data-ak-game='finalanswer'] .ak-hud .ak-chip:first-child { display: none; }
+  .ak[data-ak-game='finalanswer'] .ak-chip { flex-direction: column; justify-content: center; gap: 1px; padding: 0 8px; line-height: 1; }
+  .ak[data-ak-game='finalanswer'] .ak-chip-label { display: inline; font-size: 9px; }
+  .ak[data-ak-game='finalanswer'] .ak-chip-value { font-size: 14px; }
+}
+@media (max-width: 349px) {
+  .ak[data-ak-game='finalanswer'] .ak-chip { padding: 0 5px; }
+  .ak[data-ak-game='finalanswer'] .ak-chip-value { font-size: 12px; }
+}
+
 .fa-canvas {
   position: absolute;
   inset: 0;
@@ -565,6 +578,7 @@
 .fa-act svg { width: 15px; height: 15px; flex: none; }
 .fa-act-floor { background: var(--ak-mint); }
 .fa-act-walk { background: var(--ak-lav); }
+.fa-act-walk.is-confirming { background: var(--ak-honey); }
 .fa-act:hover { filter: brightness(1.06); transform: translateY(-1px); }
 .fa-act:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--ak-ink); }
 

@@ -101,15 +101,15 @@ export function createUI(stage, handlers) {
   const qStep = el('span', 'fa-q-step', 'QUESTION 1 OF 15');
   const qCat = el('span', 'fa-q-cat', 'SPACE');
   const qPrize = el('span', 'fa-q-prize', 'FOR 100');
-  const qClockVal = el('span', 'fa-q-clock-val', '30s');
+  const qClockVal = el('span', { class: 'fa-q-clock-val', 'aria-live': 'off' }, '30s');
   const qHead = el('div', 'fa-q-head', qStep, qCat, qPrize, qClockVal);
-  const qBody = el('h2', 'fa-q-text', '');
+  const qBody = el('h2', { class: 'fa-q-text', 'aria-live': 'polite' }, '');
   const qBarFill = el('div', 'fa-q-bar-fill');
   const qBar = el('div', { class: 'fa-q-bar', 'aria-hidden': 'true' }, qBarFill);
-  const qPlaque = el('section', { class: 'fa-q', 'aria-live': 'polite' }, qHead, qBody, qBar);
+  const qPlaque = el('section', 'fa-q', qHead, qBody, qBar);
 
   // ---------- CONTEXTUAL INSIGHT STRIP (Ask Chat stream / Ask AGI-1 clue / Post-answer Fact + Next) ----------
-  const insight = el('div', { class: 'fa-insight', hidden: true });
+  const insight = el('div', { class: 'fa-insight', hidden: true, role: 'status' });
   const insightTag = el('span', 'fa-insight-tag', '');
   const insightText = el('p', 'fa-insight-text', '');
   const insightChat = el('div', { class: 'fa-chat-feed', hidden: true });
@@ -237,9 +237,12 @@ export function createUI(stage, handlers) {
     hostAvatar.dataset.mood = mood;
   }
 
+  let clockSecond = -1;
   function setClock(frac, sec, urgent = false, soft = true) {
     const f = Math.max(0, Math.min(1, frac));
     qBarFill.style.setProperty('--fa-clock', String(f));
+    if (clockSecond === sec && qBar.classList.contains('is-soft') === soft) return;
+    clockSecond = sec;
     qBar.classList.toggle('is-urgent', urgent);
     qBar.classList.toggle('is-soft', soft);
     if (soft) {
@@ -275,7 +278,28 @@ export function createUI(stage, handlers) {
     }
   }
 
+  // Walking is irreversible. Let a second tap confirm, and show the real
+  // comparison (the speed pot survives either outcome).
+  let walkArmed = false;
+  function confirmWalk(run) {
+    if (!canWalkAway(run)) return false;
+    if (walkArmed) return true;
+    walkArmed = true;
+    walkBtn.classList.add('is-confirming');
+    walkBtn.lastChild.textContent = 'Confirm walk';
+    insight.hidden = false;
+    insight.dataset.kind = 'walk';
+    insightTag.textContent = 'Bank ' + fmt(walkValue(run) + run.speedPot) + ' points?';
+    insightText.textContent = 'A miss leaves ' + fmt(guaranteedValue(run) + run.speedPot) +
+      '. Walk again to bank, or choose an answer to stay.';
+    insightNext.hidden = insightChat.hidden = true;
+    return false;
+  }
+
   function renderRun(run, phase, revealData = null) {
+    walkArmed = false;
+    walkBtn.classList.remove('is-confirming');
+    if (phase === 'reveal') toggleDrawer(false);
     const q = currentQuestion(run) || run.deck[run.index];
     const rung = currentRung(run);
     if (!q || !rung) return;
@@ -376,7 +400,7 @@ export function createUI(stage, handlers) {
         : revealData.result === 'correct'
           ? (revealData.speedBonus > 0 ? `CORRECT · +${fmt(revealData.speedBonus)} SPEED BONUS` : 'CORRECT!')
           : revealData.result === 'walk'
-            ? `BANKED ${fmt(revealData.haul)} PTS`
+            ? `BANKED ${fmt(run.finalScore)} PTS`
             : revealData.result === 'timeout'
               ? 'TIME UP!'
               : `THE ANSWER WAS ${LETTERS[revealData.correct]}`;
@@ -432,7 +456,7 @@ export function createUI(stage, handlers) {
     const canWalk = interactive && canWalkAway(run);
     walkBtn.hidden = !canWalk;
     if (canWalk) {
-      walkBtn.lastChild.textContent = `Walk (${fmt(walkValue(run))})`;
+      walkBtn.lastChild.textContent = `Walk (${fmt(walkValue(run) + run.speedPot)})`;
     }
 
     // Ladder hint + rows
@@ -451,10 +475,11 @@ export function createUI(stage, handlers) {
 
   return {
     node: wrap,
-    show(on = true) { wrap.hidden = !on; if (!on) toggleDrawer(false); },
+    show(on = true) { wrap.hidden = !on; toggleDrawer(false); },
     setHost,
     setClock,
     renderRun,
+    confirmWalk,
     toggleDrawer,
     isDrawerOpen: () => !drawer.hidden,
   };

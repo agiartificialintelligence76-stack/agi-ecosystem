@@ -19,16 +19,20 @@
 //
 // Everything visible is made with DOM methods and textContent; styles are in kit.css (the CSP allows no inline styles).
 import './kit.css';
-import { DEMO, TOUCH, CAN_FULLSCREEN, CAN_VIBRATE } from './env.js';
+import { DEMO, REDUCED, TOUCH, CAN_FULLSCREEN, CAN_VIBRATE } from './env.js';
 const VIBRATES = CAN_VIBRATE && TOUCH;
 import { gameStore, settings } from './store.js';
 import { createAudio } from './audio.js';
 import { createSite } from './site.js';
-import { shareUrl } from './share.js';
+import { shareUrl, scoreText } from './share.js';
+import { collection, favorite, rememberGame, HEART } from '../collection.js';
+import { addResult } from './results.js';
 import { fmt } from './fx.js';
 import { vibrate } from './input.js';
 
 const ICONS = {
+  save: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="${HEART}"/></svg>`,
+  copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linejoin="round"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V3H3v12h2"/></svg>',
   back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>',
   pause: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4.2" height="14" rx="1.4"/><rect x="13.8" y="5" width="4.2" height="14" rx="1.4"/></svg>',
   play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.2v13.6c0 .8.9 1.3 1.6.9l10.4-6.8c.6-.4.6-1.3 0-1.7L9.6 4.3C8.9 3.9 8 4.4 8 5.2z"/></svg>',
@@ -96,15 +100,32 @@ export function createShell(opts) {
   // ---------- the frame ----------
   const stage = el('div', { class: 'ak-stage' });
   const hud = el('div', { class: 'ak-hud', 'aria-live': 'off' });
+  const saveBtn = el('button', { class: 'ak-ibtn ak-save', type: 'button', 'data-ak-save': true,
+    'aria-label': 'Favorite ' + name }, icon('save'));
+  function drawSave() {
+    const saved = collection().saved.includes(game);
+    saveBtn.setAttribute('aria-pressed', String(saved));
+    saveBtn.title = saved ? 'Remove from favorites' : 'Add to favorites';
+  }
+  saveBtn.addEventListener('click', () => {
+    const added = favorite(game);
+    drawSave();
+    toast(added ? 'Added to favorites' : 'Removed from favorites', added ? 'good' : '');
+  });
+  addEventListener('storage', e => { if (!e.key || e.key === 'agi_arcade:collection') drawSave(); });
+  addEventListener('pageshow', e => { if (e.persisted) drawSave(); });
   const soundBtn = el('button', { class: 'ak-ibtn', type: 'button', 'data-ak-sound': true });
   const fullBtn = el('button', { class: 'ak-ibtn', type: 'button', 'aria-label': 'Full screen', hidden: !CAN_FULLSCREEN || TOUCH });
   const pauseBtn = el('button', { class: 'ak-ibtn', type: 'button', 'aria-label': 'Pause', hidden: true }, icon('pause'));
   const back = el('a', { class: 'ak-ibtn ak-back', href: '/games', 'aria-label': 'Back to AGI games' }, icon('back'), el('span', 'ak-back-label', 'Arcade'));
-  const bar = el('header', 'ak-bar', back, hud, el('div', 'ak-tools', soundBtn, fullBtn, pauseBtn));
+  const bar = el('header', 'ak-bar', back, hud, el('div', 'ak-tools', saveBtn, soundBtn, fullBtn, pauseBtn));
   const titleEl = el('section', { class: 'ak-screen ak-title', hidden: true, 'aria-label': `${name}: start` });
   const layer = el('div', { class: 'ak-layer', hidden: true });
   const toasts = el('div', { class: 'ak-toasts', role: 'status', 'aria-live': 'polite' });
   root.replaceChildren(stage, bar, titleEl, layer, toasts);
+
+  // Keep the playfield's keyboard focus after clicking a toolbar control.
+  bar.addEventListener('mousedown', e => { if (e.target.closest('button')) e.preventDefault(); });
 
   // ---------- sound ----------
   const drawSound = () => {
@@ -141,30 +162,44 @@ export function createShell(opts) {
 
   // ---------- cards (pause, how to play, the end of a run) ----------
   function showLayer(card, { dim = true, label } = {}) {
-    lastFocus = document.activeElement;
+    if (layer.hidden) lastFocus = document.activeElement;
     layer.replaceChildren(card);
+    layer.scrollTop = 0;
     layer.classList.toggle('is-dim', dim);
     card.setAttribute('role', 'dialog');
     card.setAttribute('aria-modal', 'true');
     if (label) card.setAttribute('aria-label', label);
     layer.hidden = false;
+    bar.inert = true;
     stage.inert = true;
     titleEl.inert = true;
     const first = card.querySelector('[data-ak-first]') || card.querySelector('button, a[href]');
     // keyboard players land on its first button; a tap leaves focus alone (no ring on a phone), the keys still work
-    if (keyboardUser) requestAnimationFrame(() => first?.focus({ preventScroll: true }));
-    else requestAnimationFrame(() => { card.tabIndex = -1; card.focus({ preventScroll: true }); });
+    requestAnimationFrame(() => {
+      if (!layer.contains(card)) return;
+      card.tabIndex = -1;
+      (keyboardUser && first ? first : card).focus({ preventScroll: true });
+    });
   }
   function hideLayer() {
     layer.hidden = true;
     layer.replaceChildren();
+    bar.inert = false;
     stage.inert = false;
     titleEl.inert = false;
     if (lastFocus && document.contains(lastFocus)) lastFocus.focus?.({ preventScroll: true });
     lastFocus = null;
   }
-  // a click on the dim backdrop of the pause card resumes
-  layer.addEventListener('click', (e) => { if (e.target === layer && state === 'pause') resume(); });
+  // Help opened from pause returns to pause. A backdrop tap mustn't unfreeze the game.
+  function dismissHelp() {
+    if (state === 'pause') pauseCard();
+    else hideHowTo();
+  }
+  layer.addEventListener('click', e => {
+    if (e.target !== layer) return;
+    if (layer.querySelector('.ak-help')) dismissHelp();
+    else if (state === 'pause') resume();
+  });
 
   function switchRow(label, key) {
     const b = el('button', { class: 'ak-switch', type: 'button', role: 'switch', 'aria-checked': String(settings.get()[key]) },
@@ -183,7 +218,7 @@ export function createShell(opts) {
 
   function howToCard({ fromPause = false } = {}) {
     const h = howTo || { steps: [] };
-    const card = el('div', 'ak-card');
+    const card = el('div', 'ak-card ak-help');
     const close = el('button', { class: 'ak-ibtn ak-close', type: 'button', 'aria-label': 'Close' }, icon('close'));
     close.addEventListener('click', () => (fromPause ? pauseCard() : hideHowTo()));
     const steps = el('ol', 'ak-steps', (h.steps || []).map(([t, d]) => el('li', 'ak-step', el('div', null, el('b', null, t), el('span', null, d)))));
@@ -200,22 +235,27 @@ export function createShell(opts) {
       controls.childElementCount ? controls : null, el('div', 'ak-card-actions', ok));
     return card;
   }
-  let howToOpenFromTitle = false;
-  function showHowTo() { howToOpenFromTitle = true; showLayer(howToCard(), { label: `How to play ${name}` }); }
-  function hideHowTo() { howToOpenFromTitle = false; hideLayer(); }
+  function showHowTo() { showLayer(howToCard(), { label: `How to play ${name}` }); }
+  function hideHowTo() { hideLayer(); }
 
   function pauseCard() {
     const card = el('div', 'ak-card');
     const resumeB = el('button', { class: 'ak-btn ak-btn-primary ak-btn-play', type: 'button', 'data-ak-first': true }, icon('play'), 'Resume');
     resumeB.addEventListener('click', () => resume());
     const restart = el('button', { class: 'ak-btn ak-btn-sm', type: 'button' }, icon('again'), 'Restart');
-    restart.addEventListener('click', () => { hideLayer(); state = 'play'; opts.onRestart?.(); });
+    restart.addEventListener('click', () => {
+      hideLayer();
+      state = 'play';
+      root.dataset.akState = state;
+      audio.resume();
+      opts.onRestart();
+    });
     const help = el('button', { class: 'ak-btn ak-btn-sm', type: 'button' }, 'How to play');
     help.addEventListener('click', () => showLayer(howToCard({ fromPause: true }), { label: `How to play ${name}` }));
     const quit = el('button', { class: 'ak-btn ak-btn-sm ak-btn-ghost', type: 'button' }, 'Quit to menu');
     quit.addEventListener('click', () => { hideLayer(); quitToTitle(); });
     put(card, el('p', 'ak-card-kicker', name), el('h2', 'ak-card-title', 'Paused'), switches(),
-      el('div', 'ak-card-actions', resumeB, el('div', 'ak-card-row', restart, howTo ? help : null), quit),
+      el('div', 'ak-card-actions', resumeB, el('div', 'ak-card-row', opts.onRestart ? restart : null, howTo ? help : null), quit),
       el('p', 'ak-fine', null, el('a', { class: 'ak-link', href: '/games' }, 'Back to all AGI games')));
     showLayer(card, { label: 'Paused' });
   }
@@ -257,11 +297,17 @@ export function createShell(opts) {
   addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
     const k = e.key;
-    if ((k === 'Escape' || k === 'p' || k === 'P') && state === 'play' && opts.pausable !== false) { e.preventDefault(); pause(); return; }
-    if ((k === 'Escape' || k === 'p' || k === 'P') && state === 'pause') { e.preventDefault(); resume(); return; }
-    if (k === 'Escape' && !layer.hidden && howToOpenFromTitle) { e.preventDefault(); hideHowTo(); return; }
+    if (k === 'Escape' && layer.querySelector('.ak-help')) {
+      e.preventDefault();
+      if (!e.repeat) dismissHelp();
+      return;
+    }
+    if ((k === 'Escape' || k === 'p' || k === 'P') && !e.repeat) {
+      if (state === 'play' && layer.hidden && !pauseBtn.hidden) { e.preventDefault(); pause(); return; }
+      if (state === 'pause') { e.preventDefault(); resume(); return; }
+    }
     const onButton = e.target?.closest?.('button, a, input, select, textarea');
-    if ((k === 'Enter' || k === ' ') && state === 'title' && layer.hidden && !onButton) { e.preventDefault(); titleOpts?.onPlay?.(); }
+    if ((k === 'Enter' || k === ' ') && state === 'title' && layer.hidden && !onButton && !e.repeat) { e.preventDefault(); titleOpts?.onPlay?.(); }
     if ((k === 'Enter' || k === ' ' || k === 'r' || k === 'R') && state === 'over' && performance.now() - overAt > 700 && !onButton && !e.repeat) {
       e.preventDefault(); overOpts?.onAgain?.();
     }
@@ -293,6 +339,54 @@ export function createShell(opts) {
     setTimeout(() => { t.classList.add('is-out'); setTimeout(() => t.remove(), 260); }, ms);
   }
 
+  // Numeric runs using the kit's own best key can safely be compared.
+  function recentScores(o, format) {
+    if (DEMO) return null;
+    const attempts = gameStore('attempts:' + game);
+    const result = addResult(attempts.read().history, o);
+    if (!result) return null;
+    attempts.write({ history: result.next });
+    const { scores, last, change } = result;
+    if (last == null) return null;
+    const best = o.lower ? Math.min(...scores) : Math.max(...scores);
+    const range = Math.max(...scores) - Math.min(...scores);
+    const plot = el('span', { class: 'ak-history-bars', 'aria-hidden': true });
+    for (const n of scores) {
+      const height = range ? 7 - Math.round(Math.abs(n - best) / range * 7) : 4;
+      plot.append(el('i', n === best ? 'is-best' : '', '▁▂▃▄▅▆▇█'[height]));
+    }
+    const recent = el('p', 'ak-history', plot, 'Last run ', el('b', null, format(last)),
+      change > 0 ? el('strong', null, 'Improved') : null);
+    recent.title = 'Recent runs: ' + scores.map(n => format(n)).join(' · ');
+    return recent;
+  }
+
+  function copyButton(text) {
+    const label = el('span', null, 'Copy');
+    const copy = el('button', { type: 'button', class: 'ak-btn ak-btn-sm ak-copy', 'aria-label': 'Copy score and game link' }, icon('copy'), label);
+    copy.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(text);
+        label.textContent = 'Copied';
+        toast('Score and link copied', 'good');
+        setTimeout(() => { label.textContent = 'Copy'; }, 1800);
+      } catch {
+        // An embedded browser may deny the clipboard. Leave a selectable score.
+        if (!copy.isConnected) return;
+        const row = copy.closest('.ak-card-row');
+        let field = row.nextElementSibling;
+        if (!field) {
+          field = el('textarea', { class: 'ak-copy-text', readonly: true, rows: 3, 'aria-label': 'Score and game link' });
+          field.value = text;
+          row.after(field);
+        }
+        field.focus();
+        field.select();
+      }
+    });
+    return copy;
+  }
+
   // ---------- the title screen ----------
   function logoOf(logo) {
     if (logo instanceof Node) return logo;
@@ -315,6 +409,7 @@ export function createShell(opts) {
     // locked }], extra (a node under the buttons), best: number (null hides it), bestLabel, keysHint }
     title(o) {
       titleOpts = o;
+      drawSave();
       overOpts = null;
       state = 'title';
       root.dataset.akState = state;
@@ -356,7 +451,10 @@ export function createShell(opts) {
       state = 'play';
       root.dataset.akState = state;
       pauseBtn.hidden = opts.pausable === false;
-      if (count) site.play();
+      if (count && !DEMO) {
+        rememberGame(game);
+        site.play();
+      }
     },
 
     // the run ended: { score, label, best (null: the shell keeps it: `bestKey`), lower (lower is better), stats: [[label,
@@ -396,10 +494,10 @@ export function createShell(opts) {
           isBest ? el('p', 'ak-newbest', 'New best!') : null,
           // (a best of 0, a first run that scored nothing, isn't worth showing)
           !isBest && best != null && !(best === 0 && !o.lower) ? el('p', 'ak-bestline', 'Your best ', el('b', null, show(best))) : null,
-          stats),
+          recentScores(o, show), stats),
         el('div', 'ak-over-side',
           line, o.extra || null,
-          el('div', 'ak-card-actions', again, el('div', 'ak-card-row', share, menu)),
+          el('div', 'ak-card-actions', again, el('div', 'ak-card-row ak-score-actions', share, copyButton(scoreText({ text: shareText, path })), menu)),
           el('div', 'ak-over-links', el('a', { class: 'ak-link', href: `/games#rate-${game}` }, 'Rate it'),
             el('a', { class: 'ak-link', href: '/games' }, 'More AGI games')),
           el('p', 'ak-fine', 'Scores stay on this device.')));
@@ -409,7 +507,10 @@ export function createShell(opts) {
       card.addEventListener('click', (e) => { if (performance.now() - overAt < 450) { e.preventDefault(); e.stopPropagation(); } }, { capture: true });
       // the score counts up
       const target = typeof o.score === 'number' ? o.score : null;
-      if (target == null || DEMO) { scoreEl.textContent = show(o.score); return; }
+      if (isBest && !DEMO) setTimeout(() => {
+        if (layer.contains(card) && audio.settings.sound) audio.sfx('win');
+      }, 260);
+      if (target == null || DEMO || REDUCED) { scoreEl.textContent = show(o.score); return; }
       const t0 = performance.now(), dur = Math.min(1100, 350 + Math.log10(Math.abs(target) + 1) * 220);
       const tick = (now) => {
         const k = Math.min(1, (now - t0) / dur), e = 1 - (1 - k) ** 3;
@@ -418,7 +519,6 @@ export function createShell(opts) {
         if (k < 1 && state === 'over') requestAnimationFrame(tick); else scoreEl.textContent = show(target);
       };
       requestAnimationFrame(tick);
-      if (isBest) setTimeout(() => audio.sfx('win'), 260);
     },
 
     // a game's own screen over the stage (a level map, an upgrade pick…): shown in the cards' layer

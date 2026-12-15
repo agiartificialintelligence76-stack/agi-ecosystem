@@ -31,14 +31,14 @@ const shell = createShell({
   howTo: {
     intro: 'Mini golf on loss landscapes. The cup is always the lowest point.',
     steps: [
-      ['Pull back to putt', 'Drag back from the ball like a slingshot: the arrow shows where it goes and how hard. Let go to putt.'],
+      ['Pull back to putt', 'Drag back from the ball like a slingshot: the arrow shows where it goes and how hard. The white notch marks your last putt’s power. Let go to putt.'],
       ['Read the contours', 'Each line is one step of height. Close lines are steep. The ball rolls downhill and settles in the dips.'],
       ['Skip the local minima', 'Every dip that isn’t the lowest is a trap: the ball stops there and costs you strokes.'],
       ['Mind the hazards', 'Posts bounce. Hatched weight-decay patches are sticky. A NaN pit costs a stroke and puts you back.'],
       ['Beat par', 'Fewer strokes than par is a birdie or better. After eight strokes the ball is picked up.'],
     ],
     touch: [['Drag from the ball', 'Aim and putt'], ['Drag elsewhere', 'Turn the view'], ['Pinch', 'Zoom'], ['Map', 'The whole landscape']],
-    keys: [['Drag from the ball', 'Aim and putt'], ['← →  ↑ ↓', 'Aim · power'], ['Space · Enter', 'Putt'], ['Right-drag · wheel', 'Turn · zoom'], ['M · C', 'Map · recentre'], ['Esc · P', 'Pause']],
+    keys: [['Drag from the ball', 'Aim and putt'], ['← →  ↑ ↓', 'Aim · power'], ['Shift + arrows', 'Fine aim and power'], ['Space · Enter', 'Putt'], ['Right-drag · wheel', 'Turn · zoom'], ['M · C', 'Map · recentre'], ['Esc · P', 'Pause']],
   },
   onPause: () => { cancelAim(); sound.stop(); },
   onResume: () => { if (cardNode) reopenCard(); },
@@ -72,7 +72,7 @@ let phaseT = 0, simT = 0, renderT = 0;
 let run = null;           // { kind: 'course' | 'daily' | 'demo', course, idx, defs, scores, stats }
 let hole = null, def = null;
 const ball = createBall(0, 0);
-let strokes = 0, lastSpot = [0, 0];
+let strokes = 0, lastSpot = [0, 0], lastPower = 0;
 const events = [];
 let firstShot = true, holeSaid = new Set();
 let sinkFrom = null, pitAt = null, glitchT = 0, flashBall = 0, squash = 0;
@@ -181,6 +181,8 @@ function loadHole(d, { start = null, intro = true } = {}) {
   const s = start || hole.start;
   Object.assign(ball, createBall(s[0], s[1]));
   lastSpot = [s[0], s[1]];
+  lastPower = 0;
+  previewKey = '';
   strokes = 0;
   holeSaid = new Set();
   sinkFrom = null; pitAt = null;
@@ -207,7 +209,7 @@ let aim = null;           // { angle, power, from: 'pointer' | 'keys' | 'demo' }
 let previewKey = '';
 const previewPts = [];
 function showAim() {
-  if (!aim || phase !== 'aim') { scene.setAim(null); scene.setPreview([], 0); return; }
+  if (!aim || phase !== 'aim') { previewKey = ''; scene.setAim(null); scene.setPreview([], 0); return; }
   scene.setAim({ angle: aim.angle, power: aim.power, alpha: aim.power < PHYS.MIN_POWER ? 0.35 : 0.95 }, ball.x, ball.z);
   const key = `${aim.angle.toFixed(3)}:${aim.power.toFixed(3)}`;
   if (key === previewKey) return;
@@ -223,6 +225,7 @@ function cancelAim() { aim = null; aimPtr = null; showAim(); }
 function takeShot(angle, power) {
   if (phase !== 'aim' || power < PHYS.MIN_POWER) return;
   lastSpot = [ball.x, ball.z];
+  lastPower = power;
   shoot(ball, angle, power);
   strokes++;
   strokeChip.set(strokes, { pop: true });
@@ -532,6 +535,11 @@ fxCanvas.addEventListener('pointerdown', (e) => {
   if (!orbitButton && canAim() && !aimPtr && ptrs.size === 0 && Math.hypot(x - b.x, y - b.y) < grabRadius()) kind = 'aim';
   ptrs.set(e.pointerId, { x, y, x0: x, y0: y, kind });
   if (kind === 'aim') { aimPtr = e.pointerId; aim = { angle: cupAngle(), power: 0, from: 'pointer' }; kbAim = false; hintT = 99; }
+  // A second finger turns a pull into a pinch. Neither release should spend a stroke.
+  if (ptrs.size === 2 && e.pointerType === 'touch' && aimPtr != null) {
+    ptrs.get(aimPtr).kind = 'orbit';
+    cancelAim();
+  }
   const orbiting = [...ptrs.values()].filter((p) => p.kind === 'orbit');
   if (orbiting.length === 2) {
     const [a, c] = orbiting;
@@ -567,7 +575,7 @@ function endPtr(e) {
   if (pinch && [...ptrs.values()].filter((q) => q.kind === 'orbit').length < 2) pinch = null;
   if (p.kind === 'aim' && aimPtr === e.pointerId) {
     aimPtr = null;
-    if (e.type !== 'pointercancel' && aim && aim.power >= PHYS.MIN_POWER && canAim()) takeShot(aim.angle, aim.power);
+    if (e.type === 'pointerup' && aim && aim.power >= PHYS.MIN_POWER && canAim()) takeShot(aim.angle, aim.power);
     else cancelAim();
   }
 }
@@ -613,10 +621,12 @@ addEventListener('keydown', (e) => {
   if (mode !== 'play' || shell.state !== 'play' || cardNode) return;
   if (e.target?.closest?.('input, select, textarea')) return;
   const k = e.key;
+  if (k === 'Shift') held.add('fine');
   const name = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', a: 'left', d: 'right', w: 'up', s: 'down', A: 'left', D: 'right', W: 'up', S: 'down' }[k];
   if (name) {
     e.preventDefault();
     held.add(name);
+    if (e.shiftKey) held.add('fine');
     if (canAim() && !aimPtr && (!aim || aim.from !== 'keys')) { aim = { angle: cupAngle(), power: 0.45, from: 'keys' }; kbAim = true; hintT = 99; showAim(); }
     return;
   }
@@ -634,6 +644,7 @@ addEventListener('keydown', (e) => {
 addEventListener('keyup', (e) => {
   const name = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', a: 'left', d: 'right', w: 'up', s: 'down', A: 'left', D: 'right', W: 'up', S: 'down' }[e.key];
   if (name) held.delete(name);
+  if (e.key === 'Shift') held.delete('fine');
 });
 addEventListener('blur', () => held.clear());
 let keyHoldT = 0;
@@ -645,8 +656,9 @@ function stepKeys(dt) {
   keyHoldT += dt;
   const speed = keyHoldT < 0.35 ? 0.45 : keyHoldT < 1 ? 0.9 : 1.6;
   // ← turns the shot to the left on screen (the camera looks along −yaw)
-  aim.angle -= turn * speed * dt;
-  aim.power = clamp(aim.power + pw * 0.55 * dt, 0.03, 1);
+  const fine = held.has('fine');
+  aim.angle -= turn * (fine ? 0.12 : speed) * dt;
+  aim.power = clamp(aim.power + pw * (fine ? 0.1 : 0.55) * dt, PHYS.MIN_POWER, 1);
   showAim();
 }
 
@@ -749,14 +761,24 @@ function drawFx(dt) {
     ctx.fillStyle = '#fffaf0'; ctx.strokeStyle = '#170a36'; ctx.lineWidth = 3;
     ctx.beginPath(); ctx.arc(fx, fy, 9, 0, TAU); ctx.fill(); ctx.stroke();
     // the power, in a little pill above the ball
-    const txt = aim.power < PHYS.MIN_POWER ? 'cancel' : `${Math.round(aim.power * 100)}%`;
+    const prior = lastPower && !DEMO ? '   Last ' + Math.round(lastPower * 100) + '%' : '';
+    const txt = aim.power < PHYS.MIN_POWER ? 'cancel' : Math.round(aim.power * 100) + '%' + prior;
     ctx.font = NF; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     // (beside the finger, above it: a thumb never covers it)
-    const w = ctx.measureText(txt).width + 18, px = clamp(fx, w / 2 + 8, fxView.w - w / 2 - 8), py = clamp(fy - 44, 84, fxView.h - 20);
+    const w = Math.max(DEMO ? 0 : 74, ctx.measureText(txt).width + 18), px = clamp(fx, w / 2 + 8, fxView.w - w / 2 - 8), py = clamp(fy - 44, 84, fxView.h - (DEMO ? 20 : 25));
     ctx.fillStyle = aim.power > 0.85 ? '#ff4da6' : aim.power > 0.5 ? '#ffc933' : '#3ff0c3';
     ctx.strokeStyle = '#170a36'; ctx.lineWidth = 2.5;
     roundRectPath(ctx, px - w / 2, py - 13, w, 26, 13); ctx.fill(); ctx.stroke();
     ctx.fillStyle = '#170a36'; ctx.fillText(txt, px, py + 1);
+    if (!DEMO && aim.power >= PHYS.MIN_POWER) {
+      const span = Math.max(w - 16, 58), x = px - span / 2;
+      ctx.fillStyle = '#170a36';
+      roundRectPath(ctx, x - 3, py + 13, span + 6, 9, 4); ctx.fill();
+      ctx.fillStyle = '#3ff0c3'; ctx.fillRect(x, py + 16, span * aim.power, 3);
+      if (lastPower) {
+        ctx.fillStyle = '#fffaf0'; ctx.fillRect(x + span * lastPower - 1, py + 14, 2, 7);
+      }
+    }
     ctx.restore();
   }
   parts.draw(ctx);

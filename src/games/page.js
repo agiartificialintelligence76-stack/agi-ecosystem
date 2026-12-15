@@ -35,6 +35,7 @@ import {
 import { startBoards } from './leaderboard.js';
 import { GAMES } from './list.js';
 import { SHELF, FILTERS, SORTS, sortShelf, inFilter, pickOrder, previewOf } from './shelf.js';
+import { collection, collectible, favorite, HEART, matchesGame, pickGames } from './collection.js';
 
 // the site's 18+ answer and wallet session (the home page's and her live page's too: a wallet connected there is connected
 // here), { session, wallet, level, name, notes }
@@ -761,36 +762,157 @@ function startShelf() {
   const shown = $('[data-gm-shown]');
   const chips = [...document.querySelectorAll('[data-gm-filter]')];
   const sortPick = $('[data-gm-sort]');
-  let filter = 'all', sort = 'featured';
-  const labelOf = (list, id) => list.find((x) => x.id === id)?.label || '';
+  const search = $('[data-gm-search]');
+  const saved = $('[data-gm-saved]');
+  const recent = $('[data-gm-recent]');
+  const empty = $('[data-gm-empty]');
+  const count = $('.gm-shelf-n');
+  const hearts = new Map();
+  const labelOf = (list, id) => list.find(x => x.id === id)?.label || '';
+  const filters = new Map(chips.map(chip => [chip.dataset.gmFilter, chip]));
+  filters.set('saved', saved);
+  filters.set('recent', recent);
+  let filter = 'all', sort = 'featured', library = collection();
 
   function order() {
     const list = sortShelf(sort, Object.fromEntries(shelfStats));
-    const now = [...grid.children].map((li) => li.dataset.gmGame).join();
-    if (now !== list.map((g) => g.id).join()) for (const g of list) { const li = tiles.get(g.id); if (li) grid.append(li); }
-    for (const g of SHELF) { const li = tiles.get(g.id); if (li) li.hidden = !inFilter(g, filter); }
+    const ids = filter === 'recent' ? library.recent : filter === 'saved' ? library.saved : null;
+    if (filter === 'recent') {
+      // Keep the most recently played first, including after a back/forward navigation.
+      const rank = new Map(ids.map((id, i) => [id, i]));
+      list.sort((a, b) => (rank.get(a.id) ?? Infinity) - (rank.get(b.id) ?? Infinity));
+    }
+    const focused = document.activeElement;
+    if (list.some((g, i) => grid.children[i]?.dataset.gmGame !== g.id)) {
+      for (const g of list) grid.append(tiles.get(g.id));
+      if (grid.contains(focused)) focused.focus({ preventScroll: true });
+    }
+    const query = search.value.trim();
+    let n = 0;
+    for (const g of list) {
+      const show = (ids ? ids.includes(g.id) : inFilter(g, filter)) && (!query || matchesGame(g, query));
+      tiles.get(g.id).hidden = !show;
+      if (show) n++;
+    }
+    count.textContent = String(n);
+    const byRecent = filter === 'recent';
+    sortPick.disabled = byRecent;
+    sortPick.parentElement.hidden = byRecent;
+    for (const [key, chip] of filters) chip.setAttribute('aria-pressed', String(filter === key));
+    const category = byRecent ? 'Recent' : filter === 'saved' ? 'Favorites' : labelOf(FILTERS, filter);
+    shown.textContent = shownText(n, category, byRecent ? 'last played' : labelOf(SORTS, sort));
+    empty.hidden = n > 0;
+    if (!n) $('p', empty).textContent = filter === 'saved' && !library.saved.length
+      ? 'Tap a heart to keep your favorites on this device.'
+      : 'No matches here. Try a shorter search or another category.';
     pickPlaying();
   }
-  const say = () => { if (shown) shown.textContent = shownText([...tiles.values()].filter((li) => !li.hidden).length, labelOf(FILTERS, filter), labelOf(SORTS, sort)); };
-  for (const chip of chips) {
+
+  function syncCollection() {
+    library = collection();
+    $('.gm-filter-n', saved).textContent = String(library.saved.length);
+    recent.hidden = !library.recent.length;
+    if (recent.hidden && filter === 'recent') filter = 'all';
+    for (const [id, btn] of hearts) {
+      const active = library.saved.includes(id);
+      btn.setAttribute('aria-pressed', String(active));
+      btn.title = active ? 'Remove from favorites' : 'Add to favorites';
+    }
+    order();
+  }
+  for (const [id, li] of tiles) {
+    if (!collectible(id)) continue;
+    const btn = el('button', 'gm-heart');
+    btn.type = 'button';
+    btn.setAttribute('aria-label', 'Favorite ' + GAMES[id].name);
+    btn.append(svgOf('gm-heart-icon', '0 0 24 24', HEART));
+    btn.addEventListener('click', () => {
+      favorite(id);
+      syncCollection();
+      if (li.hidden) saved.focus({ preventScroll: true });
+    });
+    // A sibling, so tapping the heart can never follow the game's link.
+    li.append(btn);
+    hearts.set(id, btn);
+  }
+  saved.prepend(svgOf('gm-heart-icon', '0 0 24 24', HEART));
+  for (const [key, chip] of filters) {
     chip.addEventListener('click', () => {
-      filter = chip.dataset.gmFilter;
-      for (const c of chips) c.setAttribute('aria-pressed', String(c === chip));
-      order(); say();
+      filter = filter === key ? 'all' : key;
+      order();
     });
   }
-  sortPick?.addEventListener('change', () => { sort = sortPick.value; order(); say(); });
-  // Most played and Top rated follow the numbers as they come in
-  shelfChanged = () => { if (sort === 'played' || sort === 'rated') order(); };
+  sortPick.addEventListener('change', () => { sort = sortPick.value; order(); });
+  search.addEventListener('input', order);
+  search.addEventListener('keydown', e => {
+    if (e.isComposing) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      if (search.value) { search.value = ''; order(); }
+      else search.blur();
+    }
+    if (e.key === 'Enter' && search.value.trim()) {
+      const match = $('.gm-tile:not([hidden]) a', grid);
+      if (match && !$('.gm-tile:not([hidden]) ~ .gm-tile:not([hidden])', grid)) match.click();
+      else match?.focus();
+    }
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key !== '/' || e.defaultPrevented || e.metaKey || e.altKey || e.ctrlKey ||
+        e.target.closest?.('input, textarea, select, [contenteditable], dialog') || $('dialog[open]')) return;
+    e.preventDefault();
+    search.focus();
+    search.select();
+  });
+  $('[data-gm-reset]').addEventListener('click', () => {
+    search.value = '';
+    filter = 'all';
+    order();
+    filters.get('all').focus();
+  });
+  $('[data-gm-finder]').hidden = false;
+  addEventListener('pageshow', e => { if (e.persisted) syncCollection(); });
+  shelfChanged = () => { if (filter !== 'recent' && (sort === 'played' || sort === 'rated')) order(); };
+
 
   // ---------- previews ----------
   const media = (q) => { try { return matchMedia(q).matches; } catch { return false; } };
-  const still = media('(prefers-reduced-motion: reduce)') || navigator.connection?.saveData === true;
+  const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
   const fine = media('(hover: hover) and (pointer: fine)');
   const MAX = fine ? 6 : 4;
   const seen = new Map();                 // a tile → how much of it is on screen (0 to 1)
   let hovered = null;
   const vids = new Map([...tiles].map(([id, li]) => [id, li.querySelector('[data-gm-video]')]));
+  // The featured game gets a preview slot only while the card is visible.
+  const feature = $('[data-gm-feature]');
+  const next = pickGames(SHELF);
+  const screen = $('[data-gm-feature-video]');
+  let featured, visible = false;
+  function deal() {
+    featured = next();
+    feature.classList.remove('is-playing');
+    screen.pause();
+    screen.removeAttribute('src');
+    screen.load();
+    $('[data-gm-feature-img]').src = previewOf(featured.id).poster;
+    $('[data-gm-feature-link]').href = featured.path;
+    $('[data-gm-feature-name]').textContent = featured.name;
+    $('[data-gm-feature-line]').textContent = featured.line;
+    pickPlaying();
+  }
+  function previewPick(play) {
+    if (!play) { if (!screen.paused) screen.pause(); return; }
+    if (!screen.getAttribute('src')) screen.src = previewOf(featured.id).video;
+    if (screen.paused && !screen.error) screen.play().catch(() => {});
+  }
+  screen.addEventListener('playing', () => feature.classList.add('is-playing'));
+  screen.addEventListener('error', () => feature.classList.remove('is-playing'));
+  const shuffle = $('[data-gm-shuffle]');
+  shuffle.hidden = false;
+  shuffle.addEventListener('click', deal);
+  deal();
+
+
   function play(id) {
     const v = vids.get(id), li = tiles.get(id);
     if (!v || li.dataset.gmNoVideo !== undefined) return;
@@ -803,13 +925,23 @@ function startShelf() {
   }
   function stop(id) { const v = vids.get(id); if (v && !v.paused) v.pause(); }
   function pickPlaying() {
-    if (still || document.visibilityState === 'hidden') { for (const id of vids.keys()) stop(id); return; }
+    const still = motion?.matches || navigator.connection?.saveData === true;
+    const active = !still && document.visibilityState !== 'hidden';
+    previewPick(active && visible);
+    if (!active) {
+      for (const id of vids.keys()) stop(id);
+      if (still) {
+        feature.classList.remove('is-playing');
+        for (const li of tiles.values()) li.classList.remove('is-live');
+      }
+      return;
+    }
     const mid = innerHeight / 2;
     const ranked = [...seen].filter(([li, r]) => r >= 0.55 && !li.hidden)
       .map(([li]) => { const b = li.getBoundingClientRect(); return [li.dataset.gmGame, Math.abs(b.top + b.height / 2 - mid)]; })
       .sort((a, b) => a[1] - b[1]).map(([id]) => id);
-    const on = new Set(ranked.slice(0, MAX));
-    if (hovered) on.add(hovered);
+    if (hovered && !tiles.get(hovered).hidden) ranked.unshift(hovered);
+    const on = new Set([...new Set(ranked)].slice(0, MAX - Number(visible)));
     for (const id of vids.keys()) (on.has(id) ? play : stop)(id);
   }
   if (typeof IntersectionObserver === 'function') {
@@ -818,6 +950,10 @@ function startShelf() {
       pickPlaying();
     }, { threshold: [0, 0.3, 0.55, 0.8, 1] });
     for (const li of tiles.values()) io.observe(li);
+    new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting && entry.intersectionRatio >= .3;
+      pickPlaying();
+    }, { threshold: .3 }).observe(feature);
   }
   if (fine) {
     for (const [id, li] of tiles) {
@@ -828,14 +964,16 @@ function startShelf() {
   let scrollT = 0;
   addEventListener('scroll', () => { clearTimeout(scrollT); scrollT = setTimeout(pickPlaying, 120); }, { passive: true });
   document.addEventListener('visibilitychange', pickPlaying);
-  say();
+  motion?.addEventListener?.('change', pickPlaying);
+  syncCollection();
+  return syncCollection;
 }
 
 function start() {
   startTheme();
   startMenu();
   fillPanels();
-  startShelf();
+  const syncCollection = startShelf();
   startBoards();          // the leaderboards: asked once their section is near the screen
   const session = createSession();
   const boxes = [...document.querySelectorAll('[data-gm-rate]')]
@@ -843,7 +981,10 @@ function start() {
     .map((rate) => mountGame(rate, session));
   if (!boxes.length) return;
   startChooser(boxes);
-  addEventListener('storage', (e) => session.follow(e));
+  addEventListener('storage', e => {
+    session.follow(e);
+    if (!e.key || e.key === 'agi_arcade:collection') syncCollection?.();
+  });
   // each game's numbers at once (every tile shows them)
   for (const box of boxes) box.start();
 }

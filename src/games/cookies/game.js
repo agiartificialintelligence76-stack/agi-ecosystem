@@ -32,13 +32,13 @@ const shell = createShell({
   howTo: {
     intro: 'Get the cookie into the cat’s mouth. Find the three tracker pixels on the way for all the stars.',
     steps: [
-      ['Cut', 'Swipe across a rope to cut it. One swipe can cut several.'],
+      ['Cut', 'Tap a rope for a precise single cut. Swipe through several to cut them together.'],
       ['Swing', 'Time your cuts: a swinging cookie flies the way it was going.'],
       ['Dashed circles', 'The cookie passing through one gets a new rope.'],
       ['Pop-ups, fans, bugs, tabs', 'Pop-ups float it up (tap ✕), fans puff it, bugs crumble it, tabs send it to their twin.'],
     ],
-    touch: [['Swipe', 'Cut a rope'], ['Tap', 'Close a pop-up, puff a fan'], ['Drag', 'Slide a yellow knob']],
-    keys: [['Drag with the mouse', 'Cut'], ['Click', 'Close a pop-up, puff a fan'], ['R', 'Retry'], ['L', 'Levels'], ['Hold Tab', 'Number the ropes'], ['1–9', 'Cut rope (or pop, puff) n'], ['← →', 'Slide a knob'], ['Esc', 'Pause']],
+    touch: [['Swipe', 'Cut a rope'], ['Tap', 'Cut one rope, close a pop-up or puff a fan'], ['Drag', 'Slide a yellow knob']],
+    keys: [['Drag with the mouse', 'Cut'], ['Click', 'Cut one rope, close a pop-up or puff a fan'], ['R', 'Retry'], ['L', 'Levels'], ['Hold Tab', 'Number the ropes'], ['1–9', 'Cut rope (or pop, puff) n'], ['← →', 'Slide a knob'], ['Esc', 'Pause']],
   },
   onPause: () => { swipes.clear(); dragging.clear(); },
   onResume: () => { if (openCard) reshowCard(); },
@@ -470,6 +470,7 @@ function slideTo(i, w) {
   const p = world.pins[i], t = p.track;
   world.apply(['slide', i, closestT(t.x0, t.y0, t.x1, t.y1, w.x, w.y)]);
 }
+const ropeHit = (w, mouse) => world.ropeAt(w.x, w.y, Math.min(30, (mouse ? 7 : 14) / lay.s));
 pointer(canvas, {
   down(p) {
     shell.audio.unlock();
@@ -481,6 +482,8 @@ pointer(canvas, {
     if (hit?.kind === 'pop') world.apply(['pop', hit.i]);
     else if (hit?.kind === 'puff') world.apply(['puff', hit.i]);
     else if (hit?.kind === 'knob') { dragging.set(p.id, hit.i); slideTo(hit.i, w); lastAct = now; return; }
+    // Remember the rope under the press, even if the cookie swings before release.
+    w.tap = hit ? null : ropeHit(w, p.type === 'mouse');
     swipes.set(p.id, w);
     trail.push({ x: p.x, y: p.y, t: now, id: p.id });
     handle(world.drain());
@@ -494,15 +497,28 @@ pointer(canvas, {
     if (phase === 'play') {
       const n = world.cutAlong(last.x, last.y, w.x, w.y);
       if (n) handle(world.drain());
+      else if (Math.hypot(p.dx, p.dy) < 10) w.tap = last.tap;
     }
     if (Math.hypot(w.x - last.x, w.y - last.y) > 26 && Math.random() < 0.3) sfx.swish();
     swipes.set(p.id, w);
     trail.push({ x: p.x, y: p.y, t: now, id: p.id });
   },
-  up(p) { swipes.delete(p.id); dragging.delete(p.id); },
+  up(p) {
+    const last = swipes.get(p.id);
+    swipes.delete(p.id); dragging.delete(p.id);
+    if (!last || !playing() || phase !== 'play' || p.event.type !== 'pointerup') return;
+    if (last.tap && p.t <= .35 && Math.hypot(p.dx, p.dy) < 10) {
+      world.apply(['cut', last.tap.id, last.tap.seg]);
+    } else {
+      const w = toPage(p.x, p.y);
+      if (last.x !== w.x || last.y !== w.y) world.cutAlong(last.x, last.y, w.x, w.y);
+    }
+    handle(world.drain());
+  },
   hover(p) {
     if (!playing() || p.type !== 'mouse') { canvas.style.cursor = ''; return; }
-    const hit = tappable(toPage(p.x, p.y));
+    const w = toPage(p.x, p.y);
+    const hit = tappable(w) || ropeHit(w, true);
     canvas.style.cursor = hit ? (hit.kind === 'knob' ? 'grab' : 'pointer') : 'crosshair';
   },
 });

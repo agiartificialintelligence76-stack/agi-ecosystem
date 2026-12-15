@@ -100,6 +100,8 @@ test('a loop round thoughts of one kind resolves them: 10 × n × n, and they le
   circle(S, 10, 10.5, 3.2, { lift: false });
   const pv = preview(S);
   assert.deepEqual({ verdict: pv.verdict, kind: pv.kind, n: pv.n }, { verdict: 'pure', kind: 'heart', n: 3 });
+  assert.equal(pv.pts, 90);
+  assert.equal(S.score, 0);
   assert.equal(S.thoughts.length, 4, 'nothing happens until the pen lifts');
   penUp(S);
   const [e] = events(S, 'capture');
@@ -181,6 +183,7 @@ test('a mixed loop resolves nothing: the thoughts scatter and her train of thoug
   drain(S);
   circle(S, 10, 10, 3, { lift: false });
   assert.equal(preview(S).verdict, 'mixed');
+  assert.equal(preview(S).pts, 0);
   penUp(S);
   const [e] = events(S, 'mixed');
   assert.ok(e && e.items.length === 2 && e.train === 1);

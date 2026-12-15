@@ -206,7 +206,16 @@ export function createUI(g) {
       }
       const cost = F.need(p.cost);
       if (L.cost !== cost) { L.cost = cost; set(row.costN, cost); }
-      const x = amount === 1 ? '' : amount === 'max' ? (p.ok ? `×${p.n}` : 'MAX') : `×${p.n}`;
+      const batch = amount === 1 ? '' : amount === 'max' && !p.ok ? 'MAX' : '×' + p.n;
+      const seconds = Math.ceil(E.waitForBuild(s, r, p.cost));
+      let wait = '';
+      if (!p.ok) {
+        if (!r.base) {
+          const taps = Math.ceil((p.cost - s.flops) / r.tap);
+          wait = F.need(taps) + (taps === 1 ? ' tap' : ' taps');
+        } else wait = seconds > 86400 * 999 ? '999d+' : '~' + F.duration(seconds);
+      }
+      const x = [batch, wait].filter(Boolean).join(' · ');
       if (L.x !== x) { L.x = x; set(row.costX, x); }
       if (L.ok !== p.ok) { L.ok = p.ok; flag(row.btn, 'is-ready', p.ok); }
       // its line: what it makes, its share, and the next ×2
@@ -218,7 +227,7 @@ export function createUI(g) {
         sub = `+${F.rate(r.line[k] * r.frenzyX)}/s · ${F.pct(share)}${span.next ? ` · ×2 in ${span.next - owned}` : ''}`;
       }
       if (L.sub !== sub) { L.sub = sub; set(row.sub, sub); }
-      const label = `${GENS[k].name}: you have ${owned}. Build ${p.n} for ${cost} FLOPs${p.ok ? '' : ' (not enough yet)'}`;
+      const label = `${GENS[k].name}: you have ${owned}. Build ${p.n} for ${cost} FLOPs${wait ? '. Ready in ' + wait : '. Ready'}`;
       if (L.label !== label) { L.label = label; row.btn.setAttribute('aria-label', label); }
     }
     teaser.hidden = teaserAt < 0;

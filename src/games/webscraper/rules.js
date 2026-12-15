@@ -119,6 +119,7 @@ export const drain = (S) => S.events.splice(0, S.events.length);
 const emit = (S, type, data = {}) => { S.events.push({ type, ...data }); };
 export const speedOf = (h) => Math.max(TUNE.speedMin, TUNE.speed - h.r * 0.35);
 export const canEat = (h, r) => r < h.r * TUNE.eat;
+export const canSwallow = (a, b) => a !== b && a.dead <= 0 && b.dead <= 0 && a.r >= b.r * TUNE.holeEat;
 
 function grow(h, area) {
   h.area += area * TUNE.grow;
@@ -176,8 +177,7 @@ export function update(S, dt, steerOf) {
   }
   // portals swallowing portals
   for (const a of S.holes) for (const b of S.holes) {
-    if (a === b || a.dead > 0 || b.dead > 0) continue;
-    if (a.r < b.r * TUNE.holeEat) continue;
+    if (!canSwallow(a, b)) continue;
     const d = Math.hypot(a.x - b.x, a.y - b.y);
     if (d < a.r - b.r * 0.45) {
       grow(a, b.area * 0.6);

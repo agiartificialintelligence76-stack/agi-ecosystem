@@ -33,8 +33,9 @@ const check = () => svg('0 0 24 24', [['M5 12.5l4.2 4.2L19 7', { fill: 'none', s
 export function createHud() {
   const rows = el('p', 'jw-rows', '0');
   const sub = el('p', 'jw-sub', '');
+  const warning = el('p', 'jw-sub jw-warning', '');
   const hearts = el('p', 'jw-hud-hearts', heartIcon(), el('span', null, '0'));
-  const node = el('div', { class: 'jw-hud', 'aria-hidden': 'true' }, rows, sub, hearts);
+  const node = el('div', { class: 'jw-hud', 'aria-hidden': 'true' }, rows, sub, warning, hearts);
   let shown = -1, best = 0, h = -1;
   return {
     node,
@@ -47,6 +48,11 @@ export function createHud() {
       sub.classList.toggle('is-best', best > 0 && n > best);
     },
     best(b) { best = b || 0; const n = shown; shown = -1; this.set(Math.max(0, n)); },
+    warn(back, seconds) {
+      const action = back ? 'Hop forward' : 'Drone';
+      const text = seconds ? `${action} in ${seconds}s` : back ? action : '';
+      if (warning.textContent !== text) warning.textContent = text;
+    },
     hearts(n) { if (n !== h) { h = n; hearts.lastChild.textContent = String(n); } },
   };
 }

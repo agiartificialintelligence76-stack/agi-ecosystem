@@ -17,6 +17,21 @@ export function landing(cells, col) {
   for (let r = 0; r < ROWS; r++) if (!cells[at(col, r)]) return r;
   return -1;
 }
+// Arrow keys skip filled columns. The first arrow starts near the centre.
+export function nextColumn(cells, from, dir) {
+  if (dir !== 1 && dir !== -1) return from;
+  if (from < 0) {
+    for (let d = 0; d <= 3; d++) {
+      if (landing(cells, 3 + d * dir) >= 0) return 3 + d * dir;
+      if (landing(cells, 3 - d * dir) >= 0) return 3 - d * dir;
+    }
+    return -1;
+  }
+  for (let c = from + dir; c >= 0 && c < COLS; c += dir) {
+    if (landing(cells, c) >= 0) return c;
+  }
+  return from;
+}
 export const legalCols = (cells) => [0, 1, 2, 3, 4, 5, 6].filter((c) => !cells[at(c, ROWS - 1)]);
 export const isFull = (cells) => legalCols(cells).length === 0;
 export const count = (cells) => cells.reduce((n, v) => n + (v ? 1 : 0), 0);
@@ -68,7 +83,8 @@ export function threatsNow(cells, who) {
   for (const c of legalCols(cells)) {
     const r = landing(cells, c);
     cells[at(c, r)] = who;
-    if (lineThrough(cells, c, r)) out.push({ col: c, row: r });
+    const line = lineThrough(cells, c, r);
+    if (line) out.push({ col: c, row: r, line });
     cells[at(c, r)] = 0;
   }
   return out;

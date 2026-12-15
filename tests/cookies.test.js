@@ -16,6 +16,19 @@ const speed = (c) => Math.hypot(c.x - c.px, c.y - c.py);
 // a tiny level: the cookie under one pin, the cat far away (so nothing ends it by accident)
 const lvl = (extra = {}) => ({ cookie: [300, 300], pins: [[300, 100]], ropes: [[0]], cat: [-500, -500], pixels: [], ...extra });
 
+test('a precision tap finds the nearest uncut rope and ignores the cookie', () => {
+  const w = new World(lvl({ pins: [[260, 100], [340, 100]], ropes: [[0], [1]] }));
+  assert.equal(w.ropeAt(300, 300, 40), null);
+  assert.equal(w.ropeAt(100, 200, 28), null);
+  const hit = w.ropeAt(290, 200, 35);
+  assert.equal(hit.id, 0);
+  w.apply(['cut', hit.id, hit.seg]);
+  assert.equal(w.ropes[0].cut, true);
+  assert.equal(w.ropes[1].cut, false);
+  assert.equal(w.ropeAt(290, 200, 35).id, 1);
+  assert.equal(w.ropeAt(280, 200, 10), null);
+});
+
 test('a rope at rest: straight under its pin, within 3% of its length, and still', () => {
   for (const len of [120, 260, 420]) {
     const w = steps(new World(lvl({ cookie: [300, 100 + len] })), 600);

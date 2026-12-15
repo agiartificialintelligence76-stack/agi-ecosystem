@@ -20,8 +20,8 @@ const shell = createShell({
   howTo: {
     intro: 'AGI-1’s cursor eats tokens, and every token joins her train of thought. Her tail is her context.',
     steps: [
-      ['Hold a thought', 'Eat three or more of one color in a row. The run at the front of her tail glows: she’s holding it.'],
-      ['Commit it', 'Then eat a DIFFERENT color: the run is compressed out of her context for 10 × n × n points. Six in a row is worth four times three.'],
+      ['Hold a thought', 'Eat three or more of one color in a row. Mint corners mark a third match. Her tail glows when she’s holding a thought.'],
+      ['Commit it', 'Eat a different color in a gold ring for 10 × n × n points, or extend the run. Six in a row is worth four times three.'],
       ['Chain', 'Commit again within 8 seconds to build a chain, up to ×5.'],
       ['Mind the junk', 'Grey spam never matches. Commit a thought right in front of it to shatter it, and the two sides join.'],
       ['Don’t overflow', 'Her context holds 24. Past that she forgets her oldest token and loses a heart. Three hearts.'],

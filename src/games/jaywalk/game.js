@@ -13,7 +13,7 @@ import { pointer } from '../kit/input.js';
 import { Shake, FloatText, rng, fmt } from '../kit/fx.js';
 import { DEMO, SEED, REDUCED, TOUCH } from '../kit/env.js';
 import { createWorld, T, isSafe, trainWarning, trainEta } from './world.js';
-import { createRun, step, press, scoreOf, IDLE_GRAB } from './rules.js';
+import { createRun, step, press, scoreOf, swipeDirection, IDLE_GRAB, IDLE_WARN, BACK_WARN } from './rules.js';
 import { think } from './pilot.js';
 import { createView, TOP } from './scene.js';
 import { charOf, looksOf, unlock, pick, bank, affordable, nextGoal } from './chars.js';
@@ -211,7 +211,6 @@ function openLooks() {
 }
 
 // ---------- input: tap = forward, swipe = that way (it hops the moment the swipe is long enough), keys ----------
-const SWIPE = 22;
 const touches = new Map();
 const playing = () => mode === 'play' && shell.state === 'play' && run && run.alive && !DEMO;
 function go(dir) {
@@ -227,17 +226,18 @@ pointer(fxCanvas, {
   move(p) {
     const s = touches.get(p.id);
     if (!s || s.done) return;
-    if (Math.hypot(p.dx, p.dy) < SWIPE) return;
+    const dir = swipeDirection(p.dx, p.dy);
+    if (!dir) return;
     s.done = true;
-    go(Math.abs(p.dx) > Math.abs(p.dy) ? (p.dx > 0 ? 'right' : 'left') : (p.dy > 0 ? 'down' : 'up'));
+    go(dir);
     if ([...touches.values()].every((t) => t.done)) view?.charge(false);
   },
   up(p) {
     const s = touches.get(p.id);
     touches.delete(p.id);
     if (!touches.size) view?.charge(false);
-    if (!s || s.done || p.event?.type === 'pointercancel') return;
-    go('up');
+    if (!s || s.done || p.event.type !== 'pointerup') return;
+    go(swipeDirection(p.dx, p.dy) || 'up');
   },
 });
 const KEYS = { ArrowUp: 'up', KeyW: 'up', Space: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right' };
@@ -426,6 +426,11 @@ createLoop({
       snap,
     });
     snap = false;
+    if (!DEMO) {
+      const warning = run.alive && run.droneWarn;
+      const seconds = warning && run.idle >= IDLE_WARN ? Math.ceil(IDLE_GRAB - run.idle) : 0;
+      hud.warn(warning && run.maxRow - run.row >= BACK_WARN, seconds);
+    }
     // floating words
     const ctx = fx.begin();
     pops.update(dt);

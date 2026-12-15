@@ -6,13 +6,33 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { W, H, MID, PUCK_R, MALLET_R, BIG, MOUTH, PUCK_MAX, MALLET_MAX, DRAG, buildWalls, makePuck, makeMallet, stepPhysics, confine, mouthOf, scored } from '../src/games/airgap/physics.js';
-import { createMatch, stepMatch, spawnChip, STALL, SERVE_BREATH, GOAL_TIME, WIN_TIME, DURATION, KINDS, isOn, lagged, splitOn, CHIP_IN, SERVE_Y, LABEL } from '../src/games/airgap/match.js';
+import { createMatch, goalThreat, stepMatch, spawnChip, STALL, SERVE_BREATH, GOAL_TIME, WIN_TIME, DURATION, KINDS, isOn, lagged, splitOn, CHIP_IN, SERVE_Y, LABEL } from '../src/games/airgap/match.js';
 import { createBrain, think, PERSONAS, project, timeTo } from '../src/games/airgap/ai.js';
 import { SETTINGS, TOP, readSave, recordMatch, starsFor } from '../src/games/airgap/ladder.js';
 import { fitTable, toScreen, toTable, dirToTable, dirToScreen, sideOfTouch, touchTarget } from '../src/games/airgap/layout.js';
 import { createDemo, rigTick, demoSeed, DEMO_SEEDS, DEMO_LEVELS } from '../src/games/airgap/demo.js';
 import { dexp, dlog, dsin, dcos, len } from '../src/games/airgap/dmath.js';
 import { LINES } from '../src/games/airgap/lines.js';
+
+test('air gap / the slot cue tracks a clear shot on either goal and respects power-ups', () => {
+  const M = createMatch();
+  const puck = makePuck(1, W / 2, H - 220, 250, 1000);
+  assert.equal(goalThreat(M, puck), null); // serve
+  M.phase = 'play';
+  assert.deepEqual(goalThreat(M, puck), { side: 0, x: W / 2 + 55 });
+  M.active[0] = { kind: 'patch' };
+  assert.equal(goalThreat(M, puck), null);
+  puck.vx = 0;
+  assert.equal(goalThreat(M, puck).side, 0);
+  M.active[0] = { kind: 'firewall' };
+  assert.equal(goalThreat(M, puck), null);
+  puck.vy = -1000;
+  assert.equal(goalThreat(M, puck), null); // too far away
+  puck.y = 300;
+  assert.deepEqual(goalThreat(M, puck), { side: 1, x: W / 2 });
+  puck.vx = 500;
+  assert.equal(goalThreat(M, puck), null); // misses the posts
+});
 
 const DT = 1 / 120;
 const [ML, MR] = mouthOf(false);

@@ -34,6 +34,15 @@ export const stuck = (s) => inTray(s).every(([, p]) => !fitsAnywhere(s.board, p)
 // how much room the tray has: the places its pieces fit, together (small: danger)
 export const room = (s) => inTray(s).reduce((n, [, p]) => n + fitCount(s.board, p), 0);
 
+// The forecast and committed drop use the same scoring rules. Pass a board copy to preview.
+export function resolvePlacement(board, p, x, y, chain, misses) {
+  const a = apply(board, p, x, y);
+  const ch = nextChain(chain, misses, a.lines > 0);
+  const perfect = a.lines > 0 && filled(board) === 0;
+  const pts = points({ placed: a.placed.length, cleared: a.cleared.length, lines: a.lines, chain: ch.chain, perfect });
+  return { a, ch, perfect, pts };
+}
+
 // Drop the piece in `slot` with its top-left at (x, y): → what happened (for the screen), or null if it can't go there
 export function play(s, slot, x, y) {
   if (s.over) return null;
@@ -42,10 +51,7 @@ export function play(s, slot, x, y) {
   const p = PIECES[t];
   if (!fits(s.board, p, x, y)) return null;
   const chainBefore = s.chain;
-  const a = apply(s.board, p, x, y);
-  const ch = nextChain(s.chain, s.misses, a.lines > 0);
-  const perfect = a.lines > 0 && filled(s.board) === 0;
-  const pts = points({ placed: a.placed.length, cleared: a.cleared.length, lines: a.lines, chain: ch.chain, perfect });
+  const { a, ch, perfect, pts } = resolvePlacement(s.board, p, x, y, s.chain, s.misses);
   s.tray[slot] = -1;
   s.chain = ch.chain;
   s.misses = ch.misses;

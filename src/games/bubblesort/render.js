@@ -163,10 +163,26 @@ function drawGuide(g, L, st) {
     for (const [r, c] of around(mir, cell.r, cell.c, BOMB_RADIUS)) { g.beginPath(); g.arc(L.ux(mir.x(r, c)), L.uy(rowY(r)), s * 0.95, 0, Math.PI * 2); g.fill(); }
   }
   g.globalAlpha = 0.5;
-  stamp(g, st.sheet, k, gx, gy, 0.96);
+  stamp(g, st.sheet, st.forecast?.wild || k, gx, gy, 0.96);
   g.globalAlpha = 1;
   g.save();
-  g.strokeStyle = C.paper; g.lineWidth = Math.max(1.5, s * 0.12); g.setLineDash([s * 0.42, s * 0.3]); g.lineDashOffset = st.t * s * 1.5;
+  const result = st.forecast;
+  // SORT rearranges the board first, so keep its row guide instead of marking stale cells.
+  if (result && !result.sort) {
+    g.strokeStyle = C.mint; g.lineWidth = Math.max(1.6, s * .14);
+    for (const p of result.pops) {
+      if (p.id === result.id) continue;
+      g.beginPath(); g.arc(L.ux(mir.x(p.r, p.c)), L.uy(rowY(p.r)), s * .87, 0, Math.PI * 2); g.stroke();
+    }
+    g.lineJoin = g.lineCap = 'round';
+    for (const d of result.drops) {
+      const x = L.ux(mir.x(d.r, d.c)), y = L.uy(rowY(d.r)) + .45 * s;
+      g.beginPath(); g.moveTo(x - .35 * s, y); g.lineTo(x, y + .3 * s); g.lineTo(x + .35 * s, y);
+      g.strokeStyle = INK; g.lineWidth = .38 * s; g.stroke();
+      g.strokeStyle = C.honey; g.lineWidth = .2 * s; g.stroke();
+    }
+  }
+  g.strokeStyle = result?.pops.length ? C.mint : C.paper; g.lineWidth = Math.max(1.5, s * 0.12); g.setLineDash([s * 0.42, s * 0.3]); g.lineDashOffset = st.t * s * 1.5;
   g.beginPath(); g.arc(gx, gy, s * 1.08, 0, Math.PI * 2); g.stroke();
   g.restore();
 }

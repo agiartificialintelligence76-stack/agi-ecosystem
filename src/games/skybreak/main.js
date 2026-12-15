@@ -5,6 +5,9 @@ import { SkyRenderer } from './renderer.js';
 import { Input } from './input.js';
 import { Sound } from './audio.js';
 import { PriceChart } from './hud.js';
+import { attachCompass } from './guide.js';
+import './guide.css';
+import { rememberGame } from '../collection.js';
 import { ZONE_LOOKS } from './zones.js';
 import { getBest, recordBest, getBestBag, recordBag, loadCheckpoint, saveCheckpoint, clearCheckpoint, getSettings, saveSettings } from './save.js';
 import { createReplay } from './replay.js';
@@ -15,7 +18,7 @@ const qa = params.has('qa');
 const world = createWorld(1), sound = new Sound();
 const route = world.route.map(id => world.platforms.find(p => p.id === id));
 const zoneCount = world.sections.length;
-let renderer, physics, input, chart, state = 'loading', mode = 'rift', elapsed = 0, maxHeight = 0, falls = 0, dumps = 0, checkpoint = null;
+let renderer, physics, input, compass, chart, state = 'loading', mode = 'rift', elapsed = 0, maxHeight = 0, falls = 0, dumps = 0, checkpoint = null;
 let lastNow = performance.now(), accumulator = 0, uiTime = 0, chartTime = 0, toastTimer = 0, hintTimer = 0, bannerTimer = 0, zoneIndex = -1, replay = null, quality = 'high', slowFrames = 0;
 let peakAir = 0, airTime = 0, bag = new Set(), reached = new Set();
 let settings = getSettings();
@@ -98,7 +101,7 @@ function teleportTarget() {
   const step = Number(params.get('step'));
   if (!qa || !Number.isFinite(step) || step <= 0) return null;
   const p = route[Math.min(route.length - 1, step)];
-  return p ? { x: p.x, y: p.y + .08, z: p.z } : null;
+  return p ? { id: p.id, x: p.x, y: p.y + .08, z: p.z } : null;
 }
 
 function start(saved = null) {
@@ -117,7 +120,9 @@ function start(saved = null) {
   reached = new Set(Array.from({ length: zoneAt(spawn.y) + 1 }, (_, i) => i)); zoneIndex = -1;
   input.clear(); input.yaw = 0; input.pitch = .34; input.active = true; state = 'playing'; replay = null;
   lastNow = performance.now(); accumulator = 0;
-  renderer.facing = 90;   // she turned to face the title's camera; the run starts facing the climb
+  compass.reset(saved?.id ?? jump?.id);
+  if (!qa && !params.has('demo')) rememberGame('skybreak');
+  renderer.facing = 90;
   renderer.cameraPos.set(physics.player.x, physics.player.y + 4, physics.player.z + 8);
   $('run-mode').textContent = mode === 'rift' ? 'RIFT RUN' : 'PURE ASCENT';
   $('best').textContent = getBest(mode) ? formatTime(getBest(mode)) : '—';
@@ -132,7 +137,9 @@ function resume() { hide('pause-screen'); input.clear(); state = 'playing'; inpu
 function recover() {
   if (state !== 'playing') return;
   falls++;
-  physics.reset(mode === 'rift' && checkpoint ? checkpoint : world.spawn);
+  const destination = mode === 'rift' && checkpoint ? checkpoint : world.spawn;
+  physics.reset(destination);
+  compass.reset(destination.id);
   accumulator = 0; peakAir = physics.player.y; airTime = 0;
   renderer.cameraPos.set(physics.player.x, physics.player.y + 4, physics.player.z + 8);
   toast(checkpoint && mode === 'rift' ? 'RIFT POSITION RESTORED' : 'BACK TO THE LAUNCHPAD');
@@ -213,6 +220,7 @@ function toggleFullscreen() {
 }
 
 function updateHud() {
+  if (state === 'playing') compass.update();
   const p = physics.player;
   maxHeight = Math.max(maxHeight, p.y);
   $('timer').textContent = formatTime(elapsed);
@@ -242,7 +250,7 @@ function frame() {
     const anchor = nearestAnchor(), hanging = !!physics.player.grapple;
     $('grapple-hint').classList.toggle('hidden', !anchor || hanging);
     const swing = $('touch-grapple'); swing.classList.toggle('ready', !!anchor && !hanging); swing.classList.toggle('hanging', hanging);
-    while (accumulator >= PHYSICS.fixedStep) { const controls = replay ? replay.sample(PHYSICS.fixedStep) : input.sample(anchor, PHYSICS.fixedStep); physics.step(PHYSICS.fixedStep, controls); accumulator -= PHYSICS.fixedStep; if (state !== 'playing') break; }
+    while (accumulator >= PHYSICS.fixedStep) { const controls = replay ? replay.sample(PHYSICS.fixedStep) : input.sample(anchor, PHYSICS.fixedStep); physics.step(PHYSICS.fixedStep, controls); compass.land(physics.player.supportId); accumulator -= PHYSICS.fixedStep; if (state !== 'playing') break; }
     if (replay?.target) { const target = replay.target, p = physics.player; const wanted = Math.atan2(p.x - target.x, p.z - target.z); let diff = ((wanted - input.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI; input.yaw += diff * (1 - Math.exp(-dt * 3)); }
     const p = physics.player;
     if (p.grounded) { peakAir = p.y; airTime = 0; } else { peakAir = Math.max(peakAir, p.y); airTime += dt; }
@@ -304,6 +312,7 @@ try {
   applySettings();
   physics = await SkyPhysics.create(world.platforms, { spawn: world.spawn, onEvent, gravityScale: (y) => gravityScaleAt(y, world.sections) });
   physics.setHazards(world.hazards);
+  compass = attachCompass(world, physics, input);
   progress(10, 'The chart is printing…');
   renderer = await SkyRenderer.create($('game'), world, progress);
   renderer.onThunder = (strength) => sound.play('thunder', strength);

@@ -269,27 +269,38 @@ export function createRenderer(view) {
     const g = sc.game, t = g.current, r = RADII[t], x = sc.aimX;
     landing(g.world.orbs, x, r, spot, true);
     const match = spot.hit && spot.hit.tier === t;
+    const risk = sc.mode === 'play' && !match && spot.y - r < LINE;
     const y0 = dropY(t) + r * (sc.inflate ?? 1) + 6, y1 = spot.y - r - 4;
     const a = sc.guide === 'strong' ? 1 : 0.7;
     ctx.save();
     if (y1 > y0) {
       ctx.globalAlpha = a;
-      ctx.strokeStyle = match ? COLORS[t] : 'rgba(255, 250, 240, 0.5)';
+      ctx.strokeStyle = risk ? PINK : match ? COLORS[t] : 'rgba(255, 250, 240, 0.5)';
       ctx.lineWidth = 3; ctx.setLineDash([0.1, 10]);
       ctx.lineDashOffset = -sc.time * 22;
       ctx.beginPath(); ctx.moveTo(x, y0); ctx.lineTo(x, y1); ctx.stroke();
     }
     ctx.setLineDash([5, 7]);
     ctx.lineDashOffset = 0;
-    ctx.globalAlpha = a * (match ? 0.95 : 0.4);
-    ctx.strokeStyle = match ? COLORS[t] : PAPER; ctx.lineWidth = 2.2;
+    ctx.globalAlpha = a * (match || risk ? 0.95 : 0.4);
+    ctx.strokeStyle = risk ? PINK : match ? COLORS[t] : PAPER; ctx.lineWidth = 2.2;
     circle(ctx, x, spot.y, r - 1.5); ctx.stroke();
     ctx.setLineDash([]);
     if (match) {
-      const h = spot.hit, k = 0.5 + 0.5 * Math.sin(sc.time * 9);
+      // Preview the next evolution inside the landing ring. The pile can still move.
+      if (sc.mode === 'play' && !sc.cooling) {
+        sprite(ctx, sprites[t + 1], x, spot.y, r * .78 / RADII[t + 1], 0, 0, 0, .88);
+      }
+      const h = spot.hit, k = sc.reduced ? .5 : 0.5 + 0.5 * Math.sin(sc.time * 9);
       ctx.globalAlpha = 0.5 + 0.4 * k;
       ctx.strokeStyle = PAPER; ctx.lineWidth = 2.6;
       circle(ctx, h.x, h.y, h.r + 4 + k * 3); ctx.stroke();
+    } else if (risk) {
+      circle(ctx, x, spot.y, r * .72);
+      ctx.fillStyle = INK; ctx.fill();
+      ctx.font = `900 ${Math.round(r * 1.12)}px ${DISPLAY}`;
+      ctx.fillStyle = PAPER; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('!', x, spot.y);
     }
     ctx.restore();
   }

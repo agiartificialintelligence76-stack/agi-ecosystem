@@ -14,9 +14,9 @@ import { DEMO, SEED, QUERY, REDUCED } from '../kit/env.js';
 import { Particles, Shake, rng, fmt, fmtTime, ease, roundRect } from '../kit/fx.js';
 import { createDict } from './dict.js';
 import { newBoard, refill } from './board.js';
-import { solve, predict, lockLength, surpriseOf, typedPath, stepPath, wordOf, tokensIn, hintWord, COLS, ROWS } from './solver.js';
+import { solve, predict, lockLength, typedPath, stepPath, wordOf, hintWord, COLS, ROWS } from './solver.js';
 import {
-  scoreWord, CONTEXT, refillFor, newContext, drainContext, addContext, newGlitch, glitchDue, startGlitch, glitchAfterWord,
+  scoreWord, scorePath, CONTEXT, refillFor, newContext, drainContext, addContext, newGlitch, glitchDue, startGlitch, glitchAfterWord,
   pickGlitchCell, DAILY, dayKey, daySeed, newTally, tallyWord,
 } from './rules.js';
 import { computeLayout, cellAt, cellCenter } from './layout.js';
@@ -33,7 +33,7 @@ const shell = createShell({
   howTo: {
     intro: 'Swipe touching letters into words. After two letters AGI-1 guesses your word: surprise her for more points.',
     steps: [
-      ['Swipe a word', 'Slide through touching keys, any direction, no key twice, 3 letters or more. Let go to play it. Slide back to undo a key.'],
+      ['Swipe a word', 'Slide through touching keys, any direction, no key twice, 3 letters or more. Let go to play it. Slide back to undo a key. With guesses on, valid words show their score before you let go.'],
       ['Surprise her', 'Her guess is in the strip, its path faint on the board. Play it: its points. Another word: ×1.5. A longer word: ×2.'],
       ['Tokens', 'Violet pills like TH, ING or TION count as all their letters, +50% each. Longer words score much more.'],
       ['Keep her context', 'In Endless the context window drains, faster and faster; every word fills it back up. A glitch key wants playing within 3 words.'],
@@ -291,6 +291,7 @@ function pathChanged() {
   const valid = word.length >= 3 && !sel.partial && dict.has(word);
   if (valid && !sel.valid && loud() && sel.path.length > 1) sfx.valid();
   sel.valid = valid;
+  sel.points = valid && mode === 'play' ? scorePath(tiles, sel.path, word, g, run.hint).points : 0;
   sel.word = word;
   if (!sel.path.length) return;
   const seen = showGuess() || mode !== 'play';
@@ -322,11 +323,7 @@ function invalidWord(path, why) {
 function acceptWord(path, word) {
   const tiles = run.tiles;
   const g = sel.lock && sel.lock.guesses[0];
-  const hinted = Boolean(run.hint && run.hint.word === word);
-  const kind = hinted ? 'predictable' : surpriseOf(word, g ? g.word : null);
-  const tokens = tokensIn(tiles, path);
-  const glitchTile = path.map((i) => tiles[i]).find((t) => t.glitch);
-  const { points } = scoreWord({ word, tokens, kind, glitch: Boolean(glitchTile), hinted });
+  const { kind, points, hinted, glitch } = scorePath(tiles, path, word, g, run.hint);
   const tally = run.tally;
   tallyWord(tally, { word, points, kind });
   // where it happened, on the screen
@@ -350,11 +347,11 @@ function acceptWord(path, word) {
     hitstop = 0.08;
   }
   // her reaction
-  const glitchRes = run.kind === 'endless' || run.kind === 'demo' ? glitchAfterWord(run.glitch, Boolean(glitchTile), run.t) : 'none';
+  const glitchRes = run.kind === 'endless' || run.kind === 'demo' ? glitchAfterWord(run.glitch, glitch, run.t) : 'none';
   const badge = hinted ? 'HER HINT' : kind === 'longer' ? 'LONGER 2X' : kind === 'surprise' ? 'SURPRISE 1.5X' : 'PREDICTABLE';
   let line = hinted ? 'told you 💜' : say(word.length >= 7 && kind !== 'predictable' && Math.random() < 0.4 ? 'long' : kind, pick);
   if (glitchRes === 'fixed') line = say('fixed', pick);
-  result = { kind: hinted ? 'hint' : kind, badge: glitchTile ? `GLITCH 2X · ${badge}` : badge, line, t: 0, hold: 2.2 };
+  result = { kind: hinted ? 'hint' : kind, badge: glitch ? `GLITCH 2X · ${badge}` : badge, line, t: 0, hold: 2.2 };
   setMood(kind === 'predictable' ? (hinted ? 'happy' : 'smug') : 'shock', kind === 'longer' ? 1.5 : 1.1);
   // the context window fills back up (Endless)
   if (run.kind === 'endless' || run.kind === 'demo') {
@@ -623,8 +620,9 @@ pointer(canvas, {
     if (p.id !== dragId) return;
     dragId = null; fingerPt = null;
     if (!canInput()) return;
-    if (p.event?.type === 'pointercancel') { clearSelection(); return; }
-    const tap = !moved && p.event?.type === 'pointerup';
+    if (p.event.type !== 'pointerup') { clearSelection(); return; }
+    if (moved && (lastPt.x !== p.x || lastPt.y !== p.y)) walk(lastPt.x, lastPt.y, p.x, p.y);
+    const tap = !moved;
     if (tap) {
       if (tapOnLast) {
         // the last key tapped again: play it (or, with too few letters, let it go)
@@ -808,7 +806,7 @@ function drawStripNow(g) {
   let hint = false;
   if (!sel.path.length && run.hint) { guesses = [{ word: run.hint.word }]; hint = true; }
   renderer.drawStrip(g, {
-    word, valid: sel.valid, guesses, following: sel.following, passed: sel.passed, hint,
+    word, valid: sel.valid, points: sel.points, guesses, following: sel.following, passed: sel.passed, hint,
     hidden: mode === 'play' && !showGuess() && !hint,
     result: showResult ? result : null, invalid: invalidShake, t: clockT,
     idleLeft: run.kind === 'attract' ? 'her turn' : TOUCH_WORD,

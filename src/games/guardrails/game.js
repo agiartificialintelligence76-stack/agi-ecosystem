@@ -26,7 +26,7 @@ const shell = createShell({
   howTo: {
     intro: "Trick prompts are marching on AGI-1's core. Build guardrails beside their path and keep every one of them out.",
     steps: [
-      ['Build', 'Tap an empty tile for the build menu, or drag a guardrail from the tray onto the map.'],
+      ['Build', 'Tap an empty tile for the build menu, or drag a guardrail from the tray onto the map. Mint lines mark the path in range. Gold shows extra reach on upgrade.'],
       ['Counter the tricks', 'Disguised ones need a Classifier. Shielded ones need splash (Red Team). Sudo walks past honeypots.'],
       ['Upgrade', 'Tap a guardrail to upgrade it, pick what it aims at, or remove it. At tier 3, choose one of two specialties.'],
       ['Hold 30 waves', 'Stopping them earns compute. Send a wave early for bonus compute. A boss every 10 waves.'],

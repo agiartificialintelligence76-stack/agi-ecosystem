@@ -1,0 +1,11 @@
+/* The arrow points in stick coordinates, with the same one-tap camera reset
+   on touch and desktop. Leave the floating stick's lower zone free. */
+#bearing{position:absolute;left:0;top:calc(100% + 8px);display:flex;gap:9px;align-items:center;pointer-events:auto;touch-action:manipulation;cursor:pointer;color:var(--cyan);background:#0b101dd9;border:1px solid #86e6ec50;border-radius:12px;min-height:44px;padding:5px 12px 5px 8px}
+#bearing:is(:hover,:focus-visible){border-color:currentColor}
+#bearing:active{background:#244659}
+#bearing.waiting{color:#ffd666}
+#needle{width:24px;height:24px}
+#bearing span{display:grid;text-align:left;gap:2px;min-width:43px}
+#bearing b{font:600 9px Mono,monospace;letter-spacing:2px}
+#bearing strong{font:500 13px Mono,monospace;color:#fff}
+@media (max-height:500px){#bearing{top:calc(100% + 4px);min-height:36px;gap:5px;padding:3px 7px}}

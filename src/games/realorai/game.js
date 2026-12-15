@@ -42,7 +42,7 @@ const shell = createShell({
     steps: [
       ['Look closely', 'Press and hold the photo for a loupe. AI hides its mistakes in the details: hands, text, edges, reflections.'],
       ['Swipe or tap', 'Swipe right or tap REAL for a real photo. Swipe left or tap AI for an AI-made picture.'],
-      ['Read the stamp', 'The stamp shows the truth, and the clues get circled. Wrong answers wait so you can learn why.'],
+      ['Read the stamp', 'The stamp shows the truth, and the clues get circled. Tap Why? to read at your own pace. Check Always show clues to keep every explanation open.'],
       ['Be quick, keep a streak', 'Faster answers score more. 3, 6, 10 and 15 in a row multiply your points.'],
       ['Two ways to play', 'Daily 10: the same ten photos for everyone today. Streak: three hearts, ten seconds a photo.'],
       ['Beat AGI-1', 'She guesses every photo too. Spot more than she does.'],
@@ -86,7 +86,13 @@ const heartIcons = [ICON.heart(), ICON.heart(), ICON.heart()];
 heartsChip.node.append(el('span', 'rai-hearts', heartIcons));
 
 const sounds = createSounds(shell.audio);
+let study = !DEMO && shell.store.read().study === true;
 const dock = createDock({
+  study,
+  onStudy(enabled) {
+    study = enabled;
+    if (!DEMO) shell.store.update(s => { s.study = enabled; });
+  },
   onChoice: (g, btn) => choose(g, 'button', btn),
   onNext: () => next(0),
   onWhy: () => hold(),
@@ -348,10 +354,10 @@ function reveal(res) {
   card.clueT = -0.42;
   card.caption = res.pic.title || '';
   card.label.a = 0;
-  const auto = res.correct && !res.over;
+  const auto = res.correct && !res.over && !study;
   autoAt = auto ? (DEMO ? 2.6 : AUTO) : null;
   const line = revealLine(res, pick);
-  dock.fill(res, { line, expanded: !res.correct || res.over, auto: auto && !DEMO, last: res.over, mode });
+  dock.fill(res, { line, expanded: !auto, auto: auto && !DEMO, last: res.over, mode });
   dock.reveal.classList.toggle('is-compact', DEMO);
   dock.show('reveal');
   placeReveal();
@@ -585,7 +591,7 @@ function startLoupe(x, y, kind) {
   setLoupe(x, y);
   if (!DEMO) sounds.loupeOn();
   if (kind !== 'touch') table.classList.add('is-loupe');
-  if (phase === 'reveal') { held = true; autoAt = null; }
+  if (phase === 'reveal' && autoAt != null) hold();
   tips.loupe = true;
 }
 // the loupe looks at a point of the photo (kept on it)
@@ -624,7 +630,7 @@ pointer(table, {
     if (pr.mode === 'drag') { endDrag(pr); return; }
     if (pr.mode === null && p.event?.type !== 'pointercancel') {
       // a tap: in the reveal, on the photo it holds the notes open, anywhere else it moves on
-      if (phase === 'reveal') { if (pr.on && autoAt != null) hold(); else if (!pr.on) next(0); }
+      if (phase === 'reveal') { if (pr.on) hold(); else next(0); }
     }
   },
   hover(p) {

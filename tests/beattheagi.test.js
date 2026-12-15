@@ -6,7 +6,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { createSearcher, hasFour, bitsOf, WIN, MATE, CELL_WEIGHT } from '../src/games/beattheagi/engine.js';
 import { LEVELS, TOP, decide, attention, verdict, BOOK_FIRST, BOOK_REPLY } from '../src/games/beattheagi/levels.js';
 import {
-  emptyBoard, landing, drop, legalCols, isFull, findFour, lineThrough, threatsNow, winningCells, fromPicture, toPicture,
+  emptyBoard, landing, nextColumn, drop, legalCols, isFull, findFour, lineThrough, threatsNow, winningCells, fromPicture, toPicture,
   readSave, recordResult, firstMover, record, PINK, MINT, other, at, count,
 } from '../src/games/beattheagi/rules.js';
 import { Match } from '../src/games/beattheagi/match.js';
@@ -89,6 +89,19 @@ test('dropping: the lowest free hole, a full column refuses, a full board is ful
   assert.equal(count(full), 42);
   assert.deepEqual(legalCols(full), []);
   assert.deepEqual(toPicture(fromPicture(['.......', '.......', '.......', '.......', '..o....', '..xx...'])), ['.......', '.......', '.......', '.......', '..o....', '..xx...']);
+});
+
+test('the arrow cursor skips full columns and the coaching line leaves the board intact', () => {
+  const cells = fromPicture(['...o...', '...x...', '...o...', '...x...', '...o...', '...x...']);
+  assert.equal(nextColumn(cells, -1, 1), 4);
+  assert.equal(nextColumn(cells, -1, -1), 2);
+  assert.equal(nextColumn(cells, 4, -1), 2);
+  assert.equal(nextColumn(cells, 6, 1), 6);
+  const danger = emptyBoard();
+  for (const c of [1, 2, 4]) drop(danger, c, MINT);
+  const before = danger.slice();
+  assert.deepEqual(threatsNow(danger, MINT), [{ col: 3, row: 0, line: [1, 2, 3, 4] }]);
+  assert.deepEqual(danger, before);
 });
 
 test('threats: the cells she could fill now to win, and every cell that would make four', () => {

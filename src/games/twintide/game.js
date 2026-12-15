@@ -13,7 +13,7 @@ const held = new Set();
 const shell = createShell({
   game: 'twintide', name: 'TWIN TIDE', root: document.getElementById('ak-root'),
   howTo: {
-    intro: 'Steer two koi with one finger. Line up their noses with the pearls.',
+    intro: 'Steer two koi with one finger. Line up their noses with the pearls. The rings at nose height light up when you line up.',
     steps: [
       ['Split and reunite', 'Hold to pass a center rock. Release to slip between two rocks. Three bumps end your swim.'],
       ['Catch both pearls', 'Each pair is worth 100 points. Consecutive pairs add 20 per gate, up to 300. A narrow escape earns 40.'],
@@ -26,6 +26,7 @@ const shell = createShell({
   onPause: () => held.clear(),
   onResume: () => { tip(); canvas.focus({ preventScroll: true }); },
   onRestart: () => start(run.mode),
+  onQuit: () => queueMicrotask(title),
 });
 
 const canvas = el('canvas', { tabindex: -1, 'aria-label': 'Hold to split the koi. Release to reunite. Catch pearls and avoid rocks.' });
@@ -42,12 +43,13 @@ const sound = createSound(shell.audio);
 let hideAt = 0;
 
 function title() {
+  const best = shell.store.best('daily:' + dailySeed().day);
   shell.title({
     logo: ['TWIN', { text: 'TIDE', tone: 'accent' }],
     tagline: 'Two koi. One touch. A river of pearls.',
     play: 'Play', onPlay: () => start('endless'),
     best: shell.store.best(), keysHint: false,
-    modes: [{ label: 'Daily Run', sub: '40 gates', onClick: () => start('daily') }],
+    modes: [{ label: 'Daily Run', sub: best ? "Today's best · " + best.toLocaleString('en-US') : '40 gates', onClick: () => start('daily') }],
   });
 }
 
@@ -56,7 +58,7 @@ function hud() {
   hearts.set('♥'.repeat(run.hearts) + '♡'.repeat(3 - run.hearts));
   hearts.node.setAttribute('aria-label', run.hearts + ' hearts');
   progress.textContent = (run.mode === 'daily' ? 'Daily Run  ' + run.gates + '/' + DAILY : 'Gates  ' + run.gates)
-    + '   •   ☀ ' + (run.suns % 5) + '/5';
+    + '  •  ☀ ' + (run.suns % 5) + '/5' + (run.streak >= 2 ? '  •  ' + run.streak + ' chain' : '');
 }
 
 function tip() {
@@ -118,6 +120,7 @@ window.addEventListener('blur', () => { held.clear(); if (!DEMO && shell.state =
 function finish() {
   shell.over({
     title: run.won ? 'Headwaters!' : 'Tide out',
+    label: run.mode === 'daily' ? 'Daily Run · ' + run.day : 'Endless points',
     score: run.score, bestKey: run.mode === 'daily' ? 'daily:' + run.day : 'best',
     stats: [['Gates', run.gates], ['Pearl pairs', run.pairs], ['Best streak', run.best], ['Sun pairs', run.suns]],
     line: say(run.won ? 'won' : 'over', run.score + run.seed),

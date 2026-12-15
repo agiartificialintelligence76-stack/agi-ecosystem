@@ -30,6 +30,16 @@ export function judge(err) {
   return null;
 }
 
+// A median keeps one stray tap from distorting the player's timing feedback.
+// Only deliberate hits have a timing offset. Misses and hold tails do not.
+export function medianHitMs(notes) {
+  const errors = notes.filter(n => n.head && n.head !== 'miss').map(n => n.err).sort((a, b) => a - b);
+  if (errors.length < 6) return null;
+  const mid = Math.floor(errors.length / 2);
+  const seconds = errors.length % 2 ? errors[mid] : (errors[mid - 1] + errors[mid]) / 2;
+  return Math.round(seconds * 1000);
+}
+
 export function gradeOf(accuracy) {
   for (const [g, min] of GRADES) if (accuracy >= min - 1e-9) return g;
   return 'D';

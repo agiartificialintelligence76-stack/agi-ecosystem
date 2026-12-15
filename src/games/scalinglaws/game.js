@@ -21,8 +21,8 @@ const shell = createShell({
     intro: 'AGI-1’s model is a crowd of little parameters. Grow it all the way down the track.',
     steps: [
       ['Steer', 'Drag left or right anywhere (or hold the arrow keys). The crowd follows.'],
-      ['Pick the gate', 'Each pair of gates does maths to her crowd: + and × grow it, − and ÷ shrink it. Run through the better one.'],
-      ['Mind the track', 'Saws, walls with a gap and 404 holes knock parameters off. So do the edges.'],
+      ['Pick the gate', 'The gold underline follows the center of your crowd. Aim it at the better gate. + and × grow the crowd, − and ÷ shrink it.'],
+      ['Mind the track', 'Saws, walls with a gap and 404 holes knock parameters off. Gold arrows warn when you’re near the edge.'],
       ['Rival models', 'Red crowds block the road and trade parameters one for one. Arrive bigger.'],
       ['The benchmark', 'At the end, each step of the staircase needs a few parameters. The highest step multiplies your score.'],
       ['Upgrades', 'Compute crystals pay for Pretraining, Clean data and Robustness between runs.'],
@@ -30,6 +30,7 @@ const shell = createShell({
     touch: [['Drag', 'Steer']],
     keys: [['← → / A D', 'Steer'], ['Mouse drag', 'Steer'], ['Esc / P', 'Pause']],
   },
+  onPause() { drag = null; },
   onRestart() { if (run && !run.attract) begin(run.mode, run.level); },
   onQuit() { queueMicrotask(toTitle); },
 });
@@ -76,9 +77,14 @@ new ResizeObserver(() => layout()).observe(shell.stage);
 
 // ---------- steering ----------
 pointer(canvas, {
-  down(p) { if (playing()) drag = { x: p.x, tx }; },
-  move(p) { if (drag && playing()) tx = clamp(drag.tx + (p.x - drag.x) / (R.L.s0 * 0.8), -1, 1); },
-  up() { drag = null; },
+  down(p) { if (!drag && playing()) drag = { x: p.x, id: p.id }; },
+  move(p) {
+    if (drag?.id !== p.id || !playing()) return;
+    // Discard overshoot at the rail so reversing the drag steers immediately.
+    tx = clamp(tx + (p.x - drag.x) / (R.L.s0 * 0.8), -1, 1);
+    drag.x = p.x;
+  },
+  up(p) { if (drag?.id === p.id) drag = null; },
 });
 const keys = keyboard({ ArrowLeft: 'left', a: 'left', ArrowRight: 'right', d: 'right' }, { blocked: () => shell.state !== 'play' });
 
@@ -195,12 +201,12 @@ function ending() {
     if (run.mode === 'campaign') save.level = Math.max(save.level, lv + 1);
     o = { score: S.score, label: 'points', bestKey: run.mode === 'daily' ? `daily:${run.daily.key}` : `lv${lv}`, title: run.mode === 'daily' ? 'Daily benchmark passed' : `Level ${lv} passed`,
       stats: [['At the finish', params(S.atFinale)], ['Benchmark', S.step ? `×${MULTS[S.step - 1]}` : '×1'], ...statsBase], line: say(S.step >= TUNE.steps ? 'top' : 'won'),
-      share: shareText({ mode: 'campaign', level: lv, params: params(S.atFinale), step: S.step }),
+      share: shareText({ mode: run.mode, day: run.daily?.key, level: lv, params: params(S.atFinale), step: S.step }),
       again: run.mode === 'daily' ? 'Run it again' : `Level ${lv + 1}`, onAgain: () => (run.mode === 'daily' ? begin('daily') : begin('campaign', lv + 1)) };
   } else {
     o = { score: progress, label: 'of the track', best: null, format: (v) => `${v}%`, title: 'Model collapsed',
       stats: [['Peak', params(S.peak)], ['Level', run.mode === 'daily' ? 'Daily' : String(lv)], ...statsBase], line: say('lost'),
-      share: shareText({ mode: 'campaign', level: lv, params: params(S.peak), step: 0 }), again: 'Try again', onAgain: () => begin(run.mode, lv) };
+      share: shareText({ mode: run.mode, day: run.daily?.key, level: lv, params: params(S.peak), progress }), again: 'Try again', onAgain: () => begin(run.mode, lv) };
   }
   persist();
   shell.over({ ...o, onMenu: () => toTitle(), extra: shopNode() });

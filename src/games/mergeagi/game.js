@@ -33,13 +33,13 @@ const shell = createShell({
   howTo: {
     intro: 'Drop orbs of compute into the jar. Two of a kind that touch merge into the next one, all the way up to AGI-1.',
     steps: [
-      ['Aim and drop', 'Slide along the top of the jar and let go. The dotted line shows where the orb lands; it lights up over a match.'],
+      ['Aim and drop', 'Slide along the top of the jar and let go. The landing ring previews the next orb on a match. A pink warning means it could stack above MAX.'],
       ['Match to merge', 'Two of the same orb touching fuse into the next tier: BIT, BYTE, TOKEN… up to AGI-1 herself.'],
       ['Chain them', 'A merge that sets off another is a chain, and each step multiplies its points.'],
       ['Mind the MAX line', 'If an orb stays above the red line for 2 seconds, the run is over.'],
     ],
     touch: [['Drag', 'Aim anywhere on the screen'], ['Let go', 'Drop']],
-    keys: [['Mouse', 'Aim, click to drop'], ['← → / A D', 'Aim (hold to go faster)'], ['Space / ↓ / Enter', 'Drop'], ['Esc / P', 'Pause']],
+    keys: [['Mouse', 'Aim, click to drop'], ['← → / A D', 'Aim (hold to go faster)'], ['Shift', 'Hold for fine aim'], ['Space / ↓ / Enter', 'Drop'], ['Esc / P', 'Pause']],
   },
   onRestart: () => newRun(),
   onQuit: () => toTitle(),
@@ -139,7 +139,7 @@ pointer(canvas, {
   hover(p) { if (playing() && p.type === 'mouse') aimAtPx(p.x); },
 });
 const keys = keyboard({
-  ArrowLeft: 'left', a: 'left', ArrowRight: 'right', d: 'right',
+  ArrowLeft: 'left', a: 'left', ArrowRight: 'right', d: 'right', Shift: 'fine',
   ' ': 'drop', Space: 'drop', ArrowDown: 'drop', Enter: 'drop', s: 'drop',
 }, {
   down(name) {
@@ -238,7 +238,7 @@ function runPlay(dt) {
   const left = keys.held('left'), right = keys.held('right');
   if (left !== right) {
     keyHold += dt;
-    const speed = 240 + Math.min(1, keyHold / 0.45) * 560;
+    const speed = keys.held('fine') ? 80 : 240 + Math.min(1, keyHold / 0.45) * 560;
     aimTarget = clampX(aimTarget + (right ? 1 : -1) * speed * dt, game.current);
   }
   const prev = aim;

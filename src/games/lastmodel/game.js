@@ -113,7 +113,8 @@ const keys = keyboard({
 }, { blocked: () => mode !== 'run' || Boolean(card) || shell.state !== 'play' });
 const stick = { on: false, id: -1, mouse: false, x0: 0, y0: 0, x: 0, y: 0, dx: 0, dy: 0, R: 60 };
 hud.stick = stick;
-function releaseStick() { stick.on = false; stick.id = -1; stick.dx = stick.dy = 0; keys.clear(); }
+function releasePointer() { stick.on = false; stick.id = -1; stick.dx = stick.dy = 0; }
+function releaseStick() { releasePointer(); keys.clear(); }
 pointer(canvas, {
   down(p) {
     if (mode !== 'run' || card || sim?.auto || stick.on) return;
@@ -129,7 +130,10 @@ pointer(canvas, {
       if (d > stick.R) { stick.x0 += (dx / d) * (d - stick.R); stick.y0 += (dy / d) * (d - stick.R); }
     }
   },
-  up(p) { if (p.id === stick.id) releaseStick(); },
+  up(p) {
+    // Letting go of a pointer does not cancel movement keys still held.
+    if (p.id === stick.id) releasePointer();
+  },
 });
 function padVec() {
   const pads = navigator.getGamepads ? navigator.getGamepads() : [];
@@ -380,7 +384,7 @@ function frame(dt) {
   if (hud.say) { hud.say.t += dt; if (hud.say.t >= hud.say.life) hud.say = null; }
   for (let i = hud.callouts.length - 1; i >= 0; i--) { hud.callouts[i].t += dt; if (hud.callouts[i].t >= hud.callouts[i].life) hud.callouts.splice(i, 1); }
   const P = sim.player;
-  hud.low = !P.dead && P.hp / P.maxHp < 0.3 ? 0.12 + 0.08 * Math.sin(clock * 6) : 0;
+  hud.low = !P.dead && P.hp / P.maxHp < 0.3 ? 0.12 + (REDUCED ? 0 : 0.08 * Math.sin(clock * 6)) : 0;
   hud.dim = mode === 'title' ? 0.5 : mode === 'over' ? 0.25 : 0;
   hud.hideHud = mode === 'title';
   // many at once: a callout

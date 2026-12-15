@@ -37,6 +37,17 @@ export function createStream({ cat = 'talk', v0 = 4, busy = 0, followers = 0, se
   return S;
 }
 export const rateOf = (S) => TUNE.rate.min + (TUNE.rate.max - TUNE.rate.min) * S.busy;
+// Keep the keyboard shortcut and the highlighted target in sync. Big
+// moments need repeated taps, otherwise the earliest deadline wins.
+export function priorityTarget(targets) {
+  let next = null;
+  for (const x of targets) {
+    if (x.kind === 'big') return x;
+    if (!next || x.life - x.age < next.life - next.age) next = x;
+  }
+  return next;
+}
+
 export const techOn = (S) => S.targets.some((x) => x.kind === 'tech');
 export const comboMult = (S) => 1 + Math.min(S.combo, 24) * 0.03;
 // the viewers she’s heading for: her start, the hype, the combo, word of mouth over the stream; halved while tech is down

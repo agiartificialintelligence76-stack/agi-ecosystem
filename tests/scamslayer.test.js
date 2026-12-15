@@ -601,3 +601,21 @@ test('its code keeps the site\'s rules: no inline styles, no eval, no network, t
     for (const s of strings) assert.doesNotMatch(s, /\b(buy|sell|price|profit|invest|pump|dump|moon)\b|\$AGI/i, `${f}: ${s}`);
   }
 });
+
+test('the last flick counts toward the combo before release, cancel never adds a cut', () => {
+  const world = quiet();
+  for (const x of [100, 300, 500]) place(world, 'airdrop', x, 460);
+  bladeDown(world, 1, 0, 460, 0);
+  bladeMove(world, 1, 345, 460, 27);
+  bladeUp(world, 1, 570, 460, 51);
+  assert.equal(world.stats.bestCombo, 3);
+  assert.equal(world.stats.combos, 1);
+  assert.equal(world.blades.size, 0);
+  const saved = place(world, 'airdrop', 250, 540);
+  bladeDown(world, 2, 90, 540, 56);
+  bladeUp(world, 2);
+  assert.ok(!saved.dead);
+  bladeDown(world, 3, 90, 540, 88);
+  bladeUp(world, 3, 480, 540, 114);
+  assert.ok(saved.dead);
+});

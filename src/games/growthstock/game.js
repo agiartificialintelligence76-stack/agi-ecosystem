@@ -40,10 +40,10 @@ const shell = createShell({
       ['Harvest in time', 'A ripe stock left too long wilts. Shares keep in the barn, but the barn only holds so many, and the bell sells what’s left.'],
       ['Grow the farm', 'Tap a sign to get more land. Sprinklers water for you. A bigger barn holds more. Shoo the bear: three taps.'],
     ],
-    touch: [['Drag', 'Plant, water, harvest'], ['Hold Sell', 'Sell the chosen stock'], ['Tap a sign', 'Get that plot']],
-    keys: [['Mouse', 'Drag across the field'], ['Arrows / WASD', 'Move round the field'], ['Space', 'Plant, water or harvest'], ['1–5', 'Choose a stock'], ['X (hold)', 'Sell'], ['B', 'Shoo the bear'], ['Esc / P', 'Pause']],
+    touch: [['Drag', 'Plant, water, harvest'], ['Hold Sell', 'Sell the chosen stock'], ['Tap the order', 'Select its crop. Tap Deliver when the barn has enough.'], ['Tap a sign', 'Get that plot']],
+    keys: [['Mouse', 'Drag across the field'], ['Arrows / WASD', 'Move round the field'], ['Space', 'Plant, water or harvest'], ['1–5', 'Choose a stock'], ['O', 'Select the crop in the order'], ['X (hold)', 'Sell'], ['B', 'Shoo the bear'], ['Esc / P', 'Pause']],
   },
-  onPause() { endStroke(); ui.stopHold(); },
+  onPause() { endStroke(); keys.clear(); if (run) run.keySell = 0; ui.stopHold(); },
   onRestart() { if (run?.opts) startRun(run.opts); },
   onQuit() { if (run?.mode === 'endless' && !run.ended) endlessOver(); queueMicrotask(toTitle); },
 });
@@ -79,6 +79,7 @@ const ui = createUI(shell.stage, {
   pick(id) { if (!S || bot) return; select(S, id); ui.select(S.sel); sfx.tap(); },
   sellOne() { if (!playing()) return; const r = sell(S, S.sel, 1); if (!r.n) ui.stopHold(); else run.sale += r.gold; flush(); },
   sellEnd() { if (run && run.sale > 0) { if (run.sale >= 60) { sfx.sold(run.sale); speak(say('bigSale', Math.round(run.sale))); } run.sale = 0; } },
+  pickOrder,
   deliver() { if (playing() && deliver(S)) flush(); },
   buy(what) {
     if (!playing()) return;
@@ -177,10 +178,20 @@ function tapLocked(i) {
   else shell.toast(`Tap again to buy this plot for ${fmt(cost)} gold`, null, 1700);
 }
 
+function pickOrder() {
+  if (!playing() || !S.order) return;
+  const o = S.order;
+  select(S, o.crop);
+  ui.select(S.sel);
+  sfx.tap();
+  const short = o.n - have(S, o.crop);
+  shell.toast(short > 0 ? 'Need ' + short + ' more ' + CROPS[o.crop].tick : 'Order ready to deliver');
+}
+
 // ---------- the keys ----------
 const keys = keyboard({
   ArrowLeft: 'left', a: 'left', ArrowRight: 'right', d: 'right', ArrowUp: 'up', w: 'up', ArrowDown: 'down', s: 'down',
-  ' ': 'act', Enter: 'act', x: 'sell', b: 'bear', f: 'fast', 1: 'c1', 2: 'c2', 3: 'c3', 4: 'c4', 5: 'c5', q: 'prev', e: 'next',
+  ' ': 'act', Enter: 'act', x: 'sell', o: 'order', b: 'bear', f: 'fast', 1: 'c1', 2: 'c2', 3: 'c3', 4: 'c4', 5: 'c5', q: 'prev', e: 'next',
 }, {
   blocked: () => shell.state !== 'play' || Boolean(bot) || Boolean(document.activeElement?.closest?.('.gs-panel button, .ak-bar, .ak-layer')),
   down(name) {
@@ -198,7 +209,8 @@ const keys = keyboard({
       else if (!S.plots[keySel].open) tapLocked(keySel);
       else act(S, keySel);
       flush();
-    } else if (name === 'sell') { ui.sell.focus?.({ preventScroll: true }); const r = sell(S, S.sel, 1); if (r.n) { run.sale += r.gold; run.keySell = 0.3; } flush(); }
+    } else if (name === 'order') pickOrder();
+    else if (name === 'sell') { const r = sell(S, S.sel, 1); if (r.n) { run.sale += r.gold; run.keySell = 0.3; } flush(); }
     else if (name === 'bear') { if (S.bear) { shoo(S); flush(); } }
     else if (name === 'fast') { fast = !fast; ui.setFast(fast); }
     else if (name === 'prev' || name === 'next') { const i = crops.indexOf(S.sel), j = (i + (name === 'next' ? 1 : -1) + crops.length) % crops.length; select(S, crops[j]); ui.select(S.sel); }
@@ -470,7 +482,8 @@ function frame(alpha, dt) {
     ui.update(view, dt, R.time);
     if (S.order) {
       const o = S.order, left = Math.max(0, Math.ceil(o.until - S.h));
-      ui.order(o, orderText(o), `${fmt(o.pay)} gold each · ${left}h left · you have ${have(S, o.crop)}`, have(S, o.crop) >= o.n);
+      const n = have(S, o.crop);
+      ui.order(o, orderText(o), `${n}/${o.n} stored · ${left}h left · ${fmt(o.pay * o.n)} gold`, n >= o.n);
     } else ui.order(null);
     if (!bot && !run.ended) music.mood(S.bear ? 2 : R.bull || allBull() ? 3 : cl.night ? 1 : 0);
     // a slow machine: fewer pixels (the picture softens, the game keeps its pace)

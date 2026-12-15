@@ -290,3 +290,17 @@ test('the share text and the game\'s files keep the arcade\'s rules', () => {
   const page = readFileSync(new URL('../src/games/stacked/page.js', import.meta.url), 'utf8');
   assert.match(page, /^[\s\S]*?import '\.\.\/intro\.js';/);
 });
+
+test('drop timing follows travel direction, including input rewind on the return trip', () => {
+  for (const direction of [1, -1]) {
+    for (const ms of [-75, 75]) {
+      const run = L.createRun();
+      const center = direction === 1 ? L.SPAWN : 3 * L.SPAWN;
+      L.stepRun(run, center / run.speed + ms / 1000 + .018);
+      const ev = L.dropRun(run, { rewind: .018 });
+      assert.equal(ev.kind, 'cut');
+      assert.equal(ev.timingMs, ms);
+      assert.equal(run.score, 1);
+    }
+  }
+});

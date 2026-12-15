@@ -34,6 +34,10 @@ export const TIPS = Object.freeze({
   gates: 'Run through the better gate: × and + grow her, − and ÷ shrink her.',
   bench: 'At the end, every benchmark step needs some params. Arrive big!',
 });
-export const shareText = ({ mode, level, score, params, step }) => mode === 'endless'
-  ? `I scaled AGI-1 to ${params} in SCALING LAWS endless (${score.toLocaleString('en-US')} pts) on agi1.app 💜 can you beat it?`
-  : `I passed level ${level} of SCALING LAWS with ${params} and topped step ${step} of the benchmark on agi1.app 💜`;
+export function shareText({ mode, level, score, params, step, day, progress }) {
+  if (mode === 'endless') return `I scaled AGI-1 to ${params} in SCALING LAWS endless (${score.toLocaleString('en-US')} pts) on agi1.app 💜 can you beat it?`;
+  const track = mode === 'daily' ? `the SCALING LAWS daily for ${day}` : `level ${level} of SCALING LAWS`;
+  if (progress != null) return `I made it ${progress}% through ${track} and peaked at ${params} on agi1.app 💜`;
+  const result = step ? ` and reached step ${step} of the benchmark` : '';
+  return `I passed ${track} with ${params}${result} on agi1.app 💜`;
+}

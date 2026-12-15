@@ -3,7 +3,7 @@
 // shelf above it. Tabs fly where they go; three alike pop together.
 import { Particles, FloatText, Shake, roundRect, star, clamp, ease, rgba, approach, TAU } from '../kit/fx.js';
 import { REDUCED } from '../kit/env.js';
-import { KINDS, TRAY, SHELF, GW, GH, isFree } from './rules.js';
+import { KINDS, TRAY, SHELF, GW, GH, TUNE, isFree } from './rules.js';
 import { tab } from './art.js';
 
 const INK = '#170a36', PAPER = '#fffaf0';
@@ -134,7 +134,7 @@ function wallpaper(R, id, time) {
   return c;
 }
 
-export function draw(R, S, dt, { time = 0, wallpaperId = 'grid', hover = null, attract = false, rush = null } = {}) {
+export function draw(R, S, dt, { time = 0, wallpaperId = 'grid', hover = null, guides = false, attract = false, rush = null } = {}) {
   const { ctx, L } = R;
   if (!L) return;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -156,6 +156,34 @@ export function draw(R, S, dt, { time = 0, wallpaperId = 'grid', hover = null, a
   ctx.fillText(`${open} tab${open === 1 ? '' : 's'} open`, win.x + win.w - 14, win.y + win.barH / 2 + 1);
   if (rush != null) { ctx.textAlign = 'left'; ctx.fillStyle = rush < 15 && Math.floor(time * 3) % 2 ? '#d6124f' : INK; ctx.fillText(`⏱ ${Math.ceil(rush)}s`, win.x + 62, win.y + win.barH / 2 + 1); }
 
+  if (guides && S.comboT > 0) {
+    // Use the seam below the browser title for the four-second chain window.
+    const width = (win.w - 6) * S.comboT / TUNE.comboWindow;
+    ctx.fillStyle = '#ffcb35';
+    ctx.fillRect(win.x + 3, win.y + win.barH - 2, width, 4);
+  }
+
+  const danger = S.tray.length >= TRAY - 2;
+  const pairs = new Set();
+  if (guides && danger && S.tray.length < TRAY) {
+    const seen = new Set();
+    for (const id of S.tray) {
+      const kind = S.tiles[id - 1].kind;
+      if (seen.has(kind)) pairs.add(kind);
+      seen.add(kind);
+    }
+  }
+  function check(x, y, size) {
+    ctx.save();
+    ctx.translate(x + size * .30, y - size * .30);
+    ctx.scale(size / 48, size / 48);
+    ctx.fillStyle = '#ffcb35'; ctx.strokeStyle = INK; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(0, 0, 10, 0, TAU); ctx.fill(); ctx.stroke();
+    ctx.lineWidth = 3; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(-5, 0); ctx.lineTo(-1, 4); ctx.lineTo(5, -4); ctx.stroke();
+    ctx.restore();
+  }
+
   // the pile
   const on = S.tiles.filter((t) => t.where === 'board').sort((a, b) => a.z - b.z || a.y - b.y || a.x - b.x);
   const s = L.ts * 0.94;
@@ -168,14 +196,14 @@ export function draw(R, S, dt, { time = 0, wallpaperId = 'grid', hover = null, a
     const ox = wob ? Math.sin(wob * 40) * wob * 18 : 0;
     const glow = hover && hover.id === t.id && free ? 0.9 : 0;
     tab(ctx, t.kind, p.x + ox, p.y, s, { state, lift: Math.max(2, L.lift * 1.2), glow });
+    if (free && pairs.has(t.kind)) check(p.x, p.y, s);
   }
 
   // the taskbar
   const { tray, ss, gap } = L;
-  const danger = S.tray.length >= TRAY - 2;
   ctx.fillStyle = INK; roundRect(ctx, tray.x, tray.y + 5, tray.w, tray.h, 18); ctx.fill();
   ctx.fillStyle = danger ? '#ffe0ea' : PAPER; roundRect(ctx, tray.x, tray.y, tray.w, tray.h, 18); ctx.fill();
-  ctx.lineWidth = 3; ctx.strokeStyle = danger && Math.floor(time * 4) % 2 ? '#ff4da6' : INK; ctx.stroke();
+  ctx.lineWidth = 3; ctx.strokeStyle = danger && (REDUCED || Math.floor(time * 4) % 2) ? '#ff4da6' : INK; ctx.stroke();
   for (let i = 0; i < TRAY; i++) {
     const p = slotPos(R, i);
     ctx.fillStyle = 'rgba(23, 10, 54, .08)'; roundRect(ctx, p.x - ss / 2, p.y - ss / 2, ss, ss, ss * 0.2); ctx.fill();
@@ -196,7 +224,12 @@ export function draw(R, S, dt, { time = 0, wallpaperId = 'grid', hover = null, a
     v.x += (tx - v.x) * k; v.y += (ty - v.y) * k; v.s += (ts - v.s) * k;
     return v;
   };
-  S.shelf.forEach((id, i) => { const p = shelfPos(R, i); const v = place(id, p.x, p.y, L.shelf.s); tab(ctx, S.tiles[id - 1].kind, v.x, v.y, v.s, { lift: 3 }); });
+  S.shelf.forEach((id, i) => {
+    const p = shelfPos(R, i), v = place(id, p.x, p.y, L.shelf.s);
+    const kind = S.tiles[id - 1].kind;
+    tab(ctx, kind, v.x, v.y, v.s, { lift: 3, glow: hover?.id === id ? .9 : 0 });
+    if (pairs.has(kind)) check(v.x, v.y, v.s);
+  });
   S.tray.forEach((id, i) => { const p = slotPos(R, i); const v = place(id, p.x, p.y, ss * 0.92); tab(ctx, S.tiles[id - 1].kind, v.x, v.y - (1 - k) * 0, v.s, { lift: 3 }); });
 
   // three alike, coming together and popping

@@ -50,7 +50,7 @@
   font-family: var(--ak-mono); font-weight: 800; font-size: 12.5px; text-transform: uppercase; letter-spacing: .02em;
   color: color-mix(in srgb, var(--ak-paper) 55%, transparent); border: 2px dashed color-mix(in srgb, var(--ak-paper) 35%, transparent);
 }
-.ep-slot.is-used { color: var(--ak-ink); border: 2px solid var(--ak-ink); background: var(--ep-t0); box-shadow: 0 2px 0 var(--ak-ink); }
+.ep-slot.is-used { padding-inline: 4px; white-space: nowrap; color: var(--ak-ink); border: 2px solid var(--ak-ink); background: var(--ep-t0); box-shadow: 0 2px 0 var(--ak-ink); }
 .ep-slot.is-used.t1 { background: var(--ep-t1); }
 .ep-slot.is-used.t2 { background: var(--ep-t2); }
 .ep-slot.is-used.t3 { background: var(--ep-t3); }

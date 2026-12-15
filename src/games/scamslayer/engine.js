@@ -246,9 +246,12 @@ export function bladeMove(w, id, x, y, ms) {
   return n;
 }
 
-export function bladeUp(w, id) {
+// Some devices coalesce an entire quick flick into pointerdown and pointerup.
+// Check the last segment before resolving the combo, never on cancellation.
+export function bladeUp(w, id, x, y, ms) {
   const b = w.blades.get(id);
   if (!b) return;
+  if (ms != null) bladeMove(w, id, x, y, ms);
   b.down = false;
   if (b.n) resolveCombo(w, b);
   w.blades.delete(id);

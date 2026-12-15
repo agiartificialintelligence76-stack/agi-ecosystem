@@ -5,7 +5,7 @@
 import { roundRect, rgba, mix, ease, clamp, TAU } from '../kit/fx.js';
 import { REDUCED } from '../kit/env.js';
 import { CELL_W, CELL_H, FIELD_W } from './levels.js';
-import { POWERS, homing } from './sim.js';
+import { TIMING, POWERS, homing } from './sim.js';
 import { launchVelocity } from './physics.js';
 import { BOMB_R } from './boss.js';
 import {
@@ -226,6 +226,7 @@ export function createRenderer(view) {
     capsules(g, s, t);
     lasers(g, s);
     aimGuide(g, s, t, world);
+    if (F.mode === 'story' || F.mode === 'endless') releaseClock(g, s, world);
     paddle(g, s, F, world, t);
     balls(g, s, F, world);
     F.bits.draw(g);
@@ -403,6 +404,19 @@ export function createRenderer(view) {
     for (const L of s.lasers) {
       g.fillStyle = '#ff4da6'; roundRect(g, L.x - 2.2, L.y - 14, 4.4, 15, 2.2); g.fill();
       g.fillStyle = '#fffaf0'; roundRect(g, L.x - 0.9, L.y - 12, 1.8, 10, 0.9); g.fill();
+    }
+  }
+
+  // Time left to aim before an automatic launch, including sticky catches.
+  function releaseClock(g, s, world) {
+    if (s.phase !== 'serve' && s.phase !== 'live') return;
+    for (const b of s.balls) {
+      if (!b.stuck) continue;
+      const left = 1 - (s.phase === 'serve' ? s.phaseT / TIMING.serveAuto : b.stuckT / TIMING.stickyHold);
+      g.beginPath();
+      g.arc(b.x, b.y, b.r + 5, -Math.PI / 2, (2 * Math.max(0, left) - .5) * Math.PI);
+      g.lineWidth = 6; g.strokeStyle = INK; g.stroke();
+      g.lineWidth = 3; g.strokeStyle = left < .25 ? '#ff8557' : world.accent; g.stroke();
     }
   }
 

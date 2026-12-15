@@ -125,6 +125,16 @@ export function rates(s) {
   };
 }
 
+// Passive wait at the current production rate. A temporary Frenzy only
+// contributes for its remaining duration. Taps may shorten this estimate.
+export function waitForBuild(s, r, cost) {
+  const gap = cost - s.flops;
+  if (gap <= 0) return 0;
+  if (r.base <= 0) return Infinity;
+  const boosted = Math.min(s.frenzy, gap / r.total);
+  return boosted + Math.max(0, gap - boosted * r.total) / r.base;
+}
+
 // time passes: production, the clocks, the Frenzy running out. → true when the Frenzy just ended (rates change)
 export function tick(s, dt, r) {
   if (!(dt > 0)) return false;

@@ -34,7 +34,8 @@ export function createUI(stage, on) {
   const orderText = el('span', 'gs-order-text', '');
   const orderMeta = el('span', 'gs-order-meta', '');
   const orderBtn = el('button', { class: 'gs-btn gs-btn-order', type: 'button', onclick: () => on.deliver() }, 'Deliver');
-  const order = el('div', { class: 'gs-order', hidden: true }, el('span', { class: 'gs-order-bot', 'aria-hidden': 'true' }, '🤖'), el('div', 'gs-order-main', orderText, orderMeta), orderBtn);
+  const orderPick = el('button', { class: 'gs-order-main', type: 'button', onclick: () => on.pickOrder() }, orderText, orderMeta);
+  const order = el('div', { class: 'gs-order', hidden: true }, el('span', { class: 'gs-order-bot', 'aria-hidden': 'true' }, '🤖'), orderPick, orderBtn);
   const chips = el('div', { class: 'gs-chips', role: 'radiogroup', 'aria-label': 'Stocks: pick one to plant and to see its chart' });
   const chipBy = {};
   const tName = el('b', 'gs-trade-name', '');
@@ -72,6 +73,7 @@ export function createUI(stage, on) {
   sell.addEventListener('pointerdown', (e) => { if (e.button > 0) return; e.preventDefault(); try { sell.setPointerCapture(e.pointerId); } catch { /* fine */ } holding = true; holdT = 0; holdGap = 0.28; sell.classList.add('is-held'); on.sellOne(); });
   sell.addEventListener('pointerup', stopHold);
   sell.addEventListener('pointercancel', stopHold);
+  sell.addEventListener('blur', () => { if (holding) stopHold(); });
   sell.addEventListener('lostpointercapture', () => { if (holding) stopHold(); });
   sell.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) { e.preventDefault(); holding = true; holdT = 0; holdGap = 0.28; sell.classList.add('is-held'); on.sellOne(); } });
   sell.addEventListener('keyup', (e) => { if (e.key === 'Enter' || e.key === ' ') stopHold(); });
@@ -138,10 +140,18 @@ export function createUI(stage, on) {
       weather.title = b ? `Today: ${a.name}. Tomorrow: ${b.name}.` : a.name;
     },
     order(o, text, meta, can) {
+      const key = o ? [o.crop, text, meta, can].join('|') : '';
+      if (last.order === key) return;
+      last.order = key;
       order.hidden = !o;
+      for (const id of crops) chipBy[id].b.classList.toggle('is-requested', o?.crop === id);
       if (!o) return;
-      orderText.textContent = text; orderMeta.textContent = meta;
-      orderBtn.disabled = !can; order.classList.toggle('is-ready', can);
+      orderText.textContent = text;
+      orderMeta.textContent = meta;
+      orderPick.setAttribute('aria-label', text + '. ' + meta + '. Select ' + CROPS[o.crop].tick);
+      orderPick.title = 'Select ' + CROPS[o.crop].tick;
+      orderBtn.disabled = !can;
+      order.classList.toggle('is-ready', can);
     },
     // a buy button asks twice: the first tap arms it ("Tap again"), the second buys
     arm(what) { armed = what; armT = 2.6; },

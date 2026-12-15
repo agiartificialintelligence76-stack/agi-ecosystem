@@ -25,7 +25,7 @@ test('its import: the game\'s modules with only the tool\'s patches, the site\'s
     if (to) assert.ok(page.includes(to), `markup: ${to}`);
     assert.ok(!page.includes(from.trim()), `markup: no ${from.trim()}`);
   }
-  assert.deepEqual(OWN.filter((f) => existsSync(join(ROOT, GAME, f))).sort(), ['page.js', 'site.js'], 'the site\'s own files (its key art is in public/images)');
+  assert.deepEqual(OWN.filter((f) => existsSync(join(ROOT, GAME, f))).sort(), ['guide.css', 'guide.js', 'page.js', 'site.js'], 'the site\'s own files (its key art is in public/images)');
   for (const f of FONTS) assert.ok(existsSync(join(ROOT, GAME, 'fonts', f)), `fonts/${f}`);
   // its 3D files from /games/skybreak/, never Vite's BASE_URL (the site's pages are at its root)
   const renderer = read(`${GAME}/renderer.js`);
@@ -50,7 +50,7 @@ test('its page: the AGI GAMES intro, then the run counter, then the game, loaded
   const start = page.indexOf('<!-- game:start'), end = page.indexOf('<!-- game:end -->');
   assert.ok(page.indexOf('id="agi-intro"') < start && start < end, 'the cover first, then the game');
   // every element its code asks for by id is in its markup (main.js's $('…') and getElementById, input.js's too)
-  const code = ['main.js', 'input.js', 'hud.js', 'renderer.js'].map((f) => read(`${GAME}/${f}`)).join('\n');
+  const code = ['main.js', 'input.js', 'hud.js', 'guide.js', 'renderer.js'].map((f) => read(`${GAME}/${f}`)).join('\n');
   const asked = new Set([...code.matchAll(/\$\('([a-z0-9-]+)'\)|getElementById\('([a-z0-9-]+)'\)|querySelector\('#([a-z0-9-]+)'\)/g)].map((m) => m[1] || m[2] || m[3]));
   const made = new Set(['qa-replay', 'qa-info', 'continue']);   // made by its own code (its QA panel, its Continue button)
   const ids = new Set([...page.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]));
@@ -155,4 +155,36 @@ test('its CSP: the site\'s own, plus WebAssembly for its page and its 3D city\'s
   const dist = fileURLToPath(new URL('./dist/', engineManifest));
   const workerFiles = readdirSync(dist, { recursive: true }).filter((f) => /spz-worker\.(m?js)$/.test(String(f)));
   assert.ok(workerFiles.length >= 1, 'its decoder is its own file, spz-worker');
+});
+
+test('the compass tracks live platforms and relative camera bearings, including rift returns and falls', async () => {
+  const { createRouteGuide } = await import('../src/games/skybreak/guide.js');
+  const { createWorld } = await import('../src/games/skybreak/world.js');
+  const world = createWorld(1);
+  const platforms = world.platforms.map(p => ({ ...p, active: true }));
+  const guide = createRouteGuide(world, platforms);
+  const byId = id => platforms.find(p => p.id === id);
+  const distance = (a, b) => Math.hypot(b.x - a.x, a.z - b.z);
+  guide.reset();
+  const p = world.spawn;
+  const first = byId(world.route[1]);
+  assert.equal(guide.read(p, 0).distance, distance(p, first));
+  first.x = p.x + 4;
+  first.z = p.z;
+  assert.equal(guide.read(p, 0).angle, Math.PI / 2);
+  assert.equal(guide.read(p, -Math.PI / 2).angle, 0);
+  first.active = false;
+  assert.equal(guide.read(p, 0).label, 'WAIT');
+  assert.equal(guide.read({ ...p, y: -14 }, 0), null);
+  const path = world.branches.find(b => b.reward === 'checkpoint');
+  const [bridge, rift] = path.route.map(byId);
+  guide.land(path.from);
+  guide.land(bridge.id);
+  assert.equal(guide.read(bridge, 0).label, 'RIFT');
+  guide.reset(rift.id);
+  assert.equal(guide.read(rift, 0).distance, distance(bridge, rift));
+  guide.land(null);
+  guide.land(bridge.id);
+  guide.land(bridge.id);
+  assert.equal(guide.read(bridge, 0).distance, distance(bridge, byId(path.returnTo)));
 });

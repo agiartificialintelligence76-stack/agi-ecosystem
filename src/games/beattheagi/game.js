@@ -19,7 +19,7 @@ import { layout, columnAt } from './layout.js';
 import { createSfx, createMusic } from './sound.js';
 import { say, shareText, LINES } from './lines.js';
 import { LEVELS } from './levels.js';
-import { readSave, recordResult, firstMover, record, fromPicture, PINK, MINT, other, count } from './rules.js';
+import { nextColumn, landing, readSave, recordResult, firstMover, record, fromPicture, PINK, MINT, other, count } from './rules.js';
 import { ladderCard, resultCard, miniLadder, undoButton } from './ui.js';
 import { DEMO_OPENINGS, DEMO_LEVELS, ATTRACT_OPENINGS, demoClock } from './demo.js';
 import { C as COL } from './art.js';
@@ -31,7 +31,7 @@ const shell = createShell({
     intro: 'Drop stones into the board. Four of yours in a row, across, up or on a diagonal, wins.',
     steps: [
       ['Drop a stone', 'Tap or click a column: your pink stone falls to the lowest free hole.'],
-      ['Make four, stop hers', 'Block her lines and build your own. Two threats at once and she can only stop one.'],
+      ['Make four, stop hers', 'On the first three rungs, aim at a warning to see her line. Block it before she gets four.'],
       ['Watch her think', 'The bars over the columns show where she is looking. Taller means she likes it more.'],
       ['Climb the ladder', 'Beat each AGI-1 once to unlock the next: 1B, 7B, 13B, 70B, 400B, then AGI.'],
     ],
@@ -398,7 +398,7 @@ pointer(canvas, {
     const c = columnAt(L, p.x, p.y);
     if (c >= 0) keyCol = -1;
     aimAt(c);
-    canvas.style.cursor = c >= 0 && M.canInput ? 'pointer' : '';
+    canvas.style.cursor = c >= 0 && M.canInput ? (landing(M.cells, c) < 0 ? 'not-allowed' : 'pointer') : '';
   },
 });
 canvas.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse' && M && keyCol < 0 && dragId == null) M.hover = -1; });
@@ -412,15 +412,14 @@ keyboard({
   down(name, e) {
     if (e.target?.closest?.('button, a') || performance.now() - startedAt < 160) return;
     if (name === 'undo') { doUndo(); return; }
-    const cur = M.hover >= 0 ? M.hover : 3;
     if (name === 'left' || name === 'right') {
-      const c = M.hover < 0 ? 3 : Math.max(0, Math.min(6, cur + (name === 'left' ? -1 : 1)));
+      const c = nextColumn(M.cells, M.hover, name === 'left' ? -1 : 1);
       keyCol = c; aimAt(c);
       return;
     }
     if (name[0] === 'c') { const c = Number(name.slice(1)); keyCol = c; aimAt(c); return; }
     if (name === 'drop') {
-      if (M.hover < 0) { keyCol = 3; aimAt(3); return; }
+      if (M.hover < 0) { keyCol = nextColumn(M.cells, -1, 1); aimAt(keyCol); return; }
       M.tryDrop(M.hover);
     }
   },

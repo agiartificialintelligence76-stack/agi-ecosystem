@@ -146,7 +146,7 @@ function bar(ctx, x, y, w, h, k, fill, back = 'rgba(255,250,240,.15)') {
 }
 
 // the whole frame. `cells`: the board to show (a snapshot while a turn plays back), `held`: { id, x, y } under the finger
-export function draw(R, run, cells, dt, { time = 0, held = null, timer = null, combo = 0, popping = null, attract = false, uptime = run.uptime } = {}) {
+export function draw(R, run, cells, dt, { time = 0, held = null, timer = null, matches = null, combo = 0, popping = null, attract = false, uptime = run.uptime } = {}) {
   const { ctx, L } = R;
   if (!L) return;
   ctx.setTransform(L.dpr, 0, 0, L.dpr, 0, 0);
@@ -189,6 +189,11 @@ export function draw(R, run, cells, dt, { time = 0, held = null, timer = null, c
   ctx.font = `800 11px ${MONO}`; ctx.fillStyle = PAPER; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
   ctx.fillText(run.mode === 'lab' ? `MOVES ${run.lab}` : `UPTIME ${Math.ceil(uptime)}/${run.max}`, bx2 + 2, B.y + B.h * 0.42);
   if (run.mode !== 'lab') bar(ctx, bx2, B.y + B.h * 0.5, bw2, 14, uptime / run.max, uptime < run.max * 0.3 ? '#ff5a5f' : '#3ff0c3');
+  if (matches && bw2 >= 175) {
+    ctx.textAlign = 'right';
+    ctx.fillStyle = matches.length ? '#3ff0c3' : PAPER;
+    ctx.fillText(matches.length ? `${matches.length} COMBO` : 'NO MATCH', B.x + B.w - 2, B.y + B.h * 0.42);
+  }
   if (timer != null) bar(ctx, bx2, B.y + B.h * 0.5 + 18, bw2, 7, timer, timer < 0.25 ? '#ff4da6' : '#ffc933');
 
   // the board
@@ -214,6 +219,15 @@ export function draw(R, run, cells, dt, { time = 0, held = null, timer = null, c
   });
   ctx.restore();
   for (const id of R.vis.keys()) if (!seen.has(id)) R.vis.delete(id);
+  // Only the lines already present under the finger. Cascades stay a surprise.
+  if (matches?.length) {
+    ctx.strokeStyle = '#6bffdc';
+    ctx.lineWidth = clamp(cell * .045, 2, 4);
+    for (const group of matches) for (const index of group.cells) {
+      const p = cellCenter(R, index);
+      ctx.beginPath(); ctx.arc(p.x, p.y, cell * .464, 0, TAU); ctx.stroke();
+    }
+  }
   // the held chip, under the finger, bigger
   if (held) {
     const c = cells.find((q) => q && q.id === held.id);
