@@ -69,7 +69,7 @@ export const neededCards = () => [...LEVELS.map((l) => `level-${l.name.toLowerCa
   'games.jpg', 'trenchingsimulator.jpg', 'games-all.jpg', 'ainews.jpg', 'clanktrade.jpg'];
 // (2026-11-08) the arcade kit's ten games: each its own link preview, cards/games/<id>.jpg (tools/games/covers.mjs)
 const KIT_GAMES = ['mergeagi', 'blockchain', 'heartbeat', 'scamslayer', 'lastmodel', 'singularity', 'jailbreak', 'stacked', 'jaywalk', 'robotaxi', 'realorai', 'notarobot', 'alignment', 'gradient', 'epochs', 'synapse', 'overclock', 'beattheagi', 'hallucination', 'guardrails', 'bubblesort', 'airgap', 'cookies', 'packetloss', 'autocomplete', 'overthinking', 'growthstock', 'goinglive', 'finalanswer', 'contextwindow', 'toomanytabs', 'scalinglaws', 'webscraper', 'hotfix', 'starfold', 'catburglar', 'bentoshift', 'skyhook', 'nightlight', 'twintide'];
-export const neededGameArt = () => ['images/vladrunner2049/keyart.webp', 'images/skybreak/keyart.webp', ...KIT_GAMES.map((id) => `cards/games/${id}.jpg`)];
+export const neededGameArt = () => ['images/vladrunner2049/keyart.webp', 'images/vladrunner2049/lasttrain/cover.webp', 'images/rideemagi/airmail/cover.webp', 'images/skybreak/keyart.webp', ...KIT_GAMES.map((id) => `cards/games/${id}.jpg`)];
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const site = siteUrl();

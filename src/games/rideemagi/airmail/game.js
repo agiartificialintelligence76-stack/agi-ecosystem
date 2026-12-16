@@ -1,0 +1,110 @@
+import { el } from '../../kit/shell.js';
+import { TOUCH } from '../../kit/env.js';
+import { launch } from '../../duet/session.js';
+import * as rules from './rules.js';
+import { createScore } from './audio.js';
+import { createRenderer } from './render.js';
+import { drawVista } from './vista.js';
+import { envelope, line, poly, shine, INK, RED, PAPER, SUN } from './paint.js';
+import riders from '../keyart.webp';
+import '../fonts.css';
+import './style.css';
+
+const kitty = el('img', { src: riders, alt: '' });
+const scene = {
+  ready: kitty.decode(),
+  draw(c, w, h, t, reduced) {
+    drawVista(c, w, h, 0, t, reduced, t * 75);
+    const tall = w < .96 * h;
+    const size = tall ? Math.min(w * .83, h * .53) : Math.min(w * .46, h * .85);
+    const x = w * (tall ? .51 : .722), y = (tall ? h * .295 : h * .48);
+    c.save();
+    c.translate(x, y);
+    c.scale(size/400, size/400);
+    c.lineCap = 'round'; c.lineJoin = 'round';
+    // Lost letters ride the updraft behind the folded wing.
+    for (let i = 0; i < 7; i++) {
+      const k = (i / 7 + t * .093) % 1;
+      envelope(c, -135 - 505 * k, 72 + 190*k + 54*Math.sin(k*10+t), 45-21*k, k*5+t*.44);
+    }
+    c.translate(0, 13 * Math.sin(t*1.78));
+    c.rotate(-.075 + .035*Math.cos(t*1.78));
+    poly(c, '#b5dbef', [-204,54,251,71,-120,112], INK, 5);
+    poly(c, '#fffdf4', [-194,57,204,71,-167,72]);
+    poly(c, RED, [-180,57,-165,58,-127,96,-141,96]);
+    c.save();
+    c.shadowColor = '#fffef0'; c.shadowOffsetX = -3; c.shadowOffsetY = 2;
+    c.drawImage(kitty, -204,-183, 400,400*kitty.height/kitty.width);
+    c.restore();
+    poly(c, '#95bed7', [-131,95,251,71,-96,137],INK,5);
+    poly(c, PAPER, [-96,95,251,71,-199,156],INK,5);
+    poly(c, '#ffd47e', [-186,151,184,82,-170,137]);
+    for(let i=0;i<2;i++) {
+      const a=-85+i*37;
+      poly(c, i?'#2871aa':RED,[a,97,a+20,96,a-50,126-i*7,a-77,132-i*7]);
+    }
+    line(c, '#fff', 3, -88,98, 200,77);
+    for(let i=0;i<6;i++){
+      const angle=i*1.047+t*.19;
+      shine(c,Math.cos(angle)*214,Math.sin(angle)*188,10+6*Math.sin(4*t+i),i%2?SUN:PAPER);
+    }
+    c.restore();
+    // Red and blue harbor pennants strung between the two sides of the pier.
+    const count = Math.max(7, Math.floor(w/64));
+    const sag = k => h*(.88 + .103*Math.sin(Math.PI*k));
+    for(let i=0;i<count;i++) {
+      const x0=i*w/count, x1=(i+1)*w/count, a=sag(i/count), b=sag((i+1)/count);
+      line(c,INK,3,x0,a,x1,b);
+      const tip = x0+(x1-x0)*.38+Math.sin(i*.6+t*4)*5;
+      poly(c,[PAPER,RED,SUN,'#228fb6'][i%4],[x0+4,a+1,x1-4,b+1,tip,a+46+Math.sin(i*.6+t*4)*4],INK,2.5);
+    }
+  },
+};
+
+const keys = new Set(), pointers = new Set();
+const controls = {
+  bind(canvas, pad, playing) {
+    canvas.addEventListener('pointerdown', e => {
+      if (e.button !== 0 || !playing()) return;
+      e.preventDefault();
+      pointers.add(e.pointerId);
+      canvas.setPointerCapture(e.pointerId);
+    });
+    for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+      canvas.addEventListener(name, e => pointers.delete(e.pointerId));
+    }
+    addEventListener('keyup', e => keys.delete(e.code));
+  },
+  key(code, repeat) {
+    if (!['Space', 'ArrowDown', 'KeyS'].includes(code)) return false;
+    if (!repeat) keys.add(code);
+    return true;
+  },
+  read: () => !!(keys.size || pointers.size),
+  reset() { keys.clear(); pointers.clear(); },
+};
+const hint = (TOUCH ? 'Hold' : 'Hold Space or click and hold') + ' when the pin turns gold. Release on the bounce to glide.';
+const stamp = () => el('div', 'am-postage', el('img', { src: riders, alt: '' }),
+  el('b', null, 'SUNBELL', el('br'), 'POST'));
+launch({
+  id: 'rideemagi', edition: 'airmail', name: 'Ride ’Em, AGI! · Airmail Express',
+  loading: 'Sorting letters…', rules, createRenderer, createScore, scene, controls,
+  logo: () => el('h1', 'am-logo', el('span', null, 'Ride ’Em,'), el('strong', null, 'AGI!'),
+    el('small', null, 'Airmail Express')),
+  storyButton: 'Play story', go: 'Take off', win: 'Special delivery!', loss: 'Out of lives',
+  prologue: {
+    chapter: 'Sunbell Post  /  07:00', title: 'One last letter', art: stamp,
+    text: 'A birthday card for “the fluffiest cat on Moonlight Pier.” No address, just a paw print. We’ll ask around on our route.',
+  },
+  ending: stamp, hint, guide: [
+    ['Dive.', hint],
+    ['Hit the stripes.', 'Land on a red awning to deliver a letter. Aim for its center to charge twice as fast.'],
+    ['Catch a rush.', 'Five stamps give six seconds of double points and protection. Heart treats restore a life. Watch out for chimneys and gaps!'],
+    ['Fly farther.', 'Story takes you across three towns. Endless and Daily Run keep going. The shared route changes at midnight UTC.'],
+  ],
+  previous: ['koi', 'Koi'], location: s => rules.ROUTES[s.route],
+  stats: s => [s.deliveries + ' delivered', s.perfects + ' perfect', s.bestChain + ' chain'],
+  star: (e, s) => e.type === 'delivery' && s.chain === 3,
+  line: s => s.status === 'won' ? 'the paw print matched my pilot. happy birthday, fluffball.'
+    : s.bestChain > 7 ? 'eight lives left and a spotless attendance record.' : s.deliveries ? 'the cat has requested a softer landing. in writing.' : 'wait for the gold pin. trust the paws.',
+});

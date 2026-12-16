@@ -1,0 +1,57 @@
+@font-face { font-family: Bangers; src: url('/fonts/meme/bangers-v1.woff') format('woff'); font-display: swap; }
+.lasttrain {
+  --paper: #0d101f; --ink: #fff6df; --accent: #ffcd34; --contrast: #080914; --edge: #05050b;
+  --round: 2px; --tip: #ffdc5b; --display: 400 clamp(19px, 3.1vh, 36px)/1.1 Bangers, Impact, sans-serif;
+}
+.lasttrain .du-bar > * { transform: skewX(-6deg); border-bottom-color: #878694; }
+.lasttrain .du-menu { left: 25%; top: 52.5%; }
+.lt-logo { position: relative; width: 100%; height: min(37vh,29vw); filter: drop-shadow(0 .6vh #05050b); }
+.lt-logo > img { width: 100%; height: 100%; object-fit: contain; }
+.lt-logo span {
+  font: 400 min(4.6vh,3.6vw)/1 Bangers, Impact, sans-serif; letter-spacing: .055em;
+  position: absolute; transform: rotate(-8deg) skewX(-5deg); bottom: 4%; left: 49%;
+  color: #fff9df; background: #d51b32; padding: .16em .54em .08em; white-space: nowrap;
+  clip-path: polygon(3% 5%,99% 0,95% 26%,100% 20%,95% 95%,8% 100%,0 87%,5% 73%,0 78%);
+}
+.lt-pick { display: flex; gap: 6px; width: 79%; margin: .4vh auto; }
+.lt-pick button {
+  flex: 1; overflow: hidden; gap: 5px; transform: skew(-9deg); background: #121324ed; border: 2px solid #080915;
+  font: 400 clamp(16px,2.6vh,32px)/1 Bangers, Impact, sans-serif; letter-spacing: .035em; height: clamp(36px,5.6vh,65px);
+}
+.lt-pick img { height: 100%; width: 2.5em; object-fit: cover; object-position: 50% 4%; }
+.lt-pick button[aria-pressed=true] { color: #080914; background: #6cf9ff; box-shadow: 0 0 0 1px #080915; }
+.lt-pick button:last-child[aria-pressed=true] { background: #ff97e6; }
+.lasttrain .du-action { transform: skewX(-7deg); letter-spacing: .045em; }
+.lasttrain .du-action:not(.story,.main) { color: #0b0d16; background: #fff6df; }
+.lasttrain .du-action:is(.story,.main) { font-size: clamp(25px,4.5vh,54px); }
+.lasttrain .du-bottom { color: #fff6df; text-shadow: 0 1px 4px #000; }
+.lasttrain .du-card { border-color: #ffdc5b; background: linear-gradient(155deg,#202037,#0c0e1d 58%); }
+.lasttrain .du-caption { color: #61eff6; }
+.lasttrain .du-card h2 { font-size: clamp(27px,5.7vmin,46px); letter-spacing: .035em; }
+.lasttrain .du-pad {
+  position: absolute; left: 50%; bottom: var(--bottom); transform: translateX(-50%);
+  display: flex; gap: clamp(7px,1.3vw,17px); width: min(94%, 810px); pointer-events: none;
+}
+.du-pad button {
+  flex: 1; pointer-events: auto; touch-action: none; height: clamp(44px,7.3vh,70px);
+  border: 2px solid #ffffff69; background: #0d1223dc; transform: skewX(-7deg);
+  letter-spacing: .035em; font: var(--display); text-shadow: 1px 2px #000;
+}
+.du-pad kbd { font: 800 .55em "AK Sans",sans-serif; border: 1px solid; padding: .06em .35em; border-radius: 3px; }
+.du-pad button:nth-child(2) { flex: .85; background: linear-gradient(90deg,#18566f var(--charge),#111528 var(--charge)); }
+.du-pad button[data-energy="100"] { background: var(--accent); color: var(--contrast); border-color: white; text-shadow: none; }
+.du-pad button:active { background: #7b5812; }
+@media (max-aspect-ratio: 24/25) {
+  .lasttrain .du-menu { left: 50%; top: auto; bottom: max(var(--bottom),3%); }
+  .lt-logo { height: min(26vh,57vw); }
+  .lt-logo span { font-size: min(3.6vh,7vw); }
+  .lt-pick { width: 84%; }
+}
+@media (max-height: 550px) and (min-aspect-ratio: 24/25) {
+  .lasttrain .du-menu { top: 57%; }
+  .lt-logo { height: 29vh; }
+  .lt-pick button { font-size: 4vh; height: 10vh; min-height: 25px; }
+  .lasttrain .du-action:is(.story,.main) { min-height: 10vh; font-size: 5vh; }
+  .du-pad button { height: 11vh; min-height: 34px; font-size: 5vh; }
+}
+@media (max-width: 500px) { .du-pad kbd { display: none; } }

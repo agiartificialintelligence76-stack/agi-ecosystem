@@ -600,8 +600,7 @@ test('AGI games: its page at /games, its head and link preview (its own picture)
   assert.match(page, /<script src="\/theme\.js\?v=8"><\/script>/, 'the page\'s look before it paints');
   assert.match(page, /<link rel="canonical" href="__SITE__\/games" \/>/);
   assert.match(page, /<meta property="og:url" content="__SITE__\/games" \/>/);
-  // (2026-11-08) its own link preview since the arcade's ten games: a wall of its games (tools/cards/games-all.mjs); Ride 'Em,
-  // AGI! keeps games.jpg (below)
+  // (2026-11-08) its own link preview since the arcade's ten games: a wall of its games (tools/cards/games-all.mjs)
   assert.ok(page.includes('<meta property="og:image" content="__SITE__/cards/games-all.jpg" />'), 'its own link preview (tools/cards/games-all-card.html)');
   assert.match(page, /<meta property="og:image:width" content="1200" \/>\s*<meta property="og:image:height" content="630" \/>/);
   assert.match(page, /<meta property="og:image:alt" content="A wall of AGI games being played, next to the words GAMES, 44 and Forty-four games, one girlfriend\." \/>/, 'its preview\'s words for screen readers');
@@ -618,13 +617,12 @@ test('AGI games: its page at /games, its head and link preview (its own picture)
   for (const a of page.match(/<a [^>]*target="_blank"[^>]*>/g)) assert.match(a, /rel="noopener noreferrer"/, a);
   assert.doesNotMatch(page, /daria/i, 'AGI-1, never her old name');
   assert.match(page, /<p><b>The only serious part of this page\.<\/b>[^<]*Nothing here is financial advice or a promise of profit\./, 'the short safety paragraph');
-  // built, served at /games (Vercel's cleanUrls) and previewed; its game at /games/rideemagi, which shares its picture
+  // built, served at /games (Vercel's cleanUrls) and previewed; its first game at /games/rideemagi
   assert.match(readPage('vite.config.js'), /games: 'games\.html'/);
   assert.match(readPage('scripts/share-pages.js'), /'dist\/games\.html'/, 'its link preview gets the site\'s address');
   const vercel = JSON.parse(readPage('vercel.json'));
   assert.equal(vercel.cleanUrls, true, '/games serves games.html');
   assert.ok(vercel.rewrites.some((r) => r.source === '/games/rideemagi' && r.destination === '/rideemagi'), 'its game at /games/rideemagi');
-  assert.ok(readPage('rideemagi.html').includes('<meta property="og:image" content="__SITE__/cards/games.jpg" />'), 'its game shares its picture');
   // (2026-10-21) its second game at /games/trenchingsimulator, with its own picture (its test below)
   assert.ok(vercel.rewrites.some((r) => r.source === '/games/trenchingsimulator' && r.destination === '/trenchingsimulator'), 'its second game at /games/trenchingsimulator');
   assert.match(page.match(/<meta property="og:description" content="([^"]+)"/)[1], /^Forty-four free browser games with AGI-1, including CAT BURGLAR, BENTO SHIFT, SKYHOOK, NIGHTLIGHT and TWIN TIDE\./, 'its preview names the games');
@@ -666,7 +664,34 @@ test('AGI games\' wall of games (its link preview since 2026-11-08): a real 1200
   for (const g of SHELF.slice(0, 12)) assert.ok(existsSync(new URL(`../public/images/games/${g.id}.webp`, import.meta.url)), g.id);
 });
 
-test('Ride \'Em, AGI!\'s link preview (AGI games\' own until 2026-11-08): a real 1200 × 630 JPEG under 160 KB, made from tools/cards/games-card.html (its words, its 2D key art)', () => {
+test('Airmail Express and Last Train count one play per run under their original catalog IDs', () => {
+  for (const [id, edition] of [['rideemagi', 'airmail'], ['vladrunner2049', 'lasttrain']]) {
+    const game = readPage(`src/games/${id}/${edition}/game.js`);
+    assert.ok(game.includes("import { launch } from '../../duet/session.js';"), id);
+    assert.ok(game.includes(`id: '${id}'`) && game.includes('launch('), id);
+  }
+  const session = readPage('src/games/duet/session.js');
+  assert.match(session, /const site = createSite\(id\);/);
+  assert.equal((session.match(/site\.play\(\)/g) || []).length, 1);
+  assert.doesNotMatch(session, /\/api\/|fetch\(|game-score|game-ticket/, 'no score requests');
+});
+
+test("Ride 'Em, AGI! shares the Airmail Express cover at its real dimensions", async () => {
+  const page = readPage('rideemagi.html');
+  const cover = 'images/rideemagi/airmail/cover.webp';
+  const { default: sharp } = await import('sharp');
+  const { neededGameArt } = await import('../scripts/share-pages.js');
+  assert.ok(neededGameArt().includes(cover), 'build requires the public preview image');
+  const art = await sharp(readFileSync(new URL('../public/' + cover, import.meta.url))).metadata();
+  assert.equal(art.format, 'webp');
+  assert.ok(page.includes('<meta property="og:image" content="__SITE__/' + cover + '" />'));
+  assert.ok(page.includes('<meta name="twitter:image" content="__SITE__/' + cover + '" />'));
+  assert.equal(Number(page.match(/property="og:image:width" content="(\d+)"/)?.[1]), art.width);
+  assert.equal(Number(page.match(/property="og:image:height" content="(\d+)"/)?.[1]), art.height);
+  assert.match(page, /property="og:url" content="__SITE__\/games\/rideemagi"/);
+});
+
+test('Ride \'Em, AGI!\'s original link preview (AGI games\' own until 2026-11-08): a real 1200 × 630 JPEG under 160 KB, made from tools/cards/games-card.html (its words, its 2D key art)', () => {
   const jpg = readFileSync(new URL('../public/cards/games.jpg', import.meta.url));
   assert.ok(jpg.length <= 160_000, `${jpg.length} bytes`);
   assert.deepEqual([...jpg.subarray(0, 3)], [0xff, 0xd8, 0xff], 'a JPEG');
@@ -784,7 +809,7 @@ test('VLAD RUNNER 2049: its card, stars, players and plays, its direct page; nev
   const site = readPage('src/games/vladrunner2049/site.js');
   assert.match(site, /const GAME = 'vladrunner2049';/);
   assert.match(site, /action: 'game-play', game: GAME, player: playerId\(\), plays/);
-  const vlad = readPage('src/games/vladrunner2049/page.js');
+  const vlad = readPage('src/games/vladrunner2049/legacy.js');
   assert.match(vlad, /import \{ Site \} from '\.\/site\.js';/);
   assert.equal((vlad.match(/Site\.play\(\)/g) || []).length, 1, 'one count a run');
   assert.doesNotMatch(vlad, /\/api\/|fetch\(|game-score|game-ticket/, 'no score requests');
@@ -792,11 +817,12 @@ test('VLAD RUNNER 2049: its card, stars, players and plays, its direct page; nev
   assert.match(game, /<main id="vr-root">/);
   assert.match(game, /src="\/src\/games\/vladrunner2049\/page\.js"/);
   assert.match(game, /rel="canonical" href="__SITE__\/games\/vladrunner2049"/);
-  assert.match(game, /property="og:image" content="__SITE__\/images\/vladrunner2049\/keyart\.webp"/);
+  assert.match(game, /property="og:image" content="__SITE__\/images\/vladrunner2049\/lasttrain\/cover\.webp"/);
   assert.doesNotMatch(game, /<script>|<style|\sstyle=|\son\w+=/, 'works with the existing strict CSP');
   assert.match(readPage('scripts/share-pages.js'), /'dist\/vladrunner2049\.html'/);
   const { neededGameArt } = await import('../scripts/share-pages.js');
-  assert.ok(neededGameArt().includes('images/vladrunner2049/keyart.webp'), 'build requires the public preview image');
+  assert.ok(neededGameArt().includes('images/vladrunner2049/lasttrain/cover.webp'), 'build requires the public preview image');
+  assert.ok(neededGameArt().includes('images/vladrunner2049/keyart.webp'), 'build still requires the Classic key art');
   const vercel = JSON.parse(readPage('vercel.json'));
   for (const path of ['/games/vladrunner2049', '/games/vladrunner2049/']) {
     assert.ok(vercel.rewrites.some((r) => r.source === path && r.destination === '/vladrunner2049'));

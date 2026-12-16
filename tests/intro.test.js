@@ -910,12 +910,19 @@ test('every game\'s page: its overlay right after <body>, once, before the game;
     assert.equal(imports[0], '../intro.js', `${id}: the intro first`);
     assert.equal(imports.filter((p) => /intro/.test(p)).length, 1, `${id}: once`);
   }
-  // Ride 'Em, AGI!'s, exactly: the intro, the game's fonts' rules, its styles, its code
-  assert.deepEqual(importsOf(read('src/games/rideemagi/page.js')), ['../intro.js', '../star-toast.js', './fonts.css', './game.css', './game.js']);
+  for (const [id, sub, previous] of [['rideemagi', 'airmail', 'koi'], ['vladrunner2049', 'lasttrain', 'mixtape']]) {
+    const entry = read(`src/games/${id}/page.js`);
+    assert.deepEqual(importsOf(entry), ['../intro.js', '../star-toast.js', '../kit/env.js']);
+    // A bare URL starts the current edition. Both older editions stay behind their own query flags.
+    const route = `if (QUERY.has('classic') || QUERY.has('${previous}')) { import('./legacy.js'); } else { import('./${sub}/game.js'); }`;
+    assert.ok(codeOf(entry).replace(/\s+/g, ' ').includes(route), id);
+  }
+  // Ride 'Em, AGI!'s classic entry: the intro, the game's fonts' rules, its styles, its code
+  assert.deepEqual(importsOf(read('src/games/rideemagi/legacy.js')), ['../intro.js', '../star-toast.js', './fonts.css', './game.css', './game.js']);
   // TRENCHING SIMULATOR's (2026-10-20): the intro, its styles, its screens
   assert.deepEqual(importsOf(read('src/games/trenchingsimulator/page.js')), ['../intro.js', './trench.css', './menu.css', './boards/pomp.css', './live-kols-panel.css', './shell.js']);
   // VLAD RUNNER 2049's (2026-10-23): the intro, then its styles before anything of the game
-  assert.deepEqual(importsOf(read('src/games/vladrunner2049/page.js')).slice(0, 4), ['../intro.js', '../star-toast.js', '../trophies.js', './style.css']);
+  assert.deepEqual(importsOf(read('src/games/vladrunner2049/legacy.js')).slice(0, 4), ['../intro.js', '../star-toast.js', '../trophies.js', './style.css']);
   // AGI games' own page lists the games: it isn't one
   assert.doesNotMatch(read('games.html'), /agi-intro|class="gi"/);
 });

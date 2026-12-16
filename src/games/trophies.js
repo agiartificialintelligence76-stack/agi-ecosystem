@@ -72,8 +72,8 @@ export const GOALS = QUERY.has('classic') ? ORIGINAL_GOALS : Object.freeze({
   contextwindow: 'Open 3 lotus blooms in one swim',
   bentoshift: 'Link three lunches in one combo',
   skybreak: QUERY.has('dragon') ? 'Land three perfect dragon leaps in a row' : 'Bring three hatchlings home in a rally',
-  vladrunner2049: 'Punch a returning cassette back on gold',
-  rideemagi: 'Chain three cat bells to call High Tide',
+  vladrunner2049: QUERY.has('mixtape') ? 'Punch a returning cassette back on gold' : 'Fill the Energy gauge and tag in your partner',
+  rideemagi: QUERY.has('koi') ? 'Chain three cat bells to call High Tide' : 'Make three deliveries in a row',
 });
 
 const save = game => gameStore('star:' + game);

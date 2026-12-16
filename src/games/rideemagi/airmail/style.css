@@ -1,0 +1,67 @@
+.airmail {
+  --ink: #362340; --paper: #fff8df; --edge: #362340; --round: 40px; --tip: #b32830;
+  --accent: #ec3b38; --contrast: #fffbe4;
+  --display: 400 clamp(14px, 2.25vh, 24px)/1.35 "Mochiy Pop One", sans-serif;
+  font-family: "M PLUS Rounded 1c", "AK Sans", sans-serif;
+}
+.airmail .du-menu { width: min(43vw,65vh,690px); gap: calc(var(--gap) * 1.7); }
+.am-logo {
+  font: 400 calc(var(--unit)*5.7)/1.08 "Mochiy Pop One", sans-serif;
+  display: flex; flex-direction: column; align-items: center; transform: rotate(-6deg);
+  color: #fff6cf; white-space: nowrap; margin-bottom: .17em;
+  filter: drop-shadow(0 .07em #302140) drop-shadow(0 .05em #302140);
+}
+.am-logo span, .am-logo strong {
+  -webkit-text-stroke: .16em #302140; paint-order: stroke fill;
+  text-shadow: 0 .048em #ff9760;
+}
+.am-logo strong {
+  font-size: 1.63em; letter-spacing: -.05em; font-weight: inherit; line-height: 1.1; color: #ffdd40;
+  -webkit-text-stroke-width: .11em; text-shadow: 0 .052em #f57b2c;
+}
+.am-logo small {
+  position: relative; margin-top: .08em; transform: rotate(2deg);
+  background: #e63c38; letter-spacing: .1em; border: .11em solid #302140;
+  color: #fff8df; padding: .17em .82em; text-transform: uppercase;
+  font: 900 .345em/1.12 "AK Sans", sans-serif;
+}
+.am-logo small::before,.am-logo small::after {
+  content: ""; width: 1em; height: .28em; position: absolute; top: .26em; background: #fffce2;
+  box-shadow: 0 .43em #fffce2; border-radius: 1em;
+}
+.am-logo small::before { left: -1.4em; }
+.am-logo small::after { right: -1.4em; }
+.airmail .du-modes { width: 82%; }
+.airmail .du-action { box-shadow: inset 0 -.23em #eeb866, 0 4px var(--edge); padding-bottom: .16em; }
+.airmail .du-action:is(.story,.main) {
+  box-shadow: inset 0 -.24em #be232c, inset 0 .13em #ff8667, 0 4px var(--edge);
+  text-shadow: 0 .1em #b4232c; font-size: clamp(18px,3.25vh,34px);
+}
+.airmail .du-bottom { background: #fff8df; padding: 0 1em; border-radius: 30px; border: 2px solid var(--edge); margin-top: -2px; }
+.airmail .du-card {
+  border-radius: 18px; border: 8px solid transparent;
+  background: linear-gradient(var(--paper) 0 100%) padding-box,
+    repeating-linear-gradient(-55deg,#ef5247 0 14px,#ffefdb 14px 25px,#3083b7 25px 39px,#ffefdb 39px 50px) border-box;
+  outline: 3px solid var(--edge);
+}
+.airmail .du-caption { color: #1b6281; }
+.am-postage {
+  display: flex; position: relative; justify-content: center; align-items: center; margin: auto;
+  width: 60%; background: #9de4ec; border: dashed 3px #fffde6; box-shadow: 0 0 0 2px #86c7dc; transform: rotate(-4deg);
+}
+.am-postage img { width: 80%; height: min(16vh,130px); object-fit: contain; }
+.am-postage b {
+  position: absolute; top: 10%; right: -20%; display: grid; align-content: center; transform: rotate(17deg);
+  border: double 5px; width: 7em; aspect-ratio: 1; font-size: clamp(9px, 1.3vh, 13px); border-radius: 50%; color: #aa3030;
+}
+@media (max-aspect-ratio: 24/25) {
+  .airmail .du-menu { width: min(96vw,52vh,610px); bottom: max(var(--bottom),5%); }
+  .airmail .du-modes { width: 93%; }
+  .am-logo { font-size: min(11vw,5.65vh); }
+}
+@media (max-height: 550px) and (min-aspect-ratio: 24/25) {
+  .airmail .du-menu { width: min(49vw,88vh); gap: 2.2vh; }
+  .airmail .du-action:is(.story,.main) { font-size: 4.2vh; }
+  .am-logo { font-size: 10vh; }
+  .am-postage img { height: 12vh; }
+}

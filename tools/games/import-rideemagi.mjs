@@ -34,7 +34,7 @@ export const PICTURES = ['run', 'jump', 'duck', 'dduck', 'keyart'];
 const KEEP = ['file', 'w', 'h', 'n', 'cols', 'ax', 'ay', 'bot', 'top'];   // a sprite sheet's fields the game reads
 
 const BACK = '<a class="btn ghost sm" href="/games" aria-label="Back to AGI games">${ICON.back}<span>Games</span></a>'+
-  "<a class=\"btn ghost sm keep\" href=\"${REWORK ? '?classic' : '?'}\">${REWORK ? 'Classic' : 'Koi'}</a>";
+  "<a class=\"btn ghost sm keep\" href=\"${REWORK ? '?classic' : '?'}\">${REWORK ? 'Classic' : 'Express'}</a>";
 const RATE = '<a class="btn ghost sm" href="/games#rate" aria-label="Rate it on the games page">${ICON.star}<span>Rate it</span></a>';
 
 // [file, its text now, what it becomes, how many times it's there]

@@ -3213,7 +3213,7 @@ const UI = {
       const sel = last || (touch ? 'phone' : 'pc');
       const note = last ? 'Picked last time: ' + (last === 'pc' ? 'PC' : 'Phone') + '.' : touch ? 'Looks like a touch screen, so Phone is highlighted.' : 'You can switch any time in Settings.';
       return `<div class="logo"><span class="l1">Ride ’Em, <em>AGI!</em></span><span class="l2">${REWORK ? "Koi Carnival" : "AGI-1 and her cat"}</span></div>
-      <div class="topbar"><a class="btn ghost sm" href="/games" aria-label="Back to AGI games">${ICON.back}<span>Games</span></a><a class="btn ghost sm keep" href="${REWORK ? '?classic' : '?'}">${REWORK ? 'Classic' : 'Koi'}</a></div>
+      <div class="topbar"><a class="btn ghost sm" href="/games" aria-label="Back to AGI games">${ICON.back}<span>Games</span></a><a class="btn ghost sm keep" href="${REWORK ? '?classic' : '?'}">${REWORK ? 'Classic' : 'Express'}</a></div>
       <h2 class="q">How are you playing?</h2>
       <div class="choose">
         <button class="tile${sel === 'pc' ? ' sel' : ''}" data-act="dev" data-v="pc" ${sel === 'pc' ? 'data-focus' : ''}>${ICON.pc}<b>PC</b><span>Keyboard or mouse</span></button>
@@ -3224,7 +3224,7 @@ const UI = {
     title() {
       const total = Prog.total(), dev = App.device;
       const mDone = Save.d.missions.active.length;
-      return `<div class="topbar"><a class="btn ghost sm" href="/games" aria-label="Back to AGI games">${ICON.back}<span>Games</span></a><a class="btn ghost sm keep" href="${REWORK ? '?classic' : '?'}">${REWORK ? 'Classic' : 'Koi'}</a><a class="btn ghost sm" href="/games#rate" aria-label="Rate it on the games page">${ICON.star}<span>Rate it</span></a><button class="btn ghost sm keep" data-act="go" data-to="device" aria-label="Switch between PC and phone"><span>${dev === 'phone' ? 'Phone' : 'PC'}</span></button>${App.canFullscreen ? `<button class="btn ghost sm" data-act="fs" aria-label="Full screen">${ICON.full}</button>` : ''}</div>
+      return `<div class="topbar"><a class="btn ghost sm" href="/games" aria-label="Back to AGI games">${ICON.back}<span>Games</span></a><a class="btn ghost sm keep" href="${REWORK ? '?classic' : '?'}">${REWORK ? 'Classic' : 'Express'}</a><a class="btn ghost sm" href="/games#rate" aria-label="Rate it on the games page">${ICON.star}<span>Rate it</span></a><button class="btn ghost sm keep" data-act="go" data-to="device" aria-label="Switch between PC and phone"><span>${dev === 'phone' ? 'Phone' : 'PC'}</span></button>${App.canFullscreen ? `<button class="btn ghost sm" data-act="fs" aria-label="Full screen">${ICON.full}</button>` : ''}</div>
       <div class="wallet"><span class="chip">${ICON.star}${total}</span><span class="chip">${ICON.fish}${fmt(Save.d.treats)}</span></div>
       <div class="tmain">
       <div class="logo"><span class="l1">Ride ’Em, <em>AGI!</em></span><span class="l2">${REWORK ? "Koi Carnival" : "AGI-1 and her cat"}</span></div>

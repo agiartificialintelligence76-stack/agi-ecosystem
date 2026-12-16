@@ -1,0 +1,109 @@
+.duet {
+  --top: max(12px, env(safe-area-inset-top));
+  --bottom: max(12px, env(safe-area-inset-bottom));
+  --left: max(14px, env(safe-area-inset-left));
+  --right: max(14px, env(safe-area-inset-right));
+  --gap: clamp(7px, 1.45vh, 18px);
+  --unit: min(1vw, 1.77vh);
+  position: fixed; inset: 0; overflow: hidden; user-select: none; -webkit-user-select: none;
+  font: 750 16px/1.4 "AK Sans", sans-serif; color: var(--ink); background: var(--paper);
+}
+.duet *, .duet *::after, .duet *::before { box-sizing: border-box; }
+/* Leave the HUD and tag-in panel clear when the first star is earned. */
+html:has(.lasttrain) output.arcade-new-star { top: auto; bottom: calc(max(12px, env(safe-area-inset-bottom)) + clamp(47px, 8.6vh, 80px)); }
+html:has(.airmail) output.arcade-new-star { top: auto; bottom: max(16px, env(safe-area-inset-bottom)); }
+.duet [hidden] { display: none !important; }
+.duet canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+.duet a, .duet button {
+  display: inline-flex; align-items: center; justify-content: center; gap: .38em;
+  touch-action: manipulation; margin: 0; padding: 0; font: inherit; color: inherit;
+  text-decoration: none; background: none; border: none; cursor: pointer; transition: translate .12s;
+}
+.duet :is(button,a):focus-visible { outline: solid 3px #00d5ff; outline-offset: 4px; }
+@media (hover: hover) {
+  .duet :is(button,a):hover { translate: 0 -3px; }
+}
+.duet :is(button,a):active { translate: 0 2px; }
+.duet :is(h1,h2,p) { margin: 0; }
+.duet svg { width: 1.3em; height: 1.3em; }
+.du-bar {
+  position: absolute; z-index: 3; inset: var(--top) var(--right) auto var(--left);
+  display: flex; align-items: center; justify-content: end; gap: 8px; pointer-events: none;
+}
+.du-bar > * { pointer-events: auto; }
+.du-bar .du-round, .du-bar .du-nav {
+  min-width: 42px; height: 42px; font-weight: 850; background: var(--paper);
+  border: 2px solid var(--edge); border-radius: var(--round); box-shadow: 0 3px var(--edge);
+}
+.du-bar .du-nav { font-size: 14px; gap: 1px; padding: 0 13px; }
+.du-bar .du-nav:first-child { padding-left: 7px; }
+.du-bar .du-heart { margin-right: auto; font: 23px/1 "AK Sans", sans-serif; }
+.du-heart[aria-pressed=true] { color: #ff5360; }
+.du-panel {
+  position: absolute; inset: 0; display: flex; overflow: auto; overscroll-behavior: contain;
+  padding: calc(var(--top) + 53px) var(--right) var(--bottom) var(--left);
+  text-align: center; background: #09032198;
+}
+.du-panel > * { margin: auto; }
+.duet[data-screen=title] .du-panel { background: none; padding: 0; overflow: hidden; }
+.du-menu {
+  position: absolute; left: 26%; top: 53%; transform: translate(-50%,-50%); width: min(40vw, 63vh, 605px);
+  display: grid; justify-items: center; gap: var(--gap);
+}
+.du-modes { display: grid; grid-template-columns: 1fr 1fr; width: 91%; gap: var(--gap); }
+.duet .du-action {
+  width: 100%; font: var(--display); border: solid 3px var(--edge); border-radius: var(--round);
+  box-shadow: 0 4px 0 var(--edge); min-height: clamp(41px, 6.1vh, 63px); background: var(--paper);
+}
+.duet .du-action:is(.story,.main) {
+  grid-column: 1 / -1; background: var(--accent); color: var(--contrast);
+  font-size: 1.32em; min-height: clamp(48px, 8vh, 84px);
+}
+.duet .du-action svg { width: .93em; height: .93em; }
+.duet .du-help { font-size: 14px; text-decoration: underline; text-underline-offset: .2em; padding: 8px 5px; }
+.du-bottom, .du-row { display: flex; align-items: center; justify-content: center; gap: 12px; }
+.du-bottom { margin-top: 3px; font-size: 14px; }
+.du-card {
+  width: min(94vw, 470px); padding: clamp(15px, 3.4vmin, 31px);
+  background: var(--paper); border: 3px solid var(--edge); box-shadow: 0 6px var(--edge);
+  display: grid; gap: var(--gap); font-size: clamp(13px, 2vmin, 16px);
+  animation: du-enter .23s ease-out both;
+}
+.du-caption { text-transform: uppercase; letter-spacing: .11em; font-size: .8em; font-weight: 900; }
+.du-card h2 { font: var(--display); font-size: clamp(23px, 5vmin, 35px); }
+.du-card p { line-height: 1.5; font-weight: 600; text-wrap: pretty; }
+.du-card .du-tip, .du-card .du-star { font-weight: 850; color: var(--tip); }
+.du-card ol { text-align: left; padding-left: 1.6em; margin: 0; }
+.du-card li { font-weight: 550; padding: .36em 0; }
+.du-card li b { font-weight: 900; }
+.du-card img { width: 100%; max-height: 30vh; object-fit: cover; }
+.du-card .du-row .du-action { font-size: clamp(14px, 2.2vmin, 19px); }
+.du-card .du-row .du-help { font-size: clamp(11px, 3.2vw, 14px); padding-inline: 0; }
+.du-stats { display: flex; justify-content: space-evenly; }
+.du-total { font: var(--display); font-size: clamp(32px, 7vh, 58px); line-height: 1; color: var(--tip); }
+@keyframes du-enter { from { opacity: 0; transform: translateY(12px); } }
+@media (max-aspect-ratio: 24/25) {
+  .duet { --unit: min(1.95vw, 1.06vh); }
+  .du-menu { left: 50%; width: min(91vw, 54vh, 575px); top: auto; bottom: max(var(--bottom), 4%); transform: translateX(-50%); }
+}
+@media (max-width: 580px), (max-height: 550px) {
+  .duet { --gap: 8px; --left: max(9px,env(safe-area-inset-left)); --right: max(9px,env(safe-area-inset-right)); }
+  .du-bar { gap: 6px; }
+  .du-bar .du-round, .du-bar .du-nav { height: 38px; min-width: 38px; }
+  .du-bar .du-nav { font-size: 13px; padding: 0 9px; }
+}
+@media (max-height: 550px) and (min-aspect-ratio: 24/25) {
+  .du-menu { top: 57%; width: min(43vw, 76vh); gap: 5px; }
+  .du-menu .du-action { min-height: 9vh; font-size: 3.5vh; }
+  .du-menu .du-action.story { min-height: 10vh; font-size: 4.1vh; }
+  .du-bottom, .du-bottom .du-help { font-size: 12px; padding-block: 2px; }
+  .du-card { width: min(82vw, 620px); padding: 13px 22px; gap: 6px; }
+  .du-card img { max-height: 22vh; }
+  .du-panel { padding-top: var(--top); padding-bottom: var(--bottom); }
+  .duet:not([data-screen=title],[data-screen=play]) .du-bar { flex-direction: column; align-items: end; }
+  .du-card .du-action { min-height: 34px; }
+  .du-card .du-action.main { min-height: 38px; font-size: 17px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .duet *, .duet *::after, .duet *::before { animation: none !important; transition: none !important; }
+}

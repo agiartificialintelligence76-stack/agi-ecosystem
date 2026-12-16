@@ -144,8 +144,10 @@ test('asset metadata matches share art, backgrounds cover the arena, and core ar
   const html = await readFile(new URL('../vladrunner2049.html', import.meta.url), 'utf8');
   const meta = key => html.match(new RegExp(`<meta\\s+property="${key}"\\s+content="([^"]+)"`))?.[1];
   const image = meta('og:image');
-  assert.equal(image, '__SITE__/images/vladrunner2049/keyart.webp');
-  const keyart = await sharp(await readFile(new URL('keyart.webp', directory))).metadata();
+  assert.equal(image, '__SITE__/images/vladrunner2049/lasttrain/cover.webp');
+  assert.equal(html.match(/<meta name="twitter:image" content="([^"]+)"/)?.[1], image);
+  const keyart = await sharp(await readFile(new URL('lasttrain/cover.webp', directory))).metadata();
+  assert.equal(keyart.format, 'webp');
   assert.equal(Number(meta('og:image:width')), keyart.width);
   assert.equal(Number(meta('og:image:height')), keyart.height);
   for (const name of ['keyart', 'neon', 'orange', 'spire']) {

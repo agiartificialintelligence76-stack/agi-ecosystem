@@ -7,9 +7,8 @@
 // the machine draws (a 3D game in a software renderer included), screenshots it, and encodes the frames with ffmpeg:
 //   public/images/games/<id>.mp4   480 × 480, H.264, 30 fps, about 6 s, no sound, fast start (Safari and every phone)
 //   public/images/games/<id>.webp  600 × 600 by default, a still from the loop (the tile's picture until the loop plays)
-// The ten arcade-kit games play themselves with `?demo&seed=…` (their own AI); Ride 'Em, AGI! with its QA autopilot
-// (`window.__auto`); SKYBREAK with its Tailwind pilot (`?demo`); VLAD RUNNER 2049 and TRENCHING SIMULATOR with a few
-// scripted presses. Needs a running site (`npx vite`), Playwright's Chromium and ffmpeg.
+// Most titles, including Airmail Express and Last Train, play themselves with ?demo&seed=… .
+// Trenching Simulator uses scripted presses. Requires a running site, Chromium and ffmpeg.
 import { createRequire } from 'node:module';
 import { mkdirSync, rmSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -56,35 +55,8 @@ export const RECIPES = {
   skyhook: kit('skyhook', 7, { poster: 0.5, posterSize: SIZE }),
   nightlight: kit('nightlight', 7, { poster: 0.27, posterSize: SIZE }),
   twintide: kit('twintide', 7, { poster: 0.23, posterSize: SIZE }),
-  // its own QA autopilot plays a real run (the menu's Play, then the bot)
-  rideemagi: {
-    url: '/games/rideemagi', init: 'window.__auto = true;', warm: 2400, dur: 6000, poster: 0.5, vp: [768, 480], crop: [30, 0, 480, 480],
-    steps: async (page) => {
-      // its first visit asks "How are you playing?" (a computer: keyboard or mouse), then its menu's Endless
-      for (let i = 0; i < 20 && !(await page.$('[data-act="dev"][data-v="pc"], [data-act="endless"]')); i++) await page.clock.runFor(250);
-      if (await page.$('[data-act="dev"][data-v="pc"]')) { await click(page, '[data-act="dev"][data-v="pc"]'); await page.clock.runFor(800); }
-      for (let i = 0; i < 20 && !(await page.$('[data-act="endless"]')); i++) await page.clock.runFor(250);
-      await click(page, '[data-act="endless"]');
-    },
-  },
-  // the setup screen, then a fight: walk right, punch, kick, jump, a special now and then
-  vladrunner2049: {
-    url: '/games/vladrunner2049?sound=off', warm: 1200, dur: 6000, poster: 0.5, vp: [768, 480], crop: [144, 0, 480, 480],
-    steps: async (page) => {
-      await click(page, '[data-do="play"]'); await page.clock.runFor(900);
-      for (let i = 0; i < 40 && !(await page.$('[data-do="start"]:not([disabled])')); i++) await page.clock.runFor(250);
-      await click(page, '[data-do="start"]'); await page.clock.runFor(800);
-      for (let i = 0; i < 12 && (await page.$('[data-do="story-skip"]:visible')); i++) { await click(page, '[data-do="story-skip"]'); await page.clock.runFor(500); }
-      await page.keyboard.down('KeyD');
-    },
-    frame: async (page, i) => {
-      const k = ['KeyJ', 'KeyJ', 'KeyK', 'KeyJ', 'Space', 'KeyJ', 'KeyL', 'KeyJ'][Math.floor(i / 5) % 8];
-      if (i % 5 === 0) await page.keyboard.down(k);
-      if (i % 5 === 2) await page.keyboard.up(k);
-      if (i % 60 === 30) await page.keyboard.up('KeyD');
-      if (i % 60 === 45) await page.keyboard.down('KeyD');
-    },
-  },
+  rideemagi: kit('rideemagi', 7, { warm: 2150, poster: .52, posterSize: SIZE }),
+  vladrunner2049: kit('vladrunner2049', 1, { warm: 6200, poster: .62, posterSize: SIZE }),
   // a free-play market on its first terminal, then a trending coin's page: its candles and volume moving with the crowd
   trenchingsimulator: {
     url: '/games/trenchingsimulator', warm: 2500, dur: 6000, poster: 0.7, vp: [1100, 620], crop: [330, 150, 470, 470],
