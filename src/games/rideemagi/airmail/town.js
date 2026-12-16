@@ -265,15 +265,20 @@ function facade(r){
   });
 }
 
-function canopy(c,w,t,done,late,target,spring) {
-  c.save();
-  c.scale(1,1+spring*.13); c.translate(0,12*spring);
+function canopy(c,r,t,target,spring,delivered) {
+  const { w,done,missed:late }=r.awning;
   const n=Math.max(7,Math.round(w/22)|1),k=w/n;
   const red=done?'#11be9c':late?'#b97e70':'#fc3832',rim=done?'#0d776e':late?'#655064':'#b10c2c';
   const l=-w*.5;
-  // Two elbows keep the stripe flush to the collision edge as it folds.
+  // The shopkeeper leans out in front of the supports but stays tucked
+  // under the moving edge of the awning as it springs back.
   line(c,'#4e274694',6,l+8,20,l+30,75,-l-30,75,-l-8,20);
-  oval(c,'#54274370',0,56,w*.49,14);
+  oval(c,'#54274370',0,56+12*spring,w*.49,14);
+  c.save();c.translate(0,124);
+  guest(c,r.id,t,delivered);
+  c.restore();
+  c.save();
+  c.scale(1,1+spring*.13); c.translate(0,12*spring);
   box(c,INK,l-4,-3,w+8,45,4);
   const bright=target ? .72+Math.sin(t*6)*.25 : .5;
   for(let j=0;j<n;j++){
@@ -386,17 +391,17 @@ export function createTown(reduced) {
       }
       const a=r.awning;
       c.translate(a.x-r.x,0);
-      const phase=(!reduced && springId===r.id) ? clamp((s.time-springAt)/.41) : 1;
-      c.save();c.translate(0,124);
-      guest(c,r.id,t,a.done&&phase===1);c.restore();
+      const elapsed=(!reduced && springId===r.id) ? s.time-springAt : 1;
+      const phase=clamp(elapsed/.41), handoff=clamp(elapsed/.3);
       const spring=Math.sin(phase*TAU*1.8)*(1-phase)**2;
-      canopy(c,a.w,t,a.done,a.missed,s.target===r,spring);
-      if(phase<1){
-        // A real handoff, from the courier's bag to the customer's paws.
-        const x=(dropX-a.x-37)*(1-phase)-81*Math.sin(phase*Math.PI);
-        const y=-76+219*phase*phase;
-        envelope(c,x,y,39-13*phase,-.15+(1-phase)*4.2);
-        shine(c,x+17,y-12,7*(1-phase));
+      canopy(c,r,t,s.target===r,spring,a.done && handoff===1);
+      if(handoff<1){
+        // The envelope reaches the seal in the letter pose before the
+        // window scrolls off the narrow screen.
+        const x=(dropX-a.x-37)*(1-handoff)-94*Math.sin(handoff*Math.PI)-3*handoff;
+        const y=-76+207*handoff*handoff*(3-2*handoff);
+        envelope(c,x,y,39-12*handoff,(1-handoff)*4.2);
+        shine(c,x+17,y-12,7*(1-handoff));
       }
       if(Math.abs(s.x-a.x)<a.w*.52 && s.y<r.y && r.y-s.y<135){
         const large=1-(r.y-s.y)/135;

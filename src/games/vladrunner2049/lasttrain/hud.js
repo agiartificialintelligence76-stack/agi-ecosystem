@@ -8,16 +8,21 @@ function slash(c, color, x, y, w, h) {
   const k = h*.24;
   poly(c,color,x+k,y,x+w+k,y,x+w,y+h,x,y+h);
 }
-function face(c, art, hero, color) {
+// Two rows of expressions. Sample inside each 512px cell to keep the
+// eyes centered in the sloped badge, even at the smallest phone size.
+export function drawFace(c, image, hero, action, size) {
+  const col = action === 'hurt' ? 2 : action === 'tag' ? 1 : 0;
+  const row = hero === 'agi' ? 1 : 0;
+  c.drawImage(image, 512*col+86,512*row+46,400,400,0,0,size,size);
+}
+
+function face(c, art, s, color) {
   c.save();
   path(c,0,0,92,0,74,89,0,89);
   c.clip();
   rect(c,color,0,0,92,89);
   for (let i=0; i<11; i++) poly(c,'#0d185167',0,i*8,67,i*8-9,0,i*8+3);
-  const agi = hero === 'agi', src = art[hero+'Face'];
-  if (agi) { c.translate(85,0); c.scale(-1,1); }
-  const size = src.width*(agi ? .472 : .492);
-  c.drawImage(src,src.width*(agi ? .158 : .336),src.height*.008,size,size,0,0,90,90);
+  drawFace(c,art.faces,s.hero,s.action.kind,91);
   c.restore();
 }
 
@@ -28,7 +33,7 @@ function life(c, s, art) {
   poly(c,'#283857',88,2,199,2,187,21,88,21);
   for (let i=0;i<3;i++) slash(c,color,202+i*10,0,6,17);
   poly(c,color,0,0,99,0,81,91,0,91);
-  face(c,art,s.hero,color);
+  face(c,art,s,color);
   line(c,WHITE,2,1,18,1,1,65,1);
   line(c,INK,2,92,6,76,86,26,86);
   poly(c,WHITE,79,86,87,47,82,86);
@@ -225,14 +230,13 @@ export function tagPanel(c,s,{w,h,u,y},art,reduced) {
     const x = span*(noise(i*9)*2-1), py = (noise(i+64)-.5)*145;
     poly(c,i%3?'#050a21c3':WHITE,x,py,x+noise(i)*408,py-2,x+46,py+noise(i+22)*7);
   }
-  const src = art[s.hero+'Face'], x = agi ? .183 : .374, sy = agi ? .125 : .124;
+  // The middle column is drawn specifically for the tag-in close-up.
   const slide = reduced ? 0 : mix(-22,22,t);
   c.save();
   path(c,-281,-84,58,-84,-18,84,-354,84);
   c.clip();
-  c.translate((agi ? 71 : -366)+slide,-81);
-  if (agi) c.scale(-1,1);
-  c.drawImage(src,src.width*x,src.height*sy,src.width*.458,src.width*.178,0,0,437,170);
+  c.translate(-367+slide,-81);
+  c.drawImage(art.faces,552,agi ? 677 : 142,449,175,0,0,449,175);
   c.restore();
   lettering(c,comic(72),agi ? 'AGI-1' : 'VLAD',WHITE,29,-22,'left',9);
   lettering(c,comic(41),'TAG IN!',GOLD,26,30,'left',6);

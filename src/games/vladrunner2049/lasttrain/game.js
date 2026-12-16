@@ -4,21 +4,22 @@ import { paintCover } from '../../duet/illustration.js';
 import { launch } from '../../duet/session.js';
 import * as rules from './rules.js';
 import { createScore } from './audio.js';
+import { artUrl, sheets } from './characters.js';
+import { drawFace } from './hud.js';
 import { createRenderer } from './render.js';
 import { drawVista } from './vista.js';
 import { line, noise, poly } from './paint.js';
 import './style.css';
 
-const base = '/images/vladrunner2049/';
-const image = file => el('img', { src: base + file + '.webp', alt: '', draggable: 'false' });
-const cast = { vlad: image('vlad-portrait'), agi: image('agi-portrait') };
+const image = file => el('img', { src: artUrl(file), alt: '', draggable: 'false' });
+const cast = { vlad: image(sheets.vlad), agi: image(sheets.agi) };
+const portraits = image('lasttrain/faces');
 const logo = image('title-logo');
 let hero = QUERY.get('hero') === 'agi' ? 'agi' : 'vlad';
 
-// The original inks face into the scene. Keep the AGI lettering readable.
 // The rain, neon reflections and passing overhead cables are separate planes.
 const scene = {
-  ready: Promise.all([logo, ...Object.values(cast)].map(img => img.decode())),
+  ready: Promise.all([logo, portraits, ...Object.values(cast)].map(img => img.decode())),
   draw(c, w, h, t, reduced, cover) {
     if (cover) paintCover(c, cover, w, h, true);
     else drawCast(c, w, h, t, reduced);
@@ -44,14 +45,14 @@ function drawCast(c, w, h, t, reduced) {
   line(c, hue, 3, cross+slant,top, cross-slant,h);
   function portrait(id, offset, scale, glow) {
     const img = cast[id];
-    const hh = height * scale, ww = hh * img.naturalWidth / img.naturalHeight;
+    const hh = height * scale, size = img.naturalWidth / 3;
     c.save();
     c.translate(x+offset*height, top + height*(1-scale)*.61);
-    if (id === 'vlad' && offset < 0) c.scale(-1,1);
+    if (offset > 0) c.scale(-1,1);
     c.shadowColor = glow;
     c.shadowOffsetX = Math.ceil(height*.004);
     c.shadowOffsetY = -Math.ceil(height*.003);
-    c.drawImage(img, -ww/2, 0, ww, hh);
+    c.drawImage(img, 0, 0, size, size, -hh/2, 0, hh, hh);
     c.restore();
   }
   portrait(hero === 'vlad' ? 'agi' : 'vlad', .195, .86, '#ff764b');
@@ -76,11 +77,13 @@ function rain(c, w, h, t) {
 function select(track) {
   const row = el('div', 'lt-pick');
   const picks = Object.keys(cast).map(id => {
+    const face = el('canvas', { width: 152, height: 152, 'aria-hidden': 'true' });
+    drawFace(face.getContext('2d'), portraits, id, 'idle', face.width);
     const b = el('button', { type: 'button', 'aria-pressed': String(hero === id), onclick() {
       track().select();
       hero = id;
       picks.forEach(item => item.setAttribute('aria-pressed', String(item === b)));
-    } }, cast[id].cloneNode(), id === 'agi' ? 'AGI-1' : 'Vlad');
+    } }, face, id === 'agi' ? 'AGI-1' : 'Vlad');
     return b;
   });
   row.append(...picks);

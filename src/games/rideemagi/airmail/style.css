@@ -49,7 +49,7 @@
   display: flex; position: relative; justify-content: center; align-items: center; margin: auto;
   width: 60%; background: #9de4ec; border: dashed 3px #fffde6; box-shadow: 0 0 0 2px #86c7dc; transform: rotate(-4deg);
 }
-.am-postage img { width: 80%; height: min(16vh,130px); object-fit: contain; }
+.am-postage canvas { width: 80%; height: min(16vh,130px); object-fit: contain; }
 .am-postage b {
   position: absolute; top: 10%; right: -20%; display: grid; align-content: center; transform: rotate(17deg);
   border: double 5px; width: 7em; aspect-ratio: 1; font-size: clamp(9px, 1.3vh, 13px); border-radius: 50%; color: #aa3030;
@@ -67,5 +67,5 @@
   .airmail .du-menu { width: min(42vw,83vh); gap: 2.2vh; }
   .airmail .du-action:is(.story,.main) { font-size: 4.2vh; }
   .am-logo { font-size: 10vh; }
-  .am-postage img { height: 12vh; }
+  .am-postage canvas { height: 12vh; }
 }

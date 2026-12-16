@@ -39,7 +39,7 @@ export async function launch(game) {
   let cover;
   if (!DEMO) {
     const art = new Image();
-    art.src = '/images/' + id + '/' + edition + '/cover.webp?art=2';
+    art.src = '/images/' + id + '/' + edition + '/cover.webp?art=3';
     art.decode().then(() => { cover = art; frozenSize = null; }).catch(() => {});
   }
   const view = fitCanvas(canvas, { alpha: false });

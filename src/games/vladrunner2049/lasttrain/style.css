@@ -18,7 +18,7 @@
   flex: 1; overflow: hidden; gap: 5px; transform: skew(-9deg); background: #121324ed; border: 2px solid #080915;
   font: 400 clamp(16px,2.6vh,32px)/1 Bangers, Impact, sans-serif; letter-spacing: .035em; height: clamp(36px,5.6vh,65px);
 }
-.lt-pick img { height: 100%; width: 2.5em; object-fit: cover; object-position: 50% 4%; }
+.lt-pick button canvas { height: 100%; width: 2.5em; object-fit: cover; object-position: center; }
 .lt-pick button[aria-pressed=true] { color: #080914; background: #6cf9ff; box-shadow: 0 0 0 1px #080915; }
 .lt-pick button:last-child[aria-pressed=true] { background: #ff97e6; }
 .lasttrain .du-action { transform: skewX(-7deg); letter-spacing: .045em; }

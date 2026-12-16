@@ -1,17 +1,18 @@
 // Rooftop shops, drawn in sign-painter's colors. A stop carries the same
 // livery and trade from its bay window to the stalls on the street below.
-import { box, curve, envelope, gradient, heart, INK, line, oval, PAPER, poly, RED, shine, SUN, TAU } from './paint.js';
+import { box, curve, gradient, heart, INK, line, oval, PAPER, poly, RED, shine, SUN, TAU } from './paint.js';
 import { STOPS } from './rules.js';
+import portraits from './recipients.webp';
 
 const trades = [
-  //             painted wood, canvas,   light,     stucco,    resident
-  ['gelato',     '#863955', '#ec7795', '#ffa5af', '#f6d7ae', '#ffedcf'],
-  ['bakery',     '#224864', '#2c8694', '#84c0b6', '#ffd593', '#ffb362'],
-  ['fisher',     '#264572', '#437abd', '#71bdcf', '#fff0c8', '#d9e2ff'],
-  ['orchard',    '#38654b', '#8da43f', '#e4cd53', '#f2a572', '#ce7d56'],
-  ['coffee',     '#783937', '#bc6039', '#eeac54', '#ffbe8c', '#e4aa70'],
-  ['florist',    '#175565', '#289581', '#97d8a1', '#ffc5b6', '#f6e6f9'],
-].map(([trade,wood,cloth,trim,wall,fur]) => ({ trade, wood, cloth, trim, wall, fur }));
+  //             painted wood, canvas,   light,     stucco
+  ['gelato',     '#863955', '#ec7795', '#ffa5af', '#f6d7ae'],
+  ['bakery',     '#224864', '#2c8694', '#84c0b6', '#ffd593'],
+  ['fisher',     '#264572', '#437abd', '#71bdcf', '#fff0c8'],
+  ['orchard',    '#38654b', '#8da43f', '#e4cd53', '#f2a572'],
+  ['coffee',     '#783937', '#bc6039', '#eeac54', '#ffbe8c'],
+  ['florist',    '#175565', '#289581', '#97d8a1', '#ffc5b6'],
+].map(([trade,wood,cloth,trim,wall]) => ({ trade, wood, cloth, trim, wall }));
 export function shop(id) {
   return trades[id % trades.length];
 }
@@ -161,95 +162,53 @@ export function sideBays(c,w,aw,p,night,flowers) {
   }
 }
 
-// Hand shapes and facial markings are different for each resident. Only
-// the blink, ears and paw wave move. At t=0 the eyes always stay open.
+// Six neighbors in trade order. The atlas rows are the waiting pose,
+// the letter pose, closed eyelids and a separate front paw. Its wrist
+// stays pinned to the sleeve as the courier approaches from the left.
+const CELL = 224;
+const sheet = new Image();
+sheet.src = portraits;
+export const recipientsReady = sheet.decode();
+const wrists = [
+  [166,170], [165,171], [174,169], [181,172], [183,159], [174,167]
+];
+
+function cel(c, resident, row) {
+  c.drawImage(sheet,resident*CELL,row*CELL,CELL,CELL,0,0,CELL,CELL);
+}
+
 export function guest(c,id,t,done) {
-  const { trade,fur,wood }=shop(id);
-  const dog=trade==='orchard', bear=trade==='coffee', bun=trade==='gelato';
-  const wave=Math.sin(t*(done?11:5)+id);
-  const blink=t>0 && (t+id*.73)%3.7>3.56;
+  const resident=id%trades.length;
+  const beat=t ? Math.sin(t*3.7+id) : 0;
+  const bounce=done ? 3+beat*2.5 : beat*1.2;
   c.save();
-  c.translate(0,done?-4-Math.sin(t*8)*2:Math.sin(id+t*3)*1.2);
-  oval(c,wood,0,17,24,9,INK,2);
-  for (const d of [-1,1]) {
-    c.save();c.scale(d,1);c.translate(14,-15);
-    if (bun) {
-      c.rotate(.14+.1*wave);
-      oval(c,fur,0,-8,8,17,INK,2.1);
-      oval(c,'#ff9b98',1,-10,4,11);
-    } else if (bear) {
-      oval(c,fur,4,0,10,10,INK,2.4);
-      oval(c,umber,4,0,5);
-    } else if (!dog) {
-      poly(c,trade==='fisher'?wood:fur,[-12,-1,6,-15,12,7],INK,2.3);
-      poly(c,'#ff9c8b',[-6,-1,5,-11,8,3]);
-    }
-    c.restore();
+  c.translate(0,22-bounce);
+  c.rotate(.024*beat);
+  c.scale(-.4,.4);
+  c.translate(-CELL/2,-220);
+  cel(c,resident,done ? 1 : 0);
+  if(!done) {
+    if(t && (t+id*.73)%3.7>3.56) cel(c,resident,2);
+    const [x,y]=wrists[resident];
+    const wave=t ? Math.sin(t*8+id*2)*.14 : 0;
+    c.translate(x,y);
+    c.rotate(.05+wave);
+    c.translate(-x,-y);
+    cel(c,resident,3);
   }
-  oval(c,fur,0,-1,26,21,INK,2.6);
-  if (dog) {
-    curve(c,PAPER,'M-3 -19Q0 -21 4 -19C0 1 24 4 14 12H-14Q-3 -5 -3 -19Z');
-    for(const s of [-1,1]){
-      c.save();c.scale(s,1);
-      curve(c,'#85453d','M17 -15Q34 -13 32 6Q30 19 22 11L17 -15Z',INK,2.3);
-      c.restore();
-    }
+  c.restore();
+  if(done) {
+    heart(c,42,-36+beat*4,19,RED);
+    shine(c,52,-47+beat*2,5,PAPER);
   }
-  if (trade==='fisher') {
-    curve(c,wood,'M-23 -4Q-19 -23 4 -19Q-3 -8 -12 -6Z');
-  } else if (trade==='bakery') {
-    for (const a of [-9,0,9]) poly(c,'#b75b32',[a-3,-17,a+3,-17,a,-8]);
-  } else if(trade==='florist') {
-    for(let i=0;i<5;i++)oval(c,'#fa6999',-17+6*Math.cos(i*1.256),-15+6*Math.sin(i*1.256),5,5,INK,1.2);
-    oval(c,SUN,-17,-15,5,5,umber,1.4);
-  }
-  oval(c,PAPER,0,7,18,11);
-  for(const d of [-1,1]) {
-    oval(c,'#fa8a83',14*d,3,5,2.9);
-    if(bear) {
-      oval(c,'#fff9bb50',d*10,-3,8.4,8.4,INK,1.9);
-      line(c,INK,2,-2,-5,2,-5);
-    }
-    if(done||blink)line(c,INK,2.5,d*6,-2,d*10,-5,d*14,-2);
-    else {
-      oval(c,INK,d*10,-3,3,4.4);
-      oval(c,PAPER,d*10-.9,-5,1.3);
-    }
-  }
-  if(done)oval(c,'#d54556',0,7,4,5,INK,1.8);
-  oval(c,INK,0,2,dog||bear?4:2.7,2);
-  curve(c,null,'M-7 5Q-3 9 0 4Q3 9 7 5',INK,2);
-  // A surprise for the last customer in every chapter.
+  // Leave the face clear and pin the final stop's rosette to the ledge.
   if(id>0 && id%STOPS===0) {
-    c.save();c.translate(-5,-20);c.rotate(-.35+.1*Math.cos(t*6));
-    poly(c,RED,[-11,2,-1,-25,10,2],INK,2);
-    poly(c,SUN,[-6,-10,3,-15,6,-9,-8,-4]);
-    box(c,PAPER,-13,0,25,5,2,INK,1.7);
-    oval(c,SUN,-1,-25,5,5,INK,1.5);c.restore();
-  } else if (trade==='bakery') {
-    curve(c,PAPER,'M-12 -18V-24C-24 -27 -18 -39 -9 -35Q-1 -48 7 -36C22 -39 22 -24 12 -24V-18Z',INK,2);
-    box(c,cream,-14,-24,28,7,2,INK,1.4);
-    line(c,'#d2a18a',1.5,-5,-25,-7,-30);line(c,'#d2a18a',1.5,4,-25,6,-31);
-  } else if(trade==='fisher') {
-    c.save();c.translate(1,-19);c.rotate(.17);
-    poly(c,PAPER,[-12,1,-16,-12,16,-12,12,1],INK,2);
-    box(c,wood,-14,-4,28,5,2);oval(c,SUN,0,-6,3.6,3.6,INK,1.2);
-    c.restore();
-  } else if (dog) {
-    c.save(); c.translate(-5,-20);c.rotate(-.2);
-    oval(c,honey,0,-3,15,9,INK,2);
-    box(c,'#ce5644',-15,-5,30,6,1);
-    oval(c,'#ffe18a',0,0,21,3.7,INK,2);
+    c.save();
+    c.translate(-48,19);
+    poly(c,RED,[-7,3,-11,24,0,17,9,24,7,3],INK,1.8);
+    oval(c,SUN,0,0,12,12,INK,2);
+    oval(c,RED,0,0,8,8,cream,1);
+    shine(c,0,0,7,PAPER);
     c.restore();
   }
-  c.save();c.translate(20,17);c.rotate(.64+.38*wave);
-  oval(c,fur,0,-9,8,14,INK,2.2);oval(c,'#ff8d86',0,-11,4.7);
-  for(let i=-1;i<=1;i++)oval(c,'#ff8d86',4*i,-18+Math.abs(i),1.5);
-  c.restore();
-  oval(c,fur,-17,18,9,6,INK,2);
-  if(done){
-    envelope(c,-2,18,29,-.15);
-    heart(c,34,-22+Math.sin(t*4)*4,18,RED);
-  }
-  c.restore();
 }

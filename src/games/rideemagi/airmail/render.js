@@ -1,6 +1,7 @@
 // Airmail Express. Painting observes the run, never its RNG. Everything
 // in the playfield is in simulation units until the last HUD pass.
 import { FEVER_TIME, ROUTES } from './rules.js';
+import { recipientsReady } from './shops.js';
 import { vistaReady } from './vista.js';
 import { courier } from './courier.js';
 import { createTown, skyline } from './town.js';
@@ -253,7 +254,7 @@ function ui(c,s,w,h,t,reduced,readyAt) {
 }
 
 export function createRenderer({ reduced=false,demo=false }={}) {
-  const queue=[vistaReady];
+  const queue=[vistaReady,recipientsReady];
   const load=src=>{
     const i=new Image();
     i.src=src;
@@ -282,9 +283,9 @@ export function createRenderer({ reduced=false,demo=false }={}) {
     const k=Math.min(w/630,h/695);
     const W=w/k,H=h/k;
     const shift=(H-695)*.45;
-    const anchor=demo ? .31 : .265+.028*clamp((W-760)/270);
+    const anchor=demo ? .31 : .286+.009*clamp((W-760)/270);
     const left=s.x-W*anchor,right=left+W;
-    const hero=demo?1.16:clamp(W/910,.91,1.05);
+    const hero=demo?1.17:1.06;
     c.save(); c.scale(k,k);
     c.lineCap='round'; c.lineJoin='round';
     terrain.draw(c,s,t,W,H,shift);

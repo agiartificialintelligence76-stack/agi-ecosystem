@@ -1,19 +1,18 @@
 import { RANGE } from './rules.js';
 import { vistaReady } from './vista.js';
 import { scenery } from './rail.js';
-import { drawCel, makeCast, sheets } from './characters.js';
+import { artUrl, drawCel, makeCast, sheets } from './characters.js';
 import { tint, hud, marker, tagPanel } from './hud.js';
 import { clamp, mix, noise, line, poly, rect, light, shade, comic, lettering } from './paint.js';
 
 const WHITE = '#fffae5', GOLD = '#ffd34a';
-const ROOT = '/images/vladrunner2049/';
 const heights = { grunt:.99, runner:.88, brute:1.03, warden:1.11, juggernaut:1.15, archon:1.19 };
-const rows = { runner:8, brute:4, warden:0, juggernaut:4, archon:8 };
+const rows = { grunt:0, runner:8, brute:4, warden:0, juggernaut:4, archon:8 };
 
 async function load(art, key, path) {
   const img = new Image();
   img.decoding = 'async';
-  img.src = ROOT + path + '.webp';
+  img.src = artUrl(path);
   await img.decode();
   art[key] = img;
 }
@@ -45,7 +44,7 @@ function hero(cast,s,{ w,y,u,distance },reduced) {
       // reach of this hero's punch, cross or kick.
       const strike = a.stage+2;
       pose = t<.52 ? strike : t<.78 ? 6 : 1;
-      const cel = cast(s.hero,strike,face);
+      const cel = cast(s.hero,strike);
       const reach = cel.w + cel.x - .022;
       const retreat = clamp((t-.27)/.73);
       const extend = Math.max(.012,distance(a.contact)/u - reach - .105);
@@ -83,12 +82,11 @@ function hero(cast,s,{ w,y,u,distance },reduced) {
         turn = Math.sin(s.clock*4.7)*.011;
       }
   }
-  return { frame:cast(s.hero,pose,face), x, y:y+dy, h:u*sy, w:u*sx, turn, flip:face };
+  return { frame:cast(s.hero,pose), x, y:y+dy, h:u*sy, w:u*sx, turn, flip:face };
 }
 
 function passenger(cast,e,{ w,y,u,distance },reduced) {
-  const enforcer = e.kind==='grunt';
-  const sheet = enforcer ? 'enforcerMotion' : e.boss ? 'bosses' : 'enemies';
+  const sheet = e.boss ? 'bosses' : 'enemies';
   const size = heights[e.kind]*u;
   let pose = 0, dy=0, turn=0, sx=1, sy=1, alpha=1;
   let dx = distance(e.distance);
@@ -98,7 +96,7 @@ function passenger(cast,e,{ w,y,u,distance },reduced) {
       const step = t * (e.kind==='runner' ? 4.2 : 3.18);
       const p = reduced ? .25 : step - Math.floor(step);
       const bounce = (1-Math.cos(p*Math.PI*4))*.5;
-      pose = enforcer ? Math.floor(p*4) : p<.17 || (p>.51 && p<.595) ? 0 : 1;
+      pose = p<.26 || (p>.54 && p<.75) ? 0 : 1;
       dy = -bounce*.047*size;
       sy = 1 - (1-bounce)*.046;
       turn = -e.side*(.062+bounce*.026);
@@ -112,7 +110,7 @@ function passenger(cast,e,{ w,y,u,distance },reduced) {
     }
     case 'windup': {
       const p = 1-e.eta/e.window;
-      pose = enforcer ? (p>.88 ? 5 : 4) : (p>.88 && !e.boss ? 2 : 0);
+      pose = p>.88 && !e.boss ? 2 : 0;
       sy = 1-.073*Math.sin(p*Math.PI);
       sx = 1+.036*Math.sin(p*Math.PI);
       turn = e.side*(.128*Math.sin(p*Math.PI) - .056*p);
@@ -122,7 +120,7 @@ function passenger(cast,e,{ w,y,u,distance },reduced) {
     case 'hurt': {
       const flying = e.phase==='ko';
       const p = clamp(t/(flying ? .42 : .145));
-      pose = enforcer ? (flying ? t<.094 ? 9 : 10 : 8) : 3;
+      pose = 3;
       if (flying) {
         dx += p*(reduced ? .15*u : u*1.44+w*.17);
         dy = reduced ? 0 : -u*(2.69*p*(1-p)-.39*p);
@@ -136,7 +134,7 @@ function passenger(cast,e,{ w,y,u,distance },reduced) {
       break;
     }
     case 'attack': {
-      pose = enforcer ? (t<.185 ? 6 : 7) : 2;
+      pose = 2;
       const p = clamp(t/.32);
       dx = mix(dx,.58*u,1-p) + .34*u*p*p;
       alpha = 1-clamp((p-.58)/.42);
@@ -144,7 +142,7 @@ function passenger(cast,e,{ w,y,u,distance },reduced) {
       break;
     }
   }
-  if (!enforcer) pose += rows[e.kind];
+  pose += rows[e.kind];
   return { e, x:.5*w+dx*e.side, y:y+dy, w:size*sx, h:size*sy, flip:e.side, turn, frame:cast(sheet,pose), alpha };
 }
 
@@ -389,13 +387,10 @@ export function createRenderer({ reduced=false, demo=false } = {}) {
       await load(art,key,path);
       // Warm the key drawings before the first punch.
       if (key === 'agi' || key === 'vlad') {
-        for (let i=0; i<9; i++) {
-          cast(key,i);
-          cast(key,i,-1);
-        }
-      } else cast(key,key==='enemies' ? 4 : 0);
+        for (let i=0; i<9; i++) cast(key,i);
+      } else cast(key,0);
     }),
-    ...['agi','vlad'].map(key=>load(art,key+'Face',key+'-portrait')),
+    load(art,'faces','lasttrain/faces'),
   ]).then(()=>{ loaded = true; });
   let events = [];
   function event(e,s) {

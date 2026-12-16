@@ -7,11 +7,19 @@ import { createScore } from './audio.js';
 import { createRenderer } from './render.js';
 import { drawVista } from './vista.js';
 import { envelope, line, poly, shine, INK, RED, PAPER, SUN } from './paint.js';
-import riders from '../keyart.webp';
+import riders from './courier.webp';
 import '../fonts.css';
 import './style.css';
 
 const kitty = el('img', { src: riders, alt: '' });
+// Use the airborne pose on the postage stamp and the alert riding pose
+// behind the guide. Both come from the same sheet as the playable pair.
+function postmark() {
+  const mark = el('canvas', { width: 512, height: 352, 'aria-hidden': 'true' });
+  mark.getContext('2d').drawImage(kitty,1024,0,512,352,0,0,512,352);
+  return mark;
+}
+
 const scene = {
   ready: kitty.decode(),
   draw(c, w, h, t, reduced, cover) {
@@ -56,7 +64,7 @@ function drawRiders(c, w, h, t, reduced) {
   poly(c, RED, [-180,57,-165,58,-127,96,-141,96]);
   c.save();
   c.shadowColor = '#fffef0'; c.shadowOffsetX = -3; c.shadowOffsetY = 2;
-  c.drawImage(kitty, -204,-183, 400,400*kitty.height/kitty.width);
+  c.drawImage(kitty, 0,352,512,352, -204,-186,400,275);
   c.restore();
   poly(c, '#95bed7', [-131,95,251,71,-96,137],INK,5);
   poly(c, PAPER, [-96,95,251,71,-199,156],INK,5);
@@ -108,7 +116,7 @@ const controls = {
   reset() { keys.clear(); pointers.clear(); },
 };
 const hint = (TOUCH ? 'Hold' : 'Hold Space or click and hold') + ' when the pin turns gold. Release on the bounce to glide.';
-const stamp = () => el('div', 'am-postage', el('img', { src: riders, alt: '' }),
+const stamp = () => el('div', 'am-postage', postmark(),
   el('b', null, 'SUNBELL', el('br'), 'POST'));
 launch({
   id: 'rideemagi', edition: 'airmail', name: 'Ride ’Em, AGI! · Airmail Express',

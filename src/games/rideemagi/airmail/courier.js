@@ -1,13 +1,13 @@
 import sheet from './courier.webp';
-import { clamp, INK, line, oval, PAPER, poly, RED, stamp } from './paint.js';
+import { clamp, INK, line, oval, PAPER, poly, RED, shine, stamp } from './paint.js';
 
-// Each 512 × 352 frame includes its outline. Keep the leading paw at the
-// contact point as the tabby springs, catches the wind and tips into a dive.
+// Each 512 × 352 frame is registered to the rider’s hip and the paw on
+// the wing. Keep the saddle steady as the forelegs reach forward.
 const W = 512, H = 352;
 const paws = [
-  [316, 335], [323, 313], [337, 280], // compress, push off, spring
-  [339, 323], [323, 323], [343, 322], // sail, gust, blink
-  [355, 284], [368, 333], [383, 344], // reach, tip forward, pounce
+  [322, 317], [330, 307], [351, 265], // compress, push off, spring
+  [323, 323], [323, 325], [331, 327], // sail, gust, blink
+  [353, 305], [372, 341], [389, 342], // reach, tip forward, pounce
 ];
 
 // The two folded wings lift independently, with register marks following
@@ -83,6 +83,14 @@ export function courier(load) {
     if (s.time - hurt < .17 && t > 0) c.rotate(-.22 * (1 - (s.time - hurt) / .17));
     if (s.invincible > 0 && Math.sin(t * 28) > .22) c.globalAlpha = .64;
     c.drawImage(cel, -ax, -ay);
+    // A glint travels over the brass lens as the pilot levels off.
+    if (t && i >= 3 && i <= 5) {
+      const glint = (t - landing - .55) / .2;
+      if (glint > 0 && glint < 1) {
+        const lens = i === 3 ? 401 : 409;
+        shine(c,lens-ax+18*glint-9,128-ay-3*(i-3),18*Math.sin(Math.PI*glint));
+      }
+    }
     c.restore();
     if (glide > .02) plane(c, t, glide, true, s.fever > 0);
     c.restore();
