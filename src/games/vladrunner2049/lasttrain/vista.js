@@ -1,8 +1,12 @@
-// Last Train. A procedurally painted sky, a distant skyline and moving silhouettes.
+// Last Train. A painted horizon, a distant skyline and moving silhouettes.
 // Draw the static ink on a 720-unit easel once per stop. The horizontal
 // strips scroll at independent speeds while the roof stays in the foreground.
 import { line, path, poly, rect as box, shade as ink } from './paint.js';
 
+import { panoramas } from '../../duet/panorama.js';
+
+const vistas = panoramas('vladrunner2049/lasttrain', ['neon','expanse','vault']);
+export const vistaReady = vistas.ready;
 const TAU = Math.PI * 2;
 const { cos, sin, min, max, floor, ceil, round, abs } = Math;
 function random(n) {
@@ -37,14 +41,24 @@ function layer(w,h,scale,draw) {
 
 const scenes = [];
 let plate;
-function expose(w,density,district) {
+function expose(w,density,district,art) {
   const portrait = min(1,max(0,(810-w)/480));
   const scene = {
-    width:w, district, density, portrait,
+    width:w, district, density, portrait, art,
     cx:w*(.57+.02*portrait), cy:192+14*portrait, radius:min(168,w*.33),
     strips:[], effects:[],
   };
   scene.back = layer(w,556,density,c=>{
+    if (art) {
+      // Pin the silhouette, ruined ring or light column inside the portrait crop.
+      const ratio=art.naturalWidth/art.naturalHeight;
+      const iw=max(w,556*ratio), ih=iw/ratio;
+      const left=(w-iw)*[.536,.352,.544][district];
+      const top=(556-ih)*[.34,.46,.43][district];
+      c.drawImage(art,left,top,iw,ih);
+      scene.tower={x:left+iw*.483,y:top+ih*.096};
+      scene.beam=left+iw*.544;
+    }
     scenes[district](c,scene);
   });
   return scene;
@@ -61,8 +75,9 @@ export function drawVista(ctx,w,h,district,time,reduced) {
   if (!(w>0 && h>0)) return;
   const width = 720*w/h;
   const density = min(1.9,1980/width,max(.88,ctx.canvas.width/width));
-  if (!plate || plate.width!==width || plate.density!==density || plate.district!==district) {
-    plate = expose(width,density,district);
+  const art = vistas.images[district];
+  if (!plate || plate.art!==art || plate.width!==width || plate.density!==density || plate.district!==district) {
+    plate = expose(width,density,district,art);
   }
   const t = reduced ? 0 : time;
   ctx.save();
@@ -319,12 +334,15 @@ function monolith(c,rand,x,y,w,side,angle) {
 scenes[0] = function metropolis(c,scene) {
   const {width:w,cx,radius:r,portrait:p} = scene;
   const rand=random(284);
-  horizon(c,scene);
-  towers(c,w,rand,293,86,556,12,['#90324b','#b63f4f','#953449'],['#fcb660']);
   const k=1-.24*p;
-  citadel(c,cx-r*.62,367-19*p,k);
-  towers(c,w,rand,322,118,556,23,['#412445','#462346','#602d4f'],['#ea8278','#ae6e6e','#ca6056']);
-  flare(c,'#fb55488c',cx,284,w*.47,66);
+  const tower=scene.tower ?? { x:cx-r*.62+k, y:367-19*p-412*k };
+  if (!scene.art) {
+    horizon(c,scene);
+    towers(c,w,rand,293,86,556,12,['#90324b','#b63f4f','#953449'],['#fcb660']);
+    citadel(c,cx-r*.62,367-19*p,k);
+    towers(c,w,rand,322,118,556,23,['#412445','#462346','#602d4f'],['#ea8278','#ae6e6e','#ca6056']);
+    flare(c,'#fb55488c',cx,284,w*.47,66);
+  }
   // High suspended route. Distant traffic has individual amber lamps.
   c.save();
   c.translate(0,307);
@@ -353,7 +371,7 @@ scenes[0] = function metropolis(c,scene) {
       disc(g,color,x+2,y,1);
       flare(g,color+'aa',x,y,width,3);
     }
-    if (sin(t*4)>0) flare(g,'#ff385ba0',cx-r*.62+k,367-19*p-412*k,14,6);
+    if (sin(t*4)>0) flare(g,'#ff385ba0',tower.x,tower.y,14,6);
   });
   if (w>600) {
     monolith(c,rand,-4,69,66,1,-.047);
@@ -493,11 +511,13 @@ scenes[1] = function expanse(c,scene) {
   const {width:w,portrait:p} = scene;
   const rand=random(8014);
   const sx=w*(.74+.026*p);
-  horizon(c,{...scene,cx:sx,cy:153+13*p},true);
-  mesas(c,w,rand,284,135,78,'#dc5b38','#ffbe6f','#c447336b');
-  collector(c,w*(.305+.032*p),238,min(.96,w*.00196),rand);
-  mesas(c,w,rand,317,161,114,'#953240','#ff8954','#67243986');
-  flare(c,'#ffd463bc',sx,238,w*.6,53);
+  if (!scene.art) {
+    horizon(c,{...scene,cx:sx,cy:153+13*p},true);
+    mesas(c,w,rand,284,135,78,'#dc5b38','#ffbe6f','#c447336b');
+    collector(c,w*(.305+.032*p),238,min(.96,w*.00196),rand);
+    mesas(c,w,rand,317,161,114,'#953240','#ff8954','#67243986');
+    flare(c,'#ffd463bc',sx,238,w*.6,53);
+  }
   for (const [u,base,k] of [[.88,334,.62],[.81,337,.89],[.675,330,.54],[.64,322,.4]]) {
     const x=u*w;
     const size=k*(1-p*.4);
@@ -707,57 +727,59 @@ function eye(c,scene,x,y,r,rand) {
 scenes[2] = function spire(c,scene) {
   const {width:w,portrait:p} = scene;
   const rand=random(25104);
-  const x=w*.51, y=181+26*p, r=min(109,w*.227);
-  box(c,ink(c,0,423,'#040d22','#0d1749','#3c2d7b','#5e3993','#121741'),0,0,w,556);
-  // The upper stories radiate from a vanishing point just behind the core.
-  for(const s of [-1,1]) {
-    c.save();
-    c.translate(x,y);
-    c.scale(s,1);
-    for(let j=0;j<14;j++) {
-      const dy=j*27-y;
-      const color=j%3?'#101a4a':'#141333';
-      const d=dy*4.1;
-      poly(c,color,0,dy*.53,0,dy*.53+3,w*.57+1,d+48,w*.57+1,d);
-      line(c,j%2?'#4873bf':'#6054ae',1.6,0,dy*.53,w*.54,d);
-      line(c,'#617ecca3',.9,0,dy*.53+5,w*.54,d+26);
-    }
-    for(let u=r*1.24;u<w*.56;u+=29+rand()*53) {
-      const width=16+rand()*23;
-      const low=-55+rand()*106;
-      box(c,'#071535',u,-y,width,y+low);
-      box(c,'#19356b',u+4,-y,width*.29,y+low);
-      box(c,'#101d43',u-2,low-7,width+4,11);
-      box(c,'#8caaff',u+1,low,width*.61,1);
+  const x=scene.beam ?? w*.51, y=181+26*p, r=min(109,w*.227);
+  if (!scene.art) {
+    box(c,ink(c,0,423,'#040d22','#0d1749','#3c2d7b','#5e3993','#121741'),0,0,w,556);
+    // The upper stories radiate from a vanishing point just behind the core.
+    for(const s of [-1,1]) {
+      c.save();
+      c.translate(x,y);
+      c.scale(s,1);
       for(let j=0;j<14;j++) {
-        const xx=u+rand()*width;
-        const shade=j%3?'#368bf946':'#f1a3ff66';
-        box(c,shade,xx,low+4,.95,rand()*172);
-        box(c,shade,xx,low-9-rand()*80,1.4,rand()*17);
+        const dy=j*27-y;
+        const color=j%3?'#101a4a':'#141333';
+        const d=dy*4.1;
+        poly(c,color,0,dy*.53,0,dy*.53+3,w*.57+1,d+48,w*.57+1,d);
+        line(c,j%2?'#4873bf':'#6054ae',1.6,0,dy*.53,w*.54,d);
+        line(c,'#617ecca3',.9,0,dy*.53+5,w*.54,d+26);
       }
-      c.beginPath();
-      c.moveTo(u,-y*.68);
-      c.bezierCurveTo(u+16,23,u+142,63,u+199,-y-1);
-      c.strokeStyle='#050e27';
-      c.lineWidth=1.4;
-      c.stroke();
+      for(let u=r*1.24;u<w*.56;u+=29+rand()*53) {
+        const width=16+rand()*23;
+        const low=-55+rand()*106;
+        box(c,'#071535',u,-y,width,y+low);
+        box(c,'#19356b',u+4,-y,width*.29,y+low);
+        box(c,'#101d43',u-2,low-7,width+4,11);
+        box(c,'#8caaff',u+1,low,width*.61,1);
+        for(let j=0;j<14;j++) {
+          const xx=u+rand()*width;
+          const shade=j%3?'#368bf946':'#f1a3ff66';
+          box(c,shade,xx,low+4,.95,rand()*172);
+          box(c,shade,xx,low-9-rand()*80,1.4,rand()*17);
+        }
+        c.beginPath();
+        c.moveTo(u,-y*.68);
+        c.bezierCurveTo(u+16,23,u+142,63,u+199,-y-1);
+        c.strokeStyle='#050e27';
+        c.lineWidth=1.4;
+        c.stroke();
+      }
+      c.restore();
     }
-    c.restore();
+    towers(c,w,rand,356,123,556,14,['#202568','#282562','#213b84'],['#6dc9fc','#6082fa']);
+    for(let u=0;u<w;u+=.047*w) {
+      const dist=abs(u-x);
+      if(dist<r*1.32) continue;
+      rack(c,rand,u,274-rand()*101,.37+rand()*.18,u>x?-1:1);
+    }
+    flare(c,'#6d57ffe0',x,298,w*.65,133);
+    for(const s of [-1,1]) {
+      const margin=w*.49;
+      rack(c,rand,x+s*margin*.69,104+58*p,.78,s===1?-1:1);
+      rack(c,rand,x+s*margin*.85,79+59*p,.96,-s);
+      rack(c,rand,x+s*margin*.966,3+80*p,1.24,-s);
+    }
+    flare(c,'#4095feb9',x,158,w*.42,299);
   }
-  towers(c,w,rand,356,123,556,14,['#202568','#282562','#213b84'],['#6dc9fc','#6082fa']);
-  for(let u=0;u<w;u+=.047*w) {
-    const dist=abs(u-x);
-    if(dist<r*1.32) continue;
-    rack(c,rand,u,274-rand()*101,.37+rand()*.18,u>x?-1:1);
-  }
-  flare(c,'#6d57ffe0',x,298,w*.65,133);
-  for(const s of [-1,1]) {
-    const margin=w*.49;
-    rack(c,rand,x+s*margin*.69,104+58*p,.78,s===1?-1:1);
-    rack(c,rand,x+s*margin*.85,79+59*p,.96,-s);
-    rack(c,rand,x+s*margin*.966,3+80*p,1.24,-s);
-  }
-  flare(c,'#4095feb9',x,158,w*.42,299);
   // Vertical light shaft from floor to ceiling.
   flare(c,'#91ffffb9',x,y,76,402);
   for(let j=0;j<57;j++) {

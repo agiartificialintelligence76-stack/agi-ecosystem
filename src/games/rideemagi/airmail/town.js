@@ -1,6 +1,6 @@
 import { drawVista } from './vista.js';
-import { STOPS } from './rules.js';
-import { box, clamp, curve, envelope, gradient, heart, INK, line, oval, palette, PAPER, poly, RED, shine, stamp, SUN, TAU } from './paint.js';
+import { goods, guest, hatch, shop, sideBays } from './shops.js';
+import { box, clamp, curve, envelope, gradient, INK, line, oval, palette, PAPER, poly, RED, shine, stamp, SUN, TAU } from './paint.js';
 
 // The neighborhood at eye level. Static plaster, balconies, tile work and
 // foliage are painted onto individual, short-lived facade textures.
@@ -14,6 +14,12 @@ const tile=[
   ['#ffd781','#ff9147','#ef5d37','#c4402e','#842c32'],
   ['#fff490','#fa8839','#e75139','#bc3b29','#723143'],
   ['#fa98a0','#c46386','#8e486f','#693865','#2d295a']
+];
+// Two of the older waterfront shops still have glazed slate roofs.
+const slate=[
+  ['#e1f3da','#76b7c8','#47819e','#345579','#233751'],
+  ['#ffd98b','#a8afb7','#68778c','#525376','#392e51'],
+  ['#aea4ed','#757aba','#474c8e','#323869','#201d47']
 ];
 const navy='#1e3559';
 const wood='#723338';
@@ -46,11 +52,11 @@ function planter(c,x,y,w,rand,sunset){
   c.restore();
 }
 
-function windowBay(c,x,y,rand,theme,awning){
+function windowBay(c,x,y,rand,theme){
   c.save(); c.translate(x,y);
   const night=theme===2;
   const slat=night?'#262f56':theme?'#627145':'#297278';
-  const size=awning?62:49;
+  const size=49;
   // Carved stone surround with folding, louvred shutters.
   box(c,'#72264344',-size+3,6,2*size+7,125,6);
   for(const side of [-1,1]){
@@ -77,18 +83,18 @@ function windowBay(c,x,y,rand,theme,awning){
     c.restore();
   }
   box(c,night?'#76739d':'#ffe4ac',-43,101,86,10,2,shades[theme],1.5);
-  if(awning||rand()>.34){
+  if(rand()>.34){
     for(let i=-4;i<5;i++)box(c,INK,i*10-1.5,72,3,30);
     box(c,INK,-46,69,92,5,2);
     box(c,night?'#aaa3d6':'#f6b368',-45,69,90,1.5);
-    if(!awning)planter(c,0,79,72,rand,theme);
+    planter(c,0,79,72,rand,theme);
   }
   c.restore();
 }
 
 // A ridge cap throws a hard shadow onto five courses of curved pantiles.
-function roofTiles(c,w,route,rand) {
-  const [glint,light,base,shade,deep]=tile[route];
+function roofTiles(c,w,colors,rand) {
+  const [glint,light,base,shade,deep]=colors;
   box(c,deep,0,0,w,59,3,INK,2.4);
   box(c,base,0,3,w,46);
   const n=Math.round(w/25),k=w/n;
@@ -118,20 +124,40 @@ function roofTiles(c,w,route,rand) {
 // signboard shows the delivery address without adding more HUD text.
 function market(c,w,y,theme,id,rand) {
   const night=theme===2;
-  const sign=['#356460','#784656','#405d8a','#863c49'][id%4];
-  const cloth=['#339684','#db6984','#3d88bc','#cf6035'][id%4];
+  const { wood:sign, cloth, trade } = shop(id);
   const gold=night?'#ffb24b':'#f8bd57';
   const glass=night?gradient(c,25,134,'#a15660','#ffd154'):gradient(c,25,134,'#1c344e','#7db2c1');
   const bays=Math.floor((w-62)/85),size=(w-62)/bays;
   box(c,sign,28,y,w-56,214,4,wood,3);
   for(let i=0;i<bays;i++) {
     c.save();c.translate(31+i*size,y+34);
+    const door=i===Math.floor(bays/2);
     box(c,glass,7,30,size-14,121,1,wood,4);
-    poly(c,'#f4f4ff42',[9,93,size-9,43,size-9,59,9,109]);
+    // Pendant lamps over the two halves of each shop window.
+    for(const k of [.3,.7]) {
+      const x=size*k;
+      line(c,wood,2,x,40,x,49);
+      oval(c,'#ffec7844',x,54,15,13);
+      oval(c,'#fffcb3',x,55,5,6);
+      poly(c,gold,[x-3,47,x+3,47,x+11,54,x-11,54],wood,1.6);
+    }
+    if(!door) {
+      box(c,wood,9,114,size-18,7,1);
+      box(c,gold,9,114,size-18,2);
+      for(const k of [.3,.7]) {
+        c.save();c.translate(size*k,99);c.scale(.6,.6);
+        goods(c,trade);c.restore();
+        oval(c,PAPER,size*k,112,14,1.6);
+      }
+    }
+    poly(c,'#f4f4ff32',[9,93,size-9,43,size-9,59,9,109]);
     line(c,sign,5,8,69,size-8,69);
     line(c,sign,5,size*.5,32,size*.5,152);
     box(c,cloth,7,155,size-13,19,3,wood,2);
-    if(i===Math.floor(bays/2)) {
+    if(door) {
+      line(c,wood,2,size*.5-14,93,size*.5,76,size*.5+14,93);
+      box(c,sign,size*.5-17,91,34,21,3,gold,1.5);
+      envelope(c,size*.5,101,21,0);
       box(c,'#f0b859',size-18,98,6,21,2,wood,2);
     } else {
       planter(c,size*.5,144,size-9,rand,theme);
@@ -140,6 +166,7 @@ function market(c,w,y,theme,id,rand) {
   }
   box(c,'#381f436e',31,y+37,w-62,58);
   const n=Math.floor((w-40)/24)|1,step=(w-40)/n;
+  box(c,sign,20,y+35,w-40,31);
   for(let i=0;i<n;i++){
     const x=20+i*step;
     poly(c,cloth,[x+5,y+35,x+step-5,y+35,x+step,y+66,x,y+66],sign,2);
@@ -156,26 +183,7 @@ function market(c,w,y,theme,id,rand) {
   }
   c.save(); c.translate(w*.5,y+17);
   oval(c,wood,0,0,45,31);oval(c,sign,0,0,41,28,gold,2);
-  if(id%4===0) {
-    // Fisherman's store
-    curve(c,PAPER,'M-22 -10L-12 -3Q9 -19 25 0Q9 19 -12 3L-22 10Z',wood,2);
-    curve(c,null,'M10 -8Q2 0 10 8',wood,1.7);
-    oval(c,wood,15,-1,2);
-  } else if(id%4===1) {
-    // Gelateria
-    poly(c,gold,[-11,0,11,0,0,19],wood,2);
-    for(let j=-1;j<=1;j++)oval(c,j===-1?'#e77e76':j===1?'#7bdab3':PAPER,7*j,-13+9*Math.abs(j),8,8,wood,1.8);
-  } else if(id%4===2) {
-    // Coffeehouse
-    oval(c,null,14,0,6,6,PAPER,3);
-    curve(c,PAPER,'M-13 -6H13Q13 13 0 13Q-13 13 -13 -6Z',wood,2);
-    line(c,PAPER,2,-18,14,18,14);
-    for(const q of [-5,1,7])line(c,PAPER,1.8,q,-17,q-2,-14,q,-10);
-  } else {
-    // Bakery
-    oval(c,gold,0,1,23,12,wood,2);
-    for(const q of [-12,-3,6])line(c,PAPER,3,q,-9,q+4,-1);
-  }
+  goods(c,trade);
   c.restore();
   for(const x of [43,w-43]){
     const h=rand(60)+43;
@@ -192,7 +200,8 @@ function market(c,w,y,theme,id,rand) {
 
 function facade(r){
   const w=r.w,route=r.route,rand=palette(436+r.id*929);
-  const night=route===2,l=walls[route],body=l[Math.floor(rand(l.length))];
+  const night=route===2,store=shop(r.id);
+  const body=route===0?store.wall:walls[route][Math.floor(rand(6))];
   const aw=r.awning.x-r.x;
   const h=763;
   return stamp(w+18,h,1.55,c=>{
@@ -212,13 +221,22 @@ function facade(r){
       box(c,night?'#525485':'#cf7b59',w-31,y,19,20,1);
       line(c,'#852c4955',1.5,dx+2,y+21,dx+21,y+21);
     }
-    const n=Math.max(2,Math.floor((w-35)/113)),spacing=(w-46)/n;
-    for(let y=89;y<h-100;y+=y===89?410:170) {
-      for(let j=0;j<n;j++){
-        const x=23+(j+.5)*spacing;
-        if(y>100||Math.abs(aw-x)>97)windowBay(c,x,y,rand,route,false);
+    if (route===1) {
+      // Orchard cottages: warm stucco and carved timber crossbraces.
+      for (const d of [-1,1]) {
+        c.save(); c.translate(aw,0); c.scale(d,1);
+        const span=(d===1?w-aw:aw)-26;
+        line(c,wood,10,53,101,span,205);
+        line(c,'#e58957',2,53,97,span,201);
+        line(c,wood,9,span,48,span,211);
+        c.restore();
       }
-      if(y===89)windowBay(c,aw,78,rand,route,true);
+    }
+    const n=Math.max(2,Math.floor((w-35)/113)),spacing=(w-46)/n;
+    sideBays(c,w,aw,store,night,(ctx,x,y,width)=>planter(ctx,x,y,width,rand,route));
+    hatch(c,aw,store,night);
+    for(let j=0;j<n;j++)windowBay(c,23+(j+.5)*spacing,499,rand,route);
+    for(const y of [89,499]) {
       box(c,'#60234155',dx,y+131,w-2*dx,7);
       box(c,night?'#a16b86':'#fff2cb',dx,y+125,w-2*dx,6);
       box(c,wallEdge,dx,y+130,w-2*dx,3);
@@ -231,7 +249,9 @@ function facade(r){
       box(c,'#d5773c',22+i,57,12,7,2);
     }
     box(c,wood,3,49,w-6,10,2,INK,1.5);
-    c.save(); c.beginPath(); c.rect(0,-4,w,67); c.clip();roofTiles(c,w,route,rand);c.restore();
+    const roof=store.trade==='gelato'||store.trade==='fisher'?slate:tile;
+    c.save(); c.beginPath(); c.rect(0,-4,w,67); c.clip();
+    roofTiles(c,w,roof[route],rand);c.restore();
     for(const side of [-1,1]){
       const x=aw+side*(r.awning.w*.5+12);
       if(x>26&&x<w-26)planter(c,x,49,49,rand,route);
@@ -245,43 +265,6 @@ function facade(r){
   });
 }
 
-function guest(c,id,t,done) {
-  const k=id%5, ear=k===2?20:9;
-  const fur=['#ffb85d','#e4e8ff','#fff2d6','#aa6256','#ffdf76'][k];
-  const dog=k===3;
-  c.save();c.translate(0,done?-6-Math.sin(t*8)*3:Math.sin(id+t*3)*1.4);
-  for(let d=-1;d<=1;d+=2){
-    if(k===2||dog)oval(c,fur,14*d,-11,7,ear,INK,2.3);
-    else poly(c,fur,[d*5,-14,d*18,-26,d*20,-3],INK,2.5);
-    if(!dog)oval(c,'#ff998b',14*d,-16,3,ear*.57);
-  }
-  oval(c,fur,0,-3,23,20,INK,2.5);
-  // Word of a birthday has reached the last house on every street.
-  if(id>0 && id%STOPS===0){
-    c.save();c.translate(-5,-21);c.rotate(-.35+.1*Math.cos(t*6));
-    poly(c,RED,[-11,2,-1,-25,10,2],INK,2);
-    poly(c,SUN,[-6,-10,3,-15,6,-9,-8,-4]);
-    box(c,PAPER,-13,0,25,5,2,INK,1.7);
-    oval(c,SUN,-1,-25,5,5,INK,1.5);
-    c.restore();
-  }
-  oval(c,PAPER,0,6,18,11);
-  for(const d of [-1,1]){
-    oval(c,'#ff9182',13*d,2,5,2.6);
-    if(!done)oval(c,INK,d*9,-4,2.3,4);
-    else line(c,INK,2.1,d*5,-3,d*8,-6,d*12,-3);
-  }
-  oval(c,INK,0,0,2.5,1.7);
-  curve(c,null,'M-6 4Q-2 7 0 2Q2 7 6 4',INK,1.9);
-  c.save();c.translate(18,12);c.rotate(.58+.42*Math.sin(t*(done?11:5)+id));
-  oval(c,fur,0,-8,7,13,INK,2); oval(c,'#ff9090',0,-13,4);c.restore();
-  oval(c,fur,-15,14,8,6,INK,2);
-  if(done){
-    envelope(c,-2,15,26,-.15);
-    heart(c,32,-20+Math.sin(t*4)*4,17,RED);
-  }
-  c.restore();
-}
 function canopy(c,w,t,done,late,target,spring) {
   c.save();
   c.scale(1,1+spring*.13); c.translate(0,12*spring);
@@ -296,7 +279,7 @@ function canopy(c,w,t,done,late,target,spring) {
   for(let j=0;j<n;j++){
     const a=l+j*k;
     box(c,j%2?'#ffddb3':red,a,0,k+1,42);
-    poly(c,j%2?PAPER:red,[a,0,a+k,0,a+k,29,a,29]);
+    box(c,j%2?PAPER:red,a,0,k+.3,29);
     poly(c,j%2?'#ffffff57':'#ffb16a69',[a,2,a+k,2,a+k,13,a,24]);
     oval(c,INK,a+k*.5,43,k*.5+2.4,11);
   }
@@ -306,6 +289,7 @@ function canopy(c,w,t,done,late,target,spring) {
     oval(c,j%2?'#ffdda6':rim,a+k*.5,42,k*.5,9);
     box(c,j%2?PAPER:red,a,35,k+.2,6);
     oval(c,j%2?PAPER:red,a+k*.5,40,k*.5,6);
+    line(c,j%2?'#fffdf5':'#fff5b766',1.6,a+2,37,a+k-3,37);
   }
   line(c,INK,2.5,l,33,-l,33);
   line(c,'#fff28c',2,l,30,-l,30);
@@ -403,7 +387,7 @@ export function createTown(reduced) {
       const a=r.awning;
       c.translate(a.x-r.x,0);
       const phase=(!reduced && springId===r.id) ? clamp((s.time-springAt)/.41) : 1;
-      c.save();c.translate(0,134);
+      c.save();c.translate(0,124);
       guest(c,r.id,t,a.done&&phase===1);c.restore();
       const spring=Math.sin(phase*TAU*1.8)*(1-phase)**2;
       canopy(c,a.w,t,a.done,a.missed,s.target===r,spring);

@@ -3,6 +3,10 @@
 // below rather than stretching the harbor, wheel or windmill.
 import { box, line, oval, poly, curve, shine, gradient, palette, stamp, TAU } from './paint.js';
 
+import { panoramas } from '../../duet/panorama.js';
+
+const vistas = panoramas('rideemagi/airmail', ['port','orchard','pier']);
+export const vistaReady = vistas.ready;
 const { sin, cos, abs, min, max, round, floor, pow } = Math;
 const mod = (v,n) => ((v % n) + n) % n;
 const paper = '#fffdda';
@@ -635,26 +639,56 @@ function coast(c,w,route,rand) {
   if(night) pier(c,w,rand);
 }
 
-function prepare(W,H,route) {
+// Frame each painting around its own landmark. The overscan is real scenery
+// so the distant shore moves more slowly than the shops under the plane.
+function panorama(W,H,route,horizon,scale,art) {
+  const ratio=art.naturalWidth/art.naturalHeight;
+  const water=[.655,.56,.728][route];
+  const width=W+160;
+  const sea=horizon+min(48,(H-695)*.13);
+  const ih=max(sea/water,min(width/ratio,[610,785,529][route]));
+  const iw=ih*ratio;
+  const y=min(0,max(sea-ih*water,[60,48,91][route]-ih*[.195,.255,.23][route]));
+  const x=(width-iw)*[.726,.209,.297][route];
+  const distant=stamp(width,H,scale,c=>{
+    box(c,['#138eaf','#8b6128','#192766'][route],0,0,width,H);
+    if(iw>=width) {
+      c.drawImage(art,x,y,iw,ih);
+      return;
+    }
+    // Give widescreen layouts a wider bay on either side. Keep the
+    // lighthouse, balloons and crescent at their original proportions.
+    const [a,b]=[[.53,.83],[.08,.51],[.16,.41]][route];
+    const left=x+iw*a,right=x+iw*b;
+    const sw=art.naturalWidth,sh=art.naturalHeight;
+    c.drawImage(art,0,0,sw*a,sh,0,y,left+.6,ih);
+    c.drawImage(art,sw*a,0,sw*(b-a),sh,left,y,right-left+.6,ih);
+    c.drawImage(art,sw*b,0,sw*(1-b),sh,right,y,width-right,ih);
+  });
+  return { distant, lampX:x+.731*iw, lampY:y+.29*ih, waterline:y+water*ih, width:iw };
+}
+
+function prepare(W,H,route,art) {
   const horizon=(H-695)*.45+303;
   const up=Math.ceil(horizon),down=Math.ceil(H-up);
   const rand=palette(5024+route),scale=min(1.46,Math.sqrt(1750000/((W+160)*H)));
-  const distant=stamp(W+160,H,scale,c=>base(c,W+160,up,down,route));
-  const high=stamp(STRIP,374,1,c=>{
+  const shore=art ? panorama(W,H,route,horizon,scale,art) : null;
+  const distant=shore?.distant ?? stamp(W+160,H,scale,c=>base(c,W+160,up,down,route));
+  const high=!shore && stamp(STRIP,374,1,c=>{
     c.globalAlpha=route===1 ? .70 : route===2 ? .41 : 1;
     cumulus(c,rand,294,324,1.31,route);
     cumulus(c,rand,448,306,.52,route,true);
     cumulus(c,rand,989,184,.5,route,true);
     cumulus(c,rand,1160,213,.82,route,true);
   });
-  const middle=stamp(STRIP,250,1,c=>coast(c,W,route,rand));
-  const focus=stamp(490,510,1.5,c=>{
+  const middle=!shore && stamp(STRIP,250,1,c=>coast(c,W,route,rand));
+  const focus=(!shore || route!==0) && stamp(490,510,1.5,c=>{
     c.translate(238,270);
     if(route===0)promontory(c,rand);
     if(route===1)vineyard(c,rand);
     if(route===2)carnival(c,rand);
   });
-  return { W,H,horizon,route,distant,high,middle,focus };
+  return { W,H,horizon,route,distant,high,middle,focus,art,shore };
 }
 
 function tile(c,strip,y,height,phase,w) {
@@ -672,27 +706,44 @@ function gull(c,x,y,k,t) {
 }
 
 function paint(c,m,t,dist) {
-  const {W,H,horizon,route,distant,high,middle,focus}=m;
+  const {W,H,horizon,route,distant,high,middle,focus,shore}=m;
   const night=route===2;
   const dx=-80-55*sin(dist*.00026);
   c.drawImage(distant,dx,0,W+160,H);
   c.translate(0,horizon);
-  tile(c,high,-390,374,241+dist*.019,W);
+  if(high)tile(c,high,-390,374,241+dist*.019,W);
   if(night)nightSky(c,W,H,t);
-  tile(c,middle,-146,250,dist*.047,W);
+  if(middle)tile(c,middle,-146,250,dist*.047,W);
   if(route!==1){
-    boat(c,mod(.37*W+8*t,W+140)-70,54+sin(2*t)*1.8,.72,t,night);
-    boat(c,mod(.71*W-10*t,W+110)-55,24+cos(3*t),.44,t+.9,night);
+    c.save();
+    if(shore)c.translate(0,shore.waterline-horizon);
+    // Keep moving sails on the open water, clear of the headland.
+    const coastX=shore && !night ? shore.lampX+dx-.185*shore.width : W;
+    const span=max(0,min(W,coastX));
+    if(span>40) {
+      boat(c,span*(.38+.31*sin(t*.07)),54+sin(2*t)*1.8,.72,t,night);
+      boat(c,span*(.66+.24*cos(t*.093)),24+cos(3*t),.44,t+.9,night);
+    }
     for(let i=0;i<57;i++){
       const x=mod(i*137.34-dist*.038,W);
       const y=8+abs(sin(i*.345))*137;
       const pulse=sin(t*3.14+i*3);
-      if(pulse>.32)shine(c,x,y,pulse*3.8,night?'#ffecafc1':'#fffee7');
+      if(pulse>.32 && (x<span || y>72))shine(c,x,y,pulse*3.8,night?'#ffecafc1':'#fffee7');
+    }
+    c.restore();
+    if(shore && !night){
+      const lamp=shore.lampX+dx, glass=shore.lampY-horizon;
+      const pulse=Math.max(0,cos(t*2.1))**8;
+      halo(c,lamp,glass,11+pulse*31,'#fffbd2');
+      if(pulse>.14)shine(c,lamp,glass,pulse*13,paper);
+      for(let i=0;i<3;i++)gull(c,lamp-122+sin(t*.65+i)*42,glass+9-i*24+cos(t+i)*12,.46+i*.13,t+i);
+      return;
     }
   }
   const x=W*.805-min(57,W*.06)*sin(dist*.00038-.2);
   const k=min(1.12,W/808);
-  c.save();c.translate(x,21);c.scale(k,k);
+  const baseY=night && shore ? shore.waterline-horizon-6*k : 21;
+  c.save();c.translate(x,baseY);c.scale(k,k);
   c.drawImage(focus,-238,-270,490,510);
   if(route===0){
     const y=-208;
@@ -715,10 +766,11 @@ export function drawVista(ctx,w,h,route=0,time=0,reduced=false,distance=time*265
   if(!(w>0&&h>0))return;
   const k=min(w/630,h/695);
   const W=round(w/k),H=round(h/k);
-  let m=cache.find(a=>a.route===route&&a.W===W&&a.H===H);
+  const art=vistas.images[route];
+  let m=cache.find(a=>a.art===art&&a.route===route&&a.W===W&&a.H===H);
   if(m && m!==cache[0])cache.reverse();
   if(!m){
-    m=prepare(W,H,route);
+    m=prepare(W,H,route,art);
     cache.unshift(m);
     if(cache.length>2)cache.pop();
   }

@@ -1,6 +1,7 @@
 // Airmail Express. Painting observes the run, never its RNG. Everything
 // in the playfield is in simulation units until the last HUD pass.
 import { FEVER_TIME, ROUTES } from './rules.js';
+import { vistaReady } from './vista.js';
 import { courier } from './courier.js';
 import { createTown, skyline } from './town.js';
 import {
@@ -221,7 +222,8 @@ function ui(c,s,w,h,t,reduced,readyAt) {
   const x=clamp(w*.018,10,23);
   const tall=h/w>1.08;
   ticket(c,s,x,x,k);
-  if(w>656||tall) track(c,s,w*.5,tall?x+128*k:x+16*k,k);
+  if(tall) track(c,s,Math.max(x+119*k,w*.34),x+115*k,k);
+  else if(w>656) track(c,s,w*.5,x+16*k,k);
   meter(c,s,x,x+77*k,k);
   if(tall){
     const pivot=s.time<readyAt&&!reduced;
@@ -251,7 +253,7 @@ function ui(c,s,w,h,t,reduced,readyAt) {
 }
 
 export function createRenderer({ reduced=false,demo=false }={}) {
-  const queue=[];
+  const queue=[vistaReady];
   const load=src=>{
     const i=new Image();
     i.src=src;
@@ -280,7 +282,8 @@ export function createRenderer({ reduced=false,demo=false }={}) {
     const k=Math.min(w/630,h/695);
     const W=w/k,H=h/k;
     const shift=(H-695)*.45;
-    const left=s.x-W*(demo ? .31 : .265),right=left+W;
+    const anchor=demo ? .31 : .265+.028*clamp((W-760)/270);
+    const left=s.x-W*anchor,right=left+W;
     const hero=demo?1.16:clamp(W/910,.91,1.05);
     c.save(); c.scale(k,k);
     c.lineCap='round'; c.lineJoin='round';

@@ -1,4 +1,5 @@
 import { RANGE } from './rules.js';
+import { vistaReady } from './vista.js';
 import { scenery } from './rail.js';
 import { drawCel, makeCast, sheets } from './characters.js';
 import { tint, hud, marker, tagPanel } from './hud.js';
@@ -35,18 +36,19 @@ function hero(cast,s,{ w,y,u,distance },reduced) {
   const a = s.action;
   const threat = s.enemies.find(e=>e.phase==='windup' || e.phase==='run');
   const face = a.kind==='idle' && threat ? threat.side : s.face;
-  const left = face<0 && s.hero==='agi' ? 'Left' : '';
-  const flip = left ? 1 : face;
-  let name = s.hero, frame = 0, x = .5*w, dy=0, turn=0, sy=1, sx=1;
+  let pose = 0, x = .5*w, dy=0, turn=0, sy=1, sx=1;
   const t = a.duration ? clamp(a.age/a.duration) : 0;
   switch (a.kind) {
     case 'hit': {
-      const kick = a.stage===3;
-      name += 'Combo';
-      frame = (a.stage-1)*4 + (t<.24 && !kick ? 1 : t<.62 ? 2 : 3);
-      const stroke = kick ? .696 : (frame%4===1 ? .54 : .47);
+      // Snap straight to the contact drawing for the frozen instant, then
+      // withdraw through the half guard. Travel depends on the actual
+      // reach of this hero's punch, cross or kick.
+      const strike = a.stage+2;
+      pose = t<.52 ? strike : t<.78 ? 6 : 1;
+      const cel = cast(s.hero,strike,face);
+      const reach = cel.w + cel.x - .022;
       const retreat = clamp((t-.27)/.73);
-      const extend = Math.max(.012,distance(a.contact)/u - stroke - .105);
+      const extend = Math.max(.012,distance(a.contact)/u - reach - .105);
       x += face*u*extend*(1-retreat*retreat);
       sx = 1 + .06*(1-t);
       sy = 1 - Math.sin(t*Math.PI)*.046;
@@ -54,24 +56,26 @@ function hero(cast,s,{ w,y,u,distance },reduced) {
       break;
     }
     case 'miss':
-      name += 'Combo';
-      frame = t<.18 ? 0 : t<.37 ? 1 : t<.64 ? 2 : 3;
+      pose = t<.2 ? 2 : t<.59 ? 3 : t<.82 ? 6 : 1;
       x += face*u*Math.sin(t*Math.PI)*.185;
       turn = .08*face*Math.sin(t*Math.PI);
       sy = 1-.07*Math.sin(t*Math.PI);
       break;
     case 'tag':
-      frame = t<.73 ? 7 : 0;
+      pose = t<.67 ? 8 : t<.86 ? 2 : 1;
       sy = 1 - .128*Math.sin(Math.PI*t);
       dy = reduced || t>.4 ? 0 : -.079*u*(1-t/.4)**2;
       break;
     case 'hurt':
-      frame = t<.76 ? 6 : 0;
+      pose = t<.67 ? 7 : t<.87 ? 2 : 1;
       x -= face*u*(.07+Math.sin(t*Math.PI)*.09);
       turn = -.136*face*(1-t);
       dy = -.07*u*Math.sin(t*Math.PI);
       break;
     default:
+      // Guard tightens at the windup. A dip telegraphs the perfect
+      // window even on a small screen where the label is easy to miss.
+      if (threat?.phase === 'windup') pose = threat.perfect ? 2 : 1;
       if (!reduced) {
         const sway = Math.sin(s.clock*7.1);
         sy = 1 + sway*.017;
@@ -79,7 +83,7 @@ function hero(cast,s,{ w,y,u,distance },reduced) {
         turn = Math.sin(s.clock*4.7)*.011;
       }
   }
-  return { frame:cast(name+left,frame), x, y:y+dy, h:u*sy, w:u*sx, turn, flip };
+  return { frame:cast(s.hero,pose,face), x, y:y+dy, h:u*sy, w:u*sx, turn, flip:face };
 }
 
 function passenger(cast,e,{ w,y,u,distance },reduced) {
@@ -309,7 +313,7 @@ function charged(c,v,time,color,reduced) {
   c.restore();
 }
 
-function tagWave(c,s,{w,y,u},color,reduced) {
+function tagWave(c,s,{w,y,u},color,reduced,player) {
   const p = clamp(s.action.age/.46);
   c.save();
   c.globalAlpha = (1-p)*.81;
@@ -328,12 +332,21 @@ function tagWave(c,s,{w,y,u},color,reduced) {
   light(c,color+'d9',w*.5,y-u*.27,w,.84*u);
   rect(c,WHITE,0,y-.034*u,w,.019*u);
   const seed = reduced ? 0 : Math.floor(p*9);
-  // Their special poses drive different effects: AGI fires a beam from her
-  // outstretched palms, Vlad drives a fault line outwards in both directions.
+  // Pin the leading edge to the uppercut. AGI sends a beam off the
+  // knuckles while Vlad conducts the charge down through the carriage.
+  const fistX = (s.hero==='agi' ? .346 : .322)*player.w;
+  const fistY = player.y-.96*player.h;
+  if (!reduced && p<.67) {
+    const tip = player.x + fistX*s.face;
+    light(c,color+'dd',tip,fistY,.25*u,.25*u);
+    if (s.hero==='vlad') {
+      electricity(c,tip,fistY,.15*u*s.face,y-fistY,.18*u,color,seed);
+    }
+  }
   if (s.hero==='agi') {
     c.translate(w*.5,y);
     c.scale(s.face,1);
-    const start = .386*u, py = -u*(.656-.084*Math.sin(p*Math.PI));
+    const start = fistX, py = fistY-y;
     for (let i=0; i<17; i++) {
       const dist = (.51+noise(seed+i)*.52)*w*.48;
       const end = py+(noise(i*13+seed)-.5)*u*.42;
@@ -371,10 +384,16 @@ export function createRenderer({ reduced=false, demo=false } = {}) {
   const art = {}, cast = makeCast(art), train = scenery();
   let loaded = false;
   const ready = Promise.all([
-    ...sheets.map(async key=>{
-      await load(art,key,key.replace(/[A-Z]/g,letter=>'-'+letter.toLowerCase()));
-      // Pay the texture upload cost during load, never on the first punch.
-      cast(key,key==='enemies' ? 4 : 0);
+    vistaReady,
+    ...Object.entries(sheets).map(async ([key,path])=>{
+      await load(art,key,path);
+      // Warm the key drawings before the first punch.
+      if (key === 'agi' || key === 'vlad') {
+        for (let i=0; i<9; i++) {
+          cast(key,i);
+          cast(key,i,-1);
+        }
+      } else cast(key,key==='enemies' ? 4 : 0);
     }),
     ...['agi','vlad'].map(key=>load(art,key+'Face',key+'-portrait')),
   ]).then(()=>{ loaded = true; });
@@ -410,7 +429,7 @@ export function createRenderer({ reduced=false, demo=false } = {}) {
     }
     train(c,s,stage,reduced);
     for (const side of [-1,1]) gate(c,stage,side,s.enemies.find(e=>e.side===side && e.inRange));
-    if (a.kind==='tag') tagWave(c,s,stage,color,reduced);
+    if (a.kind==='tag') tagWave(c,s,stage,color,reduced,player);
     if (a.kind==='hurt') {
       c.save();
       c.globalAlpha = clamp(1-a.age/.31);

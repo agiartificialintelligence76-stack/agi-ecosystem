@@ -1,3 +1,4 @@
+import { carriage, glints } from './carriage.js';
 import { drawVista } from './vista.js';
 import { mix, noise, line, rect, poly, light, shade } from './paint.js';
 
@@ -10,7 +11,7 @@ const districts = [
 
 // The train itself is the one stationary surface. Bake its many panel seams,
 // weathering, hot highlights and vanishing-point construction onto one layer.
-function roof(c, { w, h, u, y }, { key, cool, iron }) {
+function roof(c, { w, h, u, y }, { key, cool, iron }, district) {
   const a = w/2;
   c.save();
   c.translate(a,y);
@@ -19,56 +20,15 @@ function roof(c, { w, h, u, y }, { key, cool, iron }) {
   const rear = -.175, front = .193, wall = h/u;
   const project = (x,dy) => x * (1 + dy*1.04);
   rect(c,INK,-edge,rear,2*edge,wall);
-  // Enamel siding. The window line rolls away beneath the front lip.
-  rect(c,shade(c,.24,.85,'#08152e',iron,'#17233b',INK),-edge,.24,2*edge,.85);
-  rect(c,key,-edge,.334,2*edge,.022);
-  rect(c,'#ffffffb0',-edge,.334,2*edge,.004);
-  rect(c,key,-edge,.37,2*edge,.005);
-  const windows = Math.ceil(edge/1.46);
-  for (let i=-windows; i<=windows; i++) {
-    const x = i*1.46;
-    for (const dx of [-.648,.041]) {
-      c.save();
-      c.translate(x+dx,.42);
-      rect(c,'#080a16',0,0,.606,.39);
-      rect(c,shade(c,.025,.38,'#0c2744',iron,'#111930'),.025,.025,.556,.344);
-      rect(c,cool+'bd',.04,.048,.35,.01);
-      rect(c,key+'52',.025,.075,.556,.012);
-      rect(c,INK,.39,.025,.02,.35);
-      rect(c,cool+'9a',.409,.026,.003,.342);
-      // Straps, commuters and reflected lights in the saloon below.
-      for (let j=0; j<3; j++) {
-        const px = .058+j*.126;
-        line(c,'#0f1834',.006,px,.078,px,.104,px-.015,.127,px+.015,.127,px,.104);
-      }
-      for (const j of [0,1,2]) {
-        const k = x*3+j+dx, ly = .191+noise(k)*.092;
-        const xx = .12+.18*j;
-        if (noise(k+82)<.3) continue;
-        c.save();
-        c.translate(xx,ly);
-        c.scale(j%2 ? -.091 : .091,.091);
-        poly(c,'#0b1429',-.87,1,-.66,.72,-.26,.51,-.27,.28,-.43,.033,-.406,-.41,
-          -.19,-.66,.128,-.68,.425,-.522,.36,-.236,.54,.032,.413,.051,.349,.348,.12,.349,
-          .124,.558,.743,.69,.903,1.077,.952,(.37-ly)/.091,-.914,(.37-ly)/.091);
-        line(c,key+'91',.029,-.375,-.43,-.18,-.664,.128,-.699,.416,-.519);
-        c.restore();
-      }
-      poly(c,'#f0fcff12',.312,.025,.48,.025,.22,.365,.067,.365);
-      poly(c,'#f0fcff14',.515,.025,.55,.025,.291,.365,.257,.365);
-      rect(c,cool+'59',.015,.383,.574,.005);
-      rect(c,INK,.02,.38,.568,.003);
-      for (let k=0; k<3; k++) {
-        rect(c,'#99c1d35e',.035+.036*k,.012,.021,.003);
-      }
-      c.restore();
-    }
-    rect(c,INK,x-.75,.37,.05,.68);
-    rect(c,iron,x-.745,.39,.006,.63);
-  }
+  carriage(c,edge,district,key);
 
   // Slatted central service walkway, projected flat towards the skyline.
-  rect(c,shade(c,rear,front,iron,'#152942','#345478','#16233e','#091221'),-edge,rear,2*edge,front-rear);
+  const steel = [
+    ['#13243e','#3b6281','#14223f','#081328'],
+    ['#663337','#99644d','#572634','#231427'],
+    ['#161144','#534f80','#2f2857','#0d1025'],
+  ][district];
+  rect(c,shade(c,rear,front,iron,...steel),-edge,rear,2*edge,front-rear);
   rect(c,'#090c1b7d',-edge,-.12,2*edge,.24);
   light(c,key+'c5',.14,-.05,1.26,.34);
   light(c,cool+'69',-.6,.025,1.18,.18);
@@ -249,9 +209,10 @@ export function scenery() {
       const b = layer.getContext('2d');
       b.scale(resolution,resolution);
       b.translate(0,-roofY);
-      roof(b,layout,d);
+      roof(b,layout,d,s.district);
     }
     c.drawImage(layer,0,roofY,w,h-roofY);
+    if (!reduced) glints(c,layout,s.district,t);
     const sx = w+u-(t*3.1*u)%(w+u*3);
     light(c,d.cool+'4d',sx,y,.82*u,.19*u);
     // Passing pools of tunnel light trace the exterior below the battles.
@@ -261,6 +222,6 @@ export function scenery() {
       rect(c,i%3 ? d.key+'54' : d.cool+'5a',left,y+u*(.396+noise(i)*.41),u*noise(i*3),u*.006);
     }
     if (!reduced) weather(c,layout,t,s.district);
-    rect(c,shade(c,h,h*.76,'#03071ad9','#0a112500'),0,h*.76,w,h*.24);
+    rect(c,shade(c,h,Math.min(h*.86,y+u*.45),'#03071acb','#0a112500'),0,h*.76,w,h*.24);
   };
 }

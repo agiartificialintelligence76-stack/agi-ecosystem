@@ -22,62 +22,100 @@ function face(c, art, hero, color) {
 }
 
 function life(c, s, art) {
-  const color = tint(s.hero);
-  poly(c,INK,0,0,103,0,86,93,0,93);
-  poly(c,color,0,0,99,0,81,89,0,89);
+  const color = tint(s.hero), ready = s.echo === 100;
+  // Fighter pass. The portrait, health and charge share one stepped cutout.
+  poly(c,INK,-3,-3,207,-3,192,21,309,21,296,68,218,68,209,90,82,90,78,96,-3,96);
+  poly(c,'#283857',88,2,199,2,187,21,88,21);
+  for (let i=0;i<3;i++) slash(c,color,202+i*10,0,6,17);
+  poly(c,color,0,0,99,0,81,91,0,91);
   face(c,art,s.hero,color);
-  lettering(c,comic(29),s.hero === 'agi' ? 'AGI-1' : 'VLAD',WHITE,111,15,'left',4);
-  slash(c,INK,99,29,197,22);
+  line(c,WHITE,2,1,18,1,1,65,1);
+  line(c,INK,2,92,6,76,86,26,86);
+  poly(c,WHITE,79,86,87,47,82,86);
+  lettering(c,comic(29),s.hero === 'agi' ? 'AGI-1' : 'VLAD',WHITE,112,13,'left',3);
+
   for (let i=0; i<s.maxHp; i++) {
-    const x = 103 + i*38;
-    const fill = i < s.hp ? (s.hp===1 ? RED : GOLD) : '#392534';
-    slash(c,fill,x,32,35,16);
-    slash(c,i<s.hp ? '#fff0b9' : '#683d47',x+3,32,35,3);
+    const x = 104 + i*38, live = i < s.hp;
+    const fill = s.hp === 1 ? RED : GOLD;
+    slash(c,live ? '#df5422' : '#442b42',x,29,35,19);
+    slash(c,live ? fill : '#342337',x+1,29,35,15);
+    slash(c,live ? '#fff3b5' : '#734054',x+4,29,35,3);
+    if (live) poly(c,'#fff6cea0',x+28,29,x+34,29,x+20,44,x+14,44);
   }
-  slash(c,INK,95,52,196,12);
-  slash(c,'#28364d',98,54,190,8);
-  if (s.echo) slash(c,color,98,54,190*s.echo/100,8);
-  if (s.echo === 100) light(c,color+'88',179,58,119,14);
-  for (let i=1; i<10; i++) line(c,INK,1,98+i*19,62,100+i*19,54);
-  lettering(c,tech(14),s.echo === 100 ? 'TAG READY' : 'ENERGY  '+s.echo+'%',color,96,76,'left',3);
+  slash(c,'#2b3c56',100,52,189,10);
+  if (s.echo) slash(c,color,100,52,189*s.echo/100,10);
+  for (let i=1; i<10; i++) line(c,INK,1.5,100+i*19,62,102+i*19,52);
+  if (ready) light(c,color+'88',179,58,119,14);
+  lettering(c,tech(17),ready ? 'TAG READY' : 'ENERGY '+s.echo+'%',color,96,76,'left');
 }
 
 function route(c,s,scale,x,y) {
   const boss = s.boss && !s.interlude, color = boss ? RED : GOLD;
   c.save(); c.translate(x,y); c.scale(scale,scale);
-  const name = boss ? s.boss.name : DISTRICTS[s.district].name;
+  const name = (boss ? s.boss.name : DISTRICTS[s.district].name).toUpperCase();
   const idx = boss ? 'BOSS' : String(s.level).padStart(2,'0');
-  const size = boss ? 51 : 36;
-  slash(c,color,0,0,size,25);
-  lettering(c,tech(16),idx,INK,(size+6)*.5,13,'center');
-  lettering(c,comic(26),name.toUpperCase(),WHITE,size+11,14,'left',4);
-  slash(c,INK,-4,32,227,11);
-  slash(c,'#536079',-2,35,222,5);
+  const size = boss || idx.length>2 ? 50 : 36;
+  // Destination board. The line becomes a segmented health bar at the boss.
+  poly(c,INK,-7,49,5,-4,233,-4,224,40,206,49);
+  slash(c,'#25304a',size+4,0,219-size,26);
+  slash(c,color,1,0,size,26);
+  slash(c,WHITE,7,0,size,2);
+  lettering(c,tech(16),idx,INK,(size+8)*.5,14,'center');
+  c.font = comic(26);
+  const fit = Math.min(1,(209-size)/c.measureText(name).width);
+  c.save(); c.translate(size+11,14); c.scale(fit,1);
+  lettering(c,comic(26),name,WHITE,0,0,'left',2);
+  c.restore();
   if (boss) {
-    slash(c,color,-2,34,222*s.boss.hp/s.boss.maxHp,7);
+    slash(c,'#462036',0,31,217,11);
+    slash(c,color,0,31,217*s.boss.hp/s.boss.maxHp,11);
     for (let i=1;i<s.boss.maxHp;i++) {
-      const mark = -2+i*222/s.boss.maxHp;
-      line(c,INK,2,mark,41,mark+2,34);
+      const mark = i*217/s.boss.maxHp;
+      line(c,INK,2,mark,42,mark+2,31);
     }
   } else {
-    const progress = Math.min(222,s.progress*296);
-    slash(c,color,-2,35,progress,5);
-    poly(c,WHITE,progress-3,31,progress+4,37,progress-3,44);
-    for (let i=1;i<=4;i++) rect(c,WHITE,-3+i*55,33,2,9);
+    const progress = Math.min(208,s.progress*208/.75);
+    rect(c,'#556985',2,35,208,5);
+    rect(c,color,2,35,progress,5);
+    for (let i=0;i<=4;i++) {
+      const station = i*52;
+      rect(c,station<=progress ? color : '#9fb4d5',station,32,5,11);
+    }
+    poly(c,INK,progress-3,29,progress+13,37,progress-3,46);
+    poly(c,WHITE,progress-1,31,progress+10,37,progress-1,44);
   }
   c.restore();
 }
 
-function score(c,s,x,y,k,align) {
-  lettering(c,tech(Math.max(9,13*k)),s.mode === 'daily' ? 'DAILY SCORE' : 'SCORE',GOLD,x,y,'center',3*k);
-  lettering(c,comic(46*k),String(s.score).padStart(6,'0'),WHITE,x,y+31*k,align,6*k);
+function score(c,s,x,y,k) {
+  const word = String(s.score).padStart(6,'0'), daily = s.mode === 'daily';
+  c.save();
+  c.translate(x,y); c.scale(k,k);
+  const wing = daily ? 49 : 27;
+  for (const side of [-1,1]) {
+    c.save(); c.scale(side,1);
+    poly(c,INK,wing,-6,79,-6,wing,7);
+    poly(c,GOLD,wing+3,-4,68,-4,wing+3,1);
+    c.restore();
+  }
+  lettering(c,tech(14),daily ? 'DAILY SCORE' : 'SCORE',GOLD,0,0,'center',3);
+  c.font = comic(46);
+  c.scale(Math.min(1,130/c.measureText(word).width),1);
+  lettering(c,comic(46),word,WHITE,0,31,'center',6);
+  c.restore();
 }
 
 export function hud(c,s,{ w,h,u,y },art,reduced,demo) {
-  const stack = (w<475 || (w<735 && w<h*.9)) && !demo;
+  // Keep a single row on short displays so the left attack cue stays clear.
+  const stack = w<735 && w<h*.72 && !demo;
+  const compact = !demo && !stack && w<580 && h>w*.88;
+  const cutIn = s.action.kind === 'tag' && (compact || (stack && w>h*.58));
   const margin = Math.min(23,w*.026);
   const top = Math.min(19,h*.024);
-  const k = stack ? Math.min(1, (w-115-margin)/306, h/440) : Math.min(1.26,w/997,h/543);
+  const right = w-margin-(demo ? 0 : 100);
+  const k = stack ? Math.min(1, (right-margin)/310, h/695)
+    : compact ? Math.min((right-margin)/480,h/720)
+    : Math.min(1.26,(right-margin)/735,w/960,h/543);
   rect(c,shade(c,0,stack ? 182*k : 119*k,'#040916db','#080d2697','#070a1900'),0,0,w,stack ? 182*k : 119*k);
   c.save();
   c.translate(margin,top);
@@ -85,20 +123,23 @@ export function hud(c,s,{ w,h,u,y },art,reduced,demo) {
   life(c,s,art);
   c.restore();
   if (stack) {
-    const sk = Math.min(1,w/410,h/605);
+    const sk = Math.min(1,w/410,h/690);
     route(c,s,sk,margin+2,top+105*k);
-    score(c,s,w-margin-72*sk,top+101*k,sk,'center');
+    score(c,s,w-margin-72*sk,top+109*k,sk);
+  } else if (compact) {
+    score(c,s,right-80*k,top+22*k,k);
+    if (!cutIn) route(c,s,k,margin+2,top+105*k);
   } else {
-    const right = w-margin-(demo ? 0 : 111);
     route(c,s,k,right-226*k,top+11*k);
-    score(c,s,(margin+292*k+right-226*k)*.5,top+10*k,k,'center');
+    score(c,s,(margin+309*k+right-233*k)*.5,top+10*k,k);
   }
 
-  if (s.chain>1) {
+  if (s.chain>1 && !cutIn) {
     const bump = reduced || s.action.kind !== 'hit' ? 0 : (1-clamp(s.action.age*4.4))*.15;
     const size = (1+bump)*Math.min(w*.00218,h*.00168,1.4,stack ? .92 : k*1.24);
     c.save();
-    c.translate(margin,stack ? top+125*k+72*size : top+147*k);
+    if (compact) c.translate(margin+276*k,top+141*k);
+    else c.translate(margin,stack ? top+139*k+72*size : top+147*k);
     c.scale(size,size);
     c.rotate(-.113);
     const word = String(s.chain);
