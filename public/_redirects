@@ -121,6 +121,8 @@
 /games/nightlight/ /nightlight 200
 /games/twintide /twintide 200
 /games/twintide/ /twintide 200
+/games/scatter /scatter 200
+/games/scatter/ /scatter 200
 
 # Dynamic splat rewrites (keep at bottom; max 100 dynamic rules on Cloudflare Pages)
 /launch/* /launch 200

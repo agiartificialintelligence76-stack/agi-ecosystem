@@ -28,11 +28,12 @@ export const SORTS = Object.freeze([
 // Only the latest release gets the New badge and filter.
 export const SHELF = Object.freeze([
   { id: 'trenchingsimulator', genre: 'Trading sim', line: 'Six trading terminals, play money only', tags: ['chill'], added: '2026-10-20', badge: 'Play money' },
-  { id: 'catburglar', genre: 'Stealth puzzle', edition: 'Inside Job', line: 'Sneak two cats out in opposite directions', classic: 'Stealth puzzle Steal the fish, leap for the diamond', tags: ['new', 'puzzle'], added: '2026-12-15T21:05' },
-  { id: 'bentoshift', genre: 'Kitchen arcade', edition: 'Sushi Dominoes', line: 'Chain three lunches on the last train', classic: 'Kitchen arcade Swap orders, serve triples, pour tea', tags: ['new', 'arcade'], added: '2026-12-15T21:04' },
-  { id: 'skyhook', genre: 'Space courier', edition: 'Whiplash', line: 'Hook twice to deliver mail through gravity', classic: 'Orbit arcade Swing parcels through express gates', tags: ['new', 'arcade', 'action'], added: '2026-12-15T21:03' },
-  { id: 'nightlight', genre: 'Path puzzle', edition: 'Firefly Thread', line: 'Draw one trail through every moonflower', classic: 'Light puzzle Aim mirrors through moth gates to bloom', tags: ['new', 'puzzle'], added: '2026-12-15T21:02' },
-  { id: 'twintide', genre: 'Koi duet', edition: 'Koi Waltz', line: 'Turn two koi to catch the sun and moon', classic: 'Koi duet Catch pearl pairs and lantern shields', tags: ['new', 'arcade', 'action'], added: '2026-12-15T21:01' },
+  { id: 'scatter', genre: 'Slot simulator', line: 'Land four drums for eight free spins', tags: ['new', 'arcade', 'chill'], added: '2026-12-16' },
+  { id: 'catburglar', genre: 'Stealth puzzle', edition: 'Inside Job', line: 'Sneak two cats out in opposite directions', classic: 'Stealth puzzle Steal the fish, leap for the diamond', tags: ['puzzle'], added: '2026-12-15T21:05' },
+  { id: 'bentoshift', genre: 'Kitchen arcade', edition: 'Sushi Dominoes', line: 'Chain three lunches on the last train', classic: 'Kitchen arcade Swap orders, serve triples, pour tea', tags: ['arcade'], added: '2026-12-15T21:04' },
+  { id: 'skyhook', genre: 'Space courier', edition: 'Whiplash', line: 'Hook twice to deliver mail through gravity', classic: 'Orbit arcade Swing parcels through express gates', tags: ['arcade', 'action'], added: '2026-12-15T21:03' },
+  { id: 'nightlight', genre: 'Path puzzle', edition: 'Firefly Thread', line: 'Draw one trail through every moonflower', classic: 'Light puzzle Aim mirrors through moth gates to bloom', tags: ['puzzle'], added: '2026-12-15T21:02' },
+  { id: 'twintide', genre: 'Koi duet', edition: 'Koi Waltz', line: 'Turn two koi to catch the sun and moon', classic: 'Koi duet Catch pearl pairs and lantern shields', tags: ['arcade', 'action'], added: '2026-12-15T21:01' },
   { id: 'starfold', genre: 'Paper puzzle', edition: 'Supernova', line: 'Fold paper stars into a single sun', classic: 'Paper puzzle Fold stars, free cranes, double your moves', tags: ['puzzle'], added: '2026-12-15' },
   { id: 'contextwindow', genre: 'Koi puzzle', edition: 'The Ink River', line: 'Paint a koi path and flip your tail', classic: 'Snake puzzle Guide the koi through gates to copy tokens', tags: ['arcade', 'puzzle'], added: '2026-11-24T10:05' },
   { id: 'toomanytabs', genre: 'Tile sorting', edition: 'Puppy Post', line: 'Pack her tabs into three-stamp parcels', classic: 'Tile match Match triples with a tab-fetching pup', tags: ['puzzle'], added: '2026-11-24T10:04' },

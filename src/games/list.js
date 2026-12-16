@@ -64,6 +64,7 @@ export const GAMES = {
   skyhook: { name: "SKYHOOK", path: '/games/skyhook', genre: 'Arcade', kit: true },
   nightlight: { name: "NIGHTLIGHT", path: '/games/nightlight', genre: 'Puzzle', kit: true },
   twintide: { name: "TWIN TIDE", path: '/games/twintide', genre: 'Arcade', kit: true },
+  scatter: { name: "THUNDER SCATTER", path: '/games/scatter', genre: 'Sim', kit: true },
 };
 
 export const isGame = (id) => typeof id === 'string' && Object.prototype.hasOwnProperty.call(GAMES, id);

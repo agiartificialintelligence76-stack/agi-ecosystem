@@ -100,6 +100,8 @@
     { "source": "/games/nightlight/", "destination": "/nightlight" },
     { "source": "/games/twintide", "destination": "/twintide" },
     { "source": "/games/twintide/", "destination": "/twintide" },
+    { "source": "/games/scatter", "destination": "/scatter" },
+    { "source": "/games/scatter/", "destination": "/scatter" },
     { "source": "/vote/owner", "destination": "/vote" },
     { "source": "/vote/owner/", "destination": "/vote" },
     { "source": "/mod", "has": [{ "type": "host", "value": "studio.agi1.app" }], "destination": "/studio-team" },

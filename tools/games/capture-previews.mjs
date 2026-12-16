@@ -59,6 +59,17 @@ export const RECIPES = {
   skyhook: kit('skyhook', 7, { poster: 0.5, posterSize: SIZE }),
   nightlight: kit('nightlight', 7, { poster: 0.27, posterSize: SIZE }),
   twintide: kit('twintide', 7, { poster: 0.23, posterSize: SIZE }),
+  scatter: kit('scatter', 305, {
+    warm: 0, poster: .025, posterSize: SIZE,
+    // Begin on the first audible strike even when the intro runs long.
+    steps: async page => {
+      for (let n = 0; n < 70; n++) {
+        if (await page.locator('[data-phase="strike"]').count()) return;
+        await page.clock.runFor(90);
+      }
+      throw new Error('No thunder strike in the demo');
+    },
+  }),
   rideemagi: kit('rideemagi', 7, { warm: 2150, cover: 'airmail', left: 647, posterSize: SIZE }),
   vladrunner2049: kit('vladrunner2049', 1, { warm: 6200, cover: 'lasttrain', left: 715, posterSize: SIZE }),
   // a free-play market on its first terminal, then a trending coin's page: its candles and volume moving with the crowd

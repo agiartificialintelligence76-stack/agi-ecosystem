@@ -37,12 +37,12 @@ test('the headless renderer can use art fallbacks without Image or a document', 
   }
 });
 
-test('the edition catalogue keeps every Classic discoverable and excludes the simulator', () => {
+test('the edition catalogue keeps every Classic discoverable and excludes both simulators', () => {
   const entries = SHELF.filter(g => g.edition);
   assert.equal(entries.length, 43);
   assert.equal(new Set(entries.map(g => g.edition)).size, entries.length);
   assert.deepEqual(entries.map(g => g.id).sort(), Object.keys(GOALS).sort());
-  assert.deepEqual(SHELF.filter(g => !g.edition).map(g => g.id), ['trenchingsimulator']);
+  assert.deepEqual(SHELF.filter(g => !g.edition).map(g => g.id), ['trenchingsimulator', 'scatter']);
   for (const g of entries) {
     assert.ok(matchesGame(g, g.edition), g.id);
     assert.ok(matchesGame(g, g.classic), g.id);

@@ -430,6 +430,11 @@ export const LOOK_GAMES = Object.freeze({
     promo: 'other games, coins, tokens, channels, groups, services',
     advice: 'financial advice or price talk (buy, sell, pump, dump)',
   }),
+  scatter: Object.freeze({
+    what: '"THUNDER SCATTER", a free slot simulator with tumbling symbols, voiced multipliers and eight free spins for four lightning drums. Players score points only. Comments about spins, scores, sound, controls and AGI-1 are part of reviewing it',
+    promo: 'other games, real-money gambling, coins, tokens, channels, groups, services',
+    advice: 'gambling advice, financial advice or price talk (buy, sell, pump, dump)',
+  }),
 });
 export function lookSystem(game) {
   const id = isGame(game) && Object.hasOwn(LOOK_GAMES, game) ? game : 'rideemagi';

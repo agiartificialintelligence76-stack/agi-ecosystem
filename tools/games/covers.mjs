@@ -64,10 +64,24 @@ export const COVERS = {
   skyhook: { lines: ['SKY', 'HOOK'], bg: '#090e29', bg2: '#1a527b', accent: '#53f5c8' },
   nightlight: { lines: ['NIGHT', 'LIGHT'], bg: '#082332', bg2: '#196365', accent: '#ff8bb4' },
   twintide: { lines: ['TWIN', 'TIDE'], bg: '#063f54', bg2: '#0f9890', accent: '#ffba50' },
+  scatter: { art: 'src/games/scatter' },
 };
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
 function page(id, c) {
+  if (id === 'scatter') {
+    const art = name => url(c.art + '/' + name + '.webp');
+    return `<!doctype html><html><head><meta charset="utf-8"><style>
+      @font-face {font-family:D;src:url('${url('public/fonts/Anybody-Variable.woff2')}');font-weight:100 900}
+      body {margin:0;background:linear-gradient(0deg,#0a0720ba,transparent),url('${art('festival')}') center / cover; height:630px;color:white;font:900 28px D}
+      img,b {position:absolute}
+      .oni {width:666px;right:-18px;top:20px}
+      .logo {width:665px;left:29px;top:144px;transform:rotate(-8deg);filter:drop-shadow(3px 7px 6px #17082b)}
+      b {left:128px;bottom:91px;letter-spacing:.06em;transform:rotate(-6deg);text-shadow:0 3px #17082b}
+      b span {color:#ffcf48}
+    </style></head><body><img class="oni" src="${art('oni1')}"><img class="logo" src="${art('logo')}">
+      <b>AGI GAMES <span>· FREE SIMULATOR</span></b></body></html>`;
+  }
   return `<!doctype html><html><head><meta charset="utf-8"><style>
 @font-face { font-family: D; src: url('${url('public/fonts/Anybody-Variable.woff2')}'); font-weight: 100 900; font-stretch: 50% 150%; }
 @font-face { font-family: S; src: url('${url('public/fonts/InstrumentSerif-Italic.woff2')}'); font-style: italic; }

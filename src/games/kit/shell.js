@@ -90,9 +90,10 @@ addEventListener('pointerdown', () => { keyboardUser = false; }, { capture: true
 export function createShell(opts) {
   const { game, name, root, howTo = null } = opts;
   const base = opts.path || '/games/' + game;
-  const path = REWORK ? base : base + '?classic';
   const edition = SHELF.find(g => g.id === game)?.edition;
-  const saveId = REWORK ? 'studio:' + game : game;
+  const classic = Boolean(edition) && !REWORK;
+  const path = classic ? base + '?classic' : base;
+  const saveId = edition && REWORK ? 'studio:' + game : game;
   if (!root) throw new Error('createShell: no root');
   const store = gameStore(saveId);
   const audio = createAudio({ latency: opts.audioLatency });
@@ -122,7 +123,7 @@ export function createShell(opts) {
   document.documentElement.classList.add('ak-page');
   root.classList.add('ak');
   root.dataset.akGame = game;
-  root.dataset.edition = REWORK ? 'studio' : 'classic';
+  if (edition) root.dataset.edition = classic ? 'classic' : 'studio';
   if (DEMO) root.dataset.akDemo = '';
 
   // ---------- the frame ----------
@@ -147,7 +148,7 @@ export function createShell(opts) {
   const fullBtn = el('button', { class: 'ak-ibtn', type: 'button', 'aria-label': 'Full screen', hidden: !CAN_FULLSCREEN || TOUCH });
   const pauseBtn = el('button', { class: 'ak-ibtn', type: 'button', 'aria-label': 'Pause', hidden: true }, icon('pause'));
   const back = el('a', { class: 'ak-ibtn ak-back', href: '/games', 'aria-label': 'Back to AGI games' }, icon('back'), el('span', 'ak-back-label', 'Arcade'));
-  const swap = el('a', { class: 'ak-edition', href: REWORK ? base + '?classic' : base }, REWORK ? 'Classic' : 'New game');
+  const swap = edition && el('a', { class: 'ak-edition', href: classic ? base : base + '?classic' }, classic ? 'New game' : 'Classic');
   const bar = el('header', 'ak-bar', back, swap, hud, el('div', 'ak-tools', saveBtn, soundBtn, fullBtn, pauseBtn));
   const titleEl = el('section', { class: 'ak-screen ak-title', hidden: true, 'aria-label': `${name}: start` });
   const layer = el('div', { class: 'ak-layer', hidden: true });
@@ -464,7 +465,7 @@ export function createShell(opts) {
       titleEl.classList.toggle('is-illustrated', Boolean(illustration));
       titleEl.replaceChildren(art, el('div', { class: 'ak-screen-scrim', 'aria-hidden': 'true' }),
         el('div', 'ak-title-body',
-          el('p', 'ak-kicker', 'AGI GAMES', el('b', null, REWORK ? edition || 'New' : 'Classic')),
+          el('p', 'ak-kicker', 'AGI GAMES', el('b', null, classic ? 'Classic' : edition || 'New')),
           logoOf(o.logo),
           o.tagline ? el('p', 'ak-tagline', o.tagline) : null,
           el('div', 'ak-title-actions', o.hidePlay ? null : playB, modes),
