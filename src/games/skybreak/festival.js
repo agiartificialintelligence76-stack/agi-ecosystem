@@ -109,8 +109,8 @@ function make(parent,tag,cls,txt='') {
   const el=document.createElement(tag); el.className=cls; el.textContent=txt; parent.append(el); return el;
 }
 export function createFestival({world,physics,renderer,input,sound,flight,toast,qa,award}) {
-  const link=make(document.querySelector('.title-bar'),'a','exit-pill sb-edition',REWORK?'CLASSIC':'DRAGON LINE');
-  link.href=REWORK?'?classic':location.pathname;
+  const link=make(document.querySelector('.title-bar'),'a','exit-pill sb-edition','TAILWIND');
+  link.href=location.pathname;
   if(!REWORK)return null;
   const dragon=new Dragon(world,physics.platforms);
   const draw=lantern(renderer,dragon,input);

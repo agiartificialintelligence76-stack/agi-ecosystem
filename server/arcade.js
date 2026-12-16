@@ -144,7 +144,8 @@ export const LOOK_GAMES = Object.freeze({
   // (2026-10-31) its platforms are a stock chart's candles: green ones pump her up, red ones dump, rugs get pulled, and the
   // top is the Moon, so a review that talks about pumps, dumps, rugs or the Moon is talking about the game
   skybreak: Object.freeze({
-    what: '"SKYBREAK", a 3D climbing game where an anime girl, AGI-1, jumps up a tower of floating platforms shaped like a '
+    what: '"SKYBREAK", a 3D flight game where AGI-1 rides a dragon through rings, rescues hatchlings and skims the sea. '
+      + 'In Dragon Line and Classic she jumps up a tower of floating platforms shaped like a '
       + 'stock chart\'s candles, from a city to the Moon: talk about the game\'s own green candles that pump her up, red '
       + 'candles that dump, rug pulls, jumps, falls, checkpoints, coins to collect and reaching the Moon is part of reviewing it',
     promo: 'other games, real coins, tokens, channels, groups, services',

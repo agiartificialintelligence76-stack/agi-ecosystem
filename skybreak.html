@@ -4,23 +4,23 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>SKYBREAK · AGI games</title>
-    <meta name="description" content="Dragon Line. Time a dragon leap across the rooftops. Play free with AGI-1 or switch to Classic. No wallet needed." />
+    <meta name="description" content="Ride a scarlet dragon through 36 rings and bring six lost hatchlings home. Play the Daily Run or explore in Free Flight. No wallet needed." />
     <meta name="color-scheme" content="dark" />
-    <meta name="theme-color" content="#0b0d14" />
+    <meta name="theme-color" content="#1557ac" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="AGI" />
     <meta property="og:title" content="SKYBREAK · AGI games" />
-    <meta property="og:description" content="Dragon Line. Time a dragon leap across the rooftops. Play free with AGI-1 or switch to Classic. No wallet needed." />
+    <meta property="og:description" content="Ride a scarlet dragon through 36 rings and bring six lost hatchlings home. Play the Daily Run or explore in Free Flight. No wallet needed." />
     <meta property="og:image" content="__SITE__/images/skybreak/keyart.webp" />
     <meta property="og:image:width" content="1600" />
     <meta property="og:image:height" content="900" />
-    <meta property="og:image:alt" content="AGI-1 standing on a giant green candle among chart billboards in the clouds, the word SKYBREAK beside her" />
+    <meta property="og:image:alt" content="AGI-1 rides a scarlet dragon above the islands of Bellwind Bay in SKYBREAK Tailwind" />
     <meta property="og:url" content="__SITE__/games/skybreak" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="SKYBREAK · AGI games" />
-    <meta name="twitter:description" content="Dragon Line. Time a dragon leap across the rooftops. Play free with AGI-1 or switch to Classic. No wallet needed." />
+    <meta name="twitter:description" content="Ride a scarlet dragon through 36 rings and bring six lost hatchlings home. Play the Daily Run or explore in Free Flight. No wallet needed." />
     <meta name="twitter:image" content="__SITE__/images/skybreak/keyart.webp" />
-    <meta name="twitter:image:alt" content="AGI-1 standing on a giant green candle among chart billboards in the clouds, the word SKYBREAK beside her" />
+    <meta name="twitter:image:alt" content="AGI-1 rides a scarlet dragon above the islands of Bellwind Bay in SKYBREAK Tailwind" />
     <link rel="canonical" href="__SITE__/games/skybreak" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   </head>
@@ -28,6 +28,7 @@
     <!-- the AGI GAMES intro's cover, over the game from the first paint (src/games/intro.js) -->
     <div class="gi" id="agi-intro" aria-hidden="true"></div>
     <main id="sb-root">
+      <template id="sb-legacy">
       <!-- game:start (written by tools/games/import-skybreak.mjs from the game's own markup: don't edit) -->
       <svg class="sprite" aria-hidden="true" focusable="false">
         <symbol id="i-play" viewBox="0 0 24 24"><path d="M7.5 4.6v14.8c0 .9 1 1.4 1.7.9l11.3-7.4a1.1 1.1 0 0 0 0-1.8L9.2 3.7c-.7-.5-1.7 0-1.7.9z" fill="currentColor"/></symbol>
@@ -171,6 +172,100 @@
       </div>
       <div id="error" class="hidden" role="alert"></div>
       <!-- game:end -->
+      </template>
+      <div id="tw" hidden>
+        <canvas id="tw-sky" aria-label="SKYBREAK flight course"></canvas>
+        <svg class="tw-defs" aria-hidden="true">
+          <symbol id="tw-feather" viewBox="0 0 36 32"><path fill="currentColor" d="M1 16C6 5 18 6 35 1L29 9 14 14 28 12 22 19 10 21 20 22 15 26 4 26Z"/></symbol>
+          <symbol id="tw-speaker" viewBox="0 0 24 24"><path d="M2 9H6L12 4V20L6 15H2Z" fill="currentColor"/><path d="M16 8Q20 12 16 16M19 5Q26 12 19 19" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
+          <symbol id="tw-book" viewBox="0 0 24 24"><path d="M12 7Q8 3 2 5V18Q8 16 12 20Q16 16 22 18V5Q16 3 12 7V20" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linejoin="round"/></symbol>
+          <symbol id="tw-arrow" viewBox="0 0 24 24"><path d="M4 12H20M13 5L20 12 13 19" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"/></symbol>
+          <symbol id="tw-expand" viewBox="0 0 24 24"><path d="M4 9V4H9M15 4H20V9M20 15V20H15M9 20H4V15" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></symbol>
+        </svg>
+        <div id="tw-title" hidden>
+          <div class="tw-top">
+            <a class="tw-tag" href="/games" aria-label="Back to AGI games"><svg aria-hidden="true"><use href="#tw-arrow"/></svg> Arcade</a>
+            <button id="tw-guide" class="tw-tag"><svg aria-hidden="true"><use href="#tw-book"/></svg> Flight guide</button>
+          </div>
+          <section class="tw-start">
+            <h1 class="tw-logo" aria-label="Skybreak Tailwind">
+              <span class="tw-sky">SKY</span>
+              <span class="tw-break">BREAK</span>
+              <small><svg aria-hidden="true"><use href="#tw-feather"/></svg>Tailwind<svg aria-hidden="true"><use href="#tw-feather"/></svg></small>
+            </h1>
+            <div class="tw-launch">
+              <button class="tw-play" id="tw-rally"><svg aria-hidden="true"><use href="#tw-feather"/></svg> Fly rally <svg aria-hidden="true"><use href="#tw-arrow"/></svg></button>
+              <div class="tw-pair">
+                <button id="tw-daily">Daily run</button>
+                <button id="tw-roam">Free flight</button>
+              </div>
+              <p id="tw-invite">Find six hatchlings. Lead them home.</p>
+            </div>
+          </section>
+          <nav class="tw-legacy" aria-label="Previous editions"><a href="?dragon">Dragon Line</a><a href="?classic">Classic</a></nav>
+        </div>
+        <div class="tw-options" id="tw-options" hidden>
+          <button class="tw-tag" id="tw-mute" aria-label="Sound" aria-pressed="true"><svg aria-hidden="true"><use href="#tw-speaker"/></svg></button>
+          <button class="tw-tag" id="tw-full" aria-label="Toggle fullscreen" hidden><svg aria-hidden="true"><use href="#tw-expand"/></svg></button>
+        </div>
+        <section id="tw-hud" hidden aria-label="Flight instruments">
+          <div class="tw-race">
+            <b id="tw-region"></b>
+            <span id="tw-track"></span>
+            <div class="tw-route"><i></i><i></i><i></i></div>
+          </div>
+          <div class="tw-stats">
+            <span id="tw-score">0</span>
+            <span id="tw-hearts" aria-label="Hearts"></span>
+            <span id="tw-chain"></span>
+          </div>
+          <button class="tw-tag" id="tw-pause" aria-label="Pause"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4H10V20H5ZM14 4H19V20H14Z" fill="currentColor"/></svg></button>
+          <div id="tw-pop" role="status"></div>
+          <div id="tw-tip"></div>
+          <div id="tw-way" hidden></div>
+          <div id="tw-stick" hidden><i></i></div>
+          <div class="tw-gauge">
+            <b id="tw-pace"></b> km/h
+            <strong id="tw-rescues"></strong>
+          </div>
+          <button id="tw-roll" aria-label="Use Skybreak boost">
+            <svg aria-hidden="true"><use href="#tw-feather"/></svg>
+            <span id="tw-boost"></span>
+            <span class="tw-fuel"><i></i></span>
+          </button>
+        </section>
+        <div id="tw-scrim" hidden>
+          <section class="tw-paper" id="tw-help" aria-labelledby="tw-guide-title" hidden>
+            <small>Field notes &nbsp; / &nbsp; AGI-1</small>
+            <h2 id="tw-guide-title">Flight guide</h2>
+            <p><b>Drag to steer</b> or use WASD / arrows. Line up the little wing with the star. Let go to level out.</p>
+            <p><b>Stay in the rings.</b> A miss costs a heart. Choose gold to pick up a hatchling. Pink rings heal you and send the flock home for 500 points each.</p>
+            <p><b>Skim the sea</b> or hit centers to charge. Tap the wing or press Space to roll. For 3.6 seconds, fly faster, catch near misses and score double.</p>
+            <p><b>Free flight</b> has unlimited hearts. Daily Run changes at midnight UTC.</p>
+            <button class="tw-play" id="tw-understood">Got it</button>
+          </section>
+          <section class="tw-paper" id="tw-hold" aria-labelledby="tw-pause-title" hidden>
+            <small id="tw-mode"></small>
+            <h2 id="tw-pause-title">Paused</h2>
+            <button class="tw-play" id="tw-resume">Keep flying</button>
+            <div class="tw-pair"><button id="tw-restart">Retry</button><button id="tw-how">Guide</button></div>
+            <button class="tw-home" id="tw-quit">Return to title</button>
+          </section>
+          <section class="tw-paper" id="tw-result" aria-labelledby="tw-finish" hidden>
+            <small id="tw-label"></small>
+            <h2 id="tw-finish"></h2>
+            <b id="tw-total"></b>
+            <p id="tw-best"></p>
+            <dl><div><dt>Home</dt><dd id="tw-count"></dd></div><div><dt>Perfect</dt><dd id="tw-center"></dd></div><div><dt>Streak</dt><dd id="tw-streak"></dd></div></dl>
+            <p id="tw-line"></p>
+            <button class="tw-play" id="tw-again">Fly again</button>
+            <div class="tw-pair"><button id="tw-share">Share</button><button id="tw-menu">Title</button></div>
+            <input id="tw-copy" aria-label="Copy score" readonly hidden />
+          </section>
+          <button id="tw-music" class="tw-tag" aria-pressed="true">Music on</button>
+        </div>
+      </div>
+      <p id="tw-error" hidden>SKYBREAK needs WebGL 2. Check your connection and reload, or try <a href="?classic">Classic</a>. <a href="/games">Back to the arcade</a></p>
       <noscript>Turn on JavaScript to play SKYBREAK. <a href="/games">Back to AGI games</a>.</noscript>
     </main>
     <script type="module" src="/src/games/skybreak/page.js"></script>

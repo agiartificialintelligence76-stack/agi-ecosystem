@@ -71,7 +71,7 @@ export const GOALS = QUERY.has('classic') ? ORIGINAL_GOALS : Object.freeze({
   toomanytabs: 'Send 3 parcels in one combo',
   contextwindow: 'Open 3 lotus blooms in one swim',
   bentoshift: 'Link three lunches in one combo',
-  skybreak: 'Land three perfect dragon leaps in a row',
+  skybreak: QUERY.has('dragon') ? 'Land three perfect dragon leaps in a row' : 'Bring three hatchlings home in a rally',
   vladrunner2049: 'Punch a returning cassette back on gold',
   rideemagi: 'Chain three cat bells to call High Tide',
 });

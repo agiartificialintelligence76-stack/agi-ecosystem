@@ -8,7 +8,7 @@
 //   public/images/games/<id>.mp4   480 × 480, H.264, 30 fps, about 6 s, no sound, fast start (Safari and every phone)
 //   public/images/games/<id>.webp  600 × 600 by default, a still from the loop (the tile's picture until the loop plays)
 // The ten arcade-kit games play themselves with `?demo&seed=…` (their own AI); Ride 'Em, AGI! with its QA autopilot
-// (`window.__auto`); SKYBREAK with its QA input replay (`?qa`); VLAD RUNNER 2049 and TRENCHING SIMULATOR with a few
+// (`window.__auto`); SKYBREAK with its Tailwind pilot (`?demo`); VLAD RUNNER 2049 and TRENCHING SIMULATOR with a few
 // scripted presses. Needs a running site (`npx vite`), Playwright's Chromium and ffmpeg.
 import { createRequire } from 'node:module';
 import { mkdirSync, rmSync, readdirSync, statSync, existsSync } from 'node:fs';
@@ -94,17 +94,9 @@ export const RECIPES = {
       await click(page, '.pomp-coin-row');
     },
   },
-  // the climb: its QA input replay walks and jumps her up the chart (its QA panel hidden from the picture)
-  skybreak: {
-    url: '/games/skybreak?qa&step=40', css: '#qa, #qa-info { display: none !important; }', warm: 4000, dur: 6000, poster: 0.5, vp: [720, 480], crop: [120, 0, 480, 480], manual: true, shotTimeout: 120000,
-    steps: async (page) => {
-      // its 3D city and her character load first (Begin Ascent turns on), then its QA replay starts a run and climbs
-      await page.waitForSelector('#start:not([disabled])', { timeout: 300000 });
-      // its low quality (the 40,000-splat city), so a software-drawn frame takes seconds, not minutes
-      await page.evaluate(() => { const q = document.getElementById('quality'); q?.click(); q?.click(); });
-      await page.evaluate(() => document.getElementById('qa-replay')?.click());
-    },
-  },
+  // Ride through Bellwind Bay to the first hatchling. Its pilot runs the
+  // same fixed-step course as a player, including the barrel roll.
+  skybreak: kit('skybreak', 7, { warm: 3800, dur: 6000, poster: .61, posterSize: 480, dpr: 1.25 }),
 };
 
 const cropOf = (r) => (r.crop ? `crop=${r.crop.map((v) => Math.round(v * (r.dpr || DPR))).join(':').replace(/^(\d+):(\d+):(\d+):(\d+)$/, '$3:$4:$1:$2')},` : '');
@@ -124,7 +116,7 @@ async function capture(browser, id, r) {
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  // (a game too heavy for a fake clock, SKYBREAK's 3D: real time until it plays, then each frame stepped by hand)
+  // (a game too heavy for a fake clock: real time until it plays, then each frame stepped by hand)
   const tick = r.manual ? (ms) => page.evaluate((m) => window.__step(m), ms) : (ms) => page.clock.runFor(ms);
   // the clock stands still between frames (installed, then paused: otherwise it flows while a slow frame is drawn)
   if (!r.manual) { await page.clock.install({ time: new Date('2026-11-08T12:00:00Z') }); await page.clock.pauseAt(new Date('2026-11-08T12:00:01Z')); }
