@@ -27,29 +27,33 @@ const only = args.filter((a, i) => !a.startsWith('--') && !args[i - 1]?.startsWi
 
 const kit = (id, seed = 7, { warm = 2500, dur = 6000, poster = 0.45, ...more } = {}) => ({ url: `/games/${id}?demo&seed=${seed}`, warm, dur, poster, shotTimeout: 180000, ...more });
 export const RECIPES = {
-  mergeagi: kit('mergeagi'), blockchain: kit('blockchain'), heartbeat: kit('heartbeat'), scamslayer: kit('scamslayer'),
+  mergeagi: kit('mergeagi'), blockchain: kit('blockchain', 7, { poster: .11 }), heartbeat: kit('heartbeat'), scamslayer: kit('scamslayer'),
   // (its pixel art is small on a wide field: drawn twice as fine and cropped around her, so the bots read on a small tile)
-  lastmodel: kit('lastmodel', 7, { dpr: 2, crop: [110, 80, 260, 260] }), singularity: kit('singularity', 7, { poster: .51, posterSize: SIZE }), jailbreak: kit('jailbreak'), stacked: kit('stacked'),
+  lastmodel: kit('lastmodel', 7, { dpr: 2, crop: [110, 80, 260, 260], poster: .22, posterSize: SIZE }),
+  singularity: kit('singularity', 7, { poster: .51, posterSize: SIZE }),
+  jailbreak: kit('jailbreak', 7, { poster: .78 }), stacked: kit('stacked', 7, { poster: .78 }),
   jaywalk: kit('jaywalk'), robotaxi: kit('robotaxi', 7, { poster: 0.53 }),
   // (2026-11-08, the second night)
-  realorai: kit('realorai'), notarobot: kit('notarobot', 7, { poster: 0.2 }), alignment: kit('alignment'), gradient: kit('gradient'), epochs: kit('epochs'),
+  // Avoid the tempo banner and the council's card flip. Show the actual checks and delegate.
+  realorai: kit('realorai'), notarobot: kit('notarobot', 7, { poster: .445 }), alignment: kit('alignment', 7, { poster: .22 }),
+  gradient: kit('gradient', 7, { poster: .667 }), epochs: kit('epochs'),
   synapse: kit('synapse'), overclock: kit('overclock'), beattheagi: kit('beattheagi', 7, { poster: 0.1 }), hallucination: kit('hallucination'), guardrails: kit('guardrails'),
   // (2026-11-09) five more
-  bubblesort: kit('bubblesort'), airgap: kit('airgap'), cookies: kit('cookies'), packetloss: kit('packetloss'), autocomplete: kit('autocomplete', 7, { poster: 0.36 }),
-  // (2026-11-13) OVERTHINKING: its own player draws the loops (its still: a loop about to close round five of a kind)
-  overthinking: kit('overthinking', 7, { poster: 0.86 }),
+  bubblesort: kit('bubblesort'), airgap: kit('airgap', 7, { poster: .556 }), cookies: kit('cookies'), packetloss: kit('packetloss', 7, { poster: .11 }), autocomplete: kit('autocomplete', 7, { poster: 0.36 }),
+  // Moon Billiards: the opening bank shot while the sleepy moon is still on screen.
+  overthinking: kit('overthinking', 7, { poster: .11 }),
   // (2026-11-14) GROWTH STOCK: its own farmer works the field (the farm's been going since Monday: stocks ripe, coins
   // flying into the market's chips)
   growthstock: kit('growthstock', 7, { poster: 0.5 }),
-  goinglive: kit('goinglive', 7, { poster: 0.5 }),
+  goinglive: kit('goinglive', 7, { poster: .11 }),
   finalanswer: kit('finalanswer', 7, { warm: 1400, poster: 0.42 }),
   // (2026-11-24) five more: each plays itself from the page's first frame
   contextwindow: kit('contextwindow', 7, { poster: 0.5 }),
   toomanytabs: kit('toomanytabs', 7, { poster: 0.5 }),
-  scalinglaws: kit('scalinglaws', 7, { poster: 0.5 }),
+  scalinglaws: kit('scalinglaws', 7, { poster: .78 }),
   webscraper: kit('webscraper', 7, { poster: 0.5 }),
   hotfix: kit('hotfix', 7, { poster: 0.5 }),
-  starfold: kit('starfold', 7, { warm: 1100, poster: 0.78, posterSize: SIZE }),
+  starfold: kit('starfold', 7, { warm: 1100, poster: .22, posterSize: SIZE }),
   catburglar: kit('catburglar', 7, { warm: 350, poster: 0.95, posterSize: SIZE }),
   bentoshift: kit('bentoshift', 7, { poster: 0.5, posterSize: SIZE }),
   skyhook: kit('skyhook', 7, { poster: 0.5, posterSize: SIZE }),

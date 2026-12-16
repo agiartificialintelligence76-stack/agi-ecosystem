@@ -162,3 +162,18 @@
   padding: 13px;
   pointer-events: none;
 }
+.ak-stage .jw-route canvas {
+  position: absolute;
+  width: clamp(54px, 9vh, 82px);
+  height: auto;
+  inset: auto auto calc(100% - 6px) 8px;
+  transform: translateY(var(--bob, 0));
+  filter: drop-shadow(0 3px 0 #29163c4d);
+}
+@media(max-width:370px) {
+  .jw-route { padding: 12px 8px; font-size: 10px; }
+}
+@media(max-height:480px) {
+  .jw-route { bottom: 14px; padding: 10px; }
+  .ak-stage .jw-route canvas { width: 49px; }
+}

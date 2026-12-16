@@ -1,8 +1,13 @@
 import { CAPACITY, target } from './bloom.js';
+import { cast } from '../kit/cast.js';
+const sprites = cast('gradient');
 const TAU = Math.PI * 2;
 const pollen = ['#ffcd24','#ff578b'];
 function flower(c, r, side, t) {
   c.save();
+  // The left and right pollen gauges use exactly the same blooms as the green.
+  c.rotate(.105 * Math.sin(t * 2 + side));
+  if (sprites.draw(c, side < 0 ? 1 : 2, 0, 0, r * 2.38)) { c.restore(); return; }
   c.scale(r / 24, r / 24);
   c.lineJoin = 'round';
   c.rotate(t * side * .28);
@@ -65,7 +70,7 @@ export function drawGarden(c, view, g, hole, ball, b, project, t, hint) {
     c.fillStyle = '#fff5c8'; c.fillRect(p.x-1.5,p.y-5,3,7);
   }
   c.save(); c.translate(b.x,b.y);
-  const ring = Math.min(24,w*.049);
+  const ring = Math.max(Math.min(24,w*.049), b.radius * 1.92 + 3);
   c.strokeStyle='#180f3b'; c.lineWidth=5;
   c.beginPath(); c.arc(0,0,ring,0,TAU); c.stroke();
   c.strokeStyle = '#ffda39'; c.lineWidth = 3;
@@ -81,11 +86,16 @@ export function drawGarden(c, view, g, hole, ball, b, project, t, hint) {
   }
   const text = hint ? 'HOLD TO STEER' : open.length ? 'POLLINATE' : 'COAST TO PIN';
   c.translate(w/2,h-Math.max(45,h*.066));
-  c.fillStyle = '#23193fee'; c.beginPath(); c.roundRect(-111,-21,222,42,22); c.fill();
-  c.fillStyle = '#fffadf'; c.fillText(text,0,5);
+  c.fillStyle = '#23193fee'; c.beginPath(); c.roundRect(-126,-21,252,42,22); c.fill();
+  c.fillStyle = '#fffadf'; c.fillText(text,0,5,134);
   for (const [i,f] of g.blooms.entries()) {
-    c.save(); c.translate(i===0?-90:90,0); c.globalAlpha=f.open?.42:1;
+    c.save(); c.translate(84+i*29,0); c.globalAlpha=f.open?.46:1;
     flower(c,16,f.side,t); c.restore();
   }
+  c.save();
+  c.translate(-102,-4+2*Math.sin(t*5));
+  c.rotate(t ? .28*g.x : 0);
+  sprites.draw(c,0,0,0,59);
+  c.restore();
   c.restore();
 }

@@ -4,6 +4,7 @@
 // room fills the screen’s height and scrolls sideways (drag it, or it glides to her); live, her stream: her room at her
 // desk and her face cam. At night (her player’s clock) the room’s darker and her lamps glow. A second canvas over the
 // page carries what flies: hearts, sparkles, the views she earns.
+import { drawCast } from './camera.js';
 import { fitCanvas } from '../kit/canvas.js';
 import { Particles, FloatText } from '../kit/fx.js';
 import { REDUCED } from '../kit/env.js';
@@ -282,8 +283,12 @@ function drawLive(R, ctx, A, scene) {
   ctx.save(); roundRect(ctx, fx0, fy0, size + pad * 2, size + pad, 10); ctx.clip();
   const bob = REDUCED ? 0 : Math.round(Math.sin(t * 2.4) * 1.2) * s;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(spr.canvas, Math.round((fx0 + pad) * d), Math.round((fy0 + pad + bob) * d), 34 * k, 34 * k);
+  ctx.imageSmoothingEnabled = true;
+  const frame = scene.happy ? 2 : talk ? 1 : 0;
+  if (!drawCast(ctx, frame, scene.outfit, (fx0 + pad + size/2) * d, (fy0 + pad + bob + size/2) * d, size * d)) {
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(spr.canvas, Math.round((fx0 + pad) * d), Math.round((fy0 + pad + bob) * d), 34 * k, 34 * k);
+  }
   ctx.setTransform(d, 0, 0, d, 0, 0);
   ctx.restore();
   ctx.fillStyle = '#ff3b5c'; roundRect(ctx, fx0 + 6, fy0 + 6, 30, 13, 6); ctx.fill();

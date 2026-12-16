@@ -11,7 +11,7 @@ import './style.css';
 const shell = createShell({
   game: 'nightlight', name: 'NIGHTLIGHT', root: document.getElementById('ak-root'),
   howTo: REWORK ? {
-    intro: 'Draw a single trail from the sun to the moon through every flower.',
+    intro: 'Guide the firefly from the sun to the moon in one trail through every flower.',
     steps: [
       ['Wake the garden','Tap the next bud or drag along a row. Fly up, down, left or right. Leave no bud sleeping and never cross your trail.'],
       ['Moth tunnels','Step on a moth to ride straight to its twin. Look for matching wings.'],
@@ -102,7 +102,7 @@ function enter() {
   timer = 0;
   if (REWORK) {
     cursor=run.board.start;
-    hud(run.board.gates.length ? 'ride a moth to its twin. finish at the moon.' : 'drag from the sun through every bud to the moon.');
+    hud(run.board.gates.length ? 'ride a moth to its twin. finish at the moon.' : 'drag the firefly through every bud to the moon.');
     return;
   }
   const guide = [

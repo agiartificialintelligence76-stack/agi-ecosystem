@@ -2,12 +2,13 @@
 // (its face drawn once into its own canvas, then moved, tilted and flipped every frame), the choice it leans toward,
 // the ending's card, and the title screen's fan of faces. Plain 2D canvas; every picture comes from ./art.js.
 import { roundRect, star, clamp, ease, lerp, mix } from '../kit/fx.js';
-import { REDUCED } from '../kit/env.js';
+import { backdrop } from '../kit/backdrop.js';
+import { REDUCED, REWORK } from '../kit/env.js';
 import { WHO, METER_NAMES } from './cards.js';
 import { DANGER } from './engine.js';
 import { faceLayout } from './layout.js';
 import {
-  INK, PAPER, HONEY, PINK, VIOLET, drawBust, drawWindowBg, drawGlyph, meterIcon, meterMark, drawCardBack, drawScene,
+  INK, PAPER, HONEY, PINK, VIOLET, delegate, drawBust, drawWindowBg, drawGlyph, meterIcon, meterMark, drawCardBack, drawScene,
 } from './art.js';
 
 export const BG = '#1b1030';
@@ -93,36 +94,53 @@ export function makeFace(card, w, h, kind, dpr, { day = 1, chained = false } = {
   // the portrait window
   const { win } = F;
   const wr = Math.round(F.r * 0.62);
-  ctx.save(); roundRect(ctx, win.x, win.y, win.w, win.h, wr); ctx.clip();
-  drawWindowBg(ctx, win.x, win.y, win.w, win.h, who.bg, { dark: card.who === 'glitch' });
-  if (card.who === 'agi1') drawPortrait(ctx, win.x, win.y, win.w, win.h);
-  else drawBust(ctx, card.who, win.x + win.w * 0.04, win.y + win.h * 0.03, win.w * 0.92, win.h * 0.97);
-  ctx.restore();
-  roundRect(ctx, win.x, win.y, win.w, win.h, wr); ctx.lineWidth = 2.5; ctx.strokeStyle = INK; ctx.stroke();
-  // a chained card's ribbon: it follows the last one
-  if (chained) ribbon(ctx, kind === 'wide' ? win.x + win.w - 8 : w - F.pad - 6, win.y + 10, Math.max(26, w * 0.09));
-  // the name (a plate over the window's edge on a tall card; a heading beside the window on a wide one)
-  if (kind === 'wide') {
-    ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
-    ctx.font = `900 ${F.name.fs}px ${DISPLAY}`; ctx.fillStyle = INK;
-    ctx.fillText(who.name.toUpperCase(), F.name.x, F.name.y);
-    ctx.font = `italic ${F.name.fs * 0.9}px ${SERIF}`; ctx.fillStyle = '#4a3d6e';
-    ctx.fillText(who.role, F.name.x, F.name.y + F.name.fs * 1.15);
-  } else {
-    ctx.font = `900 ${F.plate.fs}px ${DISPLAY}`;
-    const name = who.name.toUpperCase();
-    const pw = ctx.measureText(name).width + F.plate.h * 1.1, ph = F.plate.h;
-    const px = (w - pw) / 2, py = F.plate.cy - ph / 2;
-    roundRect(ctx, px, py + 3, pw, ph, ph / 2); ctx.fillStyle = INK; ctx.fill();
-    roundRect(ctx, px, py, pw, ph, ph / 2); ctx.fillStyle = card.who === 'agi1' ? PINK : HONEY; ctx.fill();
-    ctx.lineWidth = 2.5; ctx.strokeStyle = INK; ctx.stroke();
-    ctx.fillStyle = INK; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(name, w / 2, F.plate.cy + 1);
-    ctx.font = `italic ${F.role.fs}px ${SERIF}`; ctx.fillStyle = '#4a3d6e';
-    ctx.fillText(who.role, w / 2, F.role.y);
+  // Cache the halftone paper. Repaint only the speaking delegate and the
+  // overlapping nameplate so swipes animate the portrait independently.
+  const paper = REWORK && canvasOf(win.w, win.h, dpr);
+  if (paper) drawWindowBg(paper.ctx, 0, 0, win.w, win.h, who.bg, { dark: card.who === 'glitch' });
+  function speaker(t, lean, repaint = true) {
+    ctx.save();
+    if (repaint) {
+      roundRect(ctx, win.x, win.y, win.w, win.h, wr);
+      ctx.clip();
+    }
+    ctx.save(); roundRect(ctx, win.x, win.y, win.w, win.h, wr); ctx.clip();
+    if (paper) ctx.drawImage(paper.c, win.x, win.y, win.w, win.h);
+    else drawWindowBg(ctx, win.x, win.y, win.w, win.h, who.bg, { dark: card.who === 'glitch' });
+    if (!delegate(ctx, card.who, win.x, win.y, win.w, win.h, t, lean)) {
+      if (card.who === 'agi1') drawPortrait(ctx, win.x, win.y, win.w, win.h);
+      else drawBust(ctx, card.who, win.x + win.w * 0.04, win.y + win.h * 0.03, win.w * 0.92, win.h * 0.97);
+    }
+    ctx.restore();
+    roundRect(ctx, win.x, win.y, win.w, win.h, wr); ctx.lineWidth = 2.5; ctx.strokeStyle = INK; ctx.stroke();
+    // a chained card's ribbon: it follows the last one
+    if (chained) ribbon(ctx, kind === 'wide' ? win.x + win.w - 8 : w - F.pad - 6, win.y + 10, Math.max(26, w * 0.09));
+    // the name (a plate over the window's edge on a tall card; a heading beside the window on a wide one)
+    if (kind === 'wide' && repaint) { ctx.restore(); return; }
+    if (kind === 'wide') {
+      ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+      ctx.font = `900 ${F.name.fs}px ${DISPLAY}`; ctx.fillStyle = INK;
+      ctx.fillText(who.name.toUpperCase(), F.name.x, F.name.y);
+      ctx.font = `italic ${F.name.fs * 0.9}px ${SERIF}`; ctx.fillStyle = '#4a3d6e';
+      ctx.fillText(who.role, F.name.x, F.name.y + F.name.fs * 1.15);
+    } else {
+      ctx.font = `900 ${F.plate.fs}px ${DISPLAY}`;
+      const name = who.name.toUpperCase();
+      const pw = ctx.measureText(name).width + F.plate.h * 1.1, ph = F.plate.h;
+      const px = (w - pw) / 2, py = F.plate.cy - ph / 2;
+      roundRect(ctx, px, py + 3, pw, ph, ph / 2); ctx.fillStyle = INK; ctx.fill();
+      roundRect(ctx, px, py, pw, ph, ph / 2); ctx.fillStyle = card.who === 'agi1' ? PINK : HONEY; ctx.fill();
+      ctx.lineWidth = 2.5; ctx.strokeStyle = INK; ctx.stroke();
+      ctx.fillStyle = INK; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(name, w / 2, F.plate.cy + 1);
+      ctx.font = `italic ${F.role.fs}px ${SERIF}`; ctx.fillStyle = '#4a3d6e';
+      ctx.fillText(who.role, w / 2, F.role.y);
+    }
+    ctx.restore();
   }
+  speaker(0, 0, false);
   const fit = drawWords(ctx, card, F);
-  return { canvas: c, F, fit };
+  return { canvas: c, F, fit, speaker };
 }
 
 function paperCard(ctx, w, h, r) {
@@ -329,7 +347,11 @@ export function makeBackground(W, H, dpr) {
 }
 
 // the lab's moving bits over the background: a few stars twinkling, the server lights blinking
+const chamber = backdrop('/images/games/scenes/alignment.webp');
 export function drawLife(ctx, W, H, t, stars) {
+  if (chamber.draw(ctx,0,0,W,H)) {
+    ctx.fillStyle = '#160d2b79'; ctx.fillRect(0,0,W,H);
+  }
   for (const s of stars) {
     const a = 0.25 + 0.55 * (0.5 + 0.5 * Math.sin(t * s.sp + s.ph));
     ctx.globalAlpha = a;
@@ -603,8 +625,10 @@ export function makeMini(who, w, h, dpr) {
   const win = { x: pad, y: pad, w: w - pad * 2, h: h - pad * 2 - h * 0.16 };
   ctx.save(); roundRect(ctx, win.x, win.y, win.w, win.h, r * 0.6); ctx.clip();
   drawWindowBg(ctx, win.x, win.y, win.w, win.h, WHO[who].bg, { dark: who === 'glitch' });
-  if (who === 'agi1') drawPortrait(ctx, win.x, win.y, win.w, win.h);
-  else drawBust(ctx, who, win.x, win.y + win.h * 0.04, win.w, win.h * 0.96);
+  if (!delegate(ctx, who, win.x, win.y, win.w, win.h)) {
+    if (who === 'agi1') drawPortrait(ctx, win.x, win.y, win.w, win.h);
+    else drawBust(ctx, who, win.x, win.y + win.h * 0.04, win.w, win.h * 0.96);
+  }
   ctx.restore();
   roundRect(ctx, win.x, win.y, win.w, win.h, r * 0.6); ctx.lineWidth = 2.2; ctx.strokeStyle = INK; ctx.stroke();
   ctx.font = `900 ${Math.round(w * 0.1)}px ${DISPLAY}`; ctx.fillStyle = INK; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -620,7 +644,9 @@ export function oracle(c, L, t, run, meters) {
   const fog = c.createRadialGradient(h.dayX, cy, 0, h.dayX, cy, r * 1.8);
   fog.addColorStop(0, '#ffc074'); fog.addColorStop(.67, run.pact ? '#157a76' : '#702149');
   fog.addColorStop(1, '#150e2100');
+  if (chamber.image?.naturalHeight) c.globalAlpha = .35;
   c.fillStyle = fog; c.fillRect(0, 0, L.W, L.H);
+  c.globalAlpha = 1;
   c.translate(h.dayX, cy);
   for (let j = 0; j < 3; j++) {
     c.save(); c.rotate(t * (j % 2 ? -.08 : .04));

@@ -4,7 +4,8 @@
 import { el } from '../kit/shell.js';
 import { fmt } from '../kit/fx.js';
 
-const FACE = '/images/landing/agi1-face.webp';
+import { cast } from '../kit/cast.js';
+const FACE = cast('autocomplete').image?.src || '/images/landing/agi1-face.webp';
 
 // the logo: AUTO typed on keys, then COMPLETE as the swipe that finishes it
 export function logoNode() {

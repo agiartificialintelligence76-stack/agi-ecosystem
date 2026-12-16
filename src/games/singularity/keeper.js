@@ -4,7 +4,7 @@ import { el } from '../kit/shell.js';
 import { STAGES } from './data.js';
 import { canAscend, stageOf, stageProgress, toNextInsight } from './econ.js';
 import { flops, need } from './format.js';
-import { drawSpirit } from './spirit.js';
+import { drawSpirit, kitten } from './spirit.js';
 import { wordmark } from './lettering.js';
 import { pixelIcon } from './machines.js';
 import { observe, readAtlas, resumeLights, saveAtlas } from './atlas.js';
@@ -26,7 +26,13 @@ export function titleArt(root){
 
 function portrait(i){
   const canvas=el('canvas',{width:100,height:100,'aria-hidden':true,class:'sg-portrait'});
-  drawSpirit(canvas.getContext('2d'),{x:50,y:50,size:98,stage:i,t:0,mood:'idle',reduced:true});
+  const ctx=canvas.getContext('2d');
+  const paint=()=>{
+    ctx.clearRect(0,0,100,100);
+    drawSpirit(ctx,{x:50,y:50,size:98,stage:i,t:0,mood:'idle',reduced:true});
+  };
+  paint();
+  if(!kitten.image?.naturalWidth)kitten.ready.then(ok=>{if(ok)paint();});
   return canvas;
 }
 const tag=(label)=>el('span','sg-stat-name',label);

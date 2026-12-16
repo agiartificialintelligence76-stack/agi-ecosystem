@@ -1,7 +1,9 @@
-// Illustrated title scenes for the original kit games. Two fixed-resolution
-// layers painted once per visit. Only the compositor moves them. Newer games
-// already bring their own full-bleed illustrations.
+// Use the same artwork as the playfield for each new edition. Classic keeps
+// its two painted canvases. Both mount once, with motion handled by CSS.
 import { rng, shade, mix, TAU } from './fx.js';
+import { cast } from './cast.js';
+import { backdrop } from './backdrop.js';
+import { REWORK } from './env.js';
 
 const ink = '#171334', paper = '#fff7da', yellow = '#ffd04d', red = '#ff506f';
 const mint = '#51f6d3', blue = '#48adff', violet = '#9165ff', pink = '#ff67c4';
@@ -44,6 +46,119 @@ export const PAINTS = {
   hotfix: ['#260e37', '#ad2168', '#ff9656', 'grid'],
 };
 
+// Give the portraits a baseline at the bottom of the scene. Full figures
+// instead get space for their feet, flight trails or a supporting cast.
+const portraits = new Set([
+  'alignment', 'autocomplete', 'beattheagi', 'blockchain', 'finalanswer',
+  'goinglive', 'hallucination', 'hotfix', 'notarobot', 'realorai', 'robotaxi', 'stacked',
+]);
+
+function paintedTitle(panel, game) {
+  const scene = backdrop('/images/games/scenes/' + game + '.webp');
+  const actors = cast(game);
+  const stage = document.createElement('div');
+  stage.className = 'ak-scenery';
+  const figure = document.createElement('canvas');
+  figure.width = figure.height = 960;
+  figure.className = portraits.has(game) ? 'ak-portrait' : 'ak-figure';
+  panel.classList.add('has-scene');
+  scene.image.alt = '';
+  stage.append(scene.image, figure);
+  panel.append(stage);
+  actors.ready.then(ok => {
+    if (!ok) return;
+    const ctx = figure.getContext('2d');
+    ctx.imageSmoothingQuality = 'high';
+    const actor = (frame, x, y, size, angle = 0) => {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(angle);
+      actors.draw(ctx, frame, 0, 0, size);
+      ctx.restore();
+    };
+    switch (game) {
+      case 'airgap':
+        actor(4, 654, 308, 481, .21);
+        actor(0, 360, 596, 613, -.18);
+        break;
+      case 'bubblesort':
+        actor(3, 217, 684, 245, -.24);
+        actor(3, 788, 696, 204, .34);
+        actor(0, 495, 429, 667, .12);
+        break;
+      case 'overclock':
+        actor(4, 248, 364, 432, -.25);
+        actor(8, 674, 282, 440, .22);
+        actor(0, 495, 635, 615);
+        break;
+      case 'packetloss':
+        actor(4, 177, 362, 255, -.28);
+        actor(6, 476, 240, 229, .1);
+        actor(7, 713, 367, 186, .36);
+        actor(0, 478, 548, 727, -.12);
+        break;
+      case 'synapse':
+        actor(2, 193, 300, 238, -.25);
+        actor(3, 685, 205, 235, .18);
+        actor(0, 508, 563, 665, -.08);
+        break;
+      case 'scalinglaws':
+        actor(4, 656, 322, 580, .17);
+        actor(1, 419, 587, 749, -.11);
+        break;
+      case 'hotfix':
+        actor(0, 480, 540, 945);
+        actor(1, 180, 758, 318, -.27);
+        actor(4, 787, 812, 282, .21);
+        break;
+      case 'jailbreak': actor(2, 488, 497, 746, -.22); break;
+      case 'toomanytabs': actor(2, 462, 558, 837, -.12); break;
+      case 'overthinking': actor(0, 494, 432, 645, -.17); break;
+      case 'guardrails': actor(3, 493, 502, 888, -.16); break;
+      case 'scamslayer': actor(2, 453, 530, 898, -.22); break;
+      case 'webscraper': actor(1, 473, 506, 839, .16); break;
+      case 'lastmodel': actor(11, 490, 483, 882); break;
+      case 'growthstock': actor(1, 501, 496, 766, -.12); break;
+      case 'epochs': actor(3, 475, 487, 850); break;
+      case 'mergeagi':
+        actor(1, 248, 228, 305, -.22);
+        actor(2, 732, 246, 338, .26);
+        actor(0, 480, 567, 644);
+        actor(3, 184, 723, 284, -.24);
+        actor(4, 764, 749, 287, .18);
+        break;
+      case 'heartbeat': actor(8, 460, 476, 932); break;
+      case 'finalanswer':
+        // Frame the three possible bluffs like the bulbs over the podium.
+        for (const [frame, x, y] of [[3, 201, 306], [6, 480, 208], [9, 759, 306]]) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(x, y, 125, 0, TAU);
+          ctx.strokeStyle = '#411348';
+          ctx.lineWidth = 26;
+          ctx.stroke();
+          ctx.strokeStyle = '#ffcd68';
+          ctx.lineWidth = 14;
+          ctx.stroke();
+          ctx.clip();
+          ctx.fillStyle = '#471252';
+          ctx.fill();
+          actor(frame, x, y + 16, 253);
+          ctx.restore();
+        }
+        actor(0, 480, 654, 731);
+        break;
+      case 'goinglive':
+        actor(0, 494, 507, 960);
+        actor(3, 188, 808, 380, -.18);
+        break;
+      case 'contextwindow': actor(0, 480, 462, 937, .42); break;
+      default: actor(0, 480, portraits.has(game) ? 520 : 480, portraits.has(game) ? 1000 : 792);
+    }
+  });
+  return panel;
+}
+
 export function illustratedTitle(game) {
   const palette = PAINTS[game];
   if (!palette) return null;
@@ -54,6 +169,8 @@ export function illustratedTitle(game) {
   panel.style.setProperty('--sky', sky);
   panel.style.setProperty('--rim', rim);
   panel.style.setProperty('--sun', sun);
+  // Comet Keeper supplies an animated, full-screen observatory of its own.
+  if (REWORK) return game === 'singularity' ? null : paintedTitle(panel, game);
   const canvas = () => {
     const layer = document.createElement('canvas');
     layer.width = layer.height = 1080;

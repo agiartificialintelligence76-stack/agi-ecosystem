@@ -1,6 +1,7 @@
 // JAILBREAK: everything drawn once and kept (a brick of every kind in every world, the cracks, the power-up capsules,
 // glows, the backdrops, AGI-1 behind her glass), each at the screen's own pixel size so it's sharp and cheap to draw.
 // render.js asks for them; a new size (a phone turned, a window resized) or a new world makes them again.
+import { REWORK } from '../kit/env.js';
 import { roundRect, mix, rgba, rng } from '../kit/fx.js';
 import { CELL_W, CELL_H } from './levels.js';
 
@@ -299,8 +300,8 @@ export function makeArt(img, world, W, H, k, full) {
   g.scale(c.width / W, c.height / H);
   if (!img || !img.naturalWidth) return c;
   const iw = img.naturalWidth, ih = img.naturalHeight;
-  const dw = W * 1.16, dh = (dw * ih) / iw;
-  const dx = (W - dw) / 2, dy = Math.min(-dh * 0.08, 170 - dh * 0.46);
+  const dw = REWORK ? W : W * 1.16, dh = (dw * ih) / iw;
+  const dx = (W - dw) / 2, dy = REWORK ? Math.max(0, (H - dh) * .42) : Math.min(-dh * 0.08, 170 - dh * 0.46);
   g.drawImage(img, dx, dy, dw, dh);
   if (!full) {
     g.globalCompositeOperation = 'source-atop';
@@ -309,6 +310,11 @@ export function makeArt(img, world, W, H, k, full) {
   }
   // fade her out toward the paddle
   g.globalCompositeOperation = 'destination-out';
+  if (REWORK && dy > 0) {
+    const haze = g.createLinearGradient(0, dy, 0, dy + dh * .12);
+    haze.addColorStop(0, '#000'); haze.addColorStop(1, '#0000');
+    g.fillStyle = haze; g.fillRect(0, dy, W, dh * .12);
+  }
   const grad = g.createLinearGradient(0, dy + dh * 0.62, 0, dy + dh);
   grad.addColorStop(0, 'rgba(0,0,0,0)');
   grad.addColorStop(1, 'rgba(0,0,0,1)');

@@ -5,6 +5,7 @@
 // brush sweep; the clock strip; the demo's fingertip. Pictures are drawn once into their own canvases (./draw.js).
 import { W, H, TAU, heartPath, starPath } from './paint.js';
 import { ease, clamp, lerp, roundRect } from '../kit/fx.js';
+import { backdrop } from '../kit/backdrop.js';
 import { REDUCED } from '../kit/env.js';
 
 export const C = Object.freeze({ ink: '#170a36', ink2: '#4a3d6e', paper: '#fffaf0', card: '#fbf5ea', pink: '#ff4da6', marker: '#ff3d9a', honey: '#ffc933', mint: '#3ff0c3', plum: '#1d0f2a', lav: '#e4d9ff', violet: '#8b66ff' });
@@ -12,7 +13,7 @@ const DISPLAY = "'AK Display', 'Arial Black', system-ui, sans-serif", MONO = "'A
 export const IN_DUR = 0.62, CLEAR_DUR = 2.0, MISS_DUR = 1.9;
 
 // ---------- a scribble: a quick pen circle, a little more than once round, never quite round ----------
-import { wall, thread } from './case.js';
+import { wall, thread, portrait } from './case.js';
 
 export function makeScribble(seedFn = Math.random) {
   const n = 46, turns = 1.16, pts = new Float32Array(n * 2);
@@ -58,6 +59,8 @@ export function createRenderer() {
   face.onload = () => { faceOk = true; };
   face.src = '/images/landing/agi1-face.webp';
 
+  const prints = backdrop('/images/games/scenes/hallucination.webp');
+  prints.ready.then(ok => { if (ok) bgKey = ''; });
   function ensureBg(w, h, dpr) {
     const key = `${w}x${h}@${dpr}`;
     if (bg && key === bgKey) return;
@@ -69,6 +72,9 @@ export function createRenderer() {
     const grd = g.createRadialGradient(w / 2, h * 0.4, 10, w / 2, h / 2, Math.max(w, h) * 0.75);
     grd.addColorStop(0, '#347678'); grd.addColorStop(1, '#071936');
     g.fillStyle = grd; g.fillRect(0, 0, w, h);
+    g.globalAlpha = .49;
+    prints.draw(g,0,0,w,h);
+    g.globalAlpha = 1;
     g.strokeStyle = '#8edcec2b';
     g.beginPath();
     for (let x = 0; x < w; x += 28) { g.moveTo(x, 0); g.lineTo(x, h); }
@@ -285,9 +291,12 @@ export function createRenderer() {
       const hop = talk && !REDUCED ? Math.abs(Math.sin((now - talk.t0) * 9)) * 2.5 * (1 - clamp((now - talk.t0) / 0.7, 0, 1)) : 0;
       ctx.save(); ctx.translate(fx, fy - hop); ctx.rotate(-0.12);
       ctx.beginPath(); ctx.arc(0, 0, fr, 0, TAU); ctx.fillStyle = C.lav; ctx.fill();
-      if (faceOk) { ctx.save(); ctx.clip(); ctx.drawImage(face, -fr, -fr, fr * 2, fr * 2); ctx.restore(); }
+      ctx.save(); ctx.clip();
+      const painted = G.file && portrait(ctx, G, 0, fr * .09, fr * 2.3);
+      if (!painted && faceOk) ctx.drawImage(face, -fr, -fr, fr * 2, fr * 2);
+      ctx.restore();
       const blush = G.blush ? clamp(1 - (now - G.blush) / 2.4, 0, 1) : 0;
-      if (blush > 0) {
+      if (!painted && blush > 0) {
         ctx.globalAlpha = 0.55 * Math.min(1, blush * 2);
         for (const s of [-1, 1]) { ctx.beginPath(); ctx.ellipse(s * fr * 0.37, fr * 0.02, fr * 0.17, fr * 0.09, 0, 0, TAU); ctx.fillStyle = '#ff6fa0'; ctx.fill(); }
         ctx.globalAlpha = 1;

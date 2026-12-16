@@ -1,4 +1,7 @@
 import { DX, DY } from './rules.js';
+import { cast } from '../kit/cast.js';
+
+const garden = cast('nightlight');
 
 const TAU = Math.PI * 2;
 const beam = ['#ffc843', '#26f6e2', '#ff729f'];
@@ -117,11 +120,16 @@ function glasshouse(c, w, h) {
   }
 }
 
-function flower(c, x, y, r, open, t) {
+function flower(c, x, y, r, open, t, bloom = 1) {
   c.save();
   c.translate(x, y);
   c.scale(r, r);
   halo(c, 0, 0, 1.75, open ? '#ff53b9cc' : '#ee61ad48');
+  if (garden.draw(c, !open ? 3 : bloom < .78 ? 4 : 5, 0, 0, open ? 2.16 : 1.73)) {
+    if (open) star(c, 0, -.08, .2 + .08 * Math.cos(t * 3), '#fffece');
+    c.restore();
+    return;
+  }
   if (open) {
     for (let i = 0; i < 7; i++) leaf(c, 0, 0, i * TAU / 7 + .44, 1.09, '#169a83', '#70ffd4');
   } else {
@@ -171,6 +179,13 @@ function flower(c, x, y, r, open, t) {
   c.restore();
 }
 
+// Match the fairy's face and lantern across both strokes of the wings.
+function firefly(c, x, y, d, t, win) {
+  const up = !win && Math.sin(t * 15) < 0;
+  const size = up ? d * .82 : d;
+  return garden.draw(c, win ? 2 : up ? 1 : 0, x, y + .026 * d * Math.sin(t*4), size);
+}
+
 function hero(c, w, h, t) {
   const tall = w < h * .94;
   const r = tall ? Math.min(w * .29, h * .145) : Math.min(w * .187, h * .324);
@@ -186,7 +201,10 @@ function hero(c, w, h, t) {
     leaf(c, x, y + r * 1.4, k * 1, r * 1.54, '#117963', '#79fed0');
     leaf(c, x, y + r * 1.4, k * .76, r * 1.52, '#19a283', '#79fed0');
   }
-  flower(c, x, y, r, true, t);
+  if (garden.image?.naturalHeight) {
+    flower(c, x, y + .78 * r, r * .6, true, t);
+    firefly(c, x, y - .19 * r, 2.25 * r, t, false);
+  } else flower(c, x, y, r, true, t);
 }
 
 // The floor is a brass-framed rose window painted into the cached layer.
@@ -460,7 +478,7 @@ export function createRenderer(canvas, box) {
       blooms[i] = want + ((blooms[i] ?? want) - want) * (1 - ease * .76);
       const p = reduced ? 1 : blooms[i];
       const x = X(cell), y = Y(cell);
-      flower(c, x, y, r * (on ? .6 + .48 * p : 1), on, t);
+      flower(c, x, y, r * (on ? .6 + .48 * p : 1), on, t, p);
       if (on && !reduced) {
         for (let k = 0; k < 7; k++) {
           const a = k * TAU / 7 + t * .53, d = r * (1.07 + .5 * p);
@@ -468,8 +486,11 @@ export function createRenderer(canvas, box) {
         }
       }
     });
-    if (run.firefly && !run.earned) {
-      const i=run.thread.at(-1), x=X(i), y=Y(i)-r*.36;
+    if (run.firefly) {
+      const i=run.thread.at(-1), x=X(i), y=Y(i)-r*.31;
+      const win = run.earned || run.thread.length === run.board.order.length - 1;
+      halo(c, x, y + r*.45, r*1.3, win ? '#ffe871' : '#a6ffcc');
+      if (firefly(c, x, y, r * 2.34, t, win) || run.earned) return;
       const beat=.5+.22*Math.sin(15*t);
       for (const side of [-1,1]) {
         leaf(c,x,y,beat*side,r*.8,'#b0ffffc0','#ffffff');

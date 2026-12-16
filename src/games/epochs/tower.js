@@ -1,4 +1,7 @@
 // The dial behind the floating room advances only on a tick. Each world has its own dusk.
+import { backdrop } from '../kit/backdrop.js';
+const gallery = backdrop('/images/games/scenes/epochs.webp');
+
 const skies = ['#932d65', '#215b77', '#a84a38', '#116969', '#643495'];
 export function clocktower(g, view, geo, world, t, tick) {
   if (!geo) return;
@@ -9,6 +12,9 @@ export function clocktower(g, view, geo, world, t, tick) {
   sky.addColorStop(0, '#14102f'); sky.addColorStop(.42, skies[world - 1] || skies[0]);
   sky.addColorStop(.77, '#2a1e4d'); sky.addColorStop(1, '#100c24');
   g.fillStyle = sky; g.fillRect(0,0,w,h);
+  g.globalAlpha = .74;
+  const painted = gallery.draw(g, 0, 0, w, h, .56, .38);
+  g.globalAlpha = 1;
   g.save(); g.translate(x,y); g.scale(r,r);
   g.fillStyle = '#100b2680'; g.strokeStyle = '#ffcd8766'; g.lineWidth = .006;
   for (const radius of [1,.96,.84,.81,.58]) {
@@ -26,7 +32,7 @@ export function clocktower(g, view, geo, world, t, tick) {
   g.restore();
   // Spires, flying buttresses, windows and passing embers.
   const step = Math.max(25, Math.min(h,w)/10);
-  for (let i = 0; i * step < w; i++) {
+  for (let i = 0; !painted && i * step < w; i++) {
     const x0 = i * step, top = h * (.48 + .14 * Math.cos(i * 9.32));
     g.fillStyle = '#17102bda';
     g.fillRect(x0, top, step-2, h);

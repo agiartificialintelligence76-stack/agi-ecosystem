@@ -282,6 +282,8 @@ export function draw(R, S, alpha, dt, { trail = 'sticker', time = 0, attract = f
       roundRect(ctx, p.x - size / 2 - 3, p.y - size / 2 - 3, size + 6, size + 6, size * 0.34); ctx.stroke();
     }
   }
+  if (S.river) brush(ctx,L,S,head,[],colorOf,glyph,tideTime);
+  else {
   // her face, and her cursor in front of it
   const hr = cell * 0.6;
   const dx = S.dir.x, dy = S.dir.y;
@@ -302,7 +304,7 @@ export function draw(R, S, alpha, dt, { trail = 'sticker', time = 0, attract = f
   if (S.boostT > 0) { ctx.lineWidth = 2; ctx.strokeStyle = PAL.honey; ctx.setLineDash([4, 4]); ctx.lineDashOffset = -time * 30; ctx.beginPath(); ctx.arc(head.x, head.y, hr + 5, 0, TAU); ctx.stroke(); ctx.setLineDash([]); }
 
   }
-  if (S.river && trail !== 'sticker') brush(ctx,L,{...S,body:[]},head,[],colorOf,glyph,tideTime);
+  }
   // ready: which way she'll go
   if (S.ready > 0 && !attract) {
     const a = 0.55 + Math.sin(time * 9) * 0.35;

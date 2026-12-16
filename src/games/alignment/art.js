@@ -1,8 +1,9 @@
-// ALIGNMENT's pictures, all drawn in code in one flat style: ink outlines of one weight, three or four flat colours a
+// ALIGNMENT's Classic drawings double as fallbacks while new portraits load. Ink outlines, three or four flat colours a
 // character, no gradients. The lab's people as head-and-shoulders busts (a 100 × 100 box, standing on its bottom edge),
 // their corner glyphs, the four meters' sticker icons, the card back, and the sixteen endings' little scenes.
 // AGI-1's own portrait is her real 2D art (/images/agi1-portrait-2d.webp: a square crop of /images/agi1-live-2d.webp; never
 // the 3D model's render), drawn by render.js.
+import { cast } from '../kit/cast.js';
 import { roundRect, star } from '../kit/fx.js';
 
 export const INK = '#170a36';
@@ -392,7 +393,24 @@ export function drawBust(ctx, who, x, y, w, h, { zoom = 1 } = {}) {
   LW = 1.7;
 }
 
-// the window behind a bust: its colour and a soft halftone of dots (the arcade's Pop look)
+// Card illustrations and their matching seals share a single ordered sheet.
+const delegates = cast('alignment');
+const voices = ['agi1', 'director', 'nyx', 'pip', 'byte', 'users', 'vector', 'quill', 'juno', 'mayor', 'glitch', 'fans'];
+export const paintings = delegates.ready;
+export function delegate(ctx, who, x, y, w, h, t = 0, lean = 0) {
+  const index = voices.indexOf(who);
+  if (!delegates.image?.naturalHeight || index < 0) return false;
+  const side = Math.min(w * 1.12, h * 1.09);
+  const breath = Math.sin(t * 2.4 + index) * 0.009;
+  ctx.save();
+  ctx.translate(x + w / 2 + lean * side * .045, y + h - side * (.416 + breath));
+  ctx.rotate(lean * .065);
+  const drawn = delegates.draw(ctx, index, 0, 0, side);
+  ctx.restore();
+  return drawn;
+}
+
+// The window behind a bust is a soft halftone.
 export function drawWindowBg(ctx, x, y, w, h, color, { dark = false } = {}) {
   ctx.fillStyle = color;
   ctx.fillRect(x, y, w, h);

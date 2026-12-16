@@ -5,6 +5,7 @@
 // and the four ways it runs: an endless run, the daily scene (timed: lower is better), the title's two pictures
 // circling themselves, and `?demo` (the arcade's preview: its own player, seeded, silent, forever).
 import './style.css';
+import { cast } from '../kit/cast.js';
 import { REWORK } from '../kit/env.js';
 import { pinAt, pinScreen, stick } from './case.js';
 import { award } from '../trophies.js';
@@ -72,6 +73,14 @@ function start() {
   const countBlink = el('span', 'hl-tool-count', '2');
   const hintBtn = el('button', { class: 'hl-tool is-hint', type: 'button', 'aria-label': 'Ask her for a hint (H)' },
     el('span', 'hl-tool-icon', el('img', { src: FACE, alt: '', width: 30, height: 30 })), el('span', 'hl-tool-label', 'Ask her'), countHint);
+  const artist = cast('hallucination');
+  artist.ready.then(ok => {
+    if (!ok) return;
+    const stamp = el('canvas',{width:96,height:96,'aria-hidden':true});
+    if (artist.draw(stamp.getContext('2d'), 1, 48, 51, 110)) {
+      hintBtn.querySelector('.hl-tool-icon').replaceChildren(stamp);
+    }
+  });
   const blinkBtn = el('button', { class: 'hl-tool is-blink', type: 'button', 'aria-label': 'Blink: flick the pictures over each other (B)' },
     el('span', 'hl-tool-icon', eyeIcon()), el('span', 'hl-tool-label', 'Blink'), countBlink);
   shell.stage.append(canvas, safe, live, hintBtn, blinkBtn);

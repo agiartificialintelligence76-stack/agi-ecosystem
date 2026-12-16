@@ -1,8 +1,11 @@
 // The map can rotate on a phone. All sprites face the player, while
 // feathers, the attack preview and the wake follow map-space positions.
+import { cast } from '../kit/cast.js';
 import { COLS } from './data.js';
 import { TAU } from '../kit/fx.js';
-import { REDUCED } from '../kit/env.js';
+import { DEMO, REDUCED } from '../kit/env.js';
+
+const kernel = cast('guardrails');
 
 const ink='#201536', sun='#ffcc58', ivory='#fff6dc', plum='#7749a6', mint='#66ffe1';
 
@@ -115,8 +118,26 @@ export function watchman(g,S,V,bx,by,t,ui) {
   g.beginPath();g.arc(0,0,s*.4,0,TAU);g.strokeStyle=ink;g.lineWidth=s*.14;g.stroke();
   g.beginPath();g.arc(0,0,s*.4,-TAU/4,TAU*(.75-o.cd/3.31));
   g.lineWidth=s*.083;g.strokeStyle=o.cd?ivory:o.bright?mint:sun;g.stroke();
-  g.translate(0,-lift);g.scale(s/32,s/32);
-  spirit(g,t0,f&&!f.done,o.bright);
-  for(let i=0;i<5;i++)oval(g,(i-2)*5,-17,1.85,1.85,o.bright?mint:i<o.streak?sun:'#604e87',.8);
+  // On the upper lane, perch under the path to keep the crown and
+  // combo lights clear of the top bar.
+  const turn = Math.min(1, Math.max(0, 2.35 - y / s));
+  const space = (DEMO ? 48 : 0) - (V.oy + y) + s * 1.08;
+  const offset = Math.max(space, lift * (turn * 2 - 1));
+  g.translate(0, offset);
+  g.scale(s/32,s/32);
+  // Anticipate, stretch, strike, then brake with open wings.
+  let pose = 0;
+  if (f && !f.done) {
+    pose = REDUCED ? 3 : f.t < .085 ? 1 : f.t < .20 ? 2 : 3;
+  } else if (f && f.t < .58 && !REDUCED) {
+    pose = f.t < .49 ? 2 : 1;
+  } else if (o.bright) {
+    pose = 3;
+  } else if (t0 % 3.6 > 3.1) {
+    pose = t0 % 3.6 < 3.33 ? 1 : 2;
+  }
+  const size = [37, 48, 65, 52][pose];
+  if (!kernel.draw(g, pose, 0, -4, size)) spirit(g,t0,f&&!f.done,o.bright);
+  for(let i=0;i<5;i++)oval(g,(i-2)*5,offset > 0 ? 24 : -30,1.85,1.85,o.bright?mint:i<o.streak?sun:'#604e87',.8);
   g.restore();
 }

@@ -1,5 +1,24 @@
 import { bayZ, bays } from './dispatch.js';
 import { MPU } from './config.js';
+import { cast } from '../kit/cast.js';
+
+export const crew = cast('robotaxi');
+
+// The roof lamp matches the trip ticket. The outer lane tells you who's
+// waiting at that stop even before you can read the pickup sign.
+function meterPortrait(g, passenger, x, y, r, t) {
+  if (!crew.image?.naturalHeight) return;
+  const col = passenger === 2 ? pink : orange;
+  g.save();
+  g.translate(x, y);
+  g.beginPath(); g.arc(0, 0, r, 0, Math.PI * 2);
+  g.fillStyle = ink; g.fill(); g.strokeStyle = ink; g.lineWidth = 6; g.stroke();
+  g.strokeStyle = col; g.lineWidth = 2; g.stroke();
+  g.clip();
+  g.rotate(.045 * Math.sin(t * 3));
+  crew.draw(g, passenger, 0, r * .12, r * 2.15);
+  g.restore();
+}
 
 const orange='#ffbd5e',mint='#58ffd2',ink='#120e2b',white='#fff9df',pink='#ff86bc';
 function box(g,x,y,w,h,r,c){g.fillStyle=c;g.beginPath();g.roundRect(x,y,w,h,r);g.fill();}
@@ -74,6 +93,7 @@ export function asphalt(g,run,project){
       label(g,s.drop?'ARRIVAL':x<0?'LOCAL':'EXPRESS',0,-110,18,ink);
       label(g,s.drop?'STATION':x<0?'SHORT':'2× TIP',0,-91,13,ink);
       polygon(g,[{x:-14,y:-65},{x:14,y:-65},{x:0,y:-47}],color);
+      if (!s.drop) meterPortrait(g, x < 0 ? 1 : 2, 0, -157, 34, 0);
       g.restore();
     }
   }
@@ -81,23 +101,25 @@ export function asphalt(g,run,project){
 }
 export function dispatchPanel(g,run,h,reduce){
   const s=run.shift, w=h.view.w, d=Math.max(0,Math.ceil(s.stop-run.dist));
-  const u=Math.min(1.28,(w-20)/340,h.view.h<430?.8:1.25);
+  const u=Math.min((w-12)/354,h.view.h<430?.8:1.25);
   const y=h.top+3;
   g.save();g.translate(w*.5,y);g.scale(u,u);
-  box(g,-168,0,336,55,8,'#100c26ec');
-  box(g,-166,2,332,2,1,s.drop?mint:orange);
+  box(g,-158,0,334,55,8,'#100c26f5');
+  box(g,-158,1,326,2,1,s.drop?mint:orange);
+  // Driver on standby, then the actual passenger until their stop.
+  meterPortrait(g,s.drop ? s.fast ? 2 : 1 : 0,-147,27,29,reduce ? 0 : run.t);
   const accent=s.time<10?'#ff6067':orange;
-  label(g,s.won?'ARRIVED':s.time.toFixed(1)+'s',-117,23,20,accent);
-  label(g,'LAST TRAIN',-117,43,11,white);
-  box(g,-70,8,1,39,0,'#7c7099');
+  label(g,s.won?'ARRIVED':s.time.toFixed(1)+'s',-77,23,19,accent,66);
+  label(g,'LAST TRAIN',-77,43,11,white,65);
+  box(g,-38,8,1,39,0,'#7c7099');
   const next=s.drop?['FAR LEFT','MID LEFT','MID RIGHT','FAR RIGHT'][s.lane]:'EITHER CURB';
-  label(g,(s.drop?'EXIT   ':'BRAKE   ')+next,45,20,17,s.drop?mint:white);
-  label(g,s.drop?(s.fast?'EXPRESS':'LOCAL')+'  /  '+d+' m':d>0?'PICKUP   '+d+' m':'HOLD BRAKE',40,40,13,orange);
-  if (s.dwell>0)box(g,-64,50,220*s.dwell/.32,3,1,mint);
+  label(g,(s.drop?'EXIT  ':'BRAKE  ')+next,54,20,17,s.drop?mint:white,173);
+  label(g,s.drop?(s.fast?'EXPRESS':'LOCAL')+'  /  '+d+' m':d>0?'PICKUP   '+d+' m':'HOLD BRAKE',54,40,13,orange);
+  if (s.dwell>0)box(g,-35,50,175*s.dwell/.32,3,1,mint);
   for(let i=0;i<3;i++) {
     const lit=i<s.deliveries;
-    box(g,137,10+12*i,17,9,2,lit?mint:'#68577f');
-    if(lit)box(g,141,12+12*i,8,4,1,ink);
+    box(g,149,10+12*i,17,9,2,lit?mint:'#68577f');
+    if(lit)box(g,153,12+12*i,8,4,1,ink);
   }
   g.restore();
   if(s.brake||s.drafting) {

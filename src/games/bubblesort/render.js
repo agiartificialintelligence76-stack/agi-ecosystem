@@ -15,7 +15,7 @@ const font = (w, px, fam = DISPLAY) => `${w} ${Math.max(6, Math.round(px))}px ${
 
 // st: { t, game, guide, aim, cancel, mode, def, panel, sheet, face, bust, faceHop, nervous, best, label }
 import { squid, hatchling } from './nursery.js';
-import { REDUCED as STILL } from '../kit/env.js';
+import { REDUCED as STILL, REWORK } from '../kit/env.js';
 export function draw(g, L, sc, st) {
   const s = L.s, P = L.panel;
   drawPage(g, L, st.t);
@@ -34,7 +34,7 @@ export function draw(g, L, sc, st) {
   if (sc.ready) pearlGate(g, L, st);
   drawBubbles(g, L, sc, st);
   if (st.guide && !st.cancel) drawGuide(g, L, st);
-  if (st.game?.nest) squid(g,L,st,STILL ? 0 : st.t);
+  if (st.game?.nest) squid(g,L,st,STILL ? 0 : st.t,sc.flying);
   drawFalling(g, L, sc, st);
   g.restore();
   drawLauncher(g, L, sc, st);
@@ -348,9 +348,9 @@ function drawFace(g, L, sc, st) {
 }
 function drawBust(g, L, st) {
   const b = L.bust, img = st.bust;
-  const bob = Math.sin(st.t * 1.6) * b.h * 0.006;
-  const hop = st.faceHop > 0 ? Math.sin(Math.min(1, st.faceHop) * Math.PI) * b.h * 0.035 : 0;
-  const shake = st.nervous ? Math.sin(st.t * 32) * b.w * 0.006 : 0;
+  const bob = REWORK && STILL ? 0 : Math.sin(st.t * 1.6) * b.h * 0.006;
+  const hop = st.faceHop > 0 && !(REWORK && STILL) ? Math.sin(Math.min(1, st.faceHop) * Math.PI) * b.h * 0.035 : 0;
+  const shake = st.nervous && !(REWORK && STILL) ? Math.sin(st.t * 32) * b.w * 0.006 : 0;
   g.save();
   g.translate(b.x + b.w * 0.5 + shake, b.y + b.h + bob - hop);
   g.rotate(0.07);
@@ -358,7 +358,8 @@ function drawBust(g, L, st) {
   const grd = g.createRadialGradient(0, -b.h * 0.55, b.w * 0.1, 0, -b.h * 0.55, b.w * 0.75);
   grd.addColorStop(0, 'rgba(139,102,255,0.32)'); grd.addColorStop(1, 'rgba(139,102,255,0)');
   g.fillStyle = grd; g.fillRect(-b.w, -b.h * 1.3, b.w * 2, b.h * 1.3);
-  g.drawImage(img, -b.w / 2, -b.h, b.w, b.h);
+  const height = REWORK ? b.w : b.h;
+  g.drawImage(img, -b.w / 2, -height, b.w, height);
   g.restore();
 }
 

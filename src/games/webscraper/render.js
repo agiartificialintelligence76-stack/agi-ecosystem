@@ -2,10 +2,12 @@
 // things drawn every frame as small extruded stickers), the portals as glowing swirls in the ground, things tipping in
 // and spinning down as they fall, names and sizes over the portals, arrows at the screen's edge pointing at rivals.
 import { Particles, FloatText, Shake, roundRect, clamp, rgba, shade, TAU } from '../kit/fx.js';
+import { cast } from '../kit/cast.js';
 import { network } from './spindle.js';
 import { DEMO, REDUCED } from '../kit/env.js';
 import { TYPES, canSwallow } from './rules.js';
 
+const weaver = cast('webscraper');
 const INK = '#170a36', PAPER = '#fffaf0';
 const DISPLAY = "'AK Display', 'Arial Black', system-ui, sans-serif";
 const PX = 14;   // the map's pixels per metre
@@ -112,6 +114,17 @@ function thing(ctx, it, sx, sy, s, t) {
       break;
     case 'statue':
       box(ctx, sx, sy, r * 1.1, r * 1.1, 0.8, '#d8d0ec', s);
+      if (weaver.image?.naturalWidth) {
+        // A framed bronze crest on a pedestal is scenery. Reserve the full
+        // golden spider for a charged runner.
+        box(ctx, sx, sy - r * .25, r * .6, r * .55, 1.6, '#9474ab', s);
+        const cy = sy - r * .4 - s * .83;
+        ctx.beginPath(); ctx.arc(sx, cy, r * .56, 0, TAU);
+        ctx.fillStyle = '#301936'; ctx.fill();
+        ctx.strokeStyle = '#efa13c'; ctx.lineWidth = r * .11; ctx.stroke();
+        weaver.draw(ctx, 3, sx, cy, r * .94);
+        break;
+      }
       ctx.fillStyle = T.color; ctx.strokeStyle = INK;
       ctx.beginPath(); ctx.ellipse(sx, sy - r * 1.3, r * 0.32, r * 0.6, 0, 0, TAU); ctx.fill(); ctx.stroke();
       ctx.beginPath(); ctx.arc(sx, sy - r * 2.1, r * 0.28, 0, TAU); ctx.fill(); ctx.stroke();
@@ -200,7 +213,14 @@ export function draw(R, S, dt, { time = 0, rim = '#3ff0c3', attract = false } = 
   const vis = [];
   for (const it of S.items) if (!it.gone && Math.abs(it.x - R.cam.x) < half && Math.abs(it.y - R.cam.y) < half) vis.push(it);
   vis.sort((a, b) => a.y - b.y);
-  for (const it of vis) { const p = toS(it.x, it.y); thing(ctx, it, p.x, p.y, s, time); }
+  for (const it of vis) {
+    const p = toS(it.x, it.y);
+    // Lower a monument's contrast when the player crosses its footprint.
+    const near = S.silk && it.type === 'statue' && Math.hypot(it.x - me.x, it.y - me.y) < 3.5;
+    if (near) ctx.globalAlpha = .35;
+    thing(ctx, it, p.x, p.y, s, time);
+    if (near) ctx.globalAlpha = 1;
+  }
   if (!REDUCED) {
     ctx.beginPath(); ctx.strokeStyle = '#cffcff47'; ctx.lineWidth = 1;
     for (let i = 0; i < 90; i++) {
@@ -254,7 +274,7 @@ export function draw(R, S, dt, { time = 0, rim = '#3ff0c3', attract = false } = 
       ctx.fill(); ctx.stroke(); ctx.restore();
     }
   }
-  if(S.silk) network(ctx,S,toS,s,time,REDUCED,!DEMO&&!attract,L);
+  if(S.silk) network(ctx,S,toS,s,time,REDUCED,!DEMO&&!attract,L,weaver);
   // names and sizes
   for (const h of live) {
     const p = toS(h.x, h.y);

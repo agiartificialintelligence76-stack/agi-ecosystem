@@ -5,12 +5,14 @@
 import { RADII, COLORS, NAMES, MAX_TIER, points } from './tiers.js';
 import { JAR, GROW_FROM, landing } from './physics.js';
 import { LINE, dropY, DROP_TOP, COOLDOWN } from './rules.js';
-import { buildSprites, icon, heart, sparkle, circle, roundRect, portraitImage, INK, PAPER, LAV, LAV2, PINK, HONEY, OUTLINE } from './art.js';
+import { buildSprites, familiars, icon, heart, sparkle, circle, roundRect, portraitImage, INK, PAPER, LAV, LAV2, PINK, HONEY, OUTLINE } from './art.js';
 import { computeLayout } from './layout.js';
+import { backdrop } from '../kit/backdrop.js';
 import { canvasLine } from './lines.js';
 import { ease, mix, clamp } from '../kit/fx.js';
 
 import { lunar } from './lunar.js';
+const factory = backdrop('/images/games/scenes/mergeagi.webp');
 const RED = '#ff5a5f';
 const WALL = 9, INKW = 3.4, RIM = 14;
 const DISPLAY = "'AK Display', 'Arial Black', system-ui, sans-serif";
@@ -44,6 +46,7 @@ export function createRenderer(view) {
     }
   }
   function rebuild() { sprites = null; icons = null; faces.clear(); listCache = null; }
+  familiars.ready.then(ok => { if (ok) rebuild(); });
 
   // the strip's icons: one canvas per tier, found and not yet found, at the size they're drawn
   function stripIcon(t, found) {
@@ -135,6 +138,8 @@ export function createRenderer(view) {
 
   // ---------- the night: a few slow sparks drifting up ----------
   function drawDust(ctx, sc) {
+    ctx.globalAlpha = .38;
+    factory.draw(ctx, 0, 0, view.w, view.h);
     const t = sc.reduced ? 0 : sc.time;
     for (const d of dust) {
       const y = (((d.y - t * d.v) % 1) + 1) % 1, x = d.x + Math.sin(t * d.w + d.p) * 0.012;
@@ -370,7 +375,12 @@ export function createRenderer(view) {
     for (const o of orbs) {
       const x = o.ox + (o.x - o.ox) * a, y = o.oy + (o.y - o.oy) * a;
       const vis = o.popT < 1 ? GROW_FROM + (1 - GROW_FROM) * ease.outBack(o.popT) : 1;
-      sprite(ctx, sprites[o.tier], x, y, vis, o.angle + (o.tier === 7 ? spinT : 0), o.sq, o.sqa);
+      // The inner capsules are weighted. They rock while rolling, but settle
+      // upright so a match is still recognizable in a full chamber.
+      const angle = familiars.image?.naturalWidth
+        ? sc.reduced ? 0 : Math.sin(o.angle) * .24 + Math.min(.4, Math.max(-.4, (o.x - o.ox) * .1))
+        : o.angle + (o.tier === 7 ? spinT : 0);
+      sprite(ctx, sprites[o.tier], x, y, vis, angle, o.sq, o.sqa);
       if (o.glow > 0) {
         ctx.globalAlpha = o.glow;
         ctx.strokeStyle = PAPER; ctx.lineWidth = 3;
@@ -590,6 +600,7 @@ export function createRenderer(view) {
   // ---------- AGI-1: her face and her words ----------
   function drawSay(ctx, sc) {
     const s = sc.fx.say;
+    const wink = s && s.t < .65 || sc.game?.binary && sc.game.time - sc.game.binary.pulse < .8;
     if (L.kind === 'wide') {
       const f = L.parts.face;
       const talking = s && s.t < s.dur;
@@ -599,7 +610,8 @@ export function createRenderer(view) {
       circle(ctx, f.x, fy, f.r + 5); ctx.fillStyle = LAV; ctx.fill();
       ctx.lineWidth = INKW; ctx.strokeStyle = INK; ctx.stroke();
       const img = faceImg(f.r);
-      if (img) ctx.drawImage(img, f.x - f.r, fy - f.r, f.r * 2, f.r * 2);
+      if (!familiars.draw(ctx, wink ? 11 : 0, f.x, fy, f.r * 2) && img)
+        ctx.drawImage(img, f.x - f.r, fy - f.r, f.r * 2, f.r * 2);
       circle(ctx, f.x, fy, f.r); ctx.lineWidth = 2.4; ctx.stroke();
       heart(ctx, f.x + f.r * 0.82, fy - f.r * 0.78, 6.5, PINK, 0.25);
       label(ctx, 'AGI-1', f.x, fy + f.r + 10 + u(11, 9), u(11, 9), 'rgba(228, 217, 255, 0.8)', 'center', 0.14);
@@ -625,7 +637,8 @@ export function createRenderer(view) {
     circle(ctx, fx, fy + 3, fr + 3); ctx.fillStyle = INK; ctx.fill();
     circle(ctx, fx, fy, fr + 3); ctx.fillStyle = LAV; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke();
     const img = faceImg(fr);
-    if (img) ctx.drawImage(img, fx - fr, fy - fr, fr * 2, fr * 2);
+    if (!familiars.draw(ctx, wink ? 11 : 0, fx, fy, fr * 2) && img)
+      ctx.drawImage(img, fx - fr, fy - fr, fr * 2, fr * 2);
     circle(ctx, fx, fy, fr); ctx.lineWidth = 2; ctx.stroke();
     bubble(ctx, s, fx + fr + 10, p.y + 2, p.w - fr * 2 - 14, 'left', p.h - 4);
     ctx.restore();

@@ -5,7 +5,8 @@
 //
 // The table's still parts are drawn once into an offscreen canvas (again only when the screen changes); every frame
 // draws that, then the moving parts in the table's own units (turned a quarter on a sideways screen), then the words.
-import { REDUCED } from '../kit/env.js';
+import { REDUCED, REWORK } from '../kit/env.js';
+import host from './host.webp';
 import { W, H, MID, BUMPER, CORNER, PUCK_R, MOUTH, mouthOf } from './physics.js';
 import { RAIL, dirToTable } from './layout.js';
 import { chipPos, CHIP_R, isOn, lagged, goalThreat } from './match.js';
@@ -97,6 +98,11 @@ export function kindIcon(ctx, kind, x, y, s, col = C.ink) {
 
 // ---------- the renderer ----------
 import { fortress } from './ice.js';
+import { cast } from '../kit/cast.js';
+import { backdrop } from '../kit/backdrop.js';
+import stadiumUrl from './stadium.webp';
+const teams = cast('airgap');
+const stadium = backdrop(stadiumUrl);
 
 export function createRenderer() {
   const R = {
@@ -107,7 +113,7 @@ export function createRenderer() {
     const img = new Image();
     img.decoding = 'async';
     img.onload = () => { R.faceOk = true; };
-    img.src = '/images/agi1-live-2d.webp';
+    img.src = REWORK ? host : '/images/agi1-live-2d.webp';
     R.face = img;
   }
 
@@ -132,6 +138,9 @@ export function createRenderer() {
     drawStill(R, R.lctx);
   };
 
+  stadium.ready.then(loaded => {
+    if (loaded && R.layer) drawStill(R, R.lctx);
+  });
   R.draw = (ctx, S) => drawFrame(R, ctx, S);
   return R;
 }
@@ -155,6 +164,9 @@ function drawStill(R, g) {
       g.beginPath(); g.arc(x, y, 1.1 * k, 0, TAU); g.fill();
     }
   }
+  g.globalAlpha = 0.72;
+  stadium.draw(g, 0, 0, R.w, R.h);
+  g.globalAlpha = 1;
   // the table, in its own units
   R.toTable(g);
   const sv = shadowVec(L, 9);
@@ -567,6 +579,35 @@ function drawMallet(ctx, m, S, M, sv) {
   ctx.fillStyle = C.ink; ctx.beginPath(); ctx.arc(x, y, r + 3.5, 0, TAU); ctx.fill();
   ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill();
   ctx.strokeStyle = deep; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(x, y, r * 0.72, 0, TAU); ctx.stroke();
+  if (!helmet(ctx, S, M, side, x, y, r, hitK)) drawKnob(ctx, S, side, x, y, r, sv);
+  // BIG MALLET: a ring that breathes
+  if (isOn(M, side, 'big')) {
+    ctx.strokeStyle = KIND_COL.big; ctx.lineWidth = 3; ctx.setLineDash([10, 8]);
+    ctx.lineDashOffset = -S.t * 40;
+    ctx.beginPath(); ctx.arc(x, y, r + 10, 0, TAU); ctx.stroke();
+    ctx.setLineDash([]);
+  }
+}
+
+// Keep the actual contact rim visible while the faces react inside it.
+function helmet(ctx, S, M, side, x, y, r, hitK) {
+  const fort = M.ice?.[side];
+  if (!fort) return false;
+  const lost = (M.phase === 'goal' || M.phase === 'won') && M.stats.goals.at(-1)?.by !== side;
+  const shout = hitK > 0 || (fort.held && fort.wind >= .68) || fort.cooldown > 2.91;
+  const face = lost ? 3 : shout ? 2 : fort.held || fort.catch ? 1 : 0;
+  ctx.save();
+  ctx.translate(x, y);
+  if (S.L.rot) ctx.rotate(-Math.PI / 2);
+  if (side === 1 && S.upside) ctx.rotate(Math.PI);
+  if (!REDUCED) ctx.rotate(lost ? Math.sin(M.phaseT * 15) * .19 : hitK * (side ? -.19 : .19));
+  const drawn = teams.draw(ctx, side * 4 + face, 0, 0, r * 1.93);
+  ctx.restore();
+  return drawn;
+}
+
+function drawKnob(ctx, S, side, x, y, r, sv) {
+  const col = SIDE_COL[side], deep = SIDE_DEEP[side];
   // the knob, raised toward the light
   const kr = r * 0.46;
   const kx = x - sv.x * 1.1, ky = y - sv.y * 1.1;
@@ -588,13 +629,6 @@ function drawMallet(ctx, m, S, M, sv) {
     ctx.beginPath(); ctx.ellipse(0, -kr * 0.25, kr * 0.42, kr * 0.26, 0, 0, TAU); ctx.fill();
   }
   ctx.restore();
-  // BIG MALLET: a ring that breathes
-  if (isOn(M, side, 'big')) {
-    ctx.strokeStyle = KIND_COL.big; ctx.lineWidth = 3; ctx.setLineDash([10, 8]);
-    ctx.lineDashOffset = -S.t * 40;
-    ctx.beginPath(); ctx.arc(x, y, r + 10, 0, TAU); ctx.stroke();
-    ctx.setLineDash([]);
-  }
 }
 function stallRing(ctx, p, st, t) {
   const left = 7 - st;
@@ -654,7 +688,8 @@ export function drawFace(R, ctx, x, y, size, mood, t, bubble, side = 'right') {
     ctx.save();
     ctx.beginPath(); ctx.arc(0, 0, r - 2.5, 0, TAU); ctx.clip();
     // her face from the 2D art: centre (300, 300), 150 around
-    ctx.drawImage(R.face, 150, 150, 300, 300, -r, -r, size, size);
+    if (REWORK) ctx.drawImage(R.face, -r, -r, size, size);
+    else ctx.drawImage(R.face, 150, 150, 300, 300, -r, -r, size, size);
     if (mood.kind === 'flustered' || mood.kind === 'blush') {
       ctx.fillStyle = 'rgba(255,77,140,0.38)';
       ctx.beginPath(); ctx.ellipse(-r * 0.42, r * 0.3, r * 0.2, r * 0.11, 0, 0, TAU); ctx.fill();

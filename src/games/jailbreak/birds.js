@@ -1,7 +1,11 @@
+import { cast } from '../kit/cast.js';
 import { target } from './flock.js';
+const chick = cast('jailbreak');
 const colors=['#ffd13b','#60f2d6','#ff7397','#9de4ff'];
 const ink='#1e123d';
 function bird(g,id,t) {
+  const call = t && (t + id * .6) % 2.4 > 2.13;
+  if (chick.draw(g, call ? 1 : 0, 0, 0, 24)) return;
   g.save();
   g.fillStyle=ink; g.lineJoin='round';
   function egg(x,y,w,h,color,rot=0) {
@@ -45,10 +49,18 @@ export function drawFlock(g,s,reduced) {
   for(const j of f.jets){
     g.save();const age=j.age;
     g.translate(j.x+Math.sin(age*4)*(j.id%2?-42:42),j.y+age*(182-255*age));
-    const k=1+Math.min(1,age*4);g.scale(k,k);bird(g,j.id,t);g.restore();
+    const fly = !reduced && Math.floor(age * 9) % 2;
+    const size = 24 + Math.min(1, age * 4) * 38;
+    if (j.id % 2) g.scale(-1, 1);
+    if (!chick.draw(g, fly ? 3 : 2, 0, 0, fly ? size * 1.2 : size)) bird(g,j.id,t);
+    g.restore();
   }
   const p=s.paddle;
-  g.translate(p.x,p.y+27);
+  // Keep the rider and dash prompt together at both walls.
+  const deck = Math.max(60, Math.min(s.W - 60, p.x));
+  g.translate(deck + 15, p.y + 28);
+  const pose = f.full ? (Math.floor(t * 6) % 2 ? 3 : 2) : p.stun ? 1 : 0;
+  chick.draw(g, pose, -56, 0, pose === 3 ? 37 : 31);
   const color=f.full?'#92fff3':'#ffce65';
   g.fillStyle=ink; g.beginPath();g.roundRect(-40,-9,80,18,8);g.fill();
   g.fillStyle=color;g.font='900 10px "AK Display",sans-serif';g.textAlign='center';g.textBaseline='middle';

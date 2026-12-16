@@ -1,5 +1,15 @@
 // Evidence is always sampled from the intact print. Only that print fits
 // the tear. A near miss on somebody else's clue still spends a guess.
+import { cast } from '../kit/cast.js';
+
+const painter = cast('hallucination');
+export function portrait(c, G, x, y, size) {
+  const filed = G.found.at(-1);
+  const caught = G.phase.kind === 'clear' || filed && G.now - filed.t0 < .78;
+  const worried = G.file.drag || G.hint || G.found.length >= 3;
+  return painter.draw(c, caught ? 2 : worried ? 1 : 0, x, y, size);
+}
+
 const pins = [[72,78,-.083],[201,76,.04],[330,79,.066],[137,205,.055],[270,206,-.058]];
 export const pinAt = (x,y) => pins.findIndex(([a,b])=> Math.abs(x-a)<60 && Math.abs(y-b)<58);
 export function pinScreen(P,i) {
@@ -61,6 +71,27 @@ export function wall(c,G,P,t) {
   }
   c.strokeStyle='#973a35'; c.lineWidth=3;
   c.beginPath(); for(const i of [0,3,1,4,2,0]) c.lineTo(pins[i][0],pins[i][1]-46); c.stroke();
+  // A pinned artist's pass on the scraps beside the last two prints.
+  // All clues and their tap rectangles remain unobstructed.
+  c.save();
+  c.translate(38,208); c.rotate(-.12 + .025 * Math.sin(t * 3));
+  c.fillStyle = ink; c.fillRect(-33,-48,72,99);
+  c.fillStyle = '#f8e8be'; c.fillRect(-36,-51,72,99);
+  c.fillStyle = '#e7b182'; c.fillRect(-33,-42,66,68);
+  portrait(c,G,0,-8,67);
+  c.textBaseline = 'middle'; c.textAlign = 'center'; c.fillStyle = ink;
+  c.font = 'bold 13px "AK Mono", monospace'; c.fillText('AGI-1',0,36);
+  pin(c,0,-45,6,'#a35e57');
+  c.restore();
+  // Each completed print leaves a graphite tally on her score slip.
+  c.save(); c.translate(364,211); c.rotate(.17);
+  c.strokeStyle = ink; c.lineCap = 'round';
+  c.lineWidth = 3; c.beginPath();
+  for (let j = 0; j < G.found.length; j++) {
+    if (j === 4) { c.moveTo(-19,8); c.lineTo(18,-8); }
+    else { c.moveTo(-13 + 9*j,-13); c.lineTo(-15 + 9*j,14); }
+  }
+  c.stroke(); pin(c,0,-36,6,'#35c383'); c.restore();
   pins.forEach(([x,y,r],i)=>{
     const focused=G.file.chosen===i, done=G.run.sceneFound[i];
     c.save(); c.translate(x,y); c.rotate(r);

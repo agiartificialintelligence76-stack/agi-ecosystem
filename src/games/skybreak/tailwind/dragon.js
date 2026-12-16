@@ -210,7 +210,7 @@ function mask({loft,tag,oval,cord}) {
     // Luminous cheek scales and whisker root.
     for(let k=0;k<3;k++) oval(gold,s*(.287+.035*k),.29-.018*k,-1.865+.067*k,.033,.022,.017,n,6);
     tag(BARB);
-    loft(ivory,[[s*.185,.251,-2.283,.018],[s*.27,.256,-2.31,.024],
+    loft(aqua,[[s*.185,.251,-2.283,.018],[s*.27,.256,-2.31,.024],
       [s*.36,.278,-2.345,.024],[s*.476,.334,-2.336,.024],
       [s*.589,.399,-2.301,.024],[s*.691,.425,-2.231,.024],
       [s*.761,.41,-2.12,.023],[s*.814,.371,-1.981,.022],
@@ -313,7 +313,7 @@ function wings({loft,oval,cord,tag}) {
 }
 
 function pilot({loft,oval,cord,tag}) {
-  const skinTone=0xffe1bc, blush=0xffa073, coat=0x7548bc, sleeve=0xa880ff, scarf=0x39f3e0;
+  const skinTone=0xffe1bc, blush=0xffa073, coat=0x8f422c, sleeve=0xffedcc, scarf=0x0cdbc3;
   const blonde=0xffd892, peach=0xdc7c55, vanilla=0xfff1bf;
   tag(PILOT);
   for (const s of [-1,1]) {
@@ -383,6 +383,17 @@ function pilot({loft,oval,cord,tag}) {
     oval(leather,s*.269,1.121,-.216,.102,.111,.056,[s,0,0]);
     oval(gold,s*.318,1.121,-.216,.082,.089,.029,[s,0,0]);
     oval(teal,s*.336,1.121,-.216,.058,.069,.025,[s,0,0]);
+    // Lacquered dragon-horn combs with a jade bead and a forked tassel.
+    loft(red,[[s*.234,1.214,-.124,.054],[s*.287,1.287,-.093,.061],
+      [s*.343,1.368,-.052,.042],[s*.365,1.453,.008,.021, .023,flame],
+      [s*.359,1.502,.029,0,0,gold]],8);
+    cord(gold,.018,[[s*.267,1.29,-.096],[s*.308,1.221,-.043],[s*.316,1.167,-.041]]);
+    oval(teal,s*.316,1.143,-.036,.034,.045,.036);
+    tag(HAIR);
+    for(const k of [-1,1]) loft(red,[
+      [s*.317,1.113,-.027,.01],[s*(.334+.007*k),1.042,.029,.016],
+      [s*(.348+.014*k),1.012,.13,.018],[s*(.35+.018*k),.996,.283,0,0,gold]],5);
+    tag(PILOT);
     // Cheek curls, with a tapered fork framing her face.
     for(let i=0;i<2;i++) {
       const f=i*.081;
@@ -394,6 +405,18 @@ function pilot({loft,oval,cord,tag}) {
         [s*(.19+f),.996,-.027+f,0]],8,back);
     }
   }
+  // A tied ponytail. Three curves lift into the air then stream down the
+  // centreline. They follow the same wind and banking as the side locks.
+  oval(red,0,1.413,.026,.141,.108,.11);
+  oval(gold,0,1.464,.086,.12,.091,.066);
+  tag(HAIR);
+  for (const s of [-1,0,1]) {
+    loft(blonde, [[0,1.45,.08,.063],[s*.064,1.54,.175,.082,.105,vanilla],
+      [s*.097,1.53,.36,.094,.088,blonde],[s*.092,1.42,.516,.081,.069],
+      [s*.092,1.32+.04*s,.663,.05,.044,0xffb25e],[s*.106,1.343+.03*s,.743,.032],
+      [s*.131,1.407+.04*s,.83,0,0,vanilla]],8,back);
+  }
+  tag(PILOT);
   // Flight scarf and a split tail. Broad ribbons let the race be read
   // from the following camera, even with the wings fully folded.
   oval(0x361455,0,.907,-.183,.243,.099,.199);
@@ -402,7 +425,7 @@ function pilot({loft,oval,cord,tag}) {
   for (const s of [-1,1]) {
     tag(SCARF);
     const q=s<0 ? .19 : 0;
-    loft(s<0 ? sleeve : scarf, [
+    loft(s<0 ? teal : scarf, [
       [s*.096,.884,-.105,.093,.036],[s*.222,.872,.104,.096,.039],
       [s*.26,.844,.205,.09,.034],[s*.29,.821,.322,.086,.032],
       [s*.31,.833,.47-q*.26,.09,.028],[s*.338,.862,.626-q*.48,.099,.023],
@@ -419,9 +442,9 @@ function pilot({loft,oval,cord,tag}) {
         [s*(.08+f),1.183,.067-d,.113,.096],
         [s*(.073+f),1.106,.254-d*.36,.105,.081],
         [s*(.067+f*1.08),1.117-d,.4+d*1.57,.09,.066,blonde],
-        [s*(.091+f*1.26),1.06-d,.523+d*1.64,.058,.04,0xffb597],
-        [s*(.119+f*1.24),1.067-d,.583+d*1.72,.037,.03,0xe896d2],
-        [s*(.129+f*1.48),1.119-d,.682+d*1.76,0,0,0xc784f9]
+        [s*(.091+f*1.26),1.06-d,.523+d*1.64,.058,.04,0xffb95c],
+        [s*(.119+f*1.24),1.067-d,.583+d*1.72,.037,.03,peach],
+        [s*(.129+f*1.48),1.119-d,.682+d*1.76,0,0,vanilla]
       ],8,back);
     }
   }

@@ -355,4 +355,49 @@
 }
 .rai-scan[aria-pressed='true'] { background: #77efd3; color: #091432; box-shadow: inset 0 -4px #36636d; }
 .rai-scan:active { transform: translateY(2px); }
+
+/* A press pass beside the question. The print itself stays unobstructed. */
+.ak-stage canvas:is(.rai-face,.rai-reporter) { position:static; inset:auto; pointer-events:none; }
+.ak-stage canvas.rai-face { width:40px; height:40px; }
+.ak-stage canvas.rai-face-sm { width:20px; height:20px; }
+.ak-stage canvas.rai-reporter {
+  grid-row: 1/3;
+  justify-self: center;
+  width: 100%;
+  height: auto;
+  transform: rotate(-5deg);
+  background: #ffdc89;
+  border: 4px solid #ffefd6;
+  border-bottom-width: 9px;
+  box-shadow: 2px 4px #240b25;
+}
+.rai-dock .rai-q:has(.rai-reporter) {
+  grid-template-columns: clamp(58px, 12vh, 112px) 1fr;
+  column-gap: 14px;
+  text-align: left;
+}
+.rai-ask:has(.rai-reporter) { grid-template-columns:minmax(0,1fr); }
+@media (max-width:445px) {
+  .rai-ask:has(.rai-reporter) .rai-status { gap:4px; }
+  .rai-ask:has(.rai-reporter) .rai-tally { gap:4px; padding:3px 6px; }
+  .rai-ask:has(.rai-reporter) .rai-choices { gap:6px; }
+  .rai-ask:has(.rai-reporter) .rai-choice { font-size:clamp(16px, 5vw, 20px); padding-inline:2px; gap:5px; }
+  .rai-ask:has(.rai-reporter) .rai-choice svg { width:20px; height:20px; }
+  .rai-ask:has(.rai-reporter) .rai-dscore span { display:none; }
+}
+@media (max-width:360px) {
+  .rai-ask:has(.rai-reporter) .rai-ticks { display:none; }
+}
+.rai-reporter + .rai-q-kicker { align-self:end; letter-spacing:.025em; font-size:11px; }
+.rai-reporter ~ .rai-q-text { align-self:start; font-size:clamp(19px, 2.1vw, 29px); }
+@media(min-height:700px) {
+  .rai-dock[data-shape=tall] .rai-q:has(.rai-reporter) {
+    display: grid; grid-template-columns: clamp(58px, 8vh, 90px) 1fr; row-gap: 5px;
+  }
+}
+@media(prefers-reduced-motion:no-preference) {
+  .rai-reporter { transition:transform .2s cubic-bezier(.4,1.7,.5,1); }
+  .rai-reporter[data-frame="1"] { transform:rotate(1deg) scale(1.06); }
+  .rai-reporter[data-frame="2"] { transform:rotate(5deg); }
+}
 @media (max-height: 690px) { .rai-ask .rai-hint { display: none; } }

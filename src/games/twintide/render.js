@@ -1,5 +1,8 @@
 import { OUT, speed, separation, linedUp } from './rules.js';
 import { DEMO, REDUCED } from '../kit/env.js';
+import { cast } from '../kit/cast.js';
+
+const tide = cast('twintide');
 
 const PI = Math.PI, TAU = PI * 2;
 const ink = '#062d43', cream = '#fff6dc', sun = '#ffbd42';
@@ -112,7 +115,7 @@ function river(w, h, scale, ratio, title) {
   return bed;
 }
 
-function koi(c, x, y, size, angle, red, time) {
+function koi(c, x, y, size, angle, red, time, steer = 0) {
   const patch = red ? '#fa4830' : '#103454';
   const base = red ? '#fff8db' : '#ffc040';
   const fin = red ? '#ffd5ac' : '#ff8937';
@@ -122,6 +125,15 @@ function koi(c, x, y, size, angle, red, time) {
   c.scale(size, size);
   const sway = Math.sin(time);
   dot(c, 4, 42, 18, '#05374b80', 41);
+  // The hit ring tracks the forehead spot. Cancel the extra width of the
+  // bent tail on the side strokes to keep that spot planted as the koi turn.
+  const stroke = REDUCED ? 0 : sway + steer;
+  const turn = stroke < -.52 ? -1 : stroke > .52 ? 1 : 0;
+  const pose = (red ? 0 : 3) + (turn < 0 ? 1 : turn > 0 ? 2 : 0);
+  if (tide.draw(c, pose, turn * 6, 46, 115, 120)) {
+    c.restore();
+    return;
+  }
   c.save();
   c.translate(sway * 3, 56);
   c.rotate(sway * .32);
@@ -203,6 +215,10 @@ function lantern(c, x, y, size, t) {
     dot(c, Math.sin(t * 3 + j) * 4, 26 + j * 6, 19 - j * 2, '#ff897778', 1.9);
   }
   for (let j = 3; j; j--) dot(c, 0, 0, j * 17, '#ff886124');
+  if (tide.draw(c, 6, 0, 3, 80)) {
+    c.restore();
+    return;
+  }
   shape(c, 'M-10-24H10V20H-10Z M-2 19H2V35H-2Z', '#461733');
   dot(c, 0, 0, 17, '#ff3866', 21);
   dot(c, 0, 0, 13, '#ff819a', 20);
@@ -309,7 +325,9 @@ export function createRenderer(canvas) {
         for (let side = 0; side <= 1; side++) {
           c.rotate(PI);
           ring(c, 0, 0, 86, '#fff4c4', 2, 86, .48, 1.45);
-          koi(c, 47, -58, 1.26, -.24, !side, t * 3 + side * PI);
+          if (tide.image?.naturalHeight) {
+            koi(c, 43, -55, 1.16, .04, !side, t * 3 + side * PI);
+          } else koi(c, 47, -58, 1.26, -.24, !side, t * 3 + side * PI);
           for (let i = 0; i < 6; i++) dot(c, 5 + i * 5, -53 - i * 7, 1 + i % 3, cream);
           shine(c, -94, 35, 11 + Math.sin(t * 3) * 2, cream);
         }
@@ -454,7 +472,8 @@ function waltz(c,s,w,h,t) {
     else dot(c,0,0,9,'#ffda67');
     if (locked) ring(c,0,0,25,'#fffec8',2.4);
     c.restore();
-    koi(c,x,y,1.07,k+PI*.5,!i,t*3+i*PI);
+    const steer = Math.max(-1.15, Math.min(1.15, arc(s.aim - s.angle)*2));
+    koi(c,x,y,1.07,k+PI*.5,!i,t*4+i*PI,steer);
     ring(c,x,y,21,locked?'#ffeb8a':'#fffdedab',2);
   }
   if (s.splash && s.tick-s.splash.row.tick < 77) {

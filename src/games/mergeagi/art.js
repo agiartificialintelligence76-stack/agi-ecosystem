@@ -4,6 +4,8 @@
 // flat shapes, one ink, no gradients. Tier 11 is AGI-1 herself (her 2D portrait in a lavender ring with little hearts).
 import { RADII, COLORS, ACCENTS, MAX_TIER } from './tiers.js';
 import { mix } from '../kit/fx.js';
+import { cast } from '../kit/cast.js';
+export const familiars = cast('mergeagi');
 
 export const INK = '#170a36', PAPER = '#fffaf0', LAV = '#e4d9ff', LAV2 = '#cdb8ff', PINK = '#ff4da6', HONEY = '#ffc933', MINT = '#3ff0c3';
 export const OUTLINE = 3.6;                     // the ink outline of every orb, in jar units (the same pen for all)
@@ -51,6 +53,16 @@ function buildTier(t, k) {
 
 // ---------- the body: its color, a darker crescent at the bottom right ----------
 function body(g, t, R) {
+  if (familiars.image?.naturalWidth) {
+    const tint = g.createLinearGradient(0, -R, 0, R);
+    tint.addColorStop(0, ACCENTS[t]);
+    tint.addColorStop(.52, COLORS[t]);
+    tint.addColorStop(1, mix(COLORS[t], INK, .36));
+    circle(g, 0, 0, R);
+    g.fillStyle = tint;
+    g.fill();
+    return;
+  }
   const r = R - 0.3;
   if (t === MAX_TIER) { herBody(g, R); return; }
   const c = COLORS[t];
@@ -70,6 +82,18 @@ function body(g, t, R) {
 
 // ---------- the top: a gloss crescent and the ink outline ----------
 function top(g, t, R) {
+  if (familiars.image?.naturalWidth) {
+    g.strokeStyle = INK;
+    g.lineWidth = Math.min(3, R * .11);
+    circle(g, 0, 0, R - g.lineWidth / 2);
+    g.stroke();
+    g.strokeStyle = '#fffceeeb';
+    g.lineWidth = Math.max(1, R * .045);
+    g.beginPath();
+    g.arc(0, 0, R * .86, 3.56, 4.38);
+    g.stroke();
+    return;
+  }
   const lw = OUTLINE;
   if (t === MAX_TIER) { herTop(g, R); return; }
   // gloss: a curved white stroke along the upper left, and a dot after it
@@ -91,6 +115,7 @@ function top(g, t, R) {
 
 // ---------- the glyphs (they turn as the orb rolls) ----------
 function glyph(g, t, R) {
+  if (familiars.draw(g, t === MAX_TIER ? 0 : t, 0, 0, R * 1.74)) return;
   const lw = Math.max(2.1, Math.min(4.2, R * 0.085));
   g.lineWidth = lw;
   g.strokeStyle = INK; g.fillStyle = INK;

@@ -11,6 +11,7 @@ import {
   T, HALF, SPAN, isSafe, entX, trainShown, trainWarning, slotPos, VEHICLES,
 } from './world.js';
 import { CHARACTER_MODELS } from './models.js';
+import { REWORK } from '../kit/env.js';
 
 export const TOP = Object.freeze({ park: 0.12, walk: 0.16, road: 0, bike: 0.02, rail: 0.05, river: -0.3 });
 const RIVER_Y = TOP.river;
@@ -320,7 +321,8 @@ export function createView(canvas, { mobile = false, reduced = false, adaptive =
   function setCharacter(id) {
     if (id === charId) return;
     charId = id;
-    const g = geo(`char:${id}`, CHARACTER_MODELS[id] || CHARACTER_MODELS.agi, CHAR_UNIT, 0.7);
+    const make = REWORK && id === 'agi' ? M.crossingGuard : CHARACTER_MODELS[id] || CHARACTER_MODELS.agi;
+    const g = geo(`char:${id}`, make, CHAR_UNIT, 0.7);
     pBody.geometry = g.body;
     pHull.geometry = g.hull;
   }
@@ -858,12 +860,19 @@ export function createView(canvas, { mobile = false, reduced = false, adaptive =
         const b=new THREE.Mesh(geometry,bubble); b.scale.setScalar(s); wrap.add(b);
         return b;
       };
+      const wing = geo('duckWing',M.duckWing,1/19,.45);
       const chicks = ['#ff558b','#5bdffc','#b088ff'].map((ribbon,i)=>{
         const g=geo('duck'+i,()=>M.duckModel(ribbon),1/19,.8);
         const group=new THREE.Group();
         group.add(new THREE.Mesh(g.body,mats.pair),new THREE.Mesh(g.hull,mats.inkChar));
         group.children[0].castShadow=shadows; wrap.add(group);
-        return {group,shield:makeShield(1.06)};
+        const wings = [-1,1].map(side=>{
+          const flap = new THREE.Mesh(wing.body,mats.pair);
+          flap.position.set(side*.263,.42,-.1);
+          group.add(flap);
+          return flap;
+        });
+        return {group,wings,shield:makeShield(1.19)};
       });
       const gate = new THREE.Group();
       const box = new THREE.BoxGeometry();
@@ -889,12 +898,15 @@ export function createView(canvas, { mobile = false, reduced = false, adaptive =
     escort.halo.visible=f.shield>0;
     escort.halo.position.set(pose.x,pose.y+.68,pose.z);
     escort.gate.position.set(0,TOP[run.world.row(f.gate).type]+.03,-f.gate);
-    escort.chicks.forEach(({group,shield},i)=>{
+    escort.chicks.forEach(({group,wings,shield},i)=>{
       const d=f.ducks[i], kind=run.world.row(Math.round(d.row)).type;
       const y=(kind===T.RIVER?DECK:TOP[kind]||0)+d.hop*.32;
       group.position.set(d.x,y+.025,-d.row);
       group.rotation.y=Math.atan2(d.x-pose.x,pose.z+d.row)+Math.PI;
       group.rotation.z=reduced?0:Math.sin(t*10+i*1.45)*.14;
+      const flap = reduced ? .3 : .21 + 1.16*d.hop + (f.shield ? .87 : .13)*(1+Math.sin(22*t+i));
+      wings[0].rotation.z = -flap;
+      wings[1].rotation.z = flap;
       group.visible=d.alive;
       shield.position.set(d.x,y+.43,-d.row);
       shield.visible=d.alive && f.shield>0;

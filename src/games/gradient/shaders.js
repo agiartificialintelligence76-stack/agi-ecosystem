@@ -236,6 +236,17 @@ void main() {
   vec3 col = uColor * (0.5 + 0.62 * diff);
   float seam = 1.0 - smoothstep(0.03, 0.06, abs(normalize(vLocal).y));
   col = mix(col, uSeam, seam * 0.9);
+    #ifdef POLLEN
+      // Engraved cheeks, chin stripe and glassy eyes in view space.
+      vec2 p = (mat3(viewMatrix) * N).xy;
+      vec3 ink = vec3(.19, .05, .16);
+      vec2 eye = (vec2(abs(p.x), p.y) - vec2(.39,.17))*vec2(1.,.75);
+      col = mix(uColor * (.78 + .32*diff), ink, 1.-smoothstep(.08,.16,abs(p.y+.59)));
+      col = mix(col, ink, 1.-smoothstep(.16,.22,length(eye)));
+      col = mix(col, vec3(1.), 1.-smoothstep(.04,.09,length(eye-vec2(.055,.062))));
+      float mouth = length(p - vec2(0.,-.034));
+      col = mix(col, ink, (1.-smoothstep(.043,.091,abs(mouth-.19))) * (1.-smoothstep(-.11,-.05,p.y)));
+    #endif
   vec3 H = normalize(L + vView);
   float spec = pow(max(dot(N, H), 0.0), 42.0);
   col += vec3(1.0) * spec * 0.85;

@@ -62,7 +62,7 @@ export function hunt(S,dt) {
   return {x,y};
 }
 
-export function network(c,S,toS,z,t,still,show,L) {
+export function network(c,S,toS,z,t,still,show,L,weaver) {
   const w=S.silk, h=S.me, p=toS(h.x,h.y);
   c.save();
   const pt=u=>{const v=toS(u.x,u.y);return [v.x,v.y];};
@@ -105,7 +105,36 @@ export function network(c,S,toS,z,t,still,show,L) {
     c.fillStyle='#ffdf49';c.beginPath();c.moveTo(2,-11);c.lineTo(-7,1);c.lineTo(-2,1);c.lineTo(-3,10);c.lineTo(7,-2);c.lineTo(2,-2);c.fill();c.restore();
   }
   if(!h.dead){
-    // Articulated mechanical legs skitter around the player's aperture.
+    // Thread follows the point under the spider. Keep the actual radius visible
+    // at its feet, even as the city zooms out.
+    const speed = Math.hypot(h.vx,h.vy);
+    const walking = !still && speed > .2 && Math.floor(t * 8) % 2;
+    const pose = w.burst > .35 ? 2 : w.charge ? 3 : walking ? 1 : 0;
+    const size = Math.max(68, h.r * z * 3.13);
+    c.save();
+    c.translate(p.x, p.y - size * .09);
+    if (!still) c.rotate(Math.max(-.22, Math.min(.22, h.vx * .025)));
+    if (h.vx < 0) c.scale(-1, 1);
+    const painted = weaver?.draw(c, pose, 0, 0, size);
+    c.restore();
+    if (painted && w.charge) {
+      c.beginPath();
+      c.arc(p.x, p.y, size * .48, -Math.PI / 2, tau * w.charge / 3.2 - Math.PI / 2);
+      c.lineWidth = 3; c.strokeStyle = '#ffe256'; c.stroke();
+    }
+    if (!painted) drawShell(c, h, p, w, z, still, t);
+  }
+  if(nearest&&!h.dead){
+    const a=Math.atan2(nearest.y-h.y,nearest.x-h.x),r=Math.max(46,h.r*z*1.57+14);
+    c.save();c.translate(p.x,p.y);c.rotate(a);c.translate(r,0);
+    c.beginPath();c.moveTo(9,0);c.lineTo(-6,-8);c.lineTo(-3,0);c.lineTo(-6,8);c.closePath();
+    c.fillStyle='#ffe754';c.strokeStyle='#281632';c.lineWidth=2;c.fill();c.stroke();c.restore();
+  }
+  c.restore();
+}
+
+// Compact fallback while the atlas decodes.
+function drawShell(c, h, p, w, z, still, t) {
     const r=Math.max(18,h.r*z);
     c.save();c.translate(p.x,p.y);c.lineCap='round';
     for(const sign of [-1,1])for(let j=0;j<4;j++){
@@ -130,12 +159,4 @@ export function network(c,S,toS,z,t,still,show,L) {
       c.fillStyle='#efe4ff';c.beginPath();c.moveTo(side*8,12);c.lineTo(side*4,11);c.lineTo(side*5,17);c.fill();
     }
     c.restore();
-  }
-  if(nearest&&!h.dead){
-    const a=Math.atan2(nearest.y-h.y,nearest.x-h.x),r=Math.max(46,h.r*z+31);
-    c.save();c.translate(p.x,p.y);c.rotate(a);c.translate(r,0);
-    c.beginPath();c.moveTo(9,0);c.lineTo(-6,-8);c.lineTo(-3,0);c.lineTo(-6,8);c.closePath();
-    c.fillStyle='#ffe754';c.strokeStyle='#281632';c.lineWidth=2;c.fill();c.stroke();c.restore();
-  }
-  c.restore();
 }

@@ -2,12 +2,14 @@
 // a city of server towers, the road's stripes rushing past, gates of glass with their maths on them, saws, walls, holes,
 // rival crowds, crystals, the benchmark staircase at the end, and her crowd of little parameters running in a sunflower.
 import { Particles, FloatText, Shake, roundRect, clamp, lerp, rgba, TAU } from '../kit/fx.js';
-import { armor, meter } from './armor.js';
+import { backdrop } from '../kit/backdrop.js';
+import { armor, meter, runner } from './armor.js';
 import { DEMO, REDUCED } from '../kit/env.js';
 import { formation, unitAt, sawX, gateSide, opText, isGood, MULTS, TUNE, params } from './rules.js';
 
 const INK = '#170a36', PAPER = '#fffaf0', MINT = '#3ff0c3', PINK = '#ff4da6', HONEY = '#ffc933', RED = '#ff5a5f', SKY = '#59c8ff';
 const DISPLAY = "'AK Display', 'Arial Black', system-ui, sans-serif";
+const city = backdrop('/images/scalinglaws/city.webp');
 const MAXU = 280;
 
 export function createRenderer(canvas) {
@@ -37,6 +39,17 @@ export function project(R, x, z, y = 0) {
 
 function sky(R, time) {
   const { ctx, L } = R;
+  if (city.draw(ctx, 0, 0, L.w, L.horizon + 1, .5, .84)) {
+    // Landing lights peel off from the terminal into the upper atmosphere.
+    for (let i = 0; i < 4; i++) {
+      const q = (i * .267 + (REDUCED ? .05 : time * .12)) % 1;
+      const x = L.cx + (i % 2 ? 1 : -1) * L.w * .55 * q;
+      const y = L.horizon * (.71 - q * (.27 + i * .098));
+      ctx.fillStyle = '#fff9c9';
+      ctx.beginPath(); ctx.ellipse(x, y, 2.5, 1.2, 0, 0, TAU); ctx.fill();
+    }
+    return;
+  }
   const g = ctx.createLinearGradient(0, 0, 0, L.horizon);
   g.addColorStop(0, '#030c28'); g.addColorStop(0.7, '#3655ba'); g.addColorStop(1, '#ee98bc');
   ctx.fillStyle = g; ctx.fillRect(0, 0, L.w, L.horizon + 1);
@@ -213,6 +226,7 @@ function drawGem(R, it, time) {
 }
 // a little parameter: a round body, a head, a dot of light
 function unit(ctx, x, y, r, color, bob) {
+  if (runner(ctx, x, y, r, color === RED, bob)) return;
   ctx.fillStyle = INK; ctx.beginPath(); ctx.arc(x, y - r * 0.9 - bob, r * 1.15, 0, TAU); ctx.fill();
   ctx.fillStyle = color; ctx.beginPath(); ctx.arc(x, y - r * 0.9 - bob, r * 0.92, 0, TAU); ctx.fill();
   ctx.fillStyle = PAPER; ctx.beginPath(); ctx.arc(x - r * 0.28, y - r * 1.2 - bob, r * 0.26, 0, TAU); ctx.fill();
@@ -315,7 +329,7 @@ export function draw(R, S, dt, { time = 0, attract = false } = {}) {
   const crowd = () => {
     drewCrowd = true;
     if (S.phase === 'run' && S.titan?.fused) {
-      armor(ctx, project(R, S.x, lead), time, false, REDUCED);
+      armor(ctx, project(R, S.x, lead), time, false, REDUCED, S.titan, S.titan.next - S.z);
       return;
     }
     if (fork?.hits && S.phase === 'run') {
@@ -350,7 +364,7 @@ export function draw(R, S, dt, { time = 0, attract = false } = {}) {
   for (const it of vis) {
     if (!drewCrowd && it.z < lead - 0.2) crowd();
     switch (it.kind) {
-      case 'sentry': armor(ctx, project(R, 0, it.z), time, true, REDUCED); break;
+      case 'sentry': armor(ctx, project(R, 0, it.z), time, true, REDUCED, S.titan, it.z - S.z); break;
       case 'gates': drawGates(R, it, it === next ? gateSide(S.x) : -1); break;
       case 'saw': drawSaw(R, it, time); break;
       case 'wall': drawWall(R, it); break;

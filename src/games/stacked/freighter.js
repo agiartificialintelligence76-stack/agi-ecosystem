@@ -1,4 +1,8 @@
 import * as THREE from 'three';
+import { cast } from '../kit/cast.js';
+import { REDUCED } from '../kit/env.js';
+
+const foreman = cast('stacked');
 
 // Cantilever carrier with twin turbines, suspended slings and a stencilled chassis.
 export function carrier(parent) {
@@ -18,11 +22,22 @@ export function carrier(parent) {
   part(coal,0,0,0,1.5,.23,.48);
   part(sun,0,.12,0,1.8,.11,.52);
   part(light,0,.195,0,1.8,.05,.52);
-  part(coal,0,.28,0,.62,.21,.44);
-  part(water,0,.3,.23,.38,.09,.03);
-  part(0xff5168,0,.437,0,.18,.1,.15);
-  const flames=[], slings=[];
+  // The pilot's hard hat and two black ears form the crane's silhouette.
+  part(coal,0,.35,0,.77,.43,.61);
+  part(0xffeee0,0,.29,.31,.36,.15,.025);
+  part(0xfa685c,0,.342,.332,.075,.05,.024);
+  part(sun,0,.57,0,.87,.125,.76);
+  part(light,0,.59,.38,.87,.052,.035);
+  part(sun,0,.67,0,.68,.16,.56);
+  part(light,0,.746,0,.51,.048,.48);
+  const flames=[], slings=[], eyes=[], rotors=[];
   for (const s of [-1,1]) {
+    part(coal,s*.372,.674,-.08,.13,.28,.22).rotation.z=s*.34;
+    part(0xff847a,s*.376,.697,.041,.052,.14,.027).rotation.z=s*.34;
+    eyes.push(part(water,s*.195,.416,.317,.083,.115,.033));
+    const rotor=part(coal,s*.95,.325,0,.72,.031,.096);
+    rotors.push(rotor);
+    part(light,s*.95,.327,0,.1,.13,.1);
     part(coal,s*.95,.05,0,.37,.37,.64);
     part(sun,s*.95,.115,0,.42,.24,.7);
     part(light,s*.95,.24,0,.42,.05,.7);
@@ -38,7 +53,7 @@ export function carrier(parent) {
   const up = new THREE.Vector3(0,1,0), vector = new THREE.Vector3();
   return {
     hide(){ group.visible = false; },
-    fly(rect,y,t,fall){
+    fly(rect,y,t,fall,brake){
       group.visible = !fall;
       group.position.set(rect.x,y,rect.z);
       for (const {a,s,rope} of slings) {
@@ -49,18 +64,22 @@ export function carrier(parent) {
         rope.quaternion.setFromUnitVectors(up,vector.normalize());
       }
       for (const m of flames) m.scale.y=.21+.10*Math.sin(t*31);
+      for (const eye of eyes) eye.scale.y=brake ? .042 : .115;
+      rotors[0].rotation.y=t*19;
+      rotors[1].rotation.y=-t*19;
     },
   };
 }
 
 export function landing(c,view,run,scene,y,demo) {
   const h=run.crane, m=run.moving, base=run.floors.at(-1);
-  if (!m || !h || h.fall) return;
+  if (!m || !h) return;
   const at = { ...m, [run.axis]:base[run.axis]+h.predicted };
   const valid = h.landing;
   const near = Math.abs(h.predicted)<.18;
   const color = valid ? near ? '#ffdd54' : '#46ffe0' : '#ff4269';
   c.save();
+  if (h.fall) c.globalAlpha=.32;
   c.lineJoin='round';
   c.beginPath();
   for (const [i,j] of [[-1,-1],[1,-1],[1,1],[-1,1]]) {
@@ -71,15 +90,21 @@ export function landing(c,view,run,scene,y,demo) {
   c.fillStyle=color+'36'; c.fill();
   c.lineWidth=4; c.strokeStyle='#16142b'; c.stroke();
   c.lineWidth=2.5; c.strokeStyle=color; c.stroke();
-  const x=view.w/2;
+  c.globalAlpha=1;
+  const side=Math.min(98,view.h*.16,view.w*.19);
+  const x=view.w/2+side*.43;
   const b=view.h-Math.max(63,view.h*.104);
   c.translate(x,b);
-  const extent=Math.min(135,x-28);
+  const extent=Math.min(135,(view.w-side-28)/2);
+  // Keep the brake and balance gauges visible during the drop.
+  const mood=!valid ? 2 : near || h.brace && h.strain<.54 ? 1 : 0;
+  const rise=REDUCED ? 0 : Math.sin(run.age*5)*2;
+  foreman.draw(c,mood,-extent-side*.45,36-side*.5+rise,side);
   c.fillStyle='#18142fed'; c.beginPath(); c.roundRect(-extent-6,-18,extent*2+12,55,11); c.fill();
   c.fillStyle='#fff1cd'; c.textAlign='center'; c.font="900 13px 'AK Mono', monospace";
-  const msg=h.brake ? (h.charge>0?'RELEASE TO DROP':'BRAKE EMPTY') :
+  const msg=h.fall ? 'DROPPING' : h.brake ? (h.charge>0?'RELEASE TO DROP':'BRAKE EMPTY') :
     run.floors.length<3&&!demo ? 'HOLD TO SLOW  /  TAP TO DROP' : h.brace ? 'LOCK IN THE SKYBRIDGE' : 'BRIDGE IN  '+(5-m.n%5);
-  c.fillText(msg,0,0);
+  c.fillText(msg,0,0,extent*2-9);
   for (let n=0;n<28;n++) {
     c.fillStyle = n<28*h.charge?'#ffbf38':'#695475';
     c.fillRect(-extent+n*extent/14,24,extent/14-2,4);

@@ -27,8 +27,10 @@ import { createSay, levelsCard, clearCard, failCard, svg } from './ui.js';
 import { demoGame, DEMO_TIMES, attractGame } from './demo.js';
 
 const forecast = createForecast();
-const FACE = '/images/landing/agi1-face.webp';
-const BUST = '/images/agi1-live-2d.webp';
+import diver from './diver.webp';
+import cheer from './cheer.webp';
+import worry from './worry.webp';
+const FACE = REWORK ? diver : '/images/landing/agi1-face.webp';
 import { REWORK } from '../kit/env.js';
 import { hatch, swim, relay } from './nursery.js';
 const TAGLINE = REWORK ? 'Move your squid. Bank shots. Rescue her babies.' : 'Match three. Drop the rest. Sort it all out.';
@@ -70,8 +72,14 @@ const announce = (t) => { live.textContent = t; };
 const dice = rng(SEED || ((Math.random() * 2 ** 31) >>> 0) || 1);
 const roll = () => dice.next();
 
-const imgFace = new Image(); imgFace.src = FACE;
-const imgBust = new Image(); imgBust.src = BUST;
+function loadPortrait(src) {
+  const img = new Image();
+  img.src = src;
+  return img;
+}
+const imgFace = loadPortrait(FACE);
+const imgBust = REWORK ? imgFace : loadPortrait('/images/agi1-live-2d.webp');
+const reactions = REWORK ? [loadPortrait(cheer), loadPortrait(worry)] : null;
 const loaded = (img) => img.complete && img.naturalWidth > 0;
 
 // ---------- state ----------
@@ -581,11 +589,14 @@ const loop = createLoop({
       if (mode === 'demo' || mode === 'title') { if (auto?.plan) guide = game.path(aim); }
       else if (playing() || shell.state === 'pause') { if (!TOUCH || ptr || now - keyAt < 2.5) guide = game.path(aim); }
     }
+    const nervous = Boolean(game && game.status === 'play' && game.danger && mode !== 'title');
+    const reaction = faceHop > 0 ? reactions?.[0] : nervous ? reactions?.[1] : null;
+    const portrait = reaction && loaded(reaction) ? reaction : null;
     draw(g, L, scene, {
       forecast: guide && playing() ? forecast(game, guide.cell, guide) : null,
       t: performance.now() / 1000, game, guide, aim, cancel: Boolean(ptr && ptr.cancel), mode, def, panel, sheet, dpr: view.dpr,
-      face: loaded(imgFace) ? imgFace : null, bust: loaded(imgBust) ? imgBust : null, faceHop,
-      nervous: Boolean(game && game.status === 'play' && game.danger && mode !== 'title'),
+      face: portrait || (loaded(imgFace) ? imgFace : null),
+      bust: portrait || (loaded(imgBust) ? imgBust : null), faceHop, nervous,
       timerMax: game ? ENDLESS.interval(game.rows) : 1, best: store.best('best'), levelIntro,
     });
   },

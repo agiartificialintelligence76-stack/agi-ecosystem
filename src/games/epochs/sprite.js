@@ -1,8 +1,10 @@
-// EPOCHS: AGI-1 as a small chibi, drawn in code (no image files): long wavy blonde hair, amber eyes, her lavender AGI
+// The clockmaker uses nine cels. Classic and the loading fallback draw the original blonde AGI in her lavender
 // shirt, lavender shorts with white trim, lavender sneakers. Four directions (left is right mirrored), a step frame, a
 // wave, and her echoes: the same drawing tinted per epoch, see-through scanlines like an old hologram.
 // Frames are drawn once per tile size into small canvases (createSprites(u, dpr)) and stamped each frame.
 
+import { cast } from '../kit/cast.js';
+const clockmaker = cast('epochs');
 const INK = '#170a36';
 const SKIN = '#ffe2cc', SKIN_SH = '#f6c3a8';
 const HAIR = '#f7d394', HAIR_LT = '#fff0c8', HAIR_SH = '#e2ad6e';
@@ -201,6 +203,7 @@ function drawPose(g, u, dir, frame) {
 // all her frames at one size: { get(dir, frame, tint) } → a canvas (tint: -1 her, 0..3 an echo's color)
 export function createSprites(u, dpr, makeCanvas = () => document.createElement('canvas')) {
   const cache = new Map();
+  let painted = false;
   const W = Math.ceil(BOX.w * u * dpr), H = Math.ceil(BOX.h * u * dpr);
   function base(dir, frame) {
     const k = `b${dir}${frame}`;
@@ -208,8 +211,14 @@ export function createSprites(u, dpr, makeCanvas = () => document.createElement(
     const c = makeCanvas(); c.width = W; c.height = H;
     const g = c.getContext('2d');
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    if (dir === 3) { g.translate(BOX.w * u, 0); g.scale(-1, 1); }
-    drawPose(g, u, dir === 3 ? 1 : dir, frame);
+    if (dir === 3 || (dir === 2 && frame === 3)) { g.translate(BOX.w * u, 0); g.scale(-1, 1); }
+    // The whole square is centred on the shoes' baseline. Only its clear
+    // gutters run off the sides of the narrower sprite cache.
+    const walking = frame === 1 || frame === 3;
+    const step = walking ? (frame === 1 ? 1 : 2) : 0;
+    const cel = dir === 0 ? 6 + step : dir === 2 ? walking ? 2 : frame === 2 ? 1 : 0 : 3 + step;
+    g.imageSmoothingQuality = 'high';
+    if (!clockmaker.draw(g, cel, BOX.fx * u, .77 * u, 1.5 * u)) drawPose(g, u, dir === 3 ? 1 : dir, frame === 3 ? 1 : frame);
     cache.set(k, c);
     return c;
   }
@@ -238,6 +247,12 @@ export function createSprites(u, dpr, makeCanvas = () => document.createElement(
   }
   return {
     u, dpr, w: BOX.w * u, h: BOX.h * u,
-    get(dir, frame = 0, tint = -1) { return tint < 0 ? base(dir, frame) : tinted(dir, frame, tint % TINTS.length); },
+    get(dir, frame = 0, tint = -1) {
+      if (!painted && clockmaker.image?.complete && clockmaker.image.naturalHeight) {
+        cache.clear();
+        painted = true;
+      }
+      return tint < 0 ? base(dir, frame) : tinted(dir, frame, tint % TINTS.length);
+    },
   };
 }

@@ -1,6 +1,9 @@
 // Each guest has two cards. Exactly two guests have the answer on
 // their cards. Crossing the remaining two hands identifies a single answer.
+import { cast as sheet } from '../kit/cast.js';
+
 const cast=['Dot','Otto','June'];
+const guests = sheet('finalanswer');
 export function hands(q) {
   let s=Array.from(q.id+':'+q.options.join('/')).reduce((a,c)=>(Math.imul(a,31)^c.charCodeAt(0))>>>0,222);
   const next=n=>{s=(Math.imul(s,1664525)+1013904223)>>>0;return Math.floor(n*s/4294967296)};
@@ -63,22 +66,37 @@ export function seat(stage,tap){
   const seats=cast.map((name,i)=>{
     const btn=document.createElement('button');
     btn.type='button';btn.className='fa-guest';
-    const cv=document.createElement('canvas');portrait(cv,i);
+    const cv=document.createElement('canvas');
+    portrait(cv,i);
+    const c = cv.getContext('2d');
+    function reaction() {
+      if (!guests.image?.naturalHeight) return;
+      const stance = btn.dataset.stance;
+      // No tells while the vote is open. Only the reveal changes the face.
+      const frame = 3 * (i + 1) + (stance === 'bluff' ? 1 : stance === 'true' ? 2 : 0);
+      c.setTransform(1,0,0,1,0,0);
+      c.clearRect(0,0,cv.width,cv.height);
+      guests.draw(c,frame,88,86,172);
+    }
+    guests.ready.then(reaction);
     const words=document.createElement('strong');
     const caption=document.createElement('span');
     btn.append(cv,words,caption);
     btn.addEventListener('click',()=>tap(i));
     strip.append(btn);
-    return {btn,words,caption};
+    return {btn,words,caption,reaction};
   });
   stage.querySelector('.fa-answers').before(strip);
   return (run,phase)=>{
     if(!run?.panel)return;
-    seats.forEach(({btn,words,caption},i)=>{
+    seats.forEach(({btn,words,caption,reaction},i)=>{
       const p=run.panel[i],liar=run.deck[run.index].correct===p.answer;
       const selected=run.armed===p.answer;
       const state=phase==='reveal'?(liar?'bluff':'true'):selected?'accused':'live';
-      btn.dataset.stance=state;
+      if (btn.dataset.stance !== state) {
+        btn.dataset.stance=state;
+        reaction();
+      }
       btn.disabled=phase!=='ask'||run.eliminated.includes(p.answer);
       words.textContent=p.pair.map(x=>'ABCD'[x]).join(' or ');
       caption.textContent=(state==='bluff'?'LIAR':state==='true'?'HONEST':selected?'LOCK':(i+1)+' '+p.name);

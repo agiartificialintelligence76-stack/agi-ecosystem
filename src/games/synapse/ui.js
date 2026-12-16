@@ -6,6 +6,7 @@ import { el } from '../kit/shell.js';
 import { fmtTime } from '../kit/fx.js';
 import { PACKS, packSize, UNLOCK_AT, DAILY } from './packs.js';
 import { COLORS } from './art.js';
+import { cast } from '../kit/cast.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 const PATHS = {
@@ -113,12 +114,13 @@ export function createTools(stage, on) {
 export function createSay(stage) {
   const text = el('span', 'sy-say-text', '');
   const node = el('div', { class: 'sy-say', 'aria-live': 'polite', hidden: true },
-    el('img', { src: '/images/landing/agi1-face.webp', alt: '', width: 40, height: 40 }), el('p', 'sy-say-body', el('span', 'ak-sr', 'AGI-1: '), text));
+    el('img', { src: cast('synapse').image?.src || '/images/landing/agi1-face.webp', alt: '', width: 40, height: 40 }), el('p', 'sy-say-body', el('span', 'ak-sr', 'AGI-1: '), text));
   stage.append(node);
   let timer = 0;
   return {
     node,
-    show(line, ms = 3200) {
+    show(line, ms = 3200, pose = 'idle') {
+      node.dataset.pose = pose;
       if (!line) return;
       text.textContent = line;
       node.hidden = false;

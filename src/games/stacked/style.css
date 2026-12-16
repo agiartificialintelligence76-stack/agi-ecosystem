@@ -41,6 +41,17 @@
 .ak[data-ak-demo] .st-hud { top: 10px; }
 .ak[data-ak-demo] .st-floor { font-size: 74px; }
 
+/* The suspended crane swings higher than Classic's sliding floor. */
+@media (min-aspect-ratio: 4/3) and (min-width: 880px) {
+  .ak[data-edition='studio'] .st-hud {
+    left: calc(20px + var(--ak-safe-l)); right:auto; justify-items:start;
+  }
+  .ak[data-edition='studio'] .st-floor { font-size: clamp(54px, 12vh, 86px); }
+}
+@media (max-aspect-ratio: 4/3) and (min-aspect-ratio: 3/5) {
+  .ak[data-edition='studio'] .st-floor { font-size: clamp(38px, 7vh, 62px); }
+}
+
 /* a phone held sideways: the number on the left, out of the tower's way */
 @media (orientation: landscape) and (max-height: 520px) {
   .st-hud { top: calc(var(--ak-bar-h) + var(--ak-safe-t) + 4px); left: calc(18px + var(--ak-safe-l)); right: auto; justify-items: start; }
@@ -68,6 +79,7 @@
   opacity: 0; pointer-events: none;
 }
 .st-say img { flex: none; width: 40px; height: 40px; border-radius: 50%; border: 2px solid var(--ak-ink); background: var(--ak-lav); object-fit: cover; }
+.ak[data-edition='studio'] .st-say { bottom: calc(max(105px, 14vh) + var(--ak-safe-b)); }
 .st-say p { margin: 0; font-family: var(--ak-serif); font-style: italic; font-size: 18px; line-height: 1.15; }
 
 /* ---------- the first floor's hint ---------- */

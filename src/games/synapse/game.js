@@ -345,7 +345,7 @@ function onRelease(s, res) {
       shell.toast(`Fill ${left} more ${left === 1 ? 'space' : 'spaces'} marked in gold`, '', 1900);
     } else if (sc.ghost) {
       sc.ghost = null;
-      bubble.show(say('firstPair', pick), 3600);
+      bubble.show(say('firstPair', pick), 3600, 'joy');
     } else if (b.paths[res.c].length >= 11 && Math.random() < 0.35) bubble.show(say('journey', pick), 2600);
   }
 }
@@ -420,7 +420,7 @@ function afterBloom(s) {
       sfx.perfect();
       s.parts.burst({ x: L.cx, y: L.cy, count: 26, speed: [120, 380], life: [0.6, 1.1], size: [7, 13], colors: ['#ffc933', '#fffaf0'], shape: 'star', spin: 6, drag: 2.2, stroke: '#170a36' });
     }
-    if (Math.random() < 0.85 || perfect) bubble.show(say(perfect ? 'perfect' : 'solved', pick), 3400);
+    if (Math.random() < 0.85 || perfect) bubble.show(say(perfect ? 'perfect' : 'solved', pick), 3400, 'joy');
     if (keyUser) tools.next.focus({ preventScroll: true });
   }, 380);
 }
@@ -497,7 +497,7 @@ function doHint() {
   tools.setHints(hintsLeft());
   sfx.hint();
   renderer.pop(c, 1);
-  bubble.show(say('hint', pick), 2400);
+  bubble.show(say('hint', pick), 2400, 'surprise');
   sc.ghost = null;
   updateChips();
   if (sc.board.solved()) solved(sc);

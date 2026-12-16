@@ -13,6 +13,7 @@
 .lm-pick-head { display: flex; align-items: center; gap: 14px; margin: 0 0 14px; }
 .lm-pick-head .ak-card-title { margin: 0; font-size: 34px; }
 .lm-pick-head .ak-card-kicker { margin: 0 0 2px; }
+canvas.lm-hero { width: auto; aspect-ratio: 1; }
 .lm-hero { width: 31px; height: 62px; flex: none; transform-origin: 50% 100%; }
 @media (prefers-reduced-motion: no-preference) { .lm-hero { animation: lm-cheer .5s cubic-bezier(.3, 1.6, .5, 1) 2 both; } }
 @keyframes lm-cheer { 0% { transform: translateY(0) scaleY(1); } 35% { transform: translateY(-10px) scaleY(1.04); } 70% { transform: translateY(0) scaleY(.94); } 100% { transform: none; } }

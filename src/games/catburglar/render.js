@@ -1,6 +1,9 @@
 import { mirror } from './inside.js';
 import { hot, x, y, legal, canLeap, SIZE } from './rules.js';
 import { rng } from '../kit/fx.js';
+import { cast } from '../kit/cast.js';
+
+const thieves = cast('catburglar');
 
 const ink = '#141329', black = '#0b0a1b', gold = '#ffbd45', cream = '#fff2c8', coral = '#ff4549';
 const TAU = Math.PI * 2;
@@ -116,6 +119,10 @@ function fish(c, u, v, scale, angle) {
   c.translate(u,v);
   c.scale(scale,scale);
   c.rotate(angle);
+  if (thieves.draw(c, 6, 0, 0, 72)) {
+    c.restore();
+    return;
+  }
   shape(c,'#e17a27',12,-1,36,-22,32,0,36,19);
   shape(c,gold,16,-1,36,-22,32,0);
   shape(c,'#ef8a2a',-14,-12,1,-25,12,-12,6,11,3,23,-14,12);
@@ -186,6 +193,7 @@ function exhibit(c, i) {
   rect(c,'#9381a0',-24,24,48,3);
   if (i%3) {
     // Art deco urn.
+    if (thieves.draw(c, 8, 0, -14, 64)) return;
     oval(c,'#18142e',0,5,21,13);
     oval(c,'#a28fac',0,-9,18,22);
     oval(c,'#d5c5cf',-5,-11,12,17);
@@ -201,6 +209,10 @@ function exhibit(c, i) {
 }
 
 function jewel(c) {
+  if (thieves.draw(c, 7, 0, 0, 65)) {
+    spark(c, 19, -19, 11);
+    return;
+  }
   shape(c,'#40d0ff',-29,-7,-14,-21,14,-21,29,-7,0,25);
   shape(c,'#4369dc',-29,-7,29,-7,0,25);
   shape(c,'#75f6ff',-14,-7,14,-7,0,25);
@@ -248,6 +260,21 @@ function ginger(c,u,v,t) {
   rect(c,'#29ccbf',-18,21,36,6,3);
   oval(c,gold,0,27,5);
   c.restore();
+}
+
+// Pin each silhouette at its paws when it crouches. Flips are local to the
+// bounding tile, so a stationary accomplice stays put when blocked by a wall.
+function thief(c, x, y, kitten, moving, left, reward, t, k) {
+  c.save();
+  c.translate(x, y);
+  if (left) c.scale(-1, 1);
+  const pose = moving ? 1 : reward ? 2 : 0;
+  const size = moving ? 97 : 86;
+  const h = size * (moving ? 1 : 1 + .027 * Math.sin(t * 4 + (kitten ? 1 : 0)));
+  if (moving) c.rotate((k - .5) * .4);
+  const painted = thieves.draw(c, (kitten ? 3 : 0) + pose, 0, (size-h)/2, size, h);
+  c.restore();
+  return painted;
 }
 
 function board(c, run, event, age, t, hint, hover, reduced) {
@@ -348,13 +375,17 @@ function board(c, run, event, age, t, hint, hover, reduced) {
     stripe(c,'#fff6af9a',3,22,0,reach+38,sweep);
   }
   oval(c,ink,0,0,37);
-  oval(c,'#6989ac',0,0,30);
-  rect(c,ink,-28,-23,51,46,9);
-  rect(c,'#ffbe75',-22,-17,39,34,6);
-  shape(c,ink,16,-7,35,-20,35,20,16,7);
-  oval(c,'#ff3956',27,0,6,10);
-  oval(c,'#fff4b8',28,-3,4);
-  stripe(c,ink,5,-13,-6,5,-6);
+  if (thieves.draw(c, 9, 0, 2, 82)) {
+    spark(c, 21, -6, 5 + 4 * Math.sin(t*5), '#ffcf88');
+  } else {
+    oval(c,'#6989ac',0,0,30);
+    rect(c,ink,-28,-23,51,46,9);
+    rect(c,'#ffbe75',-22,-17,39,34,6);
+    shape(c,ink,16,-7,35,-20,35,20,16,7);
+    oval(c,'#ff3956',27,0,6,10);
+    oval(c,'#fff4b8',28,-3,4);
+    stripe(c,ink,5,-13,-6,5,-6);
+  }
   c.restore();
   const k = moving ? Math.min(1,age/duration) : 1;
   const fx = moving ? x(event.from)*(1-k)+x(catPos)*k : x(catPos);
@@ -378,11 +409,20 @@ function board(c, run, event, age, t, hint, hover, reduced) {
         c.beginPath(); c.roundRect(coord(x(landing))-42,coord(y(landing))-42,84,84,10); c.stroke();
       }
     }
-    ginger(c,gx,gy+1-jump,t);
+    const stepping = moving && after !== before;
+    oval(c,'#10112d70',gx,gy+29,37,11);
+    if (!thief(c, gx, gy-(stepping ? jump : 0), true, stepping, x(after) < x(before),
+        after === room.key || event?.type === 'escape', t, k)) {
+      ginger(c,gx,gy+1-jump,t);
+    }
     if (catPos===room.key || after===room.key) spark(c,coord(x(room.key))+32,coord(y(room.key))-31,16,'#99ffe6');
   }
   oval(c,run.leap?'#87f6ff':cream,u,v+1-jump,44,41);
-  cat(c,u,v+5-jump,.34,t,stolen);
+  const stepping = moving && event.from !== catPos;
+  if (!run.duo || !thief(c, u, v-jump, false, stepping, stepping && x(catPos) < x(event.from),
+      stolen || event?.type === 'escape', t, k)) {
+    cat(c,u,v+5-jump,.34,t,stolen);
+  }
   if (hint != null) {
     c.strokeStyle = gold;
     c.lineWidth = 6;
@@ -441,7 +481,9 @@ export function createRenderer(canvas) {
         c.rect(-180,-170,360,320);
         c.clip();
       }
-      cat(c,0,Math.sin(t*1.5)*3,1,t,true,true);
+      if (thieves.draw(c, 5, 63, 30 + Math.sin(t*3.1)*2, 218)) {
+        thieves.draw(c, 2, -53, 13 + Math.sin(t*2)*2, 266);
+      } else cat(c,0,Math.sin(t*1.5)*3,1,t,true,true);
       c.restore();
       rect(c,ink,-158,143,318,25,4);
       rect(c,gold,-158,143,318,5,2);

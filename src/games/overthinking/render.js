@@ -164,6 +164,11 @@ export function update(R, dt) {
   if (R.spiralOn) R.spiral += dt;
 }
 
+import { backdrop } from '../kit/backdrop.js';
+import nightUrl from './midnight.webp';
+import dayUrl from './sunrise.webp';
+const lakeshore = backdrop(nightUrl), daybreak = backdrop(dayUrl);
+
 // ---------- the sky ----------
 function drawSky(R, hf, calm) {
   const { ctx, bg, bgc, L } = R;
@@ -195,6 +200,19 @@ function drawSky(R, hf, calm) {
   ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(bg, 0, 0, w, h, -12, -12, L.w + 24, L.h + 24);
 
+  // Fade the village lights with the same clock that moves the moon.
+  // A little of the painted aurora beneath still shines through.
+  if (lakeshore.image?.naturalWidth && daybreak.image?.naturalWidth) {
+    ctx.globalAlpha = .84;
+    lakeshore.draw(ctx, 0, 0, L.w, L.h, .5, 1);
+    ctx.globalAlpha = (1 - night) * .97;
+    if (night < 1) daybreak.draw(ctx, 0, 0, L.w, L.h, .5, 1);
+    ctx.globalAlpha = 1;
+  } else drawHills(ctx, L);
+  drawStars(R, calm, night, h24);
+}
+
+function drawHills(ctx, L) {
   // The sky seen through a valley of paper-cut hills.
   const horizon = L.fy + L.fh * .84;
   const haze = ctx.createLinearGradient(0, L.fy + L.fh * .36, 0, horizon);
@@ -214,6 +232,10 @@ function drawSky(R, hf, calm) {
       ctx.moveTo(x * L.w - .22 * r, y); ctx.lineTo(x * L.w, y - r); ctx.lineTo(x * L.w + .22 * r, y); ctx.fill();
     }
   }
+}
+
+function drawStars(R, calm, night, h24) {
+  const { ctx, L } = R;
   // stars, and the moon crossing the night
   if (night > 0.02) {
     ctx.fillStyle = '#fff';

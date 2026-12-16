@@ -277,9 +277,10 @@ export function createHud() {
     }
 
     // ---- the demo has no top bar: its score and distance here
-    if (h.demo) {
+    if (h.demo && (!run.shift || h.view.w > 970)) {
       font(g, 900, 10 * u);
-      const items = [['KM', (run.z * (1 / 144) / 1000).toFixed(2)], ['SCORE', run.score.toLocaleString('en-US')]];
+      const items = [run.shift ? ['RIDES', run.shift.deliveries + '/3'] :
+        ['KM', (run.z * (1 / 144) / 1000).toFixed(2)], ['SCORE', run.score.toLocaleString('en-US')]];
       let x = L;
       for (const [k, val] of items) {
         font(g, 750, 16 * u, MONO);

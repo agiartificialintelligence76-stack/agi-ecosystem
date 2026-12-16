@@ -135,12 +135,22 @@ function wallpaper(R, id, time) {
   return c;
 }
 
+import { cast } from '../kit/cast.js';
+import { backdrop } from '../kit/backdrop.js';
+import portUrl from './port.webp';
+const port = backdrop(portUrl);
+const postdog = cast('toomanytabs');
+
 // The window is a live pixel desktop. The floating pup doubles as the
 // Fetch meter, leaving the tray clear even when all seven spots fill up.
 function puppy(ctx,x,y,scale,t,power) {
   ctx.save();
   ctx.translate(x,y+Math.sin(t*4)*scale*1.3);
   ctx.scale(scale,scale);
+  if (postdog.draw(ctx, power ? 0 : 3, 0, 0, 24)) {
+    ctx.restore();
+    return;
+  }
   const pixel=(x,y,w,h,color) => {
     ctx.fillStyle=color;
     ctx.fillRect(x,y,w,h);
@@ -216,11 +226,33 @@ function desktop(c,L,t) {
   c.restore();
 }
 
-// Pixel postcards scroll past the courier while the inbox fills.
+// Pause at both ends of the dock. The pup watches her player pack the next delivery.
+function dock(c, L, S, edge, t) {
+  const width = Math.min(edge * .52, L.h * .24);
+  const stride = Math.sin(t * 12);
+  const route = (t * .27) % 2;
+  const distance = Math.min(1, Math.max(0, (route % 1 - .19) * 1.65));
+  const onDuty = distance > 0 && distance < 1;
+  const x = edge * (.32 + .36 * (route < 1 ? distance : 1 - distance));
+  const y = L.h * .96;
+  c.save();
+  c.translate(x, y);
+  if (route > .89 && route < 1.89) c.scale(-1, 1);
+  const lift = onDuty ? Math.max(0, stride) * width * .09 : 0;
+  const frame = onDuty ? (stride > 0 ? 2 : 1) : S.tray.length || S.treats < 2 ? 3 : 0;
+  c.fillStyle = '#16072770';
+  c.beginPath();
+  c.ellipse(0, 0, width * .4 - lift, width * .07, 0, 0, TAU);
+  c.fill();
+  const drawn = postdog.draw(c, frame, 0, -width * .47 - lift, width);
+  c.restore();
+  return drawn;
+}
 function courier(c,L,S,time) {
   const edge=Math.min(L.win.x,L.w-L.win.x-L.win.w);
   if (edge<125 || L.w<L.h) return;
   const t=REDUCED ? 0 : time;
+  if (dock(c, L, S, edge, t)) return;
   const k=Math.min(5,edge/70);
   c.save();
   c.translate(Math.round(edge*.48),Math.round(L.h*.46+Math.sin(t*2)*k));
@@ -333,7 +365,10 @@ export function draw(R, S, dt, { time = 0, wallpaperId = 'grid', hover = null, g
 
   // the browser window
   const { win } = L;
-  if(S.mail) courier(ctx,L,S,time);
+  if (S.mail) {
+    if (wallpaperId === 'grid') port.draw(ctx, 0, 0, L.w, L.h);
+    courier(ctx,L,S,time);
+  }
   ctx.fillStyle = INK; roundRect(ctx, win.x, win.y + 6, win.w, win.h, 18); ctx.fill();
   ctx.fillStyle = 'rgba(28, 16, 70, .94)'; roundRect(ctx, win.x, win.y, win.w, win.h, 18); ctx.fill();
   desktop(ctx,L,REDUCED?0:time);
@@ -483,7 +518,13 @@ export function draw(R, S, dt, { time = 0, wallpaperId = 'grid', hover = null, g
     const p=R.fetch.age/.5;
     const u=R.fetch.x+(tray.x+tray.w/2-R.fetch.x)*p;
     const v=R.fetch.y+(tray.y-R.fetch.y)*p-Math.sin(p*Math.PI)*60;
-    puppy(ctx,u,v,ss/19,time,true);
+    if (S.mail) {
+      ctx.save();
+      ctx.translate(u, v);
+      if (R.fetch.x > tray.x + tray.w / 2) ctx.scale(-1, 1);
+      if (!postdog.draw(ctx, p > .12 && p < .84 ? 2 : 1, 0, 0, ss * 1.42)) puppy(ctx,0,0,ss/19,time,true);
+      ctx.restore();
+    } else puppy(ctx,u,v,ss/19,time,true);
     R.fetch.age += dt;
   }
   R.parts.draw(ctx);

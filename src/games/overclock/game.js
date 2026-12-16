@@ -23,8 +23,10 @@ import { SIZE as SPR, PALETTE as SPAL, FRAMES as SFR } from '../intro-sprite.js'
 
 import { REWORK } from '../kit/env.js';
 import { BUGS, invade } from './swarm.js';
+import { backdrop } from '../kit/backdrop.js';
 import { insects } from './junkbug.js';
 
+const cabinet = backdrop('/images/games/scenes/overclock.webp');
 const HOWTO = REWORK ? {
   intro: 'Three bugs have invaded the pinball machine. Knock them out before you lose your last ball.',
   steps: [
@@ -545,6 +547,12 @@ function render(alpha, frameDt) {
   ctx.fillStyle = '#0b0414';
   ctx.fillRect(0, 0, view.w, view.h);
   if (!S) return;
+  if (S.swarm) {
+    ctx.save();
+    ctx.globalAlpha = .4;
+    cabinet.draw(ctx, 0, 0, view.w, view.h);
+    ctx.restore();
+  }
   const s = lay.s;
   R.prepare(s, view.dpr);
   // the cabinet's glow (pink when it runs hot)

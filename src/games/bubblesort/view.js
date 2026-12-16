@@ -102,10 +102,17 @@ export function drawPanel(L, dpr) {
 }
 
 // the page around the board: deep night, a few big faint bubbles drifting (drawn live: cheap)
+import { backdrop } from '../kit/backdrop.js';
+import coveUrl from './cove.webp';
+const cove = backdrop(coveUrl);
+
 export function drawPage(g, L, t) {
   const grd = g.createRadialGradient(L.w * 0.5, L.h * 0.55, 10, L.w * 0.5, L.h * 0.55, Math.max(L.w, L.h) * 0.75);
   grd.addColorStop(0, '#1d1150'); grd.addColorStop(1, '#0b0720');
   g.fillStyle = grd; g.fillRect(0, 0, L.w, L.h);
+  g.globalAlpha = .78;
+  cove.draw(g, 0, 0, L.w, L.h);
+  g.globalAlpha = 1;
   g.lineWidth = Math.max(1.5, L.s * 0.12);
   for (let i = 0; i < 9; i++) {
     const r = (0.05 + ((i * 37) % 11) / 90) * Math.max(L.w, L.h);

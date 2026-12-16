@@ -1,6 +1,8 @@
 // AIR GAP: its own cards, in the kit's sticker language (.ak-card, .ak-btn, ink outlines, hard shadows): the title's
 // logo and its ladder strip, "Her setting" (pick who you face), Settings, and the end of a match. Built with DOM
 // methods and textContent only (the site's CSP).
+import { REWORK } from '../kit/env.js';
+import host from './host.webp';
 import { el, icon } from '../kit/shell.js';
 import { shareUrl } from '../kit/share.js';
 import { SETTINGS, TOP, isUnlocked } from './ladder.js';
@@ -146,7 +148,7 @@ export function resultCard(o) {
   else if (!pp && o.best && o.stars) banner = el('div', 'ag-banner is-stars', el('b', null, 'New best'), stars(o.stars));
   const earned = !pp && win ? el('div', 'ag-earned', stars(o.stars), el('span', null, o.stars === 3 ? 'Shutout' : o.stars === 2 ? 'Won by three' : 'A win')) : null;
   const statList = o.stats?.length ? el('dl', 'ak-stats', o.stats.map(([k, v]) => el('div', 'ak-stat', el('dt', null, k), el('dd', null, v)))) : null;
-  const line = o.line ? el('div', 'ak-say', el('img', { src: '/images/landing/agi1-face.webp', alt: '', width: 46, height: 46 }), el('p', null, el('span', 'ak-sr', 'AGI-1: '), o.line)) : null;
+  const line = o.line ? el('div', 'ak-say', el('img', { src: REWORK ? host : '/images/landing/agi1-face.webp', alt: '', width: 46, height: 46 }), el('p', null, el('span', 'ak-sr', 'AGI-1: '), o.line)) : null;
   const btn = (cls, kids, fn, attrs = {}) => {
     const b = el('button', { class: cls, type: 'button', ...attrs }, ...kids);
     b.addEventListener('click', fn);

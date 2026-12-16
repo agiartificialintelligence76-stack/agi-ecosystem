@@ -239,13 +239,14 @@ function refreshFilm() {
   if(!card?.film)return;
   const f=card.film;
   card.negative=negative(f,card.img,filmCanvas);
+  dock.focus(f);
   const q=dock.node.querySelector('.rai-q-text');
   const label=dock.node.querySelector('.rai-scan');
   dock.btnAI.disabled=dock.btnReal.disabled=!f.done;
-  dock.hint(f.done?'Hold to zoom. Swipe or choose below.':'Tap two frames to swap, or use 1-'+f.order.length);
+  dock.hint(f.done?'Hold to zoom. Swipe or choose below.':TOUCH?'Tap two frames to swap.':'Tap two frames to swap, or use 1-'+f.order.length);
   if(!f.done) {
     q.textContent=f.hint?'Match each frame to its slot':'Swap two pieces to fix the photo';
-    label.textContent=f.hint?'Frame numbers exposed':'Show numbers [F] - lose speed bonus';
+    label.textContent=f.hint?'Frame numbers exposed':'Show numbers'+(TOUCH?'':' [F]')+' - lose speed bonus';
     dock.question('Splice room / '+f.moves+' cuts / par '+f.swaps);
   } else {
     dock.question('Restored / '+f.moves+' cuts / par '+f.swaps);

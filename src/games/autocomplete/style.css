@@ -97,6 +97,7 @@
   font-family: var(--ak-mono); font-weight: 750; font-size: 12px; letter-spacing: -0.01em; text-transform: none;
 }
 .ac-hint.is-active { background: var(--ak-honey); }
+[data-edition="studio"] :is(.ac-hint, .ac-guess-chip) img { object-position: left center; background: #ffdb8c; }
 .ac-finish { padding: 0 22px; background: var(--ak-mint); font-size: 15px; }
 @media (max-height: 520px) {
   .ac-tool { height: 44px; }

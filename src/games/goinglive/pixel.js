@@ -4,6 +4,7 @@
 // left (its edges a little lighter on top and left, darker underneath and right), given a dark outline, and kept
 // (`sprite(key)`); the page scales the room up by a whole number of screen pixels, so every art pixel stays a crisp
 // square. Ours from scratch: no other game’s art.
+import { REWORK } from '../kit/env.js';
 import { itemOf } from './data.js';
 
 export const CELL = 16, ROW = 8, WROW = 16;
@@ -230,6 +231,22 @@ function drawHer(g, pose, O) {
     R(4, 2 + top, 5, 1, HAIR_L); R(3, 4 + top, 1, 4, HAIR_L);
     R(7, 6 + top, 1, 9, HAIR_D); R(2, 12 + top, 12, 2, HAIR_D);
     R(6, 1 + top, 4, 2, '#ff6fb5'); P(5, 1 + top, '#ff6fb5'); P(10, 1 + top, '#ff6fb5');
+  }
+  // The cat-ear headphones follow her step and the bob of her dance.
+  if (REWORK && kind !== 'vr') {
+    const x = sway + (side ? 2 : 0), y = top;
+    R(x+4,y-1,8,1,'#944ba8');
+    for (const ear of [x+2,x+11]) {
+      R(ear,y-2,3,4,'#733990'); R(ear+1,y-1,1,2,'#ffa8cc');
+      R(ear,y+1,3,1,'#dd95f0');
+    }
+    for (const pad of side ? [4] : [x+1,x+12]) {
+      R(pad,y+4,3,6,'#572c74'); R(pad,y+5,2,4,'#ac63cd');
+      R(pad,y+6,2,2,'#ff94bc'); P(pad+1,y+6,'#fff4bc');
+    }
+    if (!back && !kind.startsWith('hold') && kind !== 'hug' && kind !== 'pray') {
+      R(7,14+y,2,3,'#f5ac46'); R(6,15+y,4,1,'#ffda75'); P(7,15+y,'#fffce0');
+    }
   }
 }
 function drawHerAsleep(g, O) {

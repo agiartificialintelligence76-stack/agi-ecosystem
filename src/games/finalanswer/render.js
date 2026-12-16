@@ -2,6 +2,7 @@
 // Sweeping volumetric spotlights, reactive midnight-to-gold tier palettes, perspective Hot Seat studio floor,
 // twinkling arena crowd arc, laser slice FX, pulse shockwaves, and starburst confetti!
 import { Particles, Shake, clamp, lerp, rng } from '../kit/fx.js';
+import { backdrop } from '../kit/backdrop.js';
 import { REDUCED } from '../kit/env.js';
 
 const THEMES = {
@@ -13,6 +14,7 @@ const THEMES = {
 
 export function createStudioRenderer(canvas) {
   const ctx = canvas.getContext('2d');
+  const theater = backdrop('/images/games/scenes/finalanswer.webp');
   const parts = new Particles(520);
   const shake = new Shake({ max: 11, decay: 2.2 });
   const dustDice = rng(20261123);
@@ -172,6 +174,9 @@ export function createStudioRenderer(canvas) {
     ctx.fillStyle = bg;
     ctx.fillRect(-16, -16, w + 32, h + 32);
 
+    ctx.globalAlpha = .83;
+    const painted = theater.draw(ctx, -16, -16, w + 32, h + 32);
+    ctx.globalAlpha = painted ? .25 : 1;
     // Banks of moving theatre lights above the audience.
     for (let i = 0; i < 10; i++) {
       const x = (i + .5) * w / 10, y = h * .1;
@@ -184,6 +189,7 @@ export function createStudioRenderer(canvas) {
       ctx.fillStyle = i % 2 ? '#ffebb0' : '#91ddff'; ctx.fillRect(x - 6, y, 12, 3);
     }
 
+    ctx.globalAlpha = 1;
     // 2. Dim studio darkness smoothly during Final Answer suspense
     if (suspenseMix > 0.01) {
       ctx.fillStyle = `rgba(6, 2, 18, ${(suspenseMix * 0.52).toFixed(3)})`;

@@ -1,9 +1,36 @@
-// Paper-cut shrine fox. The three tails open out to nine during foxfire.
+import { cast } from '../kit/cast.js';
+
+const kitsune = cast('scamslayer');
+
+// A landing holds the last stride until the last trail point dissipates.
+function pounce(c, fox, wave, active) {
+  const pose = active ? 3 : fox.queue.length || fox.tail.length ? 2 : fox.route.length ? 1 : 0;
+  const size = [95, 107, 128, 117][pose];
+  c.save();
+  c.translate(-9, [0, 7, -2, -5][pose]);
+  if (active) {
+    // Will-o'-wisps rise from the tips of the spirit's tails.
+    for (let j = 0; j < 3; j++) {
+      c.save();
+      c.translate(-45 + 23 * j, -45 + 8 * Math.abs(j - 1) + wave * (j === 1 ? 5 : -4));
+      c.rotate(.25 * (1 - j));
+      c.beginPath();
+      c.moveTo(-4, 0); c.quadraticCurveTo(-6, -4, 1, -14);
+      c.quadraticCurveTo(10, 3, 0, 4); c.closePath();
+      c.fillStyle = '#3bffd9'; c.fill();
+      c.strokeStyle = '#15588c'; c.lineWidth = 1.5; c.stroke();
+      c.restore();
+    }
+  }
+  const shown = kitsune.draw(c, pose, 0, 0, size);
+  c.restore();
+  return shown;
+}
 const ink='#231333', white='#fff9dc';
 export function drawFox(c,w,reduced) {
   const f=w.fox, active=f.spirit>0;
   const fur=active?'#18f7cb':'#ff7d19', dark=active?'#0474a7':'#c83838';
-  const x=Math.max(36,Math.min(w.W-36,f.x)), y=Math.max(w.top+55,Math.min(w.H-42,f.y));
+  const x=Math.max(66,Math.min(w.W-66,f.x)), y=Math.max(w.top+55,Math.min(w.H-54,f.y));
   c.save();c.lineJoin='round';c.lineCap='round';
   function path(fill,d,stroke=ink,weight=3.8) {
     const p=new Path2D(d);
@@ -29,6 +56,16 @@ export function drawFox(c,w,reduced) {
   }
   const wave=reduced?0:Math.sin(w.clock*6);
   c.translate(x,y+wave*3); c.scale(f.side,1);
+  if (pounce(c, f, wave, active)) {
+    // Leave the fox's face clear. The ribbon below its paws shows focus.
+    const left = active ? f.spirit / 4 : f.focus;
+    for (const [color, width, end] of [[ink, 8, 1], [active ? '#5fffdf' : '#ffde45', 4, left]]) {
+      c.beginPath(); c.moveTo(-35, 46); c.lineTo(-35 + end * 70, 46);
+      c.lineWidth = width; c.strokeStyle = color; c.stroke();
+    }
+    c.restore();
+    return;
+  }
   const count=active?9:3;
   for(let i=0;i<count;i++){
     c.save();c.translate(-15,14);c.rotate(-.4+1.3*i/(count-1)+wave*.12);

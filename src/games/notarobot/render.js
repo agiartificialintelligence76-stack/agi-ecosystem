@@ -4,6 +4,8 @@
 // suspicion lights, the score and the tempo; AGI-1 watching from her corner in a cardboard mustache, saying things.
 // Everything is drawn on one canvas from the run's state (run.js) and a few moments of its own (when a stamp landed…).
 import { ease, clamp, lerp, TAU } from '../kit/fx.js';
+import { backdrop } from '../kit/backdrop.js';
+import { cast } from '../kit/cast.js';
 import { REDUCED } from '../kit/env.js';
 import { INK, LW, C, DISPLAY, MONO, SERIF, font, sticker, words, rr, inked, circle, check, cross, hand, moustache, arrowCursor } from './art.js';
 import { W, H } from './checks/util.js';
@@ -104,9 +106,14 @@ export function createRenderer() {
     say: null,          // { text, at, dur }
   };
 
+  const factory = backdrop('/images/games/scenes/notarobot.webp');
   function background(g, L, dpr, t, speed) {
     g.fillStyle = C.desk;
     g.fillRect(0, 0, L.w, L.h);
+    g.globalAlpha = .68;
+    const painted = factory.draw(g, 0, 0, L.w, L.h);
+    g.globalAlpha = 1;
+    if (painted) return;
     if (!tile || tileDpr !== dpr) { tile = doodleTile(dpr); tileDpr = dpr; }
     R.scroll += speed;
     const S = tile.S, off = R.scroll % S;
@@ -365,6 +372,7 @@ export function createRenderer() {
   }
 
   // ---------- AGI-1 in her corner ----------
+  const inspector = cast('notarobot');
   function agi(g, L, img, t, run, state) {
     const A = L.agi, m = R.moments;
     const r = A.r;
@@ -383,14 +391,18 @@ export function createRenderer() {
     }
     circle(g, 2, 4, r); g.fillStyle = INK; g.fill();
     circle(g, 0, 0, r); g.fillStyle = C.lav; g.fill();
-    if (img && img.complete && img.naturalWidth) {
+    const mood = caught || slip > 0 ? 2 : t - m.scoreAt < .68 ? 1 : 0;
+    g.save(); circle(g, 0, 0, r - 1); g.clip();
+    const painted = inspector.draw(g, mood, 0, -.06 * r, 2.35 * r);
+    g.restore();
+    if (!painted && img && img.complete && img.naturalWidth) {
       g.save(); circle(g, 0, 0, r - 1); g.clip(); g.drawImage(img, -r, -r, r * 2, r * 2); g.restore();
     }
     circle(g, 0, 0, r); g.lineWidth = Math.max(2, r * 0.08); g.strokeStyle = INK; g.stroke();
     // the cardboard mustache (and its string around her ears)
     const fall = caught ? clamp((t - m.caughtAt - 0.15) / 0.8, 0, 1) : 0;
     const my = -r * 0.0 + fall * fall * r * 2.6, mr = Math.sin(t * 9) * 0.07 + slip * 0.35 + fall * 1.6;
-    if (fall < 1) {
+    if (!painted && fall < 1) {
       if (!fall) {
         g.beginPath(); g.moveTo(-r * 0.36, my - r * 0.02); g.quadraticCurveTo(-r * 0.8, -r * 0.08, -r * 0.92, -r * 0.18);
         g.moveTo(r * 0.36, my - r * 0.02); g.quadraticCurveTo(r * 0.8, -r * 0.08, r * 0.92, -r * 0.18);
@@ -399,7 +411,7 @@ export function createRenderer() {
       moustache(g, fall * r * 0.5, my, r * 0.86, mr);
     }
     // a sweat drop when things go wrong
-    if (slip > 0 || run.sus >= 3) {
+    if (!painted && (slip > 0 || run.sus >= 3)) {
       const a = run.sus >= 3 ? 1 : slip;
       g.save(); g.globalAlpha = a;
       const x = r * 0.72, y = -r * 0.62 + Math.sin(t * 6) * r * 0.04;

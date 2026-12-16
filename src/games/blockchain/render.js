@@ -14,6 +14,11 @@ import { REDUCED } from '../kit/env.js';
 import { crystal, quarry, shaftArt } from './mine.js';
 import { backplane, sockets } from './circuit.js';
 import { T } from './session.js';
+import { cast } from '../kit/cast.js';
+import { backdrop } from '../kit/backdrop.js';
+
+const miner = cast('blockchain');
+const cave = backdrop('/images/games/scenes/blockchain-stage.webp');
 
 // sizes in cells (C, the board's cell pitch)
 const PAD = 0.24, PAD_TOP = 0.4, SHADOW = 0.17, TAG = 0.64;
@@ -104,6 +109,21 @@ export function createRenderer() {
     const next = computeLayout(W, H, ins);
     const same = L && spr && dpr === d && L.C === next.C && L.W === W && L.H === H && L.frame.x === next.frame.x && L.frame.y === next.frame.y && L.ts === next.ts;
     L = next;
+    if (miner.image) {
+      // Reserve a permanent spot on the dashboard, including the square demo.
+      const { C, frame, status, score } = L;
+      if (L.mode === 'S') {
+        L.face = { x: L.panel.x + L.panel.w / 2, y: frame.y + frame.h - C * 1.34, r: C * 1.3 };
+      } else if (L.mode === 'P') {
+        L.face = { x: frame.x + .92 * C, y: frame.y - 1.32 * C, r: C * .85 };
+        score.maxW = status.maxW = frame.w - C * 1.98;
+        score.x += C * .94;
+        status.x = score.x;
+      } else {
+        L.face = { x: L.slots[0].cx, y: frame.y - C * .86, r: C * .73 };
+        status.maxW = frame.w;
+      }
+    }
     if (!same) {
       dpr = d;
       spr = blockSprites(L.s, dpr);
@@ -122,7 +142,20 @@ export function createRenderer() {
 
   function draw(g, se, { title = false, bot = null, keys = false, hover = -1 } = {}) {
     const W = L.W, H = L.H, now = se.time;
-    if (se.s.mine) quarry(g, L, REDUCED ? 0 : now, se.s.mine.depth);
+    if (se.s.mine && cave.draw(g, 0, 0, W, H, W < H ? .1 : .5)) {
+      g.fillStyle = '#11092356'; g.fillRect(0, 0, W, H);
+      if (!title && se.ghost && L.face) {
+        // The hardhat light follows the landing site without tinting the blocks.
+        const x = L.gx + (se.ghost.x + .5) * L.C;
+        const y = L.gy + (se.ghost.y + .5) * L.C;
+        const { x: u, y: v, r } = L.face;
+        const beam = g.createLinearGradient(u, v - r * .69, x, y);
+        beam.addColorStop(0, '#a6fff597'); beam.addColorStop(1, '#acfff900');
+        g.fillStyle = beam;
+        g.beginPath(); g.moveTo(u, v - r * .69);
+        g.lineTo(x + L.C, y - L.C); g.lineTo(x - L.C, y + L.C); g.fill();
+      }
+    } else if (se.s.mine) quarry(g, L, REDUCED ? 0 : now, se.s.mine.depth);
     else backplane(g, L, REDUCED ? 0 : now);
     g.save();
     if (title) {
@@ -718,7 +751,7 @@ export function createRenderer() {
       g.globalAlpha = 1;
     }
     if (la > 0.01) {
-      const r = st.h * 0.46, gap = C * 0.16;
+      const r = se.s.mine ? 0 : st.h * 0.46, gap = se.s.mine ? 0 : C * 0.16;
       let fs = Math.max(13, C * 0.4);
       font(g, 'italic 400', Math.round(fs), SERIF);
       let tw = g.measureText(se.line.text).width;
@@ -728,7 +761,7 @@ export function createRenderer() {
       const x0 = st.align === 'center' ? st.x - total / 2 : st.x;
       const y = st.y + (1 - la) * C * 0.2;
       g.globalAlpha = la;
-      drawFace(g, x0 + r, y, r);
+      if (r) drawFace(g, x0 + r, y, r);
       g.fillStyle = PAPER;
       g.textAlign = 'left';
       g.textBaseline = 'middle';
@@ -773,8 +806,8 @@ export function createRenderer() {
     // AGI-1 at the bottom, her line in a bubble above her
     const f = L.face;
     const la = lineAlpha(se, now);
-    const bob = se.line ? Math.sin(Math.min(1, (now - se.line.t0) / 0.25) * Math.PI) * C * 0.08 : 0;
-    drawFace(g, f.x, f.y - bob, f.r);
+    const bob = se.line && !se.s.mine ? Math.sin(Math.min(1, (now - se.line.t0) / 0.25) * Math.PI) * C * 0.08 : 0;
+    if (!se.s.mine) drawFace(g, f.x, f.y - bob, f.r);
     if (la > 0.01) {
       let bs = Math.max(13, C * 0.36);
       font(g, 'italic 400', Math.round(bs), SERIF);
@@ -808,7 +841,23 @@ export function createRenderer() {
       g.globalAlpha = 1;
     }
   }
+  function foreman(g, se, now) {
+    const { x, y, r } = L.face;
+    const age = now - se.disp.scorePop;
+    const danger = se.danger || se.s.over;
+    const pose = danger ? 2 : age >= 0 && age < .93 ? 3 : se.drag || se.kb ? 1 : 0;
+    const jump = REDUCED || pose !== 3 ? 0 : Math.sin(Math.PI * Math.min(1, age / .39));
+    g.save();
+    g.translate(x, y - jump * r * .125);
+    g.fillStyle = '#261b33'; g.strokeStyle = danger ? CORAL : '#ffb330';
+    g.lineWidth = r * .072;
+    roundRect(g, -.91 * r, -.72 * r, r * 1.82, r * 1.66, r * .38);
+    g.fill(); g.stroke();
+    if (!miner.draw(g, pose, 0, -.08 * r, 2.06 * r)) drawFace(g, 0, 0, r);
+    g.restore();
+  }
   function drawHead(g, se, now) {
+    if (se.s.mine && L.face) foreman(g, se, now);
     if (L.mode === 'S') { drawPanel(g, se, now); return; }
     drawScore(g, se, now);
     drawStatus(g, se, now);

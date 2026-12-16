@@ -4,6 +4,7 @@
 // ./ai.js, the picture ./render.js, the sound ./sound.js, her words ./lines.js.
 import './style.css';
 import { REWORK } from '../kit/env.js';
+import { cast } from '../kit/cast.js';
 import { spool, reel, bestReel, thread } from './deck.js';
 import { award } from '../trophies.js';
 import { createShell, el } from '../kit/shell.js';
@@ -56,6 +57,13 @@ const tip = el('p', { class: 'hf-tip', hidden: true, role: 'status' }, tipText);
 shell.stage.append(canvas, safe, tip);
 const R = createRenderer(canvas);
 const her = createHer(shell.stage, { cls: 'hf-her', status: 'debugging…' });
+const engineer = cast('hotfix');
+engineer.ready.then(loaded => {
+  if (!loaded) return;
+  const avatar = her.node.querySelector('.ak-her-ava img');
+  avatar.src = engineer.image.src;
+  avatar.classList.add('hf-engineer');
+});
 const snd = createSound(shell.audio);
 const scoreChip = shell.chip('', 0, { accent: true });
 const floorChip = shell.chip('Floor', 1);
@@ -387,9 +395,13 @@ function ending() {
 function bugLog() {
   const close = el('button', { class: 'ak-btn ak-btn-primary', type: 'button', 'data-ak-first': true }, 'Close');
   close.addEventListener('click', () => shell.closeCard());
-  const list = el('ul', 'hf-log', ALL_BUGS.map((b) => {
+  const list = el('ul', 'hf-log', ALL_BUGS.map((b, index) => {
     const seen = save.seen.includes(b.id);
-    return el('li', `hf-log-row${seen ? '' : ' is-locked'}`, el('b', null, seen ? b.name : '???'), el('span', null, seen ? `${b.what} Weak to ${b.weak}, resists ${b.resist}.` : 'Not met yet.'));
+    const token = seen && REWORK ? el('canvas', { width: 120, height: 120, 'aria-hidden': true }) : null;
+    if (token) engineer.ready.then(ok => {
+      if (ok) engineer.draw(token.getContext('2d'), index + 1, 60, 60, 120);
+    });
+    return el('li', `hf-log-row${seen ? '' : ' is-locked'}`, token, el('b', null, seen ? b.name : '???'), el('span', null, seen ? `${b.what} Weak to ${b.weak}, resists ${b.resist}.` : 'Not met yet.'));
   }));
   shell.card(el('div', 'ak-card hf-log-card', el('p', 'ak-card-kicker', 'HOTFIX'), el('h2', 'ak-card-title', `Bug log ${save.seen.length}/${ALL_BUGS.length}`), list, el('div', 'ak-card-actions', close)), { label: 'Bug log' });
 }

@@ -125,6 +125,13 @@
   border-radius: 0;
   box-shadow: none;
 }
+/* The diners and plates need square pixels even in a full-screen demo. */
+[data-ak-game="bentoshift"][data-edition="studio"][data-ak-demo] canvas.bs-counter {
+  position: relative;
+  width: min(100cqw, 108.108cqh);
+  height: auto;
+  align-self: center;
+}
 
 /* The last train diner */
 [data-ak-game="bentoshift"][data-ak-state="play"] {

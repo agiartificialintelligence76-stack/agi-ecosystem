@@ -5,6 +5,22 @@
 import { LANE_COLORS, INK, PAPER, heartPath } from './sprites.js';
 import { rng, TAU, clamp, lerp, ease, mix } from '../kit/fx.js';
 import { REDUCED } from '../kit/env.js';
+import { cast } from '../kit/cast.js';
+import { backdrop } from '../kit/backdrop.js';
+
+const dancer = cast('heartbeat');
+const rooftop = backdrop('/images/games/scenes/heartbeat.webp');
+// Eight counts, two drawings to a count. Land the planted-foot poses on
+// the kick and let the anticipation fall just before it.
+const routine = [0, 1, 2, 2, 1, 3, 4, 5, 6, 6, 5, 3, 7, 7, 4, 3];
+const encore = [4, 3, 7, 7, 8, 8, 7, 3];
+function choreography({ beat, cheer, fever, playing }) {
+  if (REDUCED) return cheer > 0 ? 7 : 0;
+  if (cheer > 0) return encore[Math.min(7, Math.floor(cheer * 8))];
+  const step = Math.floor(beat * 2 + .12);
+  if (playing && fever > .5 && (step & 15) >= 8) return encore[step & 7];
+  return routine[step & 15];
+}
 
 const CALM = REDUCED ? 0.15 : 1;     // "reduce motion": the lights and the crowd barely move, she sways less
 import { HER_ASPECT } from './layout.js';
@@ -20,7 +36,10 @@ function offscreen(w, h) {
 export function createStage(sprites) {
   const img = new Image();
   img.decoding = 'async';
-  img.src = HER_SRC;
+  // Classic still uses the cutout. Fetch it in Crossfade only if the
+  // concert sheet is unavailable, so the costume never switches at load.
+  if (dancer.image) dancer.ready.then(ok => { if (!ok) img.src = HER_SRC; });
+  else img.src = HER_SRC;
   let herCanvas = null, herKey = '';
   let sky = null, skyKey = '';
   let stars = [], sparkles = [], bars = [], crowd = [], beams = [];
@@ -166,9 +185,21 @@ export function createStage(sprites) {
     const fade = age > life - 0.3 ? (life - age) / 0.3 : 1;
     const fs = clamp(L.w * 0.042, 15, 21);
     ctx.font = `italic ${fs}px 'AK Serif', Georgia, serif`;
-    const tw = ctx.measureText(b.text).width;
-    const bw = tw + fs * 2.1, bh = fs * 1.8;
     const above = L.wide;
+    // In portrait, keep the tail and the widest line outside her face.
+    // Balance the two lines so even the opening slide tip fits beside her.
+    const room = !above && dancer.image ? L.w - 10 - headX - L.herH * .21 : Infinity;
+    const measure = text => ctx.measureText(text).width;
+    let lines = [b.text], tw = measure(b.text);
+    if (tw + fs * 2.1 > room) {
+      for (let i = b.text.indexOf(' '); i >= 0; i = b.text.indexOf(' ', i + 1)) {
+        const pair = [b.text.slice(0, i), b.text.slice(i + 1)];
+        const longest = Math.max(...pair.map(measure));
+        if (longest < tw) { lines = pair; tw = longest; }
+      }
+    }
+    const bw = Math.min(tw + fs * 2.1, Math.max(room, fs * 5));
+    const bh = fs * (lines.length === 2 ? 2.9 : 1.8);
     let bx, by;
     if (above) {
       bx = headX - bw * 0.3;
@@ -190,7 +221,7 @@ export function createStage(sprites) {
     ctx.translate(0, -bh / 2);
     const shape = (dy) => {
       ctx.beginPath();
-      const r = bh / 2;
+      const r = fs * .9;
       ctx.moveTo(r, dy); ctx.arcTo(bw, dy, bw, dy + bh, r); ctx.arcTo(bw, dy + bh, 0, dy + bh, r);
       ctx.arcTo(0, dy + bh, 0, dy, r); ctx.arcTo(0, dy, bw, dy, r); ctx.closePath();
     };
@@ -206,7 +237,10 @@ export function createStage(sprites) {
     ctx.fillStyle = PAPER; ctx.fillRect(tail[0][0] + 1.5, bh - 3, tail[2][0] - tail[0][0] - 3, 4);
     ctx.fillStyle = INK;
     ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-    ctx.fillText(b.text, fs * 0.75, bh / 2 + 1);
+    lines.forEach((line, i) => {
+      const y = bh / 2 + 1 + (i - (lines.length - 1) / 2) * fs * 1.1;
+      ctx.fillText(line, fs * 0.75, y, bw - fs * 2.1 + 1);
+    });
     heartPath(ctx, bw - fs * 0.75, bh / 2, fs * 0.62);
     ctx.fillStyle = '#ff4da6'; ctx.fill();
     ctx.lineWidth = 1.6; ctx.stroke();
@@ -215,7 +249,9 @@ export function createStage(sprites) {
 
   return {
     image: img,
-    get ready() { return img.complete && img.naturalWidth > 0; },
+    get ready() {
+      return Boolean((dancer.image?.complete && dancer.image.naturalWidth) || (img.complete && img.naturalWidth));
+    },
     // s: { t, beat, energy, fever (0..1), spectrum (array 0..1 per band, 16) | null, cheer (0..1), bubble, playing, dpr,
     //      her: { x, y, h } (where she stands, if not the layout's), platform (false: no stage under her) }
     draw(ctx, L, s) {
@@ -227,6 +263,18 @@ export function createStage(sprites) {
       const onBeat = Math.pow(1 - beatFrac, 3);            // 1 right on a beat, fading
       const fever = s.fever;
       ctx.drawImage(sky, 0, 0, w, h);
+      if (rooftop.image?.naturalWidth) {
+        ctx.save();
+        ctx.globalAlpha = .67;
+        rooftop.draw(ctx, 0, 0, w, L.wide ? h : horizon * 1.6, .5, .38);
+        const fade = ctx.createLinearGradient(0, horizon * .76, 0, horizon * 1.55);
+        fade.addColorStop(0, '#15093500');
+        fade.addColorStop(1, '#150935');
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = fade;
+        ctx.fillRect(0, 0, w, h);
+        ctx.restore();
+      }
       if (fever > 0.01) {
         ctx.globalAlpha = fever;
         ctx.fillStyle = feverOverlay(ctx, L);
@@ -318,7 +366,8 @@ export function createStage(sprites) {
         }
       }
       // AGI-1: a squash on the beat, a sway every two, hops when she cheers
-      const sprite = herSprite(her.h, dpr);
+      const live = dancer.image?.complete && dancer.image.naturalWidth > 0;
+      const sprite = live ? null : herSprite(her.h, dpr);
       const hop = (s.cheer > 0 ? Math.sin(Math.min(1, s.cheer) * Math.PI) * her.h * 0.07 : 0)
         + Math.sin(beatFrac * Math.PI) * her.h * (0.006 + 0.012 * s.energy + 0.02 * fever) * (s.playing || s.music ? 1 : 0.6) * CALM;
       const squash = 1 - onBeat * (0.022 + 0.02 * s.energy) * (REDUCED ? 0.4 : 1);
@@ -329,7 +378,29 @@ export function createStage(sprites) {
       ctx.ellipse(her.x, her.y - stH * 0.15, her.h * HER_ASPECT * 0.38 * (1 - hop / her.h * 2), stH * 0.32, 0, 0, TAU);
       ctx.fill();
       let headX = her.x, headY = her.y - her.h;
-      if (sprite) {
+      if (live) {
+        const frame = choreography(s);
+        const side = L.wide ? Math.min(her.h, (w - L.nearW) * .77) : her.h;
+        const jump = frame === 8 && !REDUCED ? side * .065 : 0;
+        const foot = her.y - stH * .1 - hop - jump;
+        ctx.save();
+        ctx.translate(her.x, foot);
+        ctx.rotate(sway * .5);
+        ctx.scale(1, squash);
+        // A pair of back-lit echoes catches the downbeat of each fever move.
+        if (fever > .1 && !REDUCED) {
+          ctx.save();
+          ctx.globalAlpha = onBeat * .26 * fever;
+          ctx.globalCompositeOperation = 'lighter';
+          const offset = side * (.03 + beatFrac * .15);
+          for (const x of [-offset, offset]) dancer.draw(ctx, frame, x, -side / 2, side);
+          ctx.restore();
+        }
+        dancer.draw(ctx, frame, 0, -side / 2, side);
+        ctx.restore();
+        last.headTop = foot - side * squash;
+        headY = last.headTop + side * .14;
+      } else if (sprite) {
         const hw = her.h * HER_ASPECT;
         ctx.save();
         ctx.translate(her.x, her.y - stH * 0.2 - hop);

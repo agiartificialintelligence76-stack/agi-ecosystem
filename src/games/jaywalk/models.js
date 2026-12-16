@@ -60,6 +60,27 @@ function girl(o = {}) {
   return b;
 }
 
+// High-vis cuffs and the striped paddle stay visible from the chase view.
+export function crossingGuard() {
+  return girl({
+    shirt: C.violet, sleeve: C.lav, longSleeves: true, shoes: C.ink, sole: C.honey,
+    extra: [
+      B(-4.9,19.8,-4.2,4.9,21.8,4.1,C.ink),
+      B(-5.3,21.7,-4.6,5.3,23.5,4.6,'#4383ea'),
+      B(-4.6,23.5,-3.9,4.6,24.5,3.9,C.sky),
+      B(-4.6,19.2,-6.6,4.6,19.9,-3.7,C.ink),
+      B(-1.4,20.7,-4.92,1.4,22.4,-4.5,C.honey),
+      B(-1.9,20,4.1,1.9,21.5,4.36,C.honey,'n'),
+      ...P(3.4,9,-1.5,4.8,10,1.5,C.mint),
+      ...P(3.3,11,-1.45,4.75,13.5,1.45,C.honey),
+      B(4,6,-.5,5.1,13.5,.5,C.ink),
+      B(4.9,11,-.8,9.9,16,.8,C.white), B(4.3,12,-.8,10.5,15,.8,C.white),
+      B(5.3,11.5,-1,9.5,15.5,1,'#fa315d'), B(4.8,12.4,-1,10,14.6,1,'#fa315d'),
+      B(5.9,13,-1.2,8.9,14,1.2,C.white,'n'),
+    ],
+  });
+}
+
 export const CHARACTER_MODELS = {
   agi: () => girl(),
   hoodie: () => girl({
@@ -393,11 +414,18 @@ export const sparkModel = () => [B(-2, -0.6, -0.6, 2, 0.6, 0.6, C.honey, 'g'), B
 export function duckModel(ribbon) {
   return [
     B(-5,3,-4,5,8,6,'#ffbc20'), B(-4,2,-3,4,5,5,'#ffd14b'),
-    B(-5,9,-6,5,16,3,'#ffdd42'), B(-3,16,-3,0,18,0,'#ffda37'),
+    B(-5,9,-6,5,16,3,'#ffdd42'),
+    B(-5,15,-6.1,5,16.2,3.1,C.ink), B(-4,15,-8,4,15.7,-5.9,C.ink),
+    B(-5.4,16,-6.4,5.4,17.5,3.5,ribbon), B(-4.2,17.5,-5.3,4.2,18.4,2.7,ribbon),
+    B(-1.3,15.4,-6.6,1.3,17.5,-6.3,C.honey,'n'),
     B(-4,8,-5,4,10,4,ribbon), B(-4,10,-8,4,12,-6,'#ff6724'),
-    B(-2,7,6,2,9,8,'#ffe980'), B(-2,16,-2,2,17,1,'#ffe578'),
+    B(-2,7,6,2,9,8,'#ffe980'),
     ...P(4,12,-5,5.4,15,-3,C.ink), ...P(2,12,-6.4,4,15,-6,C.ink),
     ...P(4.1,10,-4.2,5.3,11.8,-2.1,C.blush),
-    ...P(5,5,-2,6,8,4,'#ffdf5b'), ...P(1,0,-3,4,2,2,'#ff812b'),
+    ...P(1,0,-3,4,2,2,'#ff812b'),
   ];
+}
+
+export function duckWing() {
+  return [B(-1.2,-4,-1,1.2,0,4,'#ffdf5b'), B(-1,-5,2,1,-2,5,'#fff0a0')];
 }

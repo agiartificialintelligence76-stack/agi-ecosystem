@@ -4,12 +4,17 @@
 // head moves (and reach a little toward the finger), bridges with their overpass, gates, neurons, and the firing.
 import { DEAD, BRIDGE, GATE, DX, DY, dirOf } from './puzzle.js';
 import {
-  COLORS, CORE, INK, MUTED, DISPLAY, MONO, colorOf, neuronSprite, glowSprite, deckSprite, boardSprite, backdropSprite,
+  COLORS, CORE, INK, MUTED, DISPLAY, MONO, colorOf, glyph, neuronSprite, glowSprite, deckSprite, boardSprite, backdropSprite,
 } from './art.js';
 import { clamp, ease, rgba, roundRect } from '../kit/fx.js';
 import { keys, bevels } from './organ.js';
 import { pond, ripples, petals } from './pond.js';
 import { REDUCED } from '../kit/env.js';
+import { cast } from '../kit/cast.js';
+import { backdrop } from '../kit/backdrop.js';
+
+const choir = cast('synapse');
+const concert = backdrop('/images/games/scenes/synapse-stage.webp');
 
 const FRAME = 0.34;   // the board's frame around its grid, in cells (each side)
 // a well's tint where a path runs (half for a bridge with one lane taken)
@@ -191,6 +196,35 @@ export function createRenderer() {
     const sp = neurons[c % neurons.length], S = sp.size * scale;
     g.drawImage(sp.canvas, cx(i) - S / 2, cy(i) - S / 2, S, S);
   }
+  // The wind-up birds sit at the two ends of each pipe. Keep the shape code
+  // on their little enamel studs so that even a monochrome board is legible.
+  function singer(g, c, i, scale, source, connected, t) {
+    const C = L.C, x = cx(i), y = cy(i);
+    const note = colorOf(c);
+    const beat = connected && !REDUCED ? Math.sin(t * 6 + c * 1.23) : 0;
+    const index = c === 0 && !connected ? (source ? 11 : 10) : c % COLORS.length;
+    g.save();
+    g.translate(x, y);
+    g.scale(source ? scale : -scale, scale);
+    g.fillStyle = connected ? CORE[c] : '#1a1427';
+    g.strokeStyle = note.hex;
+    g.lineWidth = C * .046;
+    g.beginPath(); g.arc(0, 0, C * .397, 0, Math.PI * 2); g.fill(); g.stroke();
+    if (connected) {
+      g.strokeStyle = '#fff7c8';
+      g.lineWidth = C * .018;
+      g.beginPath(); g.arc(0, 0, C * (.452 + .012 * beat), 0, Math.PI * 2); g.stroke();
+    }
+    g.rotate(beat * .075);
+    choir.draw(g, index, 0, -C * (.026 + Math.max(beat, 0) * .036), C * .86);
+    g.restore();
+    const u = x - C * .297, v = y + C * .267;
+    g.fillStyle = '#141324'; g.strokeStyle = note.hex; g.lineWidth = .027 * C;
+    g.beginPath(); g.arc(u, v, C * .155, 0, Math.PI * 2); g.fill(); g.stroke();
+    g.fillStyle = note.hex;
+    glyph(g, note.glyph, u, v, C * .112);
+    g.fill();
+  }
   function glowAt(g, c, x, y, a, k = 1) {
     if (a <= 0.01) return;
     const sp = glows[c % glows.length], S = sp.size * k;
@@ -205,9 +239,14 @@ export function createRenderer() {
   //      finger: { x, y, down } (the demo's or the lesson's), ghost: { c, cells, len } }
   function draw(g, o) {
     const { board } = o;
-    if (backdrop) g.drawImage(backdrop, 0, 0, L.W, L.H);
+    if (board?.mask && concert.draw(g, 0, 0, L.W, L.H, L.W < L.H ? .06 : .5)) {
+      g.fillStyle = '#140e2659';
+      g.fillRect(0, 0, L.W, L.H);
+    } else {
+      if (backdrop) g.drawImage(backdrop, 0, 0, L.W, L.H);
+      if (board && bsprite) ripples(g, L, REDUCED ? 0 : o.t);
+    }
     if (!board || !bsprite) return;
-    ripples(g, L, REDUCED ? 0 : o.t);
     const pz = board.pz, n = L.n, C = L.C, N2 = n * n;
     const swap = o.swap ?? 1;
     g.save();
@@ -313,8 +352,14 @@ export function createRenderer() {
         petals(g, cx(p.s), cy(p.s), C, REDUCED ? 0 : o.t);
         petals(g, cx(p.t), cy(p.t), C, REDUCED ? 0 : o.t);
       }
-      neuron(g, c, p.s, k);
-      neuron(g, c, p.t, k);
+      if (board.mask && choir.image?.naturalHeight) {
+        const connected = board.connected(c);
+        singer(g, c, p.s, k, true, connected, o.t);
+        singer(g, c, p.t, k, false, connected, o.t);
+      } else {
+        neuron(g, c, p.s, k);
+        neuron(g, c, p.t, k);
+      }
       if (o.sources) {
         // the source: a small white dot on its shoulder
         const x = cx(p.s) + C * 0.25, y = cy(p.s) - C * 0.25;
@@ -441,6 +486,13 @@ export function createRenderer() {
     const C = L.C;
     g.save();
     g.textBaseline = 'middle';
+    if (concert.image?.naturalHeight) {
+      g.fillStyle = '#120d20c7';
+      const top = L.head.y - (L.mode === 'P' ? 16 : 10);
+      const height = L.mode === 'P' ? 32 : (o.solvedPanel ? 2.3 : 7.8) * L.headBig + 20;
+      roundRect(g, L.head.x - 6, top, L.head.w + 12, height, 9);
+      g.fill();
+    }
     if (L.mode === 'P') {
       const y = L.head.y, x0 = L.head.x, x1 = L.head.x + L.head.w;
       const big = clamp(L.W / 26, 13, 17);

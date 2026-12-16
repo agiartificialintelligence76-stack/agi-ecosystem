@@ -1,5 +1,8 @@
 // Customs has a second desk. Its independent random stream never
 // changes which microgames are pulled out of the original bag.
+import { cast } from '../kit/cast.js';
+
+const bots = cast('notarobot');
 const jobs=[
   ['ONE EYE','THREE EYES','TWO EYES'],
   ['FANGS','GRIN','FROWN'],
@@ -46,26 +49,40 @@ function face(c,f,i,t){
     c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fillStyle=col;c.fill();
   };
   const [eyes,mouth,pin,hat]=f,color=['#76d9ff','#ffc65f','#f8a5db'][i];
-  box(-46,-8,92,29,10,'#766293');
-  box(-38,-22,76,65,i===1?27:14,color);
-  box(-33,-16,66,32,13,ink);
+  // The three inspection screens are empty. All four clues are drawn
+  // from the actual roll so every permutation is readable at touch size.
+  const lit = bots.draw(c,3+i,0,9,98);
+  if (!lit) {
+    box(-46,-8,92,29,10,'#766293');
+    box(-38,-22,76,65,i===1?27:14,color);
+    box(-33,-16,66,32,13,ink);
+  }
   const n=[1,3,2][eyes];
   for(let j=0;j<n;j++){
     const x=(j-(n-1)/2)*20;
-    dot(x,0,n===1?14:9,paper);dot(x+1,0,5,ink);dot(x+3,-2,2,mint);
+    const drift = 1.5 * Math.sin(t * 2 + i);
+    dot(x,1,n===1?9:7,paper);
+    dot(x+drift,1,4.5,ink);
+    dot(x+drift+1.5,-1,1.5,mint);
   }
+  c.save();
+  if (lit) { c.translate(0, -3); c.scale(.78, .63); }
   if(mouth===0){
     poly([[-19,22],[19,22],[15,39],[4,27],[-4,27],[-15,39]],paper);
   }else{
     c.lineWidth=4;c.lineCap='round';c.beginPath();
-    c.moveTo(-13,mouth===1?24:32);c.quadraticCurveTo(0,mouth===1?41:15,13,mouth===1?24:32);c.strokeStyle=ink;c.stroke();
+    c.moveTo(-13,mouth===1?24:32);c.quadraticCurveTo(0,mouth===1?41:15,13,mouth===1?24:32);c.strokeStyle=lit?paper:ink;c.stroke();
   }
+  c.restore();
+  c.save();
+  if (lit) c.translate(0, -2);
   if(hat===0){box(-18,-45,36,23,4,'#624f85');box(-25,-28,50,7,3,'#624f85')}
   if(hat===1)poly([[-23,-22],[-26,-44],[-11,-34],[0,-47],[10,-34],[26,-44],[22,-22]],yellow);
   if(hat===2){
     poly([[-22,-19],[-24,-43],[0,-32],[24,-43],[22,-19],[0,-29]],pink);
     dot(0,-31,6,ink);dot(0,-31,4,pink);
   }
+  c.restore();
   dot(31,30,17,ink);dot(31,30,14,paper);
   c.translate(31,30);
   if(pin===0)poly([[0,-13],[4,-5],[12,-4],[6,3],[8,10],[0,6],[-8,10],[-6,3],[-12,-4],[-4,-5]],yellow);

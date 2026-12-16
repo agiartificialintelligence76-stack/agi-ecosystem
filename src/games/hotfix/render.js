@@ -4,7 +4,12 @@
 import { Particles, FloatText, Shake, roundRect, star, clamp, rgba, shade, TAU } from '../kit/fx.js';
 import { transport, casing } from './tape.js';
 import { REDUCED } from '../kit/env.js';
-import { KINDS, W, H, JUNK, xy } from './rules.js';
+import { ALL_BUGS, KINDS, W, H, JUNK, xy } from './rules.js';
+import { cast } from '../kit/cast.js';
+import { backdrop } from '../kit/backdrop.js';
+
+const critters = cast('hotfix');
+const studio = backdrop('/images/games/scenes/hotfix-stage.webp');
 
 const INK = '#170a36', PAPER = '#fffaf0';
 const DISPLAY = "'AK Display', 'Arial Black', system-ui, sans-serif";
@@ -19,7 +24,7 @@ export function layout(R, { w, h, dpr, top, bottom, left = 0, right = 0 }) {
   const herRow = 62;
   const availH = h - top - bottom - 12;
   // a short, wide screen (a phone held sideways): the board on the right, the bugs and her uptime on the left
-  if (w > h * 1.25 && availH < 620) {
+  if (w > h * 1.25 && (availH < 620 || critters.image && w >= 980)) {
     const cell = clamp(Math.floor(Math.min((availH - 4) / H, (w - left - right) * 0.52 / W)), 30, 92);
     const bw = cell * W, bh = cell * H;
     const half = (w - left - right) / 2;
@@ -91,14 +96,54 @@ export function chip(ctx, t, x, y, r, { lock = 0, glow = 0 } = {}) {
   }
 }
 
-// ---------- bugs ----------
+// The sound engineer is cel zero. Each bug has a different silhouette, in
+// bug log order. An armed bug cues its bite by pulling its body back.
+const shells = new Map(ALL_BUGS.map((def, i) => [def.id, i + 1]));
+function digitalBug(ctx, b, x, y, s, t, lunge, hurt) {
+  const { def } = b, cell = shells.get(def.id);
+  const wind = b.cd <= 1 && !REDUCED && !lunge && !hurt ? Math.max(0, Math.sin(t * 7)) : 0;
+  const attack = REDUCED ? 0 : lunge;
+  const impact = REDUCED ? 0 : hurt;
+  const beat = REDUCED ? 0 : Math.sin(t * 4.4 + b.uid);
+  const width = s * (1.09 + .13 * impact + .02 * beat);
+  const height = s * (1.09 + .1 * attack - .13 * impact - .02 * beat);
+  ctx.save();
+  ctx.translate(x, y - s * (.05 + wind * .055));
+  ctx.rotate(beat * .04 - wind * .12 + attack * .11);
+  const drawn = critters.draw(ctx, cell, 0, 0, width, height);
+  if (drawn && impact > 0) {
+    // A pair of pinprick sparks along the casing when a chip hits.
+    ctx.fillStyle = '#fff1a8';
+    for (const side of [-1, 1]) {
+      star(ctx, side * width * .39, side * height * .22, s * .22 * impact, s * .066 * impact, 4);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+  return drawn;
+}
+
 function bug(ctx, b, x, y, s, time, { target = false, lunge = 0, hurt = 0 } = {}) {
   const def = b.def, dead = b.hp <= 0;
   const bob = Math.sin(time * 3 + b.uid) * s * 0.04;
-  const ly = y + bob + lunge * s * 0.25;
+  const ly = y + bob + (REDUCED && critters.image ? 0 : lunge * s * 0.25);
   ctx.save();
   if (hurt > 0) ctx.translate(Math.sin(time * 70) * hurt * 8, 0);
   if (dead) ctx.globalAlpha = 0.25;
+  if (!digitalBug(ctx, b, x, ly, s, time, lunge, hurt)) {
+    classicBug(ctx, def, x, ly, s, time, b, dead);
+  }
+  if (def.boss && !dead) { ctx.fillStyle = '#ffc933'; ctx.strokeStyle = INK; star(ctx, x, ly - s * 0.52, s * 0.14, s * 0.06, 5); ctx.fill(); ctx.lineWidth = 1.5; ctx.stroke(); }
+  if (b.shield > 0 && !dead) { ctx.strokeStyle = rgba('#59c8ff', 0.8); ctx.lineWidth = 3; ctx.setLineDash([6, 5]); ctx.beginPath(); ctx.ellipse(x, ly, s * 0.58, s * 0.54, 0, 0, TAU); ctx.stroke(); ctx.setLineDash([]); }
+  ctx.restore();
+  if (target && !dead) {
+    ctx.strokeStyle = PAPER; ctx.lineWidth = 2.5;
+    const r = s * 0.6, a = time * 1.5;
+    for (let k = 0; k < 4; k++) { ctx.beginPath(); ctx.arc(x, y, r, a + k * TAU / 4, a + k * TAU / 4 + 0.6); ctx.stroke(); }
+  }
+}
+
+function classicBug(ctx, def, x, ly, s, time, b, dead) {
   // Segmented wings flex under the shell. Armor gets brighter on a bite.
   ctx.save();
   ctx.translate(x,ly);
@@ -158,14 +203,6 @@ function bug(ctx, b, x, y, s, time, { target = false, lunge = 0, hurt = 0 } = {}
     if (dead) { ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(ex - 4, ey - 4); ctx.lineTo(ex + 4, ey + 4); ctx.moveTo(ex + 4, ey - 4); ctx.lineTo(ex - 4, ey + 4); ctx.stroke(); continue; }
     ctx.fillStyle = PAPER; ctx.beginPath(); ctx.arc(ex, ey, s * 0.1, 0, TAU); ctx.fill(); ctx.lineWidth = 1.5; ctx.stroke();
     ctx.fillStyle = INK; ctx.beginPath(); ctx.arc(ex, ey + s * 0.03, s * 0.05, 0, TAU); ctx.fill();
-  }
-  if (def.boss && !dead) { ctx.fillStyle = '#ffc933'; star(ctx, x, ly - s * 0.52, s * 0.14, s * 0.06, 5); ctx.fill(); ctx.lineWidth = 1.5; ctx.stroke(); }
-  if (b.shield > 0 && !dead) { ctx.strokeStyle = rgba('#59c8ff', 0.8); ctx.lineWidth = 3; ctx.setLineDash([6, 5]); ctx.beginPath(); ctx.ellipse(x, ly, s * 0.58, s * 0.54, 0, 0, TAU); ctx.stroke(); ctx.setLineDash([]); }
-  ctx.restore();
-  if (target && !dead) {
-    ctx.strokeStyle = PAPER; ctx.lineWidth = 2.5;
-    const r = s * 0.6, a = time * 1.5;
-    for (let k = 0; k < 4; k++) { ctx.beginPath(); ctx.arc(x, y, r, a + k * TAU / 4, a + k * TAU / 4 + 0.6); ctx.stroke(); }
   }
 }
 
@@ -286,8 +323,12 @@ export function draw(R, run, cells, dt, { time = 0, shift, held = null, wiring =
   const g = ctx.createLinearGradient(0, 0, 0, L.h);
   g.addColorStop(0, run.deck ? '#462639' : '#0d132b'); g.addColorStop(1, run.deck ? '#211d21' : '#17254b');
   ctx.fillStyle = g; ctx.fillRect(0, 0, L.w, L.h);
+  if (run.deck && studio.draw(ctx, 0, 0, L.w, L.h, L.w < L.h ? .1 : .5)) {
+    ctx.fillStyle = '#12081c63';
+    ctx.fillRect(0, 0, L.w, L.h);
+  }
   chamber(ctx,L,run,time);
-  if (run.deck) casing(ctx,L,time);
+  if (run.deck && !studio.image?.naturalHeight) casing(ctx,L,time);
   ctx.save();
   R.shake.apply(ctx, L.w / 2, L.h / 2);
 

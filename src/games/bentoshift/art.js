@@ -1,5 +1,8 @@
 // A little lacquer counter, painted in canvas paths. All coordinates for
 // ingredients and faces are relative to their own centers.
+import { cast } from '../kit/cast.js';
+
+const diningCar = cast('bentoshift');
 export const INK = '#392034', CREAM = '#fff3cd', RED = '#ec4935', TEAL = '#37c5af';
 const OCEAN = '#174857', WHITE = '#fffdf1', GOLD = '#ffca52';
 const PI = Math.PI;
@@ -46,6 +49,7 @@ function rice(c) {
 }
 
 export function food(c, kind, x, y, size = 1) {
+  if (diningCar.draw(c, 9 + kind, x, y, (kind === 4 ? 98 : 88) * size)) return;
   c.save();
   c.translate(x, y);
   c.scale(size, size);
@@ -122,6 +126,16 @@ function ears(c, animal, fur) {
 }
 
 export function guest(c, animal, x, y, scale, mood, blink = false, chef = false) {
+  // The conductor and his two fellow commuters react to the order clock.
+  // Align their paws with the ticket rail even as they hold up a late order.
+  const happy = mood === 'happy', late = mood === 'sad' || mood === 'urgent';
+  const pose = animal * 3 + (happy ? 1 : late ? 2 : 0);
+  if (diningCar.draw(c, pose, x, y - 5 * scale, 190 * scale)) {
+    if (happy) {
+      for (const side of [-1, 1]) sparkle(c, x + side * 84 * scale, y - 49 * scale, 13 * scale, '#ffec7a');
+    }
+    return;
+  }
   const fur = ['#ffb750', '#fff0e3', '#bd704d'][animal];
   c.save();
   c.translate(x, y);
@@ -186,6 +200,14 @@ function lantern(c,x,y,s) {
   rect(c,-3,56,6,18,2,'#ffb34e');
   rect(c,-8,71,16,20,4,RED,3);
   c.restore();
+}
+
+export function matcha(c, x, y) {
+  if (diningCar.draw(c, 14, x, y, 78)) return;
+  rect(c,x-35,y-13,70,51,14,'#68d9ab',5);
+  oval(c,x,y-14,34,10,CREAM,4);
+  oval(c,x,y-13,26,7,'#6b8f32');
+  sparkle(c,x-2,y+14,11,CREAM);
 }
 
 // Painted once at the current pixel ratio, reused behind the moving dishes.

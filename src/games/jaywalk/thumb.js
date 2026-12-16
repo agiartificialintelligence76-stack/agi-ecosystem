@@ -1,7 +1,8 @@
 // JAYWALK: a character's picture for the looks (2026-11-08), drawn from the same voxel boxes as the 3D model by a tiny
 // software rasterizer (a depth buffer, flat-shaded faces, an ink outline around the silhouette), so the picker needs no
 // read-back from the GPU and its pictures have see-through backgrounds. Done once per look, a few milliseconds each.
-import { CHARACTER_MODELS } from './models.js';
+import { CHARACTER_MODELS, crossingGuard } from './models.js';
+import { REWORK } from '../kit/env.js';
 
 const hexRgb = (h) => { const n = parseInt(h.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
 const norm = (v) => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
@@ -108,7 +109,7 @@ const cache = new Map();
 // a look's picture as a data: URL (PNG), size × size CSS pixels, drawn at twice that and scaled down smoothly
 export function thumbOf(id, size = 112) {
   if (cache.has(id)) return cache.get(id);
-  const make = CHARACTER_MODELS[id] || CHARACTER_MODELS.agi;
+  const make = REWORK && id === 'agi' ? crossingGuard : CHARACTER_MODELS[id] || CHARACTER_MODELS.agi;
   const S = size * 2;
   const big = document.createElement('canvas');
   big.width = S; big.height = S;

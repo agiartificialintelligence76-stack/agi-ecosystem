@@ -12,6 +12,7 @@ import { pointer, keyboard } from '../kit/input.js';
 import { DEMO, SEED, QUERY } from '../kit/env.js';
 import { fmt, fmtTime, clamp } from '../kit/fx.js';
 import { createHer } from '../kit/her.js';
+import host from './host.webp';
 import { createLevel, pick, fetchThird, settle, undo, shuffle, tabOut, revive, update, drain, isFree, freeTiles, starsOf, dailySeed, paramsFor, DAILY_LEVEL, rushLevel, TUNE, TRAY, WALLPAPERS } from './rules.js';
 import { createBot, choose } from './ai.js';
 import { createRenderer, layout as layoutBoard, draw, fx, hit, tilePos, recount } from './render.js';
@@ -55,6 +56,7 @@ const tip = el('p', { class: 'tt-tip', hidden: true, role: 'status' }, tipText);
 const row = el('div', 'tt-row');
 shell.stage.append(canvas, safe, tip, row);
 const her = createHer(row, { cls: 'tt-her', status: 'so many tabs…' });
+if (REWORK) her.node.querySelector('.ak-her-ava img').src = host;
 const helper = (id, label, glyph) => {
   const count = el('b', 'tt-count', '1');
   const b = el('button', { class: 'tt-help', type: 'button', 'data-help': id, 'aria-label': label }, el('span', 'tt-glyph', glyph), el('span', 'tt-label', label), count);

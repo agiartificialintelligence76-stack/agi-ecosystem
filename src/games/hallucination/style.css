@@ -27,6 +27,7 @@
 .hl-tool.is-hint { background: var(--ak-honey); }
 .hl-tool.is-blink { background: var(--ak-lav); }
 .hl-tool-icon { flex: none; width: 30px; height: 30px; border-radius: 50%; border: 2px solid var(--ak-ink); background: var(--ak-lav); display: grid; place-items: center; overflow: hidden; }
+.ak-stage .hl-tool-icon canvas { position:static; inset:auto; pointer-events:none; }
 .hl-tool-icon img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .hl-tool-icon svg { width: 20px; height: 20px; display: block; }
 .hl-tool-label { white-space: nowrap; }

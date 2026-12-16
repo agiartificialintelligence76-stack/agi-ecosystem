@@ -1,6 +1,11 @@
 import { project } from './nova.js';
 import { SIZE, x, y } from './rules.js';
 import { crane, glint, glow, landscape, mix, poly } from './sky.js';
+import { cast } from '../kit/cast.js';
+import { backdrop } from '../kit/backdrop.js';
+
+const paper = cast('starfold');
+const village = backdrop('/images/games/scenes/starfold.webp');
 
 const TAU = Math.PI * 2;
 const clamp = t => Math.min(1, Math.max(t, 0));
@@ -193,6 +198,33 @@ function aurora(c,w,h,t) {
   c.restore();
 }
 
+// Register the three poses at the eye, keeping the head steady throughout
+// the wingbeat. The outstretched wings need more space than the upstroke.
+const flight = [
+  { frame: 0, dx: -.02, dy: -.186, span: .81 },
+  { frame: 1, dx: .006, dy: -.021, span: 1 },
+  { frame: 2, dx: -.038, dy: .084, span: .875 },
+];
+const wingbeat = [0, 0, 1, 2, 2, 1];
+function paperCrane(c, x, y, size, t) {
+  const pose = flight[wingbeat[Math.floor(t * 6) % wingbeat.length]];
+  const wave = Math.sin(t * TAU);
+  c.save();
+  c.translate(x, y + size * .022 * wave);
+  c.rotate(.034 * wave);
+  const drawn = paper.draw(c, pose.frame, pose.dx * size, pose.dy * size, size * pose.span);
+  c.restore();
+  if (drawn) {
+    for (let i = 0; i < 10; i++) {
+      const p = (t * .57 + i / 10) % 1;
+      const u = x - size * (.19 + .46 * p);
+      const v = y + size * (.045 + .06 * Math.sin(p * 5 + t) + .06 * p);
+      glint(c, u, v, size * .013 * (1 - p), PAPER);
+    }
+  }
+  return drawn;
+}
+
 export function createRenderer(canvas) {
   const c = canvas.getContext('2d', { alpha: false });
   const scene = document.createElement('canvas');
@@ -242,6 +274,11 @@ export function createRenderer(canvas) {
   }
 
   let growing;
+  function piece(kind, x, y, r) {
+    if (!growing || !paper.draw(c, kind + 3, x, y, Math.min(90, 1.42 * r))) {
+      c.drawImage(sprites[kind], x - r, y - r, 2 * r, 2 * r);
+    }
+  }
   function pieces(board, t, focus, cursor, hits, lift, size) {
     for (let i = 0; i < board.length; i++) {
       const kind = board[i];
@@ -264,7 +301,7 @@ export function createRenderer(canvas) {
       c.translate(x, y + Math.sin(t * 2 + i * 3) * 1.4);
       c.rotate(.07 * Math.sin(i * 15 + t * 1.4));
       const r = (i === focus ? 66 : pair ? 63 : 58) * size * (pair ? lift : 1) * (growing ? .87+kind*.09 : 1);
-      c.drawImage(sprites[kind], -r, -r, 2 * r, 2 * r);
+      piece(kind, 0, 0, r);
       c.restore();
     }
   }
@@ -272,16 +309,30 @@ export function createRenderer(canvas) {
   function draw({ t, run, board, focus, cursor, target, drag, hits, turn, elapsed, reduced, entering }) {
     if (!w || !h) return;
     c.setTransform(1, 0, 0, 1, 0, 0);
-    c.drawImage(scene, 0, 0);
+    // The portrait crop follows the lanterns to the pagoda.
+    if (village.draw(c, 0, 0, canvas.width, canvas.height, mobile ? .04 : .5)) {
+      c.fillStyle = title ? '#060a2a55' : '#060a2a26';
+      c.fillRect(0, 0, canvas.width, canvas.height);
+    } else c.drawImage(scene, 0, 0);
     c.scale(dpr, dpr);
     if (reduced) t = 0;
     if (title) {
       const size = mobile ? Math.min(.78 * w, .315 * h) : Math.min(.46 * w, .72 * h);
-      crane(c, w * (mobile ? .5 : .737), h * (mobile ? .218 : .452), size, t, star);
+      const x = w * (mobile ? .5 : .737), y = h * (mobile ? .218 : .452);
+      if (!paperCrane(c, x, y + size * .07, size, t)) crane(c, x, y, size, t, star);
       return;
     }
     if (!box?.width || !board) return;
     aurora(c,w,h,t);
+    if (run.nova && box.left > 120) {
+      const width = Math.min(box.left * .76, 220);
+      const progress = turn ? clamp(elapsed / .46) : 0;
+      const lift = reduced ? 0 : Math.sin(progress * Math.PI) * width * .28;
+      paperCrane(c, box.left * .5, h * .46 - lift, width, t);
+    } else if (run.nova && mobile && box.top > 205) {
+      const room = box.top - 125;
+      paperCrane(c, w * .64, 67 + room * .54, Math.min(w * .44, room * 1.08), t);
+    }
     const sky = turn?.sky ?? run.sky;
     if (sheetSky !== sky) {
       const map = sheet.getContext('2d');
@@ -326,7 +377,7 @@ export function createRenderer(canvas) {
           line(c,cx(a),cy(a),cx(b),cy(b),'#ffcfae',3);
           ring(c,cx(b),cy(b),38,'#ffe8ac',3);
           c.globalAlpha=.45;
-          c.drawImage(sprites[board[a]],cx(b)-49,cy(b)-49,98,98);
+          piece(board[a], cx(b), cy(b), 49);
           c.restore();
         }
       }
@@ -427,6 +478,14 @@ export function createRenderer(canvas) {
     c.restore();
     if (turn && elapsed > .19 && !reduced) {
       const p = clamp((elapsed - .19) / .49);
+      if (turn.clear && growing && elapsed > .44) {
+        // Once the paper lies flat the new sun takes wing from the crown.
+        const u = clamp((elapsed - .44) / .5);
+        c.save();
+        c.globalAlpha = Math.min(1, u * 6) * (1 - u ** 4);
+        paper.draw(c, 8, cx(turn.nest), cy(turn.nest) - 128 * ease(u), 92 + Math.sin(u * Math.PI) * 92);
+        c.restore();
+      }
       if (turn.rescued) {
         const to = hits.find(([i]) => i===wing)[1];
         c.save();

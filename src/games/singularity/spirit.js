@@ -1,3 +1,9 @@
+import { cast } from '../kit/cast.js';
+
+// Keep the original procedural cels available while the sheet is on its way.
+export const kitten = cast('singularity');
+const expressions = { idle: 0, joy: 1, oops: 2, frenzy: 3 };
+
 // AGI-1's six pocket-sized forms. Pixels are authored relative to the brow
 // (x = 0), the eyes (y = 0) and one shared 97 px cel. A distinct cel is
 // painted on its first use, never a new texture for each render size.
@@ -496,6 +502,49 @@ function cel(stage,mood,pose) {
 export function drawSpirit(ctx,{x,y,size,stage=0,t=0,mood='idle',reduced=false}) {
   if(size<=0)return;
   const time=reduced?0:Math.max(0,t);
+  if(kitten.image?.naturalWidth) {
+    // Keep each form's eyes on the same line. Its elemental satellites cross
+    // behind the kitten on the far side, then trail light across its paws.
+    const win=mood==='frenzy', miss=mood==='oops';
+    const expression=mood==='idle' && time%6.4>6.17 ? 1 : expressions[mood] ?? 0;
+    const tilt=reduced?0:Math.sin(time*(miss?30:2.9))*(miss?.095:.042);
+    const lift=reduced?0:Math.sin(time*(win?8.5:3.6))*.025;
+    const scale=size*(stage===0?.93:1);
+    ctx.save();
+    ctx.translate(x,y-lift*scale);
+    ctx.rotate(tilt);
+    const angle=time*(win?4.6:1.85)+stage*.6;
+    const count=stage===4?3:win?2:1;
+    function orbit(front) {
+      if(reduced || miss || size<60)return;
+      for(let i=0;i<count;i++) {
+        const a=angle+i*Math.PI*2/count;
+        if((Math.sin(a)>0)!==front)continue;
+        ctx.save();
+        ctx.rotate(-.36);
+        for(let j=6;j>=0;j--) {
+          const q=a-j*.064;
+          const px=Math.cos(q)*scale*.535,py=(.135+Math.sin(q)*.225)*scale;
+          const r=scale*(j===0?.045:.016);
+          ctx.globalAlpha=(1-j/7)*(front?1:.7);
+          ctx.fillStyle=['#ffda66','#9cfba2','#ffb7ff','#ff9b30','#7ffffd','#ff98bd'][stage];
+          ctx.fillRect(px-r,py-r,r*2,r*2);
+          if(j===0) {
+            ctx.fillStyle='#fffbe4';
+            ctx.fillRect(px-r*.32,py-1.4*r,.64*r,2.8*r);
+            ctx.fillRect(px-r*1.4,py-r*.32,2.8*r,.64*r);
+          }
+        }
+        ctx.restore();
+      }
+    }
+    orbit(false);
+    ctx.imageSmoothingEnabled=true;
+    kitten.draw(ctx,stage*4+expression,0,0,scale);
+    orbit(true);
+    ctx.restore();
+    return;
+  }
   const pose=Math.floor(time*7.5)%cycle.length;
   const blink=time%4.3>4.17;
   const frame=cel(stage,blink&&mood==='idle'?'blink':mood,pose);

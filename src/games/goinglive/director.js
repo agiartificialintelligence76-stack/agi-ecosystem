@@ -1,6 +1,8 @@
 // Each video is a tiny photo shoot. Focus is earned by following the cast,
 // rather than by tapping on a still. All coordinates are fractions of the set.
 import { bustSprite, petSprite, droneSprite, botSprite, emoteSprite } from './pixel.js';
+import { backdrop } from '../kit/backdrop.js';
+import { drawCast } from './camera.js';
 import { REDUCED } from '../kit/env.js';
 
 const clamp = n => Math.max(0, Math.min(1, n));
@@ -71,6 +73,7 @@ export function viewfinder(shell, finish) {
   cv.className='gl-finder';cv.hidden=true;cv.setAttribute('aria-label','Camera. Follow the marked cast. Release to take the shot.');
   shell.stage.append(cv);
   const c=cv.getContext('2d'), thumbnails=[];
+  const studio = backdrop('/images/games/scenes/goinglive.webp');
   let d, W,H,r,buttons=[],drag=null;
   function cancel(){ d=null;drag=null;cv.hidden=true;thumbnails.length=0; }
   function start(data){ cancel();d=data;cv.hidden=false; }
@@ -130,9 +133,14 @@ export function viewfinder(shell, finish) {
     rect(0,0,W,H,tint);
     c.save();c.beginPath();c.rect(r.x,r.y,w,h);c.clip();
     const zoom=Math.max(w/R.bw,h/R.bh);
-    c.drawImage(R.buf,X(.5)-R.bw*zoom/2,Y(.5)-R.bh*zoom/2,R.bw*zoom,R.bh*zoom);
+    c.imageSmoothingEnabled = true;
+    const drift = REDUCED ? 0 : Math.sin(d.elapsed * .3) * .03;
+    if (!studio.draw(c,r.x,r.y,w,h,.52+drift,.55)) {
+      c.imageSmoothingEnabled = false;
+      c.drawImage(R.buf,X(.5)-R.bw*zoom/2,Y(.5)-R.bh*zoom/2,R.bw*zoom,R.bh*zoom);
+    }
     const light=c.createLinearGradient(0,r.y,0,r.y+h);
-    light.addColorStop(0,'#fd937877');light.addColorStop(.6,'#5928505e');light.addColorStop(1,'#300a34bb');
+    light.addColorStop(0,'#fd93781d');light.addColorStop(.6,'#59285030');light.addColorStop(1,'#260822cc');
     rect(r.x,r.y,w,h,light);
     for(let i=0;i<10;i++){
       const x=X((i+.5)/10),y=Y(.06+.038*Math.sin(i*1.3));
@@ -140,13 +148,33 @@ export function viewfinder(shell, finish) {
       const g=c.createRadialGradient(x,y,0,x,y,27);g.addColorStop(0,'#ffd670');g.addColorStop(1,'#ffd67000');
       rect(x-27,y-27,54,54,g);rect(x-4,y,8,8,cream);
     }
-    const face=d.focus>.82?'happy':Math.sin(d.elapsed*6)>.5?'talk':'idle';
+    const face=d.focus>.82?'happy':!REDUCED&&Math.sin(d.elapsed*6)>.5?'talk':'idle';
+    const pouncing = bodies[1][1] < .66;
+    const beat = d.elapsed*(1 + .07*Math.min(7,d.count)) + d.seed;
+    const frames = [
+      d.focus>.82 ? 11 : !REDUCED && Math.cos(beat*.76)<-.45 ? 9 : 10,
+      pouncing ? 4 : !REDUCED && Math.cos(beat*1.95)<-.68 ? 5 : 3,
+      pair.includes(2) && ready ? 7 : 6, 8];
     const sprites=[bustSprite(face,outfit),petSprite('cat','walk'+(Math.floor(d.elapsed*5)%2)),droneSprite(Math.floor(d.elapsed*10)%2),botSprite(Math.floor(d.elapsed*8)%2)];
     sprites.forEach((s,i)=>{
       if(i===3&&!d.count)return;
       const x=X(bodies[i][0]),y=Y(bodies[i][1]),size=k*(i===0?.245:i===3?.105:.16);
-      const height=size*s.canvas.height/s.canvas.width;
-      c.drawImage(s.canvas,Math.round(x-size/2),Math.round(y-height/2),Math.round(size),Math.round(height));
+      const height=size*(i===0 ? 1.24 : 1);
+      c.save();
+      c.imageSmoothingEnabled=true;
+      const radius = size*.62;
+      const spot=c.createRadialGradient(x,y,0,x,y,radius);
+      spot.addColorStop(0,i===3?'#f22743':pair.includes(i)?'#ffd95a':'#613c72');
+      spot.addColorStop(1,'#17102000');
+      rect(x-radius,y-radius,2*radius,2*radius,spot);
+      c.translate(x,y);
+      if (!REDUCED && i>=2) c.rotate(.1*Math.sin(d.elapsed*5+i));
+      if (frames[i] === 9) c.scale(-1,1); // Keep the mic in her right hand.
+      if (!drawCast(c,frames[i],outfit,0,0,i===0 ? height : size*1.1)) {
+        c.imageSmoothingEnabled=false;
+        c.drawImage(s.canvas,-size/2,-height/2,size,height);
+      }
+      c.restore();
       if(pair.includes(i)){
         c.drawImage(emoteSprite('star').canvas,x-12,y-height/2-24,24,24);
         rect(x-2,y-2,4,4,'#fff');
@@ -155,8 +183,10 @@ export function viewfinder(shell, finish) {
     const left=X(d.x-fw/2),up=Y(d.y-fh/2),a=fw*w,b=fh*h;
     const focus=blocked?pink:ready?mint:cream;
     if(d.hold&&thumbnails.length<d.takes.length){
-      const shot=document.createElement('canvas');shot.width=160;shot.height=110;
-      shot.getContext('2d').drawImage(cv,left*scale,up*scale,a*scale,b*scale,0,0,160,110);
+      const shot=document.createElement('canvas');
+      const density=256/Math.max(a,b);
+      shot.width=Math.round(a*density);shot.height=Math.round(b*density);
+      shot.getContext('2d').drawImage(cv,left*scale,up*scale,a*scale,b*scale,0,0,shot.width,shot.height);
       thumbnails.push(shot);drag=null;
       shell.audio.sfx(d.takes.at(-1)>1?'coin':'click');shell.haptic();
     }
@@ -182,8 +212,12 @@ export function viewfinder(shell, finish) {
     if(!wide)for(let i=0;i<3;i++){
       const sw=L/3-12,sx=x+6+i*L/3;
       rect(sx,y,sw,61,'#554461');
-      if(thumbnails[i])c.drawImage(thumbnails[i],sx,y,sw,61);
-      else label('0'+(i+1),sx+sw/2,y+30,16,'#cea7df');
+      const shot = thumbnails[i];
+      if (shot) {
+        const fit = Math.min(sw / shot.width, 61 / shot.height);
+        const swatch = shot.width * fit, height = shot.height * fit;
+        c.drawImage(shot,sx+(sw-swatch)/2,y+(61-height)/2,swatch,height);
+      } else label('0'+(i+1),sx+sw/2,y+30,16,'#cea7df');
     }
     ['Lens '+(d.wide?'1×':'2×'),'Snap','Retake '+d.redo].forEach((txt,i)=>{
       const sx=wide?x:x+4+i*L/3,sy=wide?y+57*i:y+72,sw=wide?L:L/3-8;

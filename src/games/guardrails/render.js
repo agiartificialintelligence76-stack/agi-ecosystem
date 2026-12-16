@@ -12,7 +12,10 @@ const FACE_SRC = '/images/landing/agi1-face.webp';
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ!?#{}=01';
 const TAU = Math.PI * 2;
 
+import { backdrop } from '../kit/backdrop.js';
 import { watchman, moonlight } from './night.js';
+
+const canopy = backdrop('/images/games/scenes/guardrails.webp');
 
 export function createRenderer() {
   const face = new Image();
@@ -64,17 +67,24 @@ export function createRenderer() {
     const S = V.S, lw = Math.max(1.5, S * 0.055);
     // the board: an app canvas with a hard shadow
     rr(g, -S * 0.22, -S * 0.22 + S * 0.12, boardW() + S * 0.44, boardH() + S * 0.44, S * 0.42);
-    g.fillStyle = '#060c12'; g.fill();
+    if (!sim.owl) { g.fillStyle = '#060c12'; g.fill(); }
     rr(g, -S * 0.22, -S * 0.22, boardW() + S * 0.44, boardH() + S * 0.44, S * 0.42);
     const board = g.createLinearGradient(0, 0, boardW(), boardH());
     board.addColorStop(0, '#093c3a'); board.addColorStop(.56, '#083331'); board.addColorStop(1, '#041f26');
-    g.fillStyle = board; g.fill();
+    g.fillStyle = board;
+    if (sim.owl) {
+      // Keep the forest visible behind the path.
+      g.globalAlpha = .36;
+    }
+    g.fill();
+    g.globalAlpha = 1;
     g.lineWidth = lw; g.strokeStyle = '#22384d'; g.stroke();
     // Copper pads and etched traces on the solder mask.
     for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
       if (M.tiles[y * COLS + x] !== TILE.BUILD) continue;
       const X = bx(x + .5, y + .5), Y = by(x + .5, y + .5);
       g.save(); g.translate(X, Y); g.scale(S, S);
+      if (sim.owl) g.globalAlpha = .55;
       g.strokeStyle = '#397467'; g.lineWidth = .035;
       for (let i = 0; i < 4; i++) {
         g.rotate(Math.PI / 2);
@@ -84,7 +94,8 @@ export function createRenderer() {
       }
       rr(g, -.33, -.33, .66, .66, .13);
       g.fillStyle = '#143f3d'; g.fill(); g.strokeStyle = '#347164'; g.stroke();
-      g.strokeStyle = '#619689'; g.lineWidth = .038;
+      if (sim.owl) g.globalAlpha = 1;
+      g.strokeStyle = sim.owl ? '#a6decd' : '#619689'; g.lineWidth = .038;
       g.beginPath(); g.moveTo(-.12, 0); g.lineTo(.12, 0); g.moveTo(0, -.12); g.lineTo(0, .12); g.stroke();
       g.restore();
     }
@@ -305,6 +316,12 @@ export function createRenderer() {
   function draw(ctx, sim, ui) {
     const S = V.S;
     background(ctx);
+    if (sim.owl) {
+      ctx.save();
+      ctx.globalAlpha = .65;
+      canopy.draw(ctx, 0, 0, V.w, V.h);
+      ctx.restore();
+    }
     ctx.save();
     if (ui.shake) ui.shake.apply(ctx, V.w / 2, V.h / 2);
     ctx.drawImage(layer.c, V.ox - layer.pad, V.oy - layer.pad, layer.c.width / V.dpr, layer.c.height / V.dpr);

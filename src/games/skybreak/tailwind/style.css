@@ -93,6 +93,24 @@
 .tw-route i{flex:1;height:5px;background:#15204790;border-radius:1px;overflow:hidden}
 .tw-route i:after,.tw-fuel i{content:'';display:block;height:100%;width:100%;background:var(--yellow);transform-origin:left;transform:scaleX(var(--level,0))}
 .tw-stats{top:var(--top);left:var(--left);text-align:left}
+.tw-crew{
+  display:block;width:clamp(84px,11vw,144px);height:auto;
+  filter:drop-shadow(0 2px 0 #ffedac) drop-shadow(0 3px 4px #15234d85);
+  pointer-events:none;transform-origin:36% 82%;
+}
+.tw-stats .tw-crew{float:left;margin-right:10px}
+.tw-film{position:absolute;top:var(--top);left:var(--left);width:clamp(72px,18vw,112px)}
+.tw-bounce{animation:tw-cheer .32s ease-out}
+@keyframes tw-cheer {
+  40%{transform:translateY(-4px) rotate(-6deg)}
+  76%{transform:translateY(1px) rotate(2deg)}
+}
+@media(max-width:740px),(max-height:470px) {
+  .tw-stats .tw-crew{float:none;width:clamp(62px,20vw,92px);margin:0 0 4px}
+}
+@media(max-height:470px) {
+  .tw-stats .tw-crew{float:left;width:62px;margin-right:7px}
+}
 #tw-score,#tw-hearts,#tw-chain{display:block}
 #tw-score,#tw-pop,#tw-pace,#tw-total{font:900 italic clamp(26px,4vw,44px)/1 Soar,Impact,sans-serif;letter-spacing:-.045em;font-variant-numeric:tabular-nums}
 #tw-hearts{font:900 24px/1.18 system-ui,sans-serif;color:#ff3548;letter-spacing:1px;-webkit-text-stroke:3px white;paint-order:stroke fill}

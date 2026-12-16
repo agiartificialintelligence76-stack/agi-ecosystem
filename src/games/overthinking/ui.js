@@ -11,7 +11,8 @@ import { NIGHTS, MAX_STARS } from './nights.js';
 import { JOURNAL, JOURNAL_PAGES, JOURNAL_SIZE, lineId } from './lines.js';
 import { STICKERS, RIBBONS, totalStars, nightOpen, ribbonOpen } from './progress.js';
 
-const FACE = '/images/agi1-portrait-2d.webp';
+import host from './host.webp';
+const FACE = REWORK ? host : '/images/agi1-portrait-2d.webp';
 const labelOf = (kind) => (KINDS[kind] || SPECIALS[kind])?.label || kind;
 
 // ---------- her panel ----------

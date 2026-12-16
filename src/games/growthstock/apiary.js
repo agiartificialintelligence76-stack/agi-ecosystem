@@ -77,6 +77,8 @@ export function demoRoute(h,s){
   h.sleep=h.t+3.8;
 }
 
+import { cast } from '../kit/cast.js';
+const bee = cast('growthstock');
 const ink='#483128';
 function oval(c,x,y,w,h,color,line=.026,angle=0){
   c.beginPath();c.ellipse(x,y,w,h,angle,0,Math.PI*2);c.fillStyle=color;c.fill();
@@ -112,8 +114,22 @@ export function drawHive(c,L,h,reduced){
   const t=reduced?0:h.t;
   // The bee is composed in plot space so its face stays readable as the field scales.
   oval(c,h.x,h.y+.13,.32,.09,'#39261855',0);
-  c.translate(h.x,h.y-.23+Math.sin(t*5)*.044);c.scale(h.angle?-1:1,1);
+  const y = Math.max(.55 - gy / cell, h.y - .23 + Math.sin(t * 5) * .044);
+  c.translate(h.x, y);
+  c.scale(h.angle ? -1 : 1, 1);
   c.rotate(Math.sin(t*8)*.06);
+  const collecting = h.wait > 0;
+  const full = h.bursts.length > 0;
+  const frame = full ? 3 : collecting ? 2 : Math.floor(t * 14) % 2;
+  if (!bee.draw(c, frame, 0, -.08, .93)) drawWorker(c, t);
+  if (h.angle) c.scale(-1, 1);
+  // The pollen sockets stay below the flight path and read left to
+  // right regardless of which way the bee is currently travelling.
+  for(let k=0;k<3;k++)oval(c,(k-1)*.17,.35,.075,.075,CROPS[h.nectar[k]]?.color||'#f2ebe1',.02);
+  c.restore();
+}
+
+function drawWorker(c, t) {
   for(const side of [-1,1])oval(c,-.04+side*.13,-.24,.107,.213,'#e3fdff',.025,side*(.55+Math.sin(t*28)*.39));
   for(const x of [-.18,.06,.21])oval(c,x,.15,.036,.064,ink,0);
   oval(c,-.07,0,.3,.21,'#ffb625',.036);
@@ -127,6 +143,4 @@ export function drawHive(c,L,h,reduced){
     oval(c,x+.016,-.381,.039,.034,ink,0);
   }
   c.beginPath();c.arc(.201,-.002,.037,0,Math.PI);c.strokeStyle=ink;c.lineWidth=.017;c.stroke();
-  for(let k=0;k<3;k++)oval(c,(k-1)*.17,.35,.075,.075,CROPS[h.nectar[k]]?.color||'#f2ebe1',.02);
-  c.restore();
 }

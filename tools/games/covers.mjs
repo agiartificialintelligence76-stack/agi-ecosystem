@@ -2,7 +2,7 @@ import { SHELF } from '../../src/games/shelf.js';
 // AGI games' link previews for the arcade kit's ten games (2026-11-08): public/cards/games/<id>.jpg, 1200 × 630, what X and
 // others show when someone shares agi1.app/games/<id>. Each one is the game's own still (public/images/games/<id>.webp, a
 // frame of it playing itself: tools/games/capture-previews.mjs) in a sticker frame, its name in the arcade's wide letters,
-// its line, and AGI-1 (her 2D art, the front's cutout: never the 3D model). Drawn as HTML in Chromium, then a JPEG.
+// its line, and the hero from the first cel of its in-game character sheet. Drawn as HTML in Chromium, then a JPEG.
 //
 //   node tools/games/covers.mjs [game …]
 import { createRequire } from 'node:module';
@@ -92,14 +92,14 @@ p.line { margin-top: 26px; width: 540px; font-family: S; font-style: italic; fon
 .shot { position: absolute; right: 150px; top: 70px; width: 420px; height: 420px; border-radius: 30px; overflow: hidden; border: 5px solid #170a36; background: #170a36;
   box-shadow: 14px 16px 0 #170a36; transform: rotate(3deg); outline: 6px solid #fffaf0; outline-offset: -1px; }
 .shot img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.her { position: absolute; right: -18px; bottom: -150px; height: 560px; filter: drop-shadow(-8px 0 0 #170a36) drop-shadow(8px 0 0 #170a36) drop-shadow(0 -8px 0 #170a36); }
+.hero { position: absolute; right: 12px; bottom: 10px; width: 294px; height: 294px; object-fit: cover; object-position: left center; filter: drop-shadow(0 4px 0 #170a36) drop-shadow(0 8px 10px #0f052c90); }
 </style></head><body>
 <div class="rays"></div><div class="dots"></div>
 <div class="left"><p class="kicker">AGI GAMES <b>${esc(c.edition.toUpperCase())}</b></p><h1>${c.lines.map((l) => `<span>${esc(l)}</span>`).join('')}</h1><p class="line">${esc(c.line)}</p></div>
 <div class="pills"><span class="pill accent">${esc(c.tag)}</span><span class="pill">Free</span><span class="pill">No wallet needed</span></div>
 <p class="url">agi1.app/games/${id}</p>
 <div class="shot"><img src="${url(`public/images/games/${id}.webp`)}"></div>
-<img class="her" src="${url('public/images/landing/agi1-cutout.webp')}">
+<img class="hero" src="${url(`public/images/games/cast/${id}.webp`)}">
 </body></html>`;
 }
 
@@ -117,7 +117,7 @@ for (const id of ids) {
   writeFileSync(file, page(id, c));
   const p = await ctx.newPage();
   await p.goto(pathToFileURL(file).href, { waitUntil: 'load' });
-  await p.evaluate(() => document.fonts.ready);
+  await p.evaluate(() => Promise.all([document.fonts.ready, ...Array.from(document.images, img => img.decode())]));
   // a long name shrinks until it clears the gameplay frame (its letters' outline included)
   await p.evaluate(() => {
     for (const span of document.querySelectorAll('h1 span')) {
@@ -125,7 +125,6 @@ for (const id of ids) {
       while (span.getBoundingClientRect().width > 548 && size > 40) span.style.fontSize = `${(size -= 2)}px`;
     }
   });
-  await p.waitForTimeout(250);
   const png = await p.screenshot({ type: 'png' });
   await p.close();
   const out = `public/cards/games/${id}.jpg`;

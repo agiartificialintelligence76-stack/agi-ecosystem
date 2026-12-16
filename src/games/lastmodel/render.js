@@ -4,6 +4,8 @@
 // pickups, shadows, her field, the bots (lower ones in front), damage numbers, AGI-1, shots and bullets, particles; then
 // the HUD in screen pixels (the XP bar, a boss's bar, her loadout, arrows to things off the screen, banners, her
 // bubble, the joystick). Reads the sim and the effects; changes nothing in them.
+import { backdrop } from '../kit/backdrop.js';
+import { cast } from '../kit/cast.js';
 import { spiritLayer } from './spirit-art.js';
 import { drawGrid } from './relay.js';
 import { discSprite, CHUNK } from './art.js';
@@ -12,6 +14,8 @@ import { KINDS, WEAPONS, PASSIVES, ENEMIES, MAX_LEVEL, rescueHeart } from './rul
 import { REDUCED } from '../kit/env.js';
 import { NUM_LIFE } from './effects.js';
 
+const chapel = backdrop('/images/games/scenes/lastmodel.webp');
+const conductor = cast('lastmodel');
 const TAU = Math.PI * 2;
 const INK = '#170a36';
 const KIND_NAMES = [...KINDS, 'crate'];
@@ -219,6 +223,33 @@ export function createRenderer({ view, art, demo: isDemo = false }) {
     }
   }
 
+  function conduct(sim, back, mirror, flash) {
+    const p = sim.player, voice = sim.chorus;
+    const airborne = voice.host >= 0;
+    let pose = 0;
+    if (flash) pose = 3;
+    else if (airborne) pose = voice.mask === 7 ? 11 : 8 + voice.host;
+    else if (p.moving) {
+      const stride = REDUCED ? 0 : Math.floor(p.walk) & 1;
+      pose = back ? 5 + stride : 1 + stride;
+    }
+    if (!flash && !airborne && !p.moving && !REDUCED) {
+      // At rest she checks for followers behind her.
+      const glance = sim.t % 9;
+      if (glance > 7.8) pose = glance < 8.2 || glance > 8.68 ? 7 : 4;
+    }
+    const size = airborne ? 41 : 35;
+    const lift = REDUCED ? 0 : airborne ? 1.8 + Math.sin(sim.t * 6) * 1.8 :
+      p.moving ? Math.abs(Math.sin(p.walk * Math.PI)) * 2 : 0;
+    ctx.save();
+    ctx.imageSmoothingEnabled = true;
+    ctx.translate(sx(p.x), sy(p.y - lift));
+    if (mirror) ctx.scale(-1, 1);
+    const shown = conductor.draw(ctx, pose, 0, -size * S / 2, size * S);
+    ctx.restore();
+    return shown;
+  }
+
   function drawHer(sim, t, demoDead) {
     const P = sim.player;
     spr(art.shadows[1], P.x, P.y - 1);
@@ -234,7 +265,10 @@ export function createRenderer({ view, art, demo: isDemo = false }) {
       ctx.globalAlpha = demoDead ? 1 : Math.max(0.35, 1 - Math.max(0, P.deadT - 1) * 0.6);
       ctx.translate(Math.round(P.x * S + ox), Math.round((P.y - Math.sin(k * Math.PI) * 10) * S + oy));
       ctx.rotate((mirror ? -1 : 1) * k * Math.PI * 0.5);
-      ctx.drawImage(f.img, f.x, f.y, f.w, f.h, -f.ax * S, -f.ay * S, f.w * S, f.h * S);
+      if (sim.chorus) ctx.imageSmoothingEnabled = true;
+      if (!sim.chorus || !conductor.draw(ctx, 3, 0, -16 * S, 32 * S)) {
+        ctx.drawImage(f.img, f.x, f.y, f.w, f.h, -f.ax * S, -f.ay * S, f.w * S, f.h * S);
+      }
       ctx.restore();
       return;
     }
@@ -242,7 +276,9 @@ export function createRenderer({ view, art, demo: isDemo = false }) {
     if (P.iframes > 0 && !flash && ((t * 18) | 0) % 2 === 0) ctx.globalAlpha = 0.35;
     const breathe = !P.moving && ((t * 1.6) | 0) % 2 === 0 ? 1 : 0;
     const lift = step ? 1 : 0;
-    spr(HER[back][step][mirror][flash], P.x, P.y - lift + breathe * 0);
+    if (!sim.chorus || !conduct(sim, back, mirror, flash)) {
+      spr(HER[back][step][mirror][flash], P.x, P.y - lift + breathe * 0);
+    }
     ctx.globalAlpha = 1;
     // her HP, small, under her
     const w = 16, y = P.y + 3;
@@ -792,6 +828,16 @@ export function createRenderer({ view, art, demo: isDemo = false }) {
       ctx.globalCompositeOperation = 'source-over';
       drawFloor();
       if (!sim.chorus) drawGrid(ctx, sim, W, H, ox, oy, S, REDUCED);
+      else {
+        // The grid tracks world motion. The chapel and the voices are the
+        // distant layer, shifting gently on each possession.
+        ctx.save();
+        ctx.imageSmoothingEnabled = true;
+        ctx.globalAlpha = sim.chorus.mask === 7 ? .54 : .35;
+        const shift = REDUCED ? 0 : Math.sin(sim.t * .15) * W * .02;
+        chapel.draw(ctx, shift - .03 * W, 0, 1.06 * W, H);
+        ctx.restore();
+      }
       drawFloorItems(sim, t);
       drawField(sim, t);
       drawStrikes(sim, t);

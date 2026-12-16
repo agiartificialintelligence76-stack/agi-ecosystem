@@ -1,4 +1,5 @@
 import { CAN_FULLSCREEN, CAN_VIBRATE, DEMO, QUERY, REDUCED, SEED, TOUCH } from '../../kit/env.js';
+import { cast } from '../../kit/cast.js';
 import { settings, gameStore } from '../../kit/store.js';
 import { award } from '../../trophies.js';
 import { clamp, dailySeed, FINISH, LEG, pilot, start, STEP, update, zone, ZONES, FLOOR, CEILING, WIDTH } from './rules.js';
@@ -13,6 +14,37 @@ root.hidden=false;
 const canvas=el('sky');
 const draw=createView(canvas,REDUCED);
 const sound=createSound();
+// Rider and dragon share a lap portrait. Pose changes follow the last ring
+// and the active boost. Pause and retry never rely on a wall-clock timer.
+const crew=cast('skybreak');
+const portrait=document.createElement('canvas');
+portrait.width=420;
+portrait.height=294;
+portrait.className=DEMO?'tw-crew tw-film':'tw-crew';
+portrait.setAttribute('aria-hidden','true');
+portrait.hidden=true;
+if(DEMO) root.append(portrait);
+else document.querySelector('.tw-stats').prepend(portrait);
+let previousPose=-1;
+function paintCrew(s) {
+  if(!crew.image?.complete || !crew.image.naturalHeight)return;
+  const recent=s.last && (s.tick-s.last.at)*STEP<.72;
+  const cheers=recent && (s.last.center || s.last.gold || s.last.rescued);
+  const rider=s.hurt || s.burst ? 2 : cheers ? 1 : 0;
+  const dragon=s.hurt || s.health===1 && !cheers ? 5 : cheers || s.burst ? 4 : 3;
+  const pose=rider*6+dragon;
+  if(previousPose===pose)return;
+  const ctx=portrait.getContext('2d');
+  ctx.clearRect(0,0,420,294);
+  crew.draw(ctx,rider,147,147,292);
+  crew.draw(ctx,dragon,322,196,196);
+  previousPose=pose;
+  if (!REDUCED && !DEMO && (cheers || s.hurt)) {
+    portrait.classList.remove('tw-bounce');
+    void portrait.offsetWidth;
+    portrait.classList.add('tw-bounce');
+  }
+}
 const save=gameStore('skybreak:tailwind');
 const modes={rally:'Rally',daily:'Daily Run',roam:'Free Flight'};
 const format=n=>n.toLocaleString('en-US');
@@ -41,6 +73,7 @@ function show(next){
   resetInput();
   previous=screen;
   screen=next;
+  portrait.hidden=next!=='run';
   const modal=['hold','result','help'].includes(screen);
   el('scrim').hidden=!modal;
   el('scrim').classList.toggle('tw-finale',next==='result' && flight.won);
@@ -291,6 +324,7 @@ function frame(now) {
   if(dirty || screen==='run' || (!REDUCED && pose)) {
     if(pose)clock+=dt;
     const hint=draw(flight,clock,!DEMO && screen==='run'?dt:0);
+    if(screen==='run') paintCrew(flight);
     if(!DEMO && screen==='run')instruments(flight,hint);
     dirty=false;
   }

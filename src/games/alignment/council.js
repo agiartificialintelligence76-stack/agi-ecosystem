@@ -1,5 +1,5 @@
 import { METERS, METER_NAMES, WHO } from './cards.js';
-import { drawBust, drawWindowBg } from './art.js';
+import { delegate, drawBust, drawWindowBg } from './art.js';
 
 const alliances={
   people:['mayor','fans','users'],
@@ -80,7 +80,8 @@ export function dais(stage,sign){
       buttons.forEach(({btn,cv,title,dots},i)=>{
         const p=h.members[i],who=WHO[p.who];
         const c=cv.getContext('2d');
-        drawWindowBg(c,0,0,144,144,who.bg);drawBust(c,p.who,0,0,144,144,{zoom:1.08});
+        drawWindowBg(c,0,0,144,144,who.bg);
+        if (!delegate(c,p.who,0,0,144,144)) drawBust(c,p.who,0,0,144,144,{zoom:1.08});
         title.textContent=(p.vote==='left'?'L ':'R ')+short[METERS.indexOf(p.meter)];
         dots.textContent='QWE'[i]+' '+Array.from({length:4},(_,k)=>k<p.trust?'*':'-').join('');
         btn.dataset.vote=p.vote;

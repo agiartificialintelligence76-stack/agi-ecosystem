@@ -1,4 +1,4 @@
-import { INK, CREAM, RED, TEAL, rect, oval, path, guest, sparkle, food, shop } from './art.js';
+import { INK, CREAM, RED, TEAL, rect, oval, path, guest, sparkle, food, shop, matcha } from './art.js';
 import { wants, HZ, FOODS, REFILL } from './rules.js';
 
 const seatX = i => 140 + 260 * i;
@@ -84,10 +84,7 @@ function diner(c, g, i, time, run) {
       const y = (time*78+j*25)%75;
       oval(c,x+80+Math.sin(j+y*.09)*9,217-y,9,12,'#ebffeb90');
     }
-    rect(c,x+40,210,70,51,14,'#68d9ab',5);
-    oval(c,x+75,209,34,10,CREAM,4);
-    oval(c,x+75,210,26,7,'#6b8f32');
-    sparkle(c,x+73,237,11,CREAM);
+    matcha(c, x+75, 223);
   }
   rect(c, x-118, 269, 236, 154, 26, '#9b2635', 6);
   rect(c, x-118, 262, 236, 151, 26, RED, 6);

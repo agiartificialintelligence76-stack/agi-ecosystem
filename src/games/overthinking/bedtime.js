@@ -8,6 +8,9 @@ function dot(g,x,y,r,c) {
   g.beginPath();g.arc(x,y,r,0,TAU);g.fillStyle=c;g.fill();
 }
 
+import { cast } from '../kit/cast.js';
+const luna = cast('overthinking');
+
 function sleeper(g,t,charged) {
   g.save();
   const gold=charged?'#95ffe3':yellow;
@@ -81,7 +84,12 @@ export function billiards(R,S,o) {
       }
       g.rotate(Math.sin(t*2)*.14);
     } else g.rotate(.2*b.vx*Math.sin(t*9));
-    sleeper(g,t,m.ready||m.balls.length>1);
+    // Centre the painted disc on the physics ball. The pom extends
+    // beyond the edge of the disc, and never counts as a collision.
+    const charged = m.ready || m.balls.length > 1;
+    const awake = m.aim || m.balls.length;
+    const frame = charged ? (awake ? 2 : 3) : awake ? 1 : 0;
+    if (!luna.draw(g, frame, .31, -.24, 2.68)) sleeper(g,t,charged);
     g.restore();
   }
   g.restore();

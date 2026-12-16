@@ -2,6 +2,7 @@
 // Builds the responsive show stage: AGI-1 Host Desk, Question Plaque with shot-clock bar, 2x2 hexagonal answer lozenges
 // with inline live chat poll bars, Lifeline & Floor/Walk Action Dock, Illuminated 15-Rung Ladder rail + mobile peek drawer.
 import { el } from '../kit/shell.js';
+import { cast } from '../kit/cast.js';
 import { fmt } from '../kit/fx.js';
 import {
   LADDER, LETTERS, LIFELINE_META, BASE_SAFE_INDEX,
@@ -89,6 +90,17 @@ export function createUI(stage, handlers) {
   // ---------- HOST BANNER (AGI-1 portrait + live dialogue + mode/streak pills) ----------
   const hostImg = el('img', { class: 'fa-host-face', src: FACE, alt: '', width: 48, height: 48 });
   const hostAvatar = el('div', 'fa-host-avatar', hostImg);
+  const host = cast('finalanswer');
+  const live = el('canvas', { class: 'fa-host-face', width: 180, height: 180, 'aria-hidden': true });
+  function changePose() {
+    if (!host.image?.naturalHeight) return;
+    const mood = hostAvatar.dataset.mood;
+    const frame = ['good','million'].includes(mood) ? 2 : ['suspense','bad'].includes(mood) ? 1 : 0;
+    const c = live.getContext('2d');
+    c.clearRect(0,0,180,180);
+    if (host.draw(c,frame,90,99,202) && !live.parentNode) hostAvatar.replaceChildren(live);
+  }
+  host.ready.then(changePose);
   const hostText = el('p', 'fa-host-text', 'welcome to the hot seat! 💜');
   const hostBadges = el('div', 'fa-host-badges');
   const feverBadge = el('span', { class: 'fa-pill is-fever', hidden: true }, 'FEVER ×1.5');
@@ -237,6 +249,7 @@ export function createUI(stage, handlers) {
   function setHost(text, mood = 'idle') {
     hostText.textContent = text || '';
     hostAvatar.dataset.mood = mood;
+    changePose();
   }
 
   let clockSecond = -1;

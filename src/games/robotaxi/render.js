@@ -19,7 +19,7 @@ const COLORS = Object.fromEntries(ZONES.map((z) => [z, roadColors(LOOKS[z])]));
 const ZI = Object.fromEntries(ZONES.map((z, i) => [z, i]));
 
 import { drawGate, aurora } from './prism.js';
-import { asphalt, viaduct } from './express.js';
+import { asphalt, crew, viaduct } from './express.js';
 export function createRenderer(g, sprites) {
   const P = {
     sx: new Float32Array(N), sy: new Float32Array(N), sw: new Float32Array(N), z: new Float32Array(N), cw: new Float32Array(N),
@@ -271,8 +271,13 @@ export function createRenderer(g, sprites) {
   }
 
   function drawPlayer(run, f, x, y, s, lights) {
-    const sp = playerFrames(PLAYER.halfW * 2 * s * (216 / 200))[clamp(Math.round((run.lean + 1) * 2), 0, 4)];
-    const dw = sp.ww * s, dh = dw * (sp.h / sp.w);
+    const pose = clamp(Math.round(run.lean * 2), -2, 2);
+    const turn = Math.abs(pose);
+    const dw = PLAYER.halfW * 2 * s * (216 / 200);
+    const painted = run.shift && crew.image?.complete && crew.image.naturalHeight;
+    const sp = painted ? null : playerFrames(dw)[pose + 2];
+    // Perspective shortens the car as it drifts. Keep both tires planted.
+    const dh = dw * (painted ? .59 - .025 * turn : sp.h / sp.w);
     // its shadow, and its neon underglow
     g.globalAlpha = 0.9;
     g.drawImage(sprites.shadow, x - dw * 0.6, y - dw * 0.08, dw * 1.2, dw * 0.3);
@@ -309,7 +314,18 @@ export function createRenderer(g, sprites) {
     g.translate(x, y - lift - dh * 0.45);
     g.rotate(rot);
     g.scale(sx * f.squash, 1 / f.squash);
-    g.drawImage(sp.canvas, -dw / 2, -dh * 0.55, dw, dh);
+    if (painted) {
+      if (pose < 0) g.scale(-1, 1);
+      crew.draw(g, 3 + turn, 0, -dh * .05, dw, dh / (turn === 2 ? .49 : turn === 1 ? .565 : .59));
+      if (run.shift.brake) {
+        g.globalCompositeOperation = 'lighter';
+        g.globalAlpha = alpha * .85;
+        for (const side of [-1, 1]) {
+          const lamp = dw * (side * (.285 - turn * .023) - turn * .071);
+          g.drawImage(sprites.glow.pink, lamp - dw * .25, -dh * .22, dw * .5, dh * .5);
+        }
+      }
+    } else g.drawImage(sp.canvas, -dw / 2, -dh * 0.55, dw, dh);
     g.restore();
     // its tail lights glow at night
     if (lights > 0.2 && alpha > 0.5) {

@@ -4,7 +4,8 @@
 // and the farm's tools (the barn, sprinklers, more barn, compost, speed). Styles are in style.css (`gs-` classes); sizes set
 // in code go through the CSSOM, never a style attribute.
 import { el } from '../kit/shell.js';
-import { REDUCED } from '../kit/env.js';
+import { REDUCED, REWORK } from '../kit/env.js';
+import host from './host.webp';
 import { fmt } from '../kit/fx.js';
 import { CROPS } from './crops.js';
 import { SEASONS, MAX_STARS, WEATHER } from './seasons.js';
@@ -12,7 +13,7 @@ import { produceIcon, drawBear, drawBull, INK } from './art.js';
 import { drawSpark, drawCandles, fmtRate } from './chart.js';
 import { STICKERS, totalStars, seasonOpen } from './progress.js';
 
-const FACE = '/images/agi1-portrait-2d.webp';
+const FACE = REWORK ? host : '/images/agi1-portrait-2d.webp';
 const pct = (x) => `${x >= 0 ? '▲' : '▼'} ${Math.abs(Math.round(x * 100))}%`;
 
 export function createUI(stage, on) {

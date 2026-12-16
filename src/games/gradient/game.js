@@ -791,7 +791,7 @@ function drawFx(dt) {
     ctx.fillStyle = '#100f38dc'; roundRectPath(ctx, (fxView.w - width) / 2, 78, width, 30, 15); ctx.fill();
     ctx.fillStyle = '#a4f9ff'; ctx.fillText(txt, fxView.w / 2, 94); ctx.restore();
   }
-  if (REWORK && b && garden && phase === 'roll') drawGarden(ctx, fxView, garden, hole, ball, b, projectGround, REDUCED ? 0 : renderT, !strokes && !DEMO);
+  if (REWORK && b && garden && phase === 'roll') drawGarden(ctx, fxView, garden, hole, ball, scene.beeScreen(), projectGround, REDUCED ? 0 : renderT, !strokes && !DEMO);
   // the grab ring: where to start pulling
   if (b && canAim() && !aim) {
     const pulse = REDUCED ? 0.5 : 0.5 + 0.5 * Math.sin(renderT * 3.2);

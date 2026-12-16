@@ -3,6 +3,7 @@
 // for the spinner, capacitors for posts, a ribbon for the PCIe ramp, a chrome ball. Everything that never moves is
 // drawn once into three layers at the screen's scale (the board and its traces · the traces running hot · the parts);
 // a frame draws those three pictures, then what moves.
+import { BUGS } from './swarm.js';
 import { starfield } from './orbit.js';
 import { REDUCED } from '../kit/env.js';
 import { BALL_R } from './physics.js';
@@ -357,6 +358,18 @@ export function createRenderer() {
     const m = ctx.getTransform();
     ctx.setTransform(1, 0, 0, 1, Math.round(m.e - FRAME * k * R.dpr), Math.round(m.f - FRAME * k * R.dpr));
     ctx.drawImage(L.a, 0, 0);
+    if (S.swarm) {
+      // Color the board for the current round without adding
+      // decorative targets that could be mistaken for real bumpers.
+      if (L.stage !== S.swarm.stage) {
+        L.stage = S.swarm.stage;
+        const tone = BUGS[L.stage].tone;
+        L.halo = ctx.createRadialGradient(L.w * .5, L.h * .5, 0, L.w * .5, L.h * .5, L.w * .65);
+        L.halo.addColorStop(0, tone + '55'); L.halo.addColorStop(1, tone + '00');
+      }
+      ctx.fillStyle = L.halo;
+      ctx.fillRect(0, 0, L.w, L.h);
+    }
     if (v.heat > 0.01) { ctx.globalAlpha = Math.min(1, v.heat); ctx.drawImage(L.hot, 0, 0); ctx.globalAlpha = 1; }
     ctx.drawImage(L.p, 0, 0);
     ctx.restore();

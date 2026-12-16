@@ -12,6 +12,11 @@ import { cellCenter } from './layout.js';
 
 import { desk, border, postal } from './post.js';
 import { REDUCED } from '../kit/env.js';
+import { cast } from '../kit/cast.js';
+import { backdrop } from '../kit/backdrop.js';
+
+const writer = cast('autocomplete');
+const study = backdrop('/images/games/scenes/autocomplete-stage.webp');
 export const COLOR = Object.freeze({
   night: '#15102c', deck: '#10343b', deckRim: '#efbd77', deckEdge: '#071c28', dots: 'rgba(205,184,255,0.07)',
   ink: '#170a36', ink2: '#4a3d6e', cream: '#fff7e3', creamTop: '#fffcf3', creamSide: '#d6c08e',
@@ -41,6 +46,7 @@ export function createRenderer() {
   let L = null, dpr = 1;
   const sprites = new Map();
   let bg = null, bgKey = '';
+  study.ready.then(loaded => { if (loaded) bgKey = ''; });
   let face = null;
   if (typeof Image === 'function') {
     face = new Image();
@@ -139,7 +145,9 @@ export function createRenderer() {
       const step = Math.max(18, L.pitch * 0.34);
       b.fillStyle = COLOR.dots;
       for (let y = step / 2; y < h; y += step) for (let x = step / 2; x < w; x += step) b.fillRect(x - 1, y - 1, 2, 2);
-      desk(b,L,w,h);
+      if (study.draw(b, 0, 0, w, h, w < h ? .968 : .5)) {
+        b.fillStyle = '#0b142536'; b.fillRect(0, 0, w, h);
+      } else desk(b,L,w,h);
       // the deck: a tray the keys sit in
       const m = L.pitch * 0.12;
       const dx = L.board.x - m, dy = L.board.y - m, dw = L.board.w + m * 2, dh = L.board.h + m * 2 + L.depth;
@@ -510,7 +518,35 @@ export function createRenderer() {
     else if (f.mood === 'watch') rot = 0.06;
     else if (f.mood === 'think') rot = Math.sin(T * 3) * 0.05;
     g.save();
+    if (REDUCED && writer.image) { x = F.x; y = F.y; rot = 0; sc = 1; }
     g.translate(x, y); g.rotate(rot); g.scale(sc, sc);
+    if (writer.image?.naturalHeight) inkwell(g, r, f.mood);
+    else classicFace(g, r, f.mood);
+    g.restore();
+    if (f.mood === 'shock') marks(g, x, y, r, mt, '!');
+    else if (f.mood === 'sad' || f.mood === 'think') marks(g, x, y, r, mt, '?');
+    else if (f.mood === 'nervous' || f.mood === 'worried') sweat(g, x, y, r, T);
+    else if (f.mood === 'smug') sparkle(g, x, y, r, T);
+    else if (f.mood === 'happy') heart(g, x + r * 0.95, y - r * 0.85 - Math.min(1, mt * 2) * r * 0.3, r * 0.32, Math.max(0, 1 - mt / 1.2));
+  }
+  // A red wax seal around her portrait stands for the opponent's ink.
+  function inkwell(g, r, mood) {
+    const startled = mood === 'shock' || mood === 'nervous' || mood === 'worried' || mood === 'sad';
+    const frame = startled ? 2 : mood === 'happy' ? 3 : mood === 'watch' || mood === 'think' ? 1 : 0;
+    g.scale(r, r);
+    g.fillStyle = '#941032'; g.strokeStyle = '#240f22'; g.lineWidth = .09;
+    g.beginPath();
+    for (let i = 0; i < 64; i++) {
+      const a = TAU * i / 64, rim = 1 + Math.cos(a * 16) * .035;
+      g.lineTo(Math.cos(a) * rim, Math.sin(a) * rim);
+    }
+    g.closePath(); g.fill(); g.stroke();
+    g.fillStyle = '#efce84'; g.lineWidth = .055;
+    g.beginPath(); g.arc(0, 0, .882, 0, TAU); g.fill(); g.stroke();
+    g.beginPath(); g.roundRect(-1.05, -1.1, 2.1, 1.98, [.1, .1, .79, .79]); g.clip();
+    writer.draw(g, frame, 0, -.094, 2.09);
+  }
+  function classicFace(g, r, mood) {
     // its sticker: a hard shadow, a lavender disc, her face, an ink ring
     g.beginPath(); g.arc(0, 4, r, 0, TAU); g.fillStyle = COLOR.ink; g.fill();
     g.beginPath(); g.arc(0, 0, r, 0, TAU); g.fillStyle = COLOR.lav; g.fill();
@@ -521,13 +557,7 @@ export function createRenderer() {
     }
     g.beginPath(); g.arc(0, 0, r, 0, TAU); g.lineWidth = Math.max(2.5, r * 0.09); g.strokeStyle = COLOR.ink; g.stroke();
     // what she feels, drawn over
-    if (f.mood === 'shock' || f.mood === 'happy' || f.mood === 'smug') blush(g, r, f.mood === 'shock' ? 0.55 : 0.35);
-    g.restore();
-    if (f.mood === 'shock') marks(g, x, y, r, mt, '!');
-    else if (f.mood === 'sad' || f.mood === 'think') marks(g, x, y, r, mt, '?');
-    else if (f.mood === 'nervous' || f.mood === 'worried') sweat(g, x, y, r, T);
-    else if (f.mood === 'smug') sparkle(g, x, y, r, T);
-    else if (f.mood === 'happy') heart(g, x + r * 0.95, y - r * 0.85 - Math.min(1, mt * 2) * r * 0.3, r * 0.32, Math.max(0, 1 - mt / 1.2));
+    if (mood === 'shock' || mood === 'happy' || mood === 'smug') blush(g, r, mood === 'shock' ? 0.55 : 0.35);
   }
   function blush(g, r, a) {
     g.fillStyle = `rgba(255,105,150,${a})`;

@@ -4,7 +4,7 @@
 // eases it toward the rules' world (./engine.js) after each tick.
 import { Particles, FloatText, Shake, ease, clamp, lerp, roundRect } from '../kit/fx.js';
 import { paradoxArt } from './rift.js';
-import { REDUCED } from '../kit/env.js';
+import { REDUCED, REWORK } from '../kit/env.js';
 import { WALL, EXIT, PLATE, TOGGLE, TIMER, DOOR, EMIT, ARROW, VOID, neighbor } from './engine.js';
 import { createSprites, TINTS, BOX } from './sprite.js';
 
@@ -326,7 +326,8 @@ export class Scene {
         }
         // the top: flat lavender (the outer ring a touch deeper), lit along its open edges
         const outer = x === 0 || y === 0 || x === L.w - 1 || y === L.h - 1;
-        r.fillStyle = emit ? '#4a3a8c' : outer ? '#b49cf0' : C.wallTop;
+        const enamel = REWORK && L.def.rift && !emit;
+        r.fillStyle = emit ? '#4a3a8c' : enamel ? outer ? '#57498e' : '#a48cd4' : outer ? '#b49cf0' : C.wallTop;
         r.fillRect(X, Y - h, s + 0.5, s + 0.5);
         if (!emit) {
           const hl = Math.max(2, s * 0.07);
@@ -336,6 +337,18 @@ export class Scene {
           r.fillStyle = 'rgba(23,10,54,0.07)';
           if (wallAt(x + 1, y) && L.kind[y * L.w + x + 1] !== EMIT) r.fillRect(X + s - 0.5, Y - h + s * 0.2, 1, s * 0.6);
           if (wallAt(x, y + 1)) r.fillRect(X + s * 0.2, Y - h + s - 0.5, s * 0.6, 1);
+          if (enamel) {
+            // Inset brass clock plates. Drawn into the cached strip once.
+            r.save();
+            r.translate(X+s*.5,Y-h+s*.5); r.scale(s,s);
+            r.lineWidth=.025; r.strokeStyle=outer?'#e5b978aa':'#ebdbffae';
+            roundRect(r,-.436,-.436,.872,.872,.066); r.stroke();
+            r.strokeStyle=outer?'#20154190':'#5b43946e';
+            r.beginPath(); r.moveTo(-.41,.41); r.lineTo(.41,-.41); r.stroke();
+            r.rotate(Math.PI/4);
+            r.fillStyle=outer?'#fdcf88':'#ffedbf'; r.fillRect(-.069,-.069,.138,.138);
+            r.restore();
+          }
         }
       }
       // outlines only where a wall meets something else (merged blocks)
@@ -606,8 +619,10 @@ export class Scene {
     let px = c.x + b.bx * bump, py = c.y + s * 0.28 + b.by * bump;
     // the win: she jumps, the echoes wave
     let frame = b.hop > 0 ? 1 : (b.step && b.t < 1 ? 1 : 0);
+    if (REWORK && frame && !b.step) frame = 3;
     let dir = b.dir;
     if (this.win >= 0) {
+      if (REWORK && b.live) { dir = 2; frame = 2; }
       if (b.live) { const k = (this.win * 2.6) % 1; py -= Math.abs(Math.sin(k * Math.PI)) * s * 0.35; }
       else if (this.win > 0.15 + (this.bodies.indexOf(b) * 0.08)) { dir = 2; frame = Math.floor(this.win * 6) % 2 ? 2 : 0; }
     }

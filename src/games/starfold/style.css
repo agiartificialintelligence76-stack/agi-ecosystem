@@ -103,6 +103,10 @@
   object-fit: cover;
   flex: none;
 }
+/* The final three cels are AGI-1's idle, aim and fusion reactions. */
+[data-edition="studio"] .sf-voice img { object-position: 81.81818% center; }
+[data-edition="studio"] .sf-voice[data-pose="aim"] img { object-position: 90.90909% center; }
+[data-edition="studio"] .sf-voice[data-pose="joy"] img { object-position: right center; }
 .sf-result {
   position: absolute;
   top: 50%;

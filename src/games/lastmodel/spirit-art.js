@@ -1,3 +1,4 @@
+import { cast } from '../kit/cast.js';
 import { voices, family, canTake, target } from './choir.js';
 
 // Pixel mantles worn by the host. Each pattern is one wing, mirrored at the spine.
@@ -6,6 +7,7 @@ const capes = [
   ['  xx    x',' x*x   x*x',' x**x x**x','x*o**x*ox','x**o**ox',' x****x','  xo*x','  x**x',' x*xx*x','  x  x'],
   ['   xxx','  xo*ox','  x**oxxx','  x*ox**ox',' xx***o*ox','xoo*o*xxx','x**o*xx',' x**x*ox','  xx*oox','    xxx'],
 ];
+const conductor = cast('lastmodel');
 const ink='#120c2d';
 function sigil(c,id,x,y,px,color){
   c.fillStyle=color;
@@ -53,7 +55,20 @@ export function spiritLayer(c,sim,px,ring,reduced){
       }
     }
   }
-  if(f.host>=0){
+  if (f.host >= 0 && conductor.image?.naturalHeight) {
+    // The stolen voices orbit the coat and sing in time with its attack.
+    const pulse = f.cd > .54 ? 1 : 0;
+    if (f.mask === 7) ring(p.x, p.y - 16, 22 + pulse, 1, voices[1].color);
+    for (let i = 0; i < 3; i++) {
+      if (!(f.mask & (1 << i))) continue;
+      const a = t * 2.7 + i * Math.PI * 2 / 3;
+      const r = 20 + 3 * pulse;
+      const x = Math.round(p.x + Math.cos(a) * r);
+      const y = Math.round(p.y - 16 + Math.sin(a) * .78 * r);
+      c.fillStyle = ink; px(x - 4, y - 4, 8, 8);
+      sigil(c, i, x, y, px, voices[i].color);
+    }
+  } else if(f.host>=0){
     const wave=reduced?0:Math.round(Math.sin(t*10)*3);
     for(const j of [-1,1]){
       const id=f.mask===7?(j<0?0:2):f.host, rows=capes[id];

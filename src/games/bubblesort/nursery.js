@@ -35,12 +35,19 @@ export function swim(g,x) {
   g.nest.x = Math.min(19.6, Math.max(2.4,x));
 }
 
+import { cast } from '../kit/cast.js';
+const family = cast('bubblesort');
+
 export function hatchling(g,x,y,s,t) {
   g.save(); g.translate(x,y); g.scale(s,s);
   g.lineWidth=.106; g.strokeStyle='#ffc940';
   g.beginPath(); g.arc(0,0,.945,0,Math.PI*2); g.stroke();
   g.fillStyle='#fff3b8'; g.strokeStyle='#371950'; g.lineWidth=.068;
   g.translate(0,.07*Math.cos(t*4+x));
+  if (family.draw(g, 3, 0, 0, 1.43)) {
+    g.restore();
+    return;
+  }
   g.beginPath(); g.arc(0,0,.53,Math.PI,0);
   for (let i=0;i<3;i++) g.quadraticCurveTo(.36-i*.353,.79,.53-(i+1)*.353,0);
   g.fill(); g.stroke();
@@ -51,14 +58,32 @@ export function hatchling(g,x,y,s,t) {
   g.restore();
 }
 
-// The telescope eyes track the aim vector. Six springy arms steady the barrel.
-export function squid(g,L,st,t) {
+// The relay is the shot's turning point. Keep the brass sight fixed
+// there while the squid dives under it as the bubble passes through.
+export function squid(g,L,st,t,flying) {
   const p = relay(st.game), s=L.s;
   g.save(); g.translate(L.ux(p.x),L.uy(p.y)); g.scale(s,s);
   g.lineCap='round';
   g.strokeStyle='#fff3af62'; g.lineWidth=.072; g.setLineDash([.24,.29]);
   g.beginPath(); g.moveTo(1.1-p.x,1.03); g.lineTo(20.9-p.x,1.03); g.stroke(); g.setLineDash([]);
   const ink='#26133e', rose='#fa5673';
+  const shooting = flying && flying.y <= p.y + .5;
+  const kick = shooting && t ? Math.max(0, 1 - Math.abs(flying.y - p.y) / 5) : 0;
+  const frame = shooting ? 2 : st.guide && !st.cancel ? 1 : 0;
+  if (family.draw(g, frame, 0, .63 + .22 * kick + .07 * Math.sin(t * 5), 3.96 + .26 * kick, 3.85 - kick * .42)) {
+    g.rotate(-st.aim);
+    g.translate(-kick * .17, 0);
+    g.fillStyle = '#ffcd40';
+    g.strokeStyle = ink;
+    g.lineJoin = 'round';
+    g.lineWidth = .14;
+    g.beginPath();
+    g.moveTo(2.29, 0); g.lineTo(1.55, -.53);
+    g.lineTo(1.72, 0); g.lineTo(1.55, .53); g.closePath();
+    g.fill(); g.stroke();
+    g.restore();
+    return;
+  }
   for (const sign of [-1,1]) {
     for (let k=0;k<3;k++) {
       const ex=sign*(1.23+.39*k), ey=1.89-.47*k+.21*Math.cos(t*5+k);

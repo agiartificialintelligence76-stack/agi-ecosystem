@@ -26,9 +26,13 @@ import * as LINES from './lines.js';
 import { createDock, levelSelect, doneCard } from './ui.js';
 import * as P from './progress.js';
 
-const FACE = '/images/landing/agi1-face.webp';
+import host from './host.webp';
+const FACE = REWORK ? host : '/images/landing/agi1-face.webp';
 import { REWORK } from '../kit/env.js';
 import { frosted, pastryLine, glaze } from './icing.js';
+import { backdrop } from '../kit/backdrop.js';
+import kitchenUrl from './kitchen.webp';
+const kitchen = backdrop(kitchenUrl);
 let draft = null, misses = 0;
 const TAGLINE = REWORK ? 'Draw icing. Bounce the cookie into her mouth.' : 'Cut the ropes. Feed her cat. Accept all cookies.';
 const root = document.getElementById('ak-root');
@@ -699,6 +703,9 @@ const loop = createLoop({
     const g = view.begin();
     ensureLayers();
     g.drawImage(deskLayer, 0, 0, view.w, view.h);
+    g.globalAlpha = .8;
+    kitchen.draw(g, 0, 0, view.w, view.h);
+    g.globalAlpha = 1;
     if (!world) return;
     const fdt = Math.min(frameDt, 0.05);
     tick(fdt);

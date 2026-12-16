@@ -472,6 +472,7 @@ function openLevel() {
   if (PERF?.autoPick) { sim.choose(0); return; }      // ?perf (a developer's screenshots): no card
   const P = sim.player;
   const c = levelCard({
+    chorus: sim.chorus,
     offers: sim.offers, level: P.level - sim.pending + 1, rerolls: sim.rerolls, loadout: sim.loadout, heroURL,
     onPick(i) {
       sound.card();

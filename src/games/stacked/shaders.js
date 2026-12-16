@@ -160,6 +160,8 @@ void main() {
 }`;
 
 export const SKY_FRAG = /* glsl */ `
+uniform sampler2D uHarbor;
+uniform float uPaint;
 uniform vec2 uRes;
 uniform float uDpr;
 uniform float uTime;
@@ -326,6 +328,13 @@ void main() {
     sky = mix(sky, we, uEarth);
   }
 
+  float yards = uPaint * (1.0 - smoothstep(.0, 18., uAlt));
+  if (yards > .001) {
+    vec2 crop = min(vec2(aspect, 1./aspect),vec2(1.));
+    vec2 frame = (vUv-.5)*crop + vec2(.29,.56)*(1.-crop) + crop*.5;
+    vec3 docks = texture2D(uHarbor,frame).rgb;
+    sky = mix(sky, docks*vec3(.93,.86,.98), .88*yards);
+  }
   // the end of a run: the whole climb behind the whole tower
   if (uJourney > 0.002) {
     float a = clamp((mix(uJBot, uJTop, vUv.y)), 0.0, 1.0);

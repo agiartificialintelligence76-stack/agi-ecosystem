@@ -3,6 +3,8 @@
 // floating diorama); the sky behind it is a full-screen shader that changes by zone. One shared unit box for every
 // mesh; each floor has its own small material (its colour, its windows' seed), disposed with it.
 import { carrier } from './freighter.js';
+import { backdrop } from '../kit/backdrop.js';
+const harbor = backdrop('/images/games/scenes/stacked.webp');
 import { createSkyline } from './skyline.js';
 import * as THREE from 'three';
 import { SLAB_VERT, SLAB_FRAG, RING_VERT, RING_FRAG, SKY_VERT, SKY_FRAG } from './shaders.js';
@@ -64,6 +66,7 @@ export function createScene(canvas, { reduced = false } = {}) {
     uPark: { value: new THREE.Color() },
   };
   const S = {
+    uHarbor: { value: null }, uPaint: { value: 0 },
     uRes: { value: new THREE.Vector2(1, 1) }, uDpr: { value: 1 }, uTime: { value: 0 }, uAlt: { value: 0 }, uZoneAlt: { value: 0 },
     uTop: { value: new THREE.Color() }, uMid: { value: new THREE.Color() }, uBot: { value: new THREE.Color() }, uMidAt: { value: 0.5 },
     uStars: { value: 0 }, uSkyline: { value: 0 }, uMoon: { value: 0 }, uRain: { value: 0 }, uClouds: { value: 0 },
@@ -81,6 +84,17 @@ export function createScene(canvas, { reduced = false } = {}) {
   sky.frustumCulled = false;
   sky.renderOrder = -10;
   scene.add(sky);
+  // The construction yards recede as the tower leaves the first zone.
+  let disposed = false;
+  harbor.ready.then(loaded => {
+    if (!loaded || disposed) return;
+    const texture = new THREE.Texture(harbor.image);
+    texture.generateMipmaps = false;
+    texture.minFilter = THREE.LinearFilter;
+    texture.needsUpdate = true;
+    S.uHarbor.value = texture;
+    S.uPaint.value = 1;
+  });
 
   const setC = (c, rgb) => c.setRGB(rgb[0], rgb[1], rgb[2]);
   function applyTheme() {
@@ -205,7 +219,7 @@ export function createScene(canvas, { reduced = false } = {}) {
     if (!crane) crane=carrier(tower);
     moving.mesh.position.y += c.height;
     const mesh = moving.mesh;
-    crane.fly({x:mesh.position.x,z:mesh.position.z,w:mesh.scale.x,d:mesh.scale.z},mesh.position.y+1.03+FLOOR_H/2,reduced?0:time,c.fall>0);
+    crane.fly({x:mesh.position.x,z:mesh.position.z,w:mesh.scale.x,d:mesh.scale.z},mesh.position.y+1.03+FLOOR_H/2,reduced?0:time,c.fall>0,c.brake);
   }
   function hideMoving() { crane?.hide(); if (moving) { disposeMesh(moving.mesh); moving = null; } }
   const patOf = (n) => { const f = floors[floors.length - 1]; return f ? f.mesh.material.uniforms.uPat.value : null; };
@@ -486,6 +500,6 @@ export function createScene(canvas, { reduced = false } = {}) {
     get mode() { return mode; },
     get ppu() { return view.h / cam.tall; },
     get busy() { return pieces.length > 0 || rings.some((r) => r.t < 1) || Math.abs(cam.tall - want.tall) > 0.01 || Math.abs(cam.fy - want.fy) > 0.005; },
-    dispose() { clearTower(); skyline.dispose(); renderer.dispose(); },
+    dispose() { disposed = true; S.uHarbor.value?.dispose(); clearTower(); skyline.dispose(); renderer.dispose(); },
   };
 }

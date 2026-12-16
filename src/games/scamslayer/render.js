@@ -532,7 +532,13 @@ export function createRenderer() {
     const L = R.layout;
     ctx.save();
     if (!REDUCED) fx.shake.apply(ctx, R.w / 2, R.h / 2);
-    if (world && state.hud) nightMarket(ctx, world, REDUCED); else drawRoom(ctx);
+    if (world?.fox && state.hud) {
+      ctx.save();
+      ctx.scale(R.scale, R.scale);
+      nightMarket(ctx, world, REDUCED);
+      ctx.restore();
+    } else if (world && state.hud) nightMarket(ctx, world, REDUCED);
+    else drawRoom(ctx);
     const s = R.scale;
     // world things
     ctx.save();

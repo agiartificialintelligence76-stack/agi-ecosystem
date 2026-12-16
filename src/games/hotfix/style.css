@@ -5,6 +5,10 @@
 .hf-safe { position: absolute; inset: 0; visibility: hidden; pointer-events: none; padding: var(--ak-safe-t) var(--ak-safe-r) var(--ak-safe-b) var(--ak-safe-l); }
 .ak-her.hf-her { bottom: auto; padding: 3px; }
 .hf-her .ak-her-ava { width: 40px; height: 40px; }
+.hf-her .ak-her-ava img.hf-engineer { object-position: left center; background: #ffb755; }
+.hf-her[data-mood="worried"] .ak-her-ava img.hf-engineer,
+.hf-her[data-mood="sad"] .ak-her-ava img.hf-engineer { object-position: 94.11765% center; }
+.hf-her:is([data-mood="wow"], [data-mood="happy"], [data-mood="love"]) .ak-her-ava img.hf-engineer { object-position: right center; }
 .hf-her .ak-her-main { display: none; }
 .hf-her .ak-her-say { bottom: calc(100% + 7px); max-width: min(var(--hf-say-width), 420px); font-size: 15px; padding: 4px 9px; }
 .hf-her.is-compact .ak-her-say { display: none; }
@@ -30,4 +34,6 @@
 .hf-log-row { display: grid; gap: 1px; padding: 8px 10px; border-radius: 12px; background: var(--ak-lav); color: var(--ak-ink); font-size: 13.5px; }
 .hf-log-row b { font-family: var(--ak-display); font-weight: 900; font-size: 14px; }
 .hf-log-row.is-locked { opacity: .55; }
+.hf-log-row:has(canvas) { grid-template-columns: 54px 1fr; column-gap: 9px; align-items: center; }
+.hf-log-row canvas { grid-row: 1 / 3; width: 54px; height: 54px; }
 .hf-taken { margin: 8px 0 0; font-size: 13.5px; color: var(--ak-ink); text-align: center; }

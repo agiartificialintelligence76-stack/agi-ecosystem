@@ -1,6 +1,33 @@
 // Broad ink edges keep the moving panels readable as silhouettes in the distance.
+import { cast } from '../kit/cast.js';
+const relay = cast('scalinglaws');
+
+export function runner(ctx, x, y, r, foe, bob) {
+  const size = r * 3.5;
+  return relay.draw(ctx, foe ? 7 : 6, x, y - size * .44 - bob, size);
+}
+
+// The incoming sentry plants its feet and punches when the parry window
+// opens. Only the friendly suit is seen from behind while moving.
+function suit(ctx, foe, t, gap, reduced, time) {
+  let frame = 2;
+  if (foe) frame = gap < 2.2 ? 5 : 4;
+  else if (t.hit > .36 || t.age < .18 || gap < 2.2) frame = 3;
+  else if (!reduced && Math.floor(time * 11) % 2) frame = 1;
+  if (frame === 1 && Math.floor(time * 5.5) % 2) ctx.scale(-1, 1);
+  const side = frame === 5 ? 113 : 103;
+  const shown = relay.draw(ctx, frame, 0, -47, side);
+  if (shown && !foe && !reduced && t.age < .3) {
+    ctx.globalAlpha = 1 - t.age / .3;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, t.age * 208, t.age * 42, 0, 0, Math.PI * 2);
+    ctx.lineWidth = 4; ctx.strokeStyle = '#c1fffa'; ctx.stroke();
+  }
+  return shown;
+}
+
 const ink = '#201639';
-export function armor(ctx, p, time, foe, reduced) {
+export function armor(ctx, p, time, foe, reduced, t, gap) {
   ctx.save();
   const k = p.s * (foe ? .014 : .009);
   ctx.translate(p.x, p.y); ctx.scale(k, k);
@@ -16,6 +43,10 @@ export function armor(ctx, p, time, foe, reduced) {
   const stride = reduced ? 0 : Math.sin(time * (foe ? 6 : 16));
   ctx.fillStyle = '#16052b80';ctx.beginPath();ctx.ellipse(0,1,48,7,0,0,7);ctx.fill();
   ctx.translate(0,-3 - Math.abs(stride)*3);
+  if (suit(ctx, foe, t, gap, reduced, time)) {
+    ctx.restore();
+    return;
+  }
   for (const side of [-1,1]) {
     ctx.save();
     ctx.scale(side,1);
@@ -64,6 +95,7 @@ export function meter(ctx,L,S,pill) {
   const col=near&&!t.fused ? '#ff7559' : t.fused ? '#3dfff4':'#ffe658';
   const x=L.cx,y=L.top+20;
   pill(ctx,x,y,text,col,14);
+  if (t.hit && t.perfect) relay.draw(ctx, 0, x - 100, y + 6, 48);
   ctx.save();ctx.translate(x,y+19);ctx.transform(1,0,-.4,1,0,0);
   ctx.fillStyle=ink;ctx.fillRect(-64,-2,128,11);
   for(let i=0;i<10;i++){ctx.fillStyle=i<t.charge*10?col:'#473c64';ctx.fillRect(-61+i*12.4,0,10,7);}

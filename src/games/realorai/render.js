@@ -7,6 +7,9 @@ import {
   canvasOf, rrect, makeStamp, makeBadge, makeGrain, makePaper, makeBack, makeTape, loopPath,
 } from './art.js';
 
+import { backdrop } from '../kit/backdrop.js';
+
+const lab = backdrop('/images/games/scenes/realorai.webp');
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const outBack = (t, s = 1.7) => 1 + (s + 1) * (t - 1) ** 3 + s * (t - 1) ** 2;
@@ -79,6 +82,9 @@ export function createRenderer({ reduced = false } = {}) {
     const dpr = ctx.getTransform().a;
     if (!bg || bgW !== w || bgH !== h || bgDpr !== dpr || bgStrips !== strips) buildTable(w, h, dpr, { strips });
     ctx.drawImage(bg, 0, 0, w, h);
+    ctx.globalAlpha = .68;
+    lab.draw(ctx,0,0,w,h);
+    ctx.globalAlpha = 1;
     // Illuminated film sprockets and the cyan safelight of the darkroom.
     const wash = ctx.createLinearGradient(0, 0, w, h);
     wash.addColorStop(0, '#00ddb34d'); wash.addColorStop(.48, '#12173500'); wash.addColorStop(1, '#bb29465c');

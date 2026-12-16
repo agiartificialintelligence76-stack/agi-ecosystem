@@ -694,7 +694,7 @@ function frame() {
   if (mode === 'live' && S) ui.live.hud(S);
   if (mode === 'hub' && !director) ui.cutFrame(c);
   if (director?.active) director.paint(R,c.outfit,DEMO);
-  if (mode === 'hub') { const h = herAt(), r = ui.rect(); ui.sayAt(h.x - r.x, h.y - r.y - 4, (R.band.top || 0) + 4); }
+  if (mode === 'hub') { const h = herAt(), r = ui.rect(); ui.sayAt(h.x - r.x, h.y - r.y - 4, (R.band.top || 0) + 4, c.outfit, A.her.talk); }
   fChip.set(c.followers); vChip.set(Math.floor(c.views));
   if (mode === 'hub') { hubT -= 1 / 60; if (hubT <= 0) { hubT = 0.2; ui.hub(c); } }
 }

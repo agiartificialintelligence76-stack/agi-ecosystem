@@ -18,7 +18,7 @@ import { JAR, TICK } from './physics.js';
 import { createGame, drop, step, tilt, canDrop, clampX, COOLDOWN, OVER_T } from './rules.js';
 import { createAuto, autoTick, prefill } from './ai.js';
 import { createRenderer } from './render.js';
-import { icon, loadPortrait, INK, PAPER, LAV, LAV2, PINK, HONEY, MINT } from './art.js';
+import { icon, loadPortrait, familiars, INK, PAPER, LAV, LAV2, PINK, HONEY, MINT } from './art.js';
 import { toJar } from './layout.js';
 import { createSound } from './sound.js';
 import * as LINES from './lines.js';
@@ -654,7 +654,7 @@ async function boot() {
     document.fonts.load("700 16px 'AK Mono'"),
     document.fonts.load("italic 18px 'AK Serif'"),
   ]).catch(() => null) : Promise.resolve();
-  await Promise.race([Promise.all([fonts, loadPortrait()]), new Promise((r) => setTimeout(r, 2500))]);
+  await Promise.race([Promise.all([fonts, familiars.ready.then(ok => ok || loadPortrait())]), new Promise((r) => setTimeout(r, 2500))]);
   R.rebuild();
   relayout();
   if (DEMO) startDemo(); else toTitle();

@@ -45,8 +45,12 @@ export function darkness(hod) {
   return 1;
 }
 
+import { backdrop } from '../kit/backdrop.js';
+import meadowUrl from './meadow.webp';
+const meadow = backdrop(meadowUrl);
+
 function background(R, S) {
-  const L = R.L, c0 = clockOf(S.h), key = `${L.w}x${L.h}:${L.dpr}:${Math.floor(c0.hod * 2)}:${S.weather}`;
+  const L = R.L, c0 = clockOf(S.h), key = `${L.w}x${L.h}:${L.dpr}:${Math.floor(c0.hod * 2)}:${S.weather}:${meadow.image?.naturalWidth}`;
   if (R.bg && R.bgKey === key) return R.bg;
   const cv = R.bg || document.createElement('canvas');
   cv.width = Math.round(L.w * L.dpr); cv.height = Math.round(L.h * L.dpr);
@@ -93,6 +97,9 @@ function background(R, S) {
     c.fillStyle = j % 2 ? '#ffbf65' : '#fff3b5';
     c.beginPath(); c.arc(0, 0, r * .57, 0, TAU); c.fill(); c.restore();
   }
+  // Paint the terrain under the terrace, then let the weather and
+  // daylight layers shade both the hives and the crops together.
+  meadow.draw(c, 0, 0, L.w, L.h);
   // the fence round the field
   const fx0 = L.gx - L.cell * 0.18, fy0 = L.gy - L.cell * 0.18, fw = L.cell * (COLS + 0.36), fh = L.cell * (ROWS + 0.36);
   c.fillStyle = 'rgba(0,0,0,0.08)'; c.beginPath(); c.roundRect(fx0 + 4, fy0 + 6, fw, fh, L.cell * 0.2); c.fill();

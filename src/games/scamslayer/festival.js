@@ -1,8 +1,26 @@
+import { backdrop } from '../kit/backdrop.js';
+const shrine = backdrop('/images/scamslayer/shrine.webp');
+
 export function nightMarket(c, w, reduced) {
   const { W, H, top } = w, t = reduced ? 0 : w.t;
   const hot = w.power.double > 0;
   const ink = '#170f35', flame = hot ? '#ffcb4b' : '#ff668b';
   c.save();
+  if (w.fox && shrine.draw(c, -12, -12, W + 24, H + 24, .55, 0)) {
+    const shade = c.createLinearGradient(0, 0, 0, H);
+    shade.addColorStop(0, '#190f3b66');
+    shade.addColorStop(.25, '#190f3b14');
+    shade.addColorStop(.75, hot ? '#05334a61' : '#1a0c3d66');
+    shade.addColorStop(1, '#0c092fbd');
+    c.fillStyle = shade; c.fillRect(-12, -12, W + 24, H + 24);
+  } else {
+    skyline(c, W, H, top, ink, flame, hot);
+  }
+  lanterns(c, t, W, H, flame);
+  c.restore();
+}
+
+function skyline(c, W, H, top, ink, flame, hot) {
   const g = c.createLinearGradient(0, top, 0, H);
   g.addColorStop(0, '#241852'); g.addColorStop(.59, hot ? '#ad554a' : '#803663'); g.addColorStop(1, ink);
   c.fillStyle = g; c.fillRect(0, 0, W, H);
@@ -33,6 +51,9 @@ export function nightMarket(c, w, reduced) {
     }
     c.restore();
   }
+}
+
+function lanterns(c, t, W, H, flame) {
   for (let i = 0; i < 28; i++) {
     const x = W * ((i * .618 + 0.012 * Math.sin(t + i)) % 1);
     const h = H - ((i * .22 + t * (.027 + (i % 3) * .006)) % 1) * H;
@@ -40,7 +61,6 @@ export function nightMarket(c, w, reduced) {
     c.beginPath(); c.roundRect(x - 6, h, 12, 16, 4); c.fill();
     c.fillStyle = '#ffdf85'; c.fillRect(x - 2, h + 5, 4, 9);
   }
-  c.restore();
 }
 
 export function seals(c, w) {

@@ -2,9 +2,11 @@
 // the dock under (or beside) the photo with the AI and REAL buttons and the clock, the reveal panel (the verdict, both
 // guesses, the clues, AGI-1's note, the photo's credit), the title's logo and "your eye", the day's recap strip and a
 // viewer for one photo's reveal. Built with createElement / createElementNS and textContent only (the site's CSP).
+import { cast } from '../kit/cast.js';
 import { TOPIC_WORDS, accuracy, sharpestTopic, multBand, CLOCK } from './rules.js';
 
 const NS = 'http://www.w3.org/2000/svg';
+const photographer = cast('realorai');
 const FACE = '/images/landing/agi1-face.webp';
 
 function h(tag, cls, ...kids) {
@@ -53,7 +55,24 @@ export const ICON = {
   close: () => svg('0 0 24 24', [['path', { ...stroke, 'stroke-width': 2.6, d: 'M6 6l12 12M18 6L6 18' }]]),
   eye: () => svg('0 0 24 24', [['path', { ...stroke, d: 'M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z' }], ['circle', { ...stroke, cx: 12, cy: 12, r: 3 }]]),
 };
+// The camera rises on a first cut, then drops when the negative lines up.
+function pose(canvas, frame) {
+  if (!canvas) return;
+  canvas.dataset.frame = frame;
+  if (!photographer.image?.naturalHeight) return;
+  const c = canvas.getContext('2d');
+  c.clearRect(0, 0, 240, 240);
+  photographer.draw(c, frame, 120, 122, 242);
+}
+
 const face = (cls = 'rai-face') => {
+  if (photographer.image) {
+    const portrait = h('canvas', cls);
+    portrait.width = portrait.height = 240;
+    portrait.setAttribute('aria-hidden', 'true');
+    photographer.ready.then(() => pose(portrait, Number(portrait.dataset.frame || 0)));
+    return portrait;
+  }
   const img = document.createElement('img');
   img.className = cls;
   img.src = FACE;
@@ -98,6 +117,8 @@ export function createDock({ onChoice, onNext, onWhy, touch, study, onStudy, onS
   // (wide screens: the question over the buttons)
   const qKicker = h('p', 'rai-q-kicker', '');
   const question = h('div', 'rai-q', qKicker, h('p', 'rai-q-text', 'Real photo, or made by AI?'));
+  const reporter = photographer.image ? face('rai-reporter') : null;
+  if (reporter) question.prepend(reporter);
   const scan = h('button', 'rai-scan');
   scan.type = 'button';
   scan.addEventListener('click', onScan);
@@ -196,6 +217,11 @@ export function createDock({ onChoice, onNext, onWhy, touch, study, onStudy, onS
         (spent ? ' · bonus spent' : ' · use speed bonus');
     },
     hint(text) { hint.textContent = text || ''; hint.hidden = !text; },
+    focus(film) {
+      const frame = film.done ? 2 : film.selected >= 0 ? 1 : 0;
+      pose(reporter, frame);
+      pose(tally.querySelector('.rai-face'), frame);
+    },
     question(kicker) { qKicker.textContent = kicker; },
     // the reveal: res (rules.answer's result), line (AGI-1's words), { expanded, auto, last, mode }
     fill(res, { line, expanded, auto, last, mode }) {
@@ -225,6 +251,7 @@ export function createDock({ onChoice, onNext, onWhy, touch, study, onStudy, onS
       youG.replaceChildren(...g('You', res.guess, res.correct, false));
       herG.replaceChildren(...g('AGI-1', res.her.guess, res.her.right, true));
       herG.classList.remove('is-in'); void herG.offsetWidth; herG.classList.add('is-in');
+      if (reporter) pose(say.firstChild, res.correct ? 2 : 0);
       sayP.textContent = line || '';
       say.hidden = !line;
       const list = res.pic.clues || [];

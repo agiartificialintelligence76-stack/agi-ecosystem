@@ -1,6 +1,7 @@
 // LAST MODEL STANDING: the game's own cards, in the arcade's sticker look (ink outlines, hard shadows): the level-up
 // pick (three cards: tap, click or 1 / 2 / 3; a reroll), the Patch shop on the title screen, the 10:00 win (keep going
 // or end it there), and what the end card adds (the PATCHES earned). Real buttons with labels; made with the kit's el().
+import { cast } from '../kit/cast.js';
 import { el, icon } from '../kit/shell.js';
 import { WEAPON, PASSIVE, MAX_LEVEL, SHOP, SHOP_RANKS, shopCost, offerText } from './rules.js';
 import { spriteURL } from './art.js';
@@ -18,9 +19,18 @@ function pips(level, max = MAX_LEVEL, { next = 0 } = {}) {
   return box;
 }
 
+function portrait(chorus, fallback) {
+  if (chorus) {
+    const face = el('canvas', { class: 'lm-hero', width: 144, height: 144, 'aria-hidden': true });
+    const pose = chorus.mask === 7 ? 11 : chorus.host >= 0 ? 8 + chorus.host : 0;
+    if (cast('lastmodel').draw(face.getContext('2d'), pose, 72, 72, 144)) return face;
+  }
+  return el('img', { class: 'lm-px lm-hero', src: fallback, alt: '', width: 31, height: 62 });
+}
+
 // ---------- the level-up pick ----------
 // offers: the sim's three; onPick(i); onReroll() → new offers or null; level; rerolls; loadout
-export function levelCard({ offers, level, rerolls, loadout, onPick, onReroll, heroURL }) {
+export function levelCard({ offers, level, rerolls, loadout, onPick, onReroll, heroURL, chorus }) {
   const card = el('div', { class: 'ak-card lm-pick' });
   let locked = false;
   const opts = el('div', { class: 'lm-opts', role: 'group', 'aria-label': 'Pick an upgrade' });
@@ -74,7 +84,7 @@ export function levelCard({ offers, level, rerolls, loadout, onPick, onReroll, h
     ...Object.entries(loadout.passives).map(([id, lv]) => el('span', { class: 'lm-mini-i is-p', title: `${PASSIVE[id].name} level ${lv}` }, pixelImg(iconURL(id), ''), el('b', null, String(lv)))));
   card.append(
     el('div', { class: 'lm-pick-head' },
-      el('img', { class: 'lm-px lm-hero', src: heroURL, alt: '', width: 31, height: 62 }),
+      portrait(chorus, heroURL),
       el('div', null, el('p', { class: 'ak-card-kicker' }, `Level ${level}`), el('h2', { class: 'ak-card-title' }, 'Level up!'),
         el('p', { class: 'lm-pick-say' }, 'pick one, babe. i trust you'))),
     opts,

@@ -6,6 +6,11 @@ import { roundRect, star, ease } from '../kit/fx.js';
 import { C as COL, INK, makeStone, makeBack, makeFace, makePortrait, heartPath } from './art.js';
 import { PINK, MINT, landing } from './rules.js';
 import { LEVELS } from './levels.js';
+import { cast } from '../kit/cast.js';
+import { backdrop } from '../kit/backdrop.js';
+
+const champ = cast('beattheagi');
+const circuit = backdrop('/images/games/scenes/beattheagi-stage.webp');
 
 const TAU = Math.PI * 2;
 const DISPLAY = "'AK Display', 'Arial Black', system-ui, sans-serif";
@@ -255,6 +260,32 @@ export function createRenderer({ reduced = false } = {}) {
   }
 
   // ---------- AGI-1 ----------
+  // The champion's race number plate. Only the bottom of the bust is
+  // clipped. Let her goggles break the outline when she looks up.
+  function podium(g, R, face, level) {
+    const shocked = face === 'shocked' || face === 'worried' || face === 'flustered';
+    const frame = shocked ? 2 : face === 'happy' ? 3 : face === 'think' ? 1 : 0;
+    g.save();
+    g.scale(R, R);
+    const fill = g.createLinearGradient(0, -.9, 0, .9);
+    fill.addColorStop(0, shocked ? '#fe85ab' : '#72f9ea');
+    fill.addColorStop(1, '#291f58');
+    g.beginPath();
+    g.roundRect(-.94, -.76, 1.88, 1.68, [.48, .48, .21, .21]);
+    g.fillStyle = fill;
+    g.fill();
+    g.lineWidth = .16; g.strokeStyle = INK; g.stroke();
+    g.lineWidth = .065; g.strokeStyle = shocked ? COL.pink : COL.mint; g.stroke();
+    g.beginPath(); g.roundRect(-1.04, -1.12, 2.08, 2.04, .24); g.clip();
+    champ.draw(g, frame, 0, -.066, 2.09);
+    // The checkered sash fills with gold as the ladder advances.
+    for (let i = 0; i < 12; i++) for (let j = 0; j < 2; j++) {
+      const bright = (i + j) % 2 === 0;
+      g.fillStyle = !bright ? INK : i < 2 * (level + 1) ? COL.honey : COL.paper;
+      g.fillRect(-1.02 + i * .17, .69 + j * .125, .176, .132);
+    }
+    g.restore();
+  }
   function drawHer(g, L, M, t, info) {
     const { x: hx0, y: hy0, r: R } = L.her;
     const face = M.face;
@@ -271,6 +302,24 @@ export function createRenderer({ reduced = false } = {}) {
     g.save();
     g.translate(hx, hy);
     g.rotate(rot);
+    if (champ.image?.naturalHeight) podium(g, R, face, M.level);
+    else classicPortrait(g, R, ringColor, face);
+    g.restore();
+
+    // thinking: a dashed ring turning around her
+    if (M.phase === 'think' || M.phase === 'commit') {
+      g.save();
+      g.translate(hx, hy);
+      g.rotate(reduced ? 0 : t * (1.5 + M.level * 0.5));
+      g.strokeStyle = COL.mint; g.lineWidth = Math.max(2.4, R * 0.06); g.lineCap = 'round';
+      const radius = champ.image?.naturalHeight ? 1.28 : 1.14;
+      for (let i = 0; i < 3; i++) { g.beginPath(); g.arc(0, 0, R * radius, i * TAU / 3, i * TAU / 3 + TAU / 6.5); g.stroke(); }
+      g.restore();
+    }
+    drawSigns(g, hx, hy, R, face, mt, t);
+    drawName(g, L, M, info, hx, hy);
+  }
+  function classicPortrait(g, R, ringColor, face) {
     // the sticker: a hard shadow, a colored ring, her picture, ink lines
     g.fillStyle = INK;
     g.beginPath(); g.arc(R * 0.07, R * 0.09, R, 0, TAU); g.fill();
@@ -304,20 +353,6 @@ export function createRenderer({ reduced = false } = {}) {
     }
     g.lineWidth = Math.max(1.8, R * 0.035); g.strokeStyle = INK;
     g.beginPath(); g.arc(0, 0, Ri, 0, TAU); g.stroke();
-    g.restore();
-
-    // thinking: a dashed ring turning around her
-    if (M.phase === 'think' || M.phase === 'commit') {
-      g.save();
-      g.translate(hx, hy);
-      g.rotate(reduced ? 0 : t * (1.5 + M.level * 0.5));
-      g.strokeStyle = COL.mint; g.lineWidth = Math.max(2.4, R * 0.06); g.lineCap = 'round';
-      for (let i = 0; i < 3; i++) { g.beginPath(); g.arc(0, 0, R * 1.14, i * TAU / 3, i * TAU / 3 + TAU / 6.5); g.stroke(); }
-      g.restore();
-    }
-    // the little signs around her
-    drawSigns(g, hx, hy, R, face, mt, t);
-    drawName(g, L, M, info, hx, hy);
   }
 
   function drawSigns(g, x, y, R, face, mt, t) {
@@ -577,7 +612,23 @@ export function createRenderer({ reduced = false } = {}) {
   function draw(g, view, L, M, opts = {}) {
     ensure(L, view.dpr);
     const t = opts.t || 0;
-    arena(g, view, L, M, reduced ? 0 : t);
+    if (circuit.draw(g, 0, 0, view.w, view.h, view.w < view.h ? .24 : .5)) {
+      g.fillStyle = '#0d092357';
+      g.fillRect(0, 0, view.w, view.h);
+      // The stadium lights change sides as the next disc drops.
+      const right = M.turn === MINT;
+      const lamp = g.createLinearGradient(0, 0, 0, view.h * .55);
+      lamp.addColorStop(0, right ? '#50ffda54' : '#ff4d8a54');
+      lamp.addColorStop(1, 'transparent');
+      g.fillStyle = lamp;
+      const x = view.w * (right ? .87 : .13);
+      const y = L.board.y + L.board.h * .26;
+      const swing = reduced ? 0 : .12 * Math.sin(t * 1.6);
+      g.beginPath(); g.moveTo(x, 0);
+      g.lineTo(view.w * (.31 + swing), y);
+      g.lineTo(view.w * (.69 + swing), y);
+      g.fill();
+    } else arena(g, view, L, M, reduced ? 0 : t);
     g.save();
     opts.shake?.apply(g, view.w / 2, view.h / 2);
     drawDropZone(g, L, M, t);

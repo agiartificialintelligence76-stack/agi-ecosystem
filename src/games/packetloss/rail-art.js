@@ -1,4 +1,6 @@
 // Enamel signs, letter wagons and a tiny red steam engine with a gold whistle.
+import { cast } from '../kit/cast.js';
+const train = cast('packetloss');
 const ink='#21143e', paper='#fff6cf', red='#ff4668', mint='#46ffe0', gold='#ffbc37';
 function box(c,x,y,w,h,r,color,l=1.35){
   c.beginPath();c.roundRect(x,y,w,h,r);
@@ -28,6 +30,10 @@ export function railArt(c,S,X,Y,s,still){
     const p=f.history[Math.min(f.history.length-1,i*5)];
     c.save();c.translate(X(p.x),Y(p.y));c.scale(s/21,s/21);
     c.rotate(p.dir%2 ? 0 : Math.PI/2);
+    if (train.draw(c, 3, 0, 0, 24)) {
+      c.restore();
+      continue;
+    }
     box(c,-10,-6,20,14,3,gold);
     box(c,-8,-8,16,13,2,paper);
     c.lineWidth=1.6;c.strokeStyle=red;c.beginPath();c.moveTo(-8,-7);c.lineTo(0,0);c.lineTo(8,-7);c.stroke();
@@ -50,6 +56,14 @@ export function wheels(c,S,x,y,s,still){
     wheel(c,6-10*a,-12-12*a,2+a*2,paper);
   }
   c.globalAlpha=1;
+  // Mail cars and the locomotive follow the same route. The whistle
+  // jumps on the downstroke, the conductor leans out during a rush.
+  const beat = p.moving && !still ? Math.sin(t * 19) : 0;
+  const frame = f.rush ? 2 : S.enc || (p.moving && !still && t % 2.4 < .36) ? 1 : 0;
+  if (train.draw(c, frame, 0, -.65 * Math.abs(beat), 34, 34 + beat)) {
+    c.restore();
+    return;
+  }
   const color=f.rush?gold:red;
   box(c,-13,-11,13,18,2,color);
   box(c,-15,-13,17,4,2,paper);
@@ -62,5 +76,45 @@ export function wheels(c,S,x,y,s,still){
   for(const q of [-8,6]){
     wheel(c,q,8,5,ink);wheel(c,q,8,3,paper);wheel(c,q+Math.sin(16*t),8+Math.cos(16*t),1.4,ink);
   }
+  c.restore();
+}
+
+// Cars overlap at maze corners. In the space outside the board, show
+// the whole consist in profile with four lamps for the next wagon.
+export function siding(c, S, clip, view, playing, still) {
+  if (!train.image?.naturalWidth) return;
+  const wide = clip.x > 222 && clip.h > 520;
+  const spare = view.h - clip.y - clip.h - (playing ? 148 : 0);
+  if (!wide && spare < 82) return;
+  const span = Math.min(wide ? clip.x - 48 : view.w - 40, 420);
+  const size = Math.min(wide ? 94 : spare - 24, span / 4.9, 96);
+  const f = S.express;
+  const t = still || !S.player.moving ? 0 : S.clock;
+  c.save();
+  c.translate(wide ? clip.x - 24 : (view.w + span) / 2, view.h - 23);
+  c.scale(size, size);
+  c.lineCap = 'round';
+  c.strokeStyle = ink;
+  c.lineWidth = .16;
+  c.beginPath();
+  c.moveTo(-4.75, 0); c.lineTo(-.05, 0); c.stroke();
+  c.strokeStyle = gold; c.lineWidth = .025; c.stroke();
+  for (let i = 0; i < 6; i++) {
+    const x = -1.39 - .61 * i;
+    if (i < f.cars) train.draw(c, 3, x, -.25 - .013 * Math.sin(t * 12 + i), .6);
+    else {
+      c.lineWidth = .05;
+      c.strokeStyle = ink;
+      c.beginPath(); c.roundRect(x - .255, -.455, .51, .38, .075);
+      c.fillStyle = '#150c36aa'; c.fill(); c.stroke();
+      if (i === f.cars) {
+        for (let j = 0; j < 4; j++) {
+          wheel(c, x + (j % 2 - .5) * .18, -.265 + (j < 2 ? -.072 : .072), .052, j < f.units ? gold : '#9d9abb');
+        }
+      }
+    }
+  }
+  const frame = f.rush ? 2 : S.enc || (t && t % 2.4 < .36) ? 1 : 0;
+  train.draw(c, frame, -.55, -.46, 1.08, 1.08 + .02 * Math.sin(t * 12));
   c.restore();
 }

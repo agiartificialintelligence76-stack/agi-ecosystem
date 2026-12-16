@@ -4,6 +4,9 @@
 // when you keep it waiting. Never named. Everything here is in page units around the cat's mouth (mx, my).
 import { clamp, ease, lerp } from '../kit/fx.js';
 
+import { cast } from '../kit/cast.js';
+const chef = cast('cookies');
+
 export const CAT = {
   ink: '#170a36', fur: '#b9b4c4', fur2: '#cfcbd8', stripe: '#7d7790', white: '#fbf8ff', pink: '#ff9bc4',
   pinkDeep: '#e2558f', mouth: '#7a1f4d', tongue: '#ff7fb4', iris: '#8fd6c4', iris2: '#4fae99', cushion: '#c9b3ff', cushion2: '#a98bff',
@@ -98,6 +101,24 @@ export function drawCat(g, cat, mx, my, { reduced = false } = {}) {
   g.rotate(tilt);
   g.scale(sx, sy);
   g.translate(-mx, -baseY);
+
+  // Pivot from the cushion so the top of the chef's hat tracks the
+  // biscuit without moving the open mouth away from its catch point.
+  g.save();
+  g.translate(mx, baseY);
+  if (!reduced) {
+    const eager = cat.wait > 2 && cat.open < .45 ? Math.sin(t * 6) * .045 : 0;
+    g.rotate(cat.lookX * (1 - cat.open) * .13 + eager);
+    g.scale(1, 1 + .018 * Math.sin(t * 4));
+  }
+  const pose = cat.sad >= 0 ? 3 : cat.chomp >= 0 ? 2 : cat.open > .42 ? 1 : 0;
+  const drawn = chef.draw(g, pose, -9, -81, 166);
+  g.restore();
+  if (drawn) {
+    g.restore();
+    purr(g, cat, mx, my, reduced);
+    return;
+  }
   const H = { x: mx, y: my - 26 };
   // ---- the tail (behind): it swishes, faster when the cookie is near, wags when fed
   const swish = cat.chomp >= 0 ? Math.sin(t * 9) * 0.5 : Math.sin(t * (1.6 + cat.open * 3)) * 0.35;
@@ -256,6 +277,11 @@ export function drawCat(g, cat, mx, my, { reduced = false } = {}) {
     }
   }
   g.restore();
+  purr(g, cat, mx, my, reduced);
+}
+
+function purr(g, cat, mx, my, reduced) {
+  const t = cat.t;
   // the purr: little curved lines beside its head
   if (cat.purr > 0 && !reduced) {
     const a = Math.min(1, cat.purr) * 0.9;

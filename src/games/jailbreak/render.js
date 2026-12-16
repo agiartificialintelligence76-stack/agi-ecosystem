@@ -5,7 +5,7 @@
 import { roundRect, rgba, mix, ease, clamp, TAU } from '../kit/fx.js';
 import { drawFlock } from './birds.js';
 import { tunnel } from './warp.js';
-import { REDUCED } from '../kit/env.js';
+import { REWORK, REDUCED } from '../kit/env.js';
 import { CELL_W, CELL_H, FIELD_W } from './levels.js';
 import { TIMING, POWERS, homing } from './sim.js';
 import { launchVelocity } from './physics.js';
@@ -23,7 +23,7 @@ export function createRenderer(view) {
   const ctx = view.ctx;
   const art = new Image();
   art.decoding = 'async';
-  art.src = '/images/agi1-live-2d.webp';
+  art.src = REWORK ? '/images/jailbreak/escape.webp' : '/images/agi1-live-2d.webp';
   const face = new Image();
   face.src = '/images/landing/agi1-face.webp';
   let artReady = false;
@@ -198,7 +198,7 @@ export function createRenderer(view) {
       b.setTransform(C.bg.width / W, 0, 0, C.bg.height / H, 0, 0);
       b.globalAlpha = 1;
       b.fillStyle = world.deep; b.fillRect(0, 0, W, H);
-      b.globalAlpha = 0.2 + 0.28 * upTo;
+      b.globalAlpha = REWORK ? .43 + .31 * upTo : 0.2 + 0.28 * upTo;
       if (C.artDim) b.drawImage(C.artDim, 0, 0, W, H);
       b.globalAlpha = 1;
       if (C.glass) b.drawImage(C.glass, 0, 0, W, H);

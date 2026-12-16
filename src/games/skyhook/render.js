@@ -1,9 +1,11 @@
 import { preview, radius } from './whiplash.js';
 import { fitCanvas } from '../kit/canvas.js';
 import { REDUCED, DEMO } from '../kit/env.js';
+import { cast } from '../kit/cast.js';
 import { R, GOLD as BONUS_RADIUS, DOCK, HZ, position, aim, stop, relayCenter, atRelay } from './rules.js';
 
 const TAU = 2 * Math.PI;
+const post = cast('skyhook');
 const MINT = '#53ffcd', GOLD = '#ffcf4c', INK = '#10152e', PAPER = '#fff9de';
 const planets = [
   ['#ffeb9d', '#ff8873', '#c33a6e', '#763a92'],
@@ -77,6 +79,10 @@ function planet(c, p) {
   c.scale(p.radius / 50, p.radius / 50);
   c.rotate(Math.sin(p.phase) * .58);
   glow(c, 0, 0, 82, main + '6a');
+  if (post.draw(c, 6 + p.kind, 0, 0, 104)) {
+    c.restore();
+    return;
+  }
   ellipse(c, 0, 0, 50, 50, main, light, 1.5);
   c.save();
   c.clip();
@@ -134,6 +140,10 @@ function station(c, p, t) {
   c.rotate(t*.26*p.spin);
   ellipse(c,0,0,81,81,null,accent+'47',.8);
   c.translate(81,0);
+  if (post.draw(c, 5, 0, 0, 30)) {
+    c.restore();
+    return;
+  }
   c.fillStyle = '#a7c9ff';
   c.fillRect(-2,-13,4,26);
   for (const y of [-10,5]) {
@@ -180,6 +190,11 @@ function parcel(c, x, y, t) {
   c.rotate(.14 * Math.sin(3 * t) - .15);
   glow(c, 0, 0, 46, '#ffdf6590');
   ellipse(c, 0, 0, BONUS_RADIUS, BONUS_RADIUS, '#362143dd', GOLD, 2);
+  if (post.draw(c, 3, 0, 0, 37)) {
+    star(c, 16, -14, 7 + 1.2 * Math.sin(t * 5), PAPER);
+    c.restore();
+    return;
+  }
   ellipse(c, -5, -10, 5, 4, null, PAPER, 2);
   ellipse(c, 5, -10, 5, 4, null, PAPER, 2);
   c.fillStyle = '#ff953d'; c.fillRect(-12, -6, 24, 19);
@@ -189,7 +204,10 @@ function parcel(c, x, y, t) {
   c.restore();
 }
 
-function courier(c, t) {
+function courier(c, t, pose = 0) {
+  // Keep the visor over the route point during the wind-up and handoff.
+  // The scarf, satchel and boots stream out behind it in the fast pose.
+  if (post.draw(c, pose, pose === 1 ? -15 : -9, 1, pose === 1 ? 86 : 75)) return;
   // A tiny pressure suit, long signal scarf, two ears and a glass visor.
   c.save();
   const tail = Math.sin(t * 10) * 3;
@@ -449,12 +467,14 @@ function express(c,s,box,t,event) {
     glow(c,x,y,r*2.4,'#ff3f466e');
     c.save();c.translate(x,y);c.rotate(t*.43);
     ellipse(c,0,0,r+2,r+2,'#251b39','#ff554c',2);
-    for(let j=0;j<9;j++){
-      c.rotate(TAU/9);
-      shape(c,j%2?'#623047':'#973d51',0,2,r-3,-r*.36,r*.94,r*.35);
-      shape(c,'#ff805e',r-1,0,r*.68,-4,r*.5,1);
+      if (!post.draw(c, 4, 0, 0, r*2.08)) {
+        for(let j=0;j<9;j++){
+          c.rotate(TAU/9);
+          shape(c,j%2?'#623047':'#973d51',0,2,r-3,-r*.36,r*.94,r*.35);
+          shape(c,'#ff805e',r-1,0,r*.68,-4,r*.5,1);
+        }
+        ellipse(c,0,0,r*.5,r*.5,'#241431','#ed586b',2);
     }
-    ellipse(c,0,0,r*.5,r*.5,'#241431','#ed586b',2);
     c.restore();
   }
   if(!s.grabbed){
@@ -482,8 +502,15 @@ function express(c,s,box,t,event) {
     for(let j=0;j<5;j++)star(c,p.x+44*Math.sin(t+j*TAU/5),p.y+44*Math.cos(t+j*TAU/5),6,GOLD);
   }
   c.save();c.translate(p.x,p.y);c.rotate(-v.angle);
-  if(s.grabbed){c.save();c.translate(-21,20);c.scale(.61,.61);parcel(c,0,0,t);c.restore();}
-  c.rotate(Math.atan(s.slope)*.46);c.scale(1.15,1.15);courier(c,t);c.restore();
+  const flying = s.phase === 'flight' && !s.aiming;
+  if (s.grabbed && !post.image?.naturalHeight) {
+    c.save(); c.translate(-21,20); c.scale(.61,.61); parcel(c,0,0,t); c.restore();
+  }
+  c.rotate(Math.atan(s.slope) * .46);
+  if (flying && v.tall) c.rotate(-Math.PI / 3);
+  c.scale(1.15,1.15);
+  courier(c, t, s.grabbed ? 2 : flying ? 1 : 0);
+  c.restore();
   if(s.phase==='dock'&&event){
     c.save();c.translate(p.x,p.y);c.rotate(-v.angle);
     const age=s.elapsed/62;

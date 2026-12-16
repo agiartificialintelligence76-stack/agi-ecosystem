@@ -855,6 +855,26 @@
 }
 
 .fa-guest-row .fa-guest {padding:4px 1px 4px 13%;border-top-right-radius:12px}
-.fa-guest-row .fa-guest canvas {left:0;width:43%}
+.fa-host-avatar canvas.fa-host-face { position:static; inset:auto; pointer-events:none; }
+@media (min-width:900px) and (min-height:620px) {
+  .fa-guest-row .fa-guest { min-height:clamp(92px,13vh,124px); border-radius:16px 16px 8px 8px; }
+  .fa-guest-row .fa-guest canvas { max-width:124px; }
+  .fa-guest-row span { font-size:14px; }
+}
+.fa-guest-row .fa-guest canvas {
+  inset:auto auto -1px 0; width:44%; height:auto; max-height:100%; pointer-events:none;
+  object-fit:contain; object-position:left bottom;
+}
+.fa-guest-row .fa-guest::before {
+  content:""; position:absolute; inset:0; z-index:-2; pointer-events:none;
+  background:radial-gradient(circle, #fff2c835 .8px, transparent 1px) 0 0 / 6px 6px;
+}
+@media(prefers-reduced-motion:no-preference) {
+  .fa-guest[data-stance=accused] canvas {transform:rotate(4deg) scale(1.06); transform-origin:left bottom}
+  .fa-guest[data-stance=bluff] canvas {animation:fa-gasp .37s ease-out}
+  .fa-guest[data-stance=true] canvas {animation:fa-laugh .2s ease-in-out 2}
+  @keyframes fa-gasp {30%{transform:scale(1.13) translateY(-3%) rotate(-7deg)} 70%{transform:rotate(3deg)}}
+  @keyframes fa-laugh {50%{transform:rotate(-6deg) translateY(-4%)}}
+}
 .fa-guest-row .fa-guest strong, .fa-guest-row .fa-guest span {white-space:nowrap}
 @media(max-width:350px){ .fa-guest-row .fa-guest {padding-left:11%} .fa-guest-row .fa-guest strong {font-size:11px} }

@@ -1,5 +1,25 @@
+import { cast } from '../kit/cast.js';
 import { BUGS } from './swarm.js';
 import { MID } from './table.js';
+
+const villains = cast('overclock');
+
+// Four cels per chassis. Cover, wind-up and recoil are telegraphs, driven
+// by the salvo and collision timers rather than a looping animation.
+function invader(c, g, t, bug) {
+  const action = g.blink ? 3 : g.next <= .26 ? 2 : g.next <= .66 ? 1 : 0;
+  const side = [[151,119,145,146], [132,115,139,131], [164,129,143,152]][g.stage][action];
+  c.save();
+  if (action === 2) {
+    c.strokeStyle = bug.accent;
+    c.lineWidth = 4;
+    c.beginPath(); c.arc(0, 0, 56, 0, TAU); c.stroke();
+  }
+  c.rotate(t ? Math.sin(t * 5) * .055 : 0);
+  const shown = villains.draw(c, g.stage * 4 + action, 0, 0, side);
+  c.restore();
+  return shown;
+}
 
 const ink='#1e0c32';
 const paper='#fff6c5';
@@ -13,10 +33,7 @@ function poly(c,fill,p,w=5) {
 function dot(c,x,y,r,color) {
   c.fillStyle=color; c.beginPath(); c.arc(x,y,r,0,TAU); c.fill();
 }
-function bot(c,g,t,bug) {
-  const tone=g.blink?paper:bug.tone, hi=bug.accent;
-  c.save(); c.translate(g.x,g.y);
-  c.lineJoin='round'; c.lineCap='round';
+function fallback(c,g,t,tone,hi) {
   for (const s of [-1,1]) {
     c.save();
     c.scale(s,1);
@@ -59,7 +76,13 @@ function bot(c,g,t,bug) {
   for(let i=-1;i<=1;i++) {
     c.fillStyle=ink; c.fillRect(i*7-2,22,4,9);
   }
-  c.translate(0,-71);
+}
+function bot(c,g,t,bug) {
+  const tone = g.blink ? paper : bug.tone;
+  c.save(); c.translate(g.x, g.y);
+  c.lineJoin = 'round'; c.lineCap = 'round';
+  if (!invader(c, g, t, bug)) fallback(c, g, t, tone, bug.accent);
+  c.translate(0,-85);
   c.fillStyle=ink; c.beginPath(); c.roundRect(-66,-17,132,35,9); c.fill();
   c.fillStyle=paper; c.textAlign='center'; c.font="900 15px 'AK Mono',monospace";
   c.fillText(bug.name,0,0);
@@ -73,6 +96,17 @@ export function insects(c,S,reduced) {
   const g=S.swarm,bug=BUGS[g.stage], t=reduced?0:S.t;
   c.save();
   if (g.hp) bot(c,g,t,bug);
+  else if (g.wait > .42) {
+    const k = (1.12 - g.wait) / .7;
+    c.save(); c.translate(g.x, g.y);
+    c.globalAlpha = 1 - k;
+    if (!reduced) {
+      c.translate(0, k * (268 * k - 140));
+      c.rotate(k * .95);
+    }
+    villains.draw(c, 4 * g.stage + 3, 0, 0, 150);
+    c.restore();
+  }
   for (const shot of g.slots) {
     const color=shot.back?'#62ffd1':shot.y>865?paper:bug.tone;
     if(!shot.back) {

@@ -10,11 +10,17 @@ import { REDUCED } from '../kit/env.js';
 
 const DISPLAY = "'AK Display', 'Arial Black', system-ui, sans-serif";
 const MONO = "'AK Mono', ui-monospace, monospace";
-import { railArt, wheels } from './rail-art.js';
+import { railArt, wheels, siding } from './rail-art.js';
 export const font = (weight, size, fam = DISPLAY) => `${weight} ${Math.round(size)}px ${fam}`;
 
 // ---------- the background: a faint hex mesh, drawn once per size ----------
+import { cast } from '../kit/cast.js';
+import { backdrop } from '../kit/backdrop.js';
+import stationUrl from './station.webp';
+const station = backdrop(stationUrl);
+const raiders = cast('packetloss');
 let bg = null;
+station.ready.then(loaded => { if (loaded) bg = null; });
 export function drawBackground(ctx, view) {
   const w = view.w, h = view.h, dpr = view.dpr;
   if (!bg || bg.w !== w || bg.h !== h || bg.dpr !== dpr) {
@@ -23,6 +29,7 @@ export function drawBackground(ctx, view) {
     const g = c.getContext('2d');
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.fillStyle = '#0d2030'; g.fillRect(0, 0, w, h);
+    station.draw(g, 0, 0, w, h);
     const r = 16, hw = Math.sqrt(3) * r;
     g.strokeStyle = 'rgba(96,120,230,0.075)'; g.lineWidth = 1;
     g.beginPath();
@@ -345,6 +352,7 @@ export function drawBoard(ctx, view, S, cam, F, now, playing = false) {
   }
   drawActors(ctx, S, X, Y, s, F, now);
   ctx.restore();
+  if (S.express) siding(ctx, S, cam.clip, view, playing, REDUCED);
 }
 
 function drawGate(ctx, S, g, x, y, s, now) {
@@ -515,7 +523,18 @@ function drawGremlin(ctx, g, x, y, s, F, now, S) {
   _o.needle = S.player.slowed ? 0.85 + Math.sin(now * 30) * 0.08 : 0.45 + Math.sin(now * 3) * 0.1;
   _o.lean = look.x * 0.1;
   if (g.state === 'stun') { _o.lx = Math.sin(now * 30) * 0.5; _o.ly = 0.3; }
-  gremlin(ctx, g.kind, x, y, s, _o);
+  // Keep the scrambled silhouettes and warning flashes recognizable.
+  if (S.express && !g.scrambled) {
+    const beat = REDUCED ? 0 : Math.sin(_o.t * (g.kind === 'jitter' ? 17 : 7));
+    ctx.save();
+    ctx.globalAlpha *= _o.alpha;
+    ctx.translate(x, y + s * .048 * beat);
+    if (!REDUCED) ctx.rotate(g.state === 'stun' ? beat * .35 : _o.lean);
+    if (look.x < 0) ctx.scale(-1, 1);
+    const drawn = raiders.draw(ctx, 4 + g.i, 0, 0, s * 1.36, s * (1.36 - beat * .055));
+    ctx.restore();
+    if (!drawn) gremlin(ctx, g.kind, x, y, s, _o);
+  } else gremlin(ctx, g.kind, x, y, s, _o);
   if (g.state === 'stun') {
     // a hiccup: little stars over it
     ctx.fillStyle = C.paper;

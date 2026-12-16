@@ -14,6 +14,7 @@ import { pointer } from '../kit/input.js';
 import { Shake, FloatText, rng, fmt } from '../kit/fx.js';
 import { escort, whistle } from './flock.js';
 import { REWORK, DEMO, SEED, REDUCED, TOUCH } from '../kit/env.js';
+import { cast } from '../kit/cast.js';
 import { createWorld, T, isSafe, trainWarning, trainEta } from './world.js';
 import { createRun, step, press, scoreOf, swipeDirection, IDLE_GRAB, IDLE_WARN, BACK_WARN } from './rules.js';
 import { think } from './pilot.js';
@@ -71,7 +72,13 @@ const call = document.createElement('button');
 call.type='button'; call.className='jw-whistle'; call.hidden=true;
 const route=document.createElement('div');
 route.className='jw-route'; route.hidden=true;
+const patrol=cast('jaywalk');
+const captain=document.createElement('canvas'), distance=document.createElement('span');
+let signal=-1;
 if (REWORK) {
+  captain.width=captain.height=196;
+  captain.setAttribute('aria-hidden','true');
+  route.append(captain,distance);
   shell.stage.append(route,call);
   call.addEventListener('pointerdown',e=>{ e.preventDefault(); if (playing()) whistle(run); });
   call.addEventListener('click',e=>{ if (!e.detail && playing()) whistle(run); });
@@ -486,7 +493,14 @@ createLoop({
       const label=f.shield>0?'CROSS!':f.power>=1?'WHISTLE':Math.ceil((1-f.power)/.105)+'s';
       const remaining=f.ducks.filter(d=>d.alive).length;
       const title=remaining+' DUCK'+(remaining===1?'':'S')+'   /   GATE IN '+(f.gate-run.row);
-      if (route.textContent!==title) route.textContent=title;
+      if (distance.textContent!==title) distance.textContent=title;
+      const mood=f.shield>0 ? 1 : remaining<3 ? 2 : 0;
+      if (mood!==signal && patrol.image?.naturalHeight) {
+        const pen=captain.getContext('2d');
+        pen.clearRect(0,0,196,196);
+        if (patrol.draw(pen,mood,98,98,196)) signal=mood;
+      }
+      if (!REDUCED) captain.style.setProperty('--bob',(-3*Math.max(0,Math.sin(run.t*(f.shield?16:6)))).toFixed(1)+'px');
       if (call.textContent!==label) call.textContent=label;
       call.classList.toggle('ready',f.power>=1 || f.shield>0);
     }

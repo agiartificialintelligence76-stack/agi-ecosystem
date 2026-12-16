@@ -5,7 +5,8 @@
 // While a thing is being placed, a bar (✓ · flip · put away · ✕). Live: her stream’s own overlay and her chat. Everything
 // to tap is a real button.
 import { el, icon } from '../kit/shell.js';
-import { REDUCED } from '../kit/env.js';
+import { drawCast } from './camera.js';
+import { REDUCED, REWORK } from '../kit/env.js';
 import { shareUrl } from '../kit/share.js';
 import { TOPICS, topicOf, KINDS, ITEMS, itemOf, pointsOf, HOMES, PERKS, RIVALS, AWARDS, SETS, RARITIES, rarityOf, boxOf, TUNE } from './data.js';
 import {
@@ -48,6 +49,8 @@ export function createUI(stage, on) {
   const hud = el('div', 'gl-hud', el('div', 'gl-hud-row', liveTag, el('span', { class: 'gl-eye', 'aria-hidden': 'true' }, '👁'), viewers, timeEl), el('div', 'gl-hud-row2', hype, comboEl));
   const pops = el('div', 'gl-pops');
   const targets = el('div', { class: 'gl-targets', 'aria-label': 'Things happening on her stream' }, pops);
+  const speaker = REWORK && el('canvas', { width:128, height:128, 'aria-hidden':true });
+  let lastPose = -1;
   const sayP = el('p', null, '');
   const sayBox = el('div', { class: 'gl-say', hidden: true, role: 'status' }, el('b', null, 'AGI-1'), sayP);
   const tipText = el('span', null, '');
@@ -339,8 +342,20 @@ export function createUI(stage, on) {
       clearTimeout(sayTimer); sayTimer = setTimeout(() => { sayBox.hidden = true; }, ms);
     },
     // her bubble follows her (between streams: over her head; CSS pixels in the view)
-    sayAt(x, y, minY = 8) {
+    sayAt(x, y, minY = 8, outfit = 0, talk = 0) {
       if (sayBox.hidden || root.dataset.mode !== 'hub') return;
+      if (speaker) {
+        const frame = talk > 0 && (REDUCED || Math.floor(talk * 5) % 2) ? 1 : 0;
+        const key = 2 * outfit + frame;
+        if (key !== lastPose) {
+          const ctx = speaker.getContext('2d');
+          ctx.clearRect(0,0,128,128);
+          if (drawCast(ctx, frame, outfit, 64, 64, 128)) {
+            if (!speaker.parentNode) sayBox.prepend(speaker);
+            lastPose = key;
+          }
+        }
+      }
       const w = view.clientWidth, bw = sayBox.offsetWidth;
       sayBox.style.left = `${Math.round(Math.max(8, Math.min(w - bw - 8, x - bw / 2)))}px`;
       sayBox.style.top = `${Math.round(Math.max(minY, y - sayBox.offsetHeight - 6))}px`;

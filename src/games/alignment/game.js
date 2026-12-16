@@ -17,6 +17,7 @@ import { BY_ID, WHO, METERS, METER_NAMES, ENDINGS, ENDING_BY_ID, HELLOS } from '
 import { createRun, bind, draw, choose, dots as dotsOf, versionOf, progressOf, inDanger } from './engine.js';
 import { pickSide } from './ai.js';
 import { computeLayout } from './layout.js';
+import { paintings } from './art.js';
 import * as R from './render.js';
 import { createSound } from './sound.js';
 import { createChoices, endingsCard, overExtra } from './ui.js';
@@ -624,6 +625,13 @@ function drawPlay(ctx) {
       scale = 1 + Math.sin(k * Math.PI) * 0.045;
       lift = Math.sin(k * Math.PI);
     }
+    if (council && !REDUCED && img === hand.face.canvas) {
+      const tick = Math.floor(time * 24);
+      if (tick !== hand.face.tick) {
+        hand.face.speaker(time, clamp(x / leanDist(), -1, 1));
+        hand.face.tick = tick;
+      }
+    }
     R.drawCardAt(ctx, L, img, { x: C.cx + x, y, rot, sx: Math.max(0.02, sx), scale, lift });
     if (hand.phase !== 'deal') {
       const lean = x / leanDist();
@@ -685,4 +693,10 @@ async function boot() {
   if (DEMO) newRun({ demoScript: true });
   else toTitle();
 }
+paintings.then(ok => {
+  if (!ok || !ready) return;
+  buildFan();
+  hand.face?.speaker(time, 0);
+  if (hand.card && run?.house && mode === 'play') council?.show(run.house);
+});
 boot();

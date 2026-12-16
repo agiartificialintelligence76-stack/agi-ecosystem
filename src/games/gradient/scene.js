@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import * as SH from './shaders.js';
 import { PHYS } from './physics.js';
+import { REWORK } from '../kit/env.js';
 
 THREE.ColorManagement.enabled = false;     // the palette's hex values go to the screen as they are
 
@@ -255,12 +256,46 @@ export function createScene(canvas, { reduced = false } = {}) {
   // ---------- the ball ----------
   const ballGeo = new THREE.SphereGeometry(PHYS.R, 32, 20);
   const ballU = { uColor: { value: new THREE.Color('#ffc933') }, uSeam: { value: new THREE.Color('#ff4da6') }, uLight: { value: LIGHT }, uFlash: { value: 0 } };
-  const ballMesh = new THREE.Mesh(ballGeo, new THREE.ShaderMaterial({ vertexShader: SH.BALL_VERT, fragmentShader: SH.BALL_FRAG, uniforms: ballU }));
+  const ballMesh = new THREE.Mesh(ballGeo, new THREE.ShaderMaterial({
+    vertexShader: SH.BALL_VERT, fragmentShader: SH.BALL_FRAG, uniforms: ballU,
+    defines: REWORK ? { POLLEN: 1 } : {},
+  }));
   const ballOutline = new THREE.Mesh(ballGeo, outlineMat);
   ballOutline.scale.setScalar(1.16);
   const ball = new THREE.Group();
   ball.add(ballOutline, ballMesh);
   scene.add(ball);
+  // Glass wings pivot at the shoulder. The bee stays right-side up to the
+  // camera as the marble spins inside it, even on a steep downhill run.
+  const wings = [];
+  if (REWORK) {
+    const rig = new THREE.Group();
+    rig.scale.setScalar(PHYS.R);
+    ball.add(rig);
+    const bead = new THREE.SphereGeometry(1, 14, 10);
+    const teal = new THREE.MeshBasicMaterial({ color: 0xaafff6 });
+    const edge = new THREE.MeshBasicMaterial({ color: 0x361937, side: THREE.BackSide });
+    const ink = new THREE.MeshBasicMaterial({ color: 0x361937 });
+    for (const s of [-1, 1]) {
+      const wing = new THREE.Group();
+      wing.position.set(s*.62, .22, -.18);
+      for (const mat of [edge, teal]) {
+        const fin = new THREE.Mesh(bead, mat);
+        fin.position.x = s * .41;
+        fin.scale.set(.71, .4, .19).multiplyScalar(mat === edge ? 1.24 : 1);
+        wing.add(fin);
+      }
+      const stem = new THREE.Mesh(bead, ink);
+      stem.position.set(s*.31, 1, 0);
+      stem.scale.set(.075, .45, .075);
+      stem.rotation.z = -s * .42;
+      const tip = new THREE.Mesh(bead, ink);
+      tip.scale.setScalar(.15);
+      tip.position.set(s*.47, 1.34, 0);
+      rig.add(wing,stem,tip);
+      wings.push(wing);
+    }
+  }
   const blobU = { uAlpha: { value: 0.55 } };
   const blob = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShaderMaterial({ vertexShader: SH.BLOB_VERT, fragmentShader: SH.BLOB_FRAG, uniforms: blobU, transparent: true, depthWrite: false }));
   blob.geometry.rotateX(-Math.PI / 2);
@@ -469,6 +504,12 @@ export function createScene(canvas, { reduced = false } = {}) {
     popPin() { pinPop = 1; },
     flashPost(i) { if (postFlash[i] != null) postFlash[i] = 1; },
     ripple(strength = 1) { TU.uRipple.value.set(hole.cup[0], hole.cup[1], 0, strength); },
+    beeScreen() {
+      const p = ball.position;
+      const depth = -tmpV.copy(p).applyMatrix4(camera.matrixWorldInverse).z;
+      const radius = PHYS.R * ball.scale.x * H * camera.projectionMatrix.elements[5] / (2 * Math.max(.1, depth));
+      return this.project(p.x, p.y, p.z, { radius });
+    },
     project(x, y, z, out) {
       const v = tmpV.set(x, y, z).project(camera);
       out.x = (v.x * 0.5 + 0.5) * W; out.y = (-v.y * 0.5 + 0.5) * H; out.behind = v.z > 1;
@@ -486,6 +527,12 @@ export function createScene(canvas, { reduced = false } = {}) {
     },
     update(dt, time) {
       sky.position.copy(camera.position);
+      if (REWORK) {
+        ball.quaternion.copy(camera.quaternion);
+        const flap = reduced ? 0 : .56 * Math.sin(28*time);
+        wings[0].rotation.z = -(.47 + flap);
+        wings[1].rotation.z = .47 + flap;
+      }
       prismGroup.visible = Boolean(prism && !prism.ready);
       if (prismGroup.visible) {
         prismGroup.position.y = gemY + (reduced ? 0 : .08 * Math.sin(3 * time));

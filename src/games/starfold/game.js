@@ -4,6 +4,7 @@ import { createLoop } from '../kit/loop.js';
 import { pointer } from '../kit/input.js';
 import { nova, project, fuse, undo } from './nova.js';
 import { REWORK, DEMO, SEED, REDUCED } from '../kit/env.js';
+import { cast } from '../kit/cast.js';
 import { fmt } from '../kit/fx.js';
 import { createRun, dailySeed, makeSky, fold, preview, forecast, neighbor, arm, liftsWing, x, y, SIZE, DAILY_SKIES } from './rules.js';
 import { createRenderer } from './render.js';
@@ -59,6 +60,10 @@ const keyHint = el('span', 'ak-sr');
 const quote = el('strong', { class: 'sf-quote', hidden: true });
 const double = el('button', { class:'sf-double', type:'button', 'aria-pressed':'false' });
 caption.append(quote, keyHint, double);
+const host = cast('starfold');
+host.ready.then(loaded => {
+  if (loaded) caption.querySelector('img').src = host.image.src;
+});
 double.addEventListener('click', toggleDouble);
 
 function toggleDouble() {
@@ -109,6 +114,7 @@ function title() {
 }
 
 function hud() {
+  delete caption.dataset.pose;
   double.hidden = DEMO || (!run.cranes && !run.echo);
   double.disabled = !!run.echo;
   double.setAttribute('aria-pressed',String(run.armed));
@@ -129,6 +135,7 @@ function hud() {
 }
 
 function cancel() {
+  if (!turn) delete caption.dataset.pose;
   focus = target = -1;
   press = drag = null;
   hits = [];
@@ -176,6 +183,7 @@ function end() {
 }
 
 function select(i) {
+  if (REWORK) caption.dataset.pose = 'aim';
   focus = i;
   target = -1;
   hits = [];
@@ -227,6 +235,7 @@ function drop(i) {
     return;
   }
   turn = event;
+  if (REWORK) caption.dataset.pose = 'joy';
   cancel();
   elapsed = 0;
   const n = event.pairs.length;
