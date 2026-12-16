@@ -74,7 +74,7 @@ export const SHELF = Object.freeze([
 ].map((g) => Object.freeze({ ...g, name: GAMES[g.id]?.name, path: GAMES[g.id]?.path, tags: Object.freeze(g.tags) })));
 
 // each game's preview on its tile: a short muted loop of the game playing itself (its `?demo`, recorded by
-// tools/games/capture-previews.mjs) and a still from it, both in public/images/games/
+// tools/games/capture-previews.mjs) and a still or illustrated cover, both in public/images/games/
 export const previewOf = (id) => ({ video: `/images/games/${id}.mp4`, poster: `/images/games/${id}.webp` });
 
 // the tiles in a sort's order: Featured is SHELF's; Newest by `added` (then Featured); Most played and Top rated by our

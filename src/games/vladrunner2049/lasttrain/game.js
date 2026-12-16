@@ -1,5 +1,6 @@
 import { el } from '../../kit/shell.js';
 import { QUERY, TOUCH } from '../../kit/env.js';
+import { paintCover } from '../../duet/illustration.js';
 import { launch } from '../../duet/session.js';
 import * as rules from './rules.js';
 import { createScore } from './audio.js';
@@ -18,50 +19,60 @@ let hero = QUERY.get('hero') === 'agi' ? 'agi' : 'vlad';
 // The rain, neon reflections and passing overhead cables are separate planes.
 const scene = {
   ready: Promise.all([logo, ...Object.values(cast)].map(img => img.decode())),
-  draw(c, w, h, t, reduced) {
-    const tall = w < h * .96;
-    drawVista(c, w, h, 0, t, reduced);
-    const height = tall ? Math.min(h * .69, w * 1.29) : Math.min(w * .66, h * 1.18);
-    const x = w * (tall ? .51 : .716), top = tall ? h * .067 : Math.max(h * .055, h - .91 * height);
-    const hue = hero === 'vlad' ? '#5bffff' : '#ff95ea';
-    for (let i = 0; i < 21; i++) {
-      const u = (noise(i*3.75) + t * (.15 + noise(i) * .18)) % 1;
-      const edge = w * 1.55 * (1 - u) - w * .24;
-      const y = h * (.3 + noise(i+3)*.6);
-      line(c, i%3 ? '#ffc45e86' : '#8af8ffdc', i%3 ? 1.4 : 3, edge,y, edge + w*.2,y-h*.017);
-    }
-    const slant = h * .11;
-    const cross = x + height * .05;
-    poly(c, '#140f24b3',cross+slant,top, cross+slant+height*.2,top, cross-slant+height*.2,h,cross-slant,h);
-    line(c, hue, 3, cross+slant,top, cross-slant,h);
-    function portrait(id, offset, scale, glow) {
-      const img = cast[id];
-      const hh = height * scale, ww = hh * img.naturalWidth / img.naturalHeight;
-      c.save();
-      c.translate(x+offset*height, top + height*(1-scale)*.61);
-      if (id === 'vlad' && offset < 0) c.scale(-1,1);
-      c.shadowColor = glow;
-      c.shadowOffsetX = Math.ceil(height*.004);
-      c.shadowOffsetY = -Math.ceil(height*.003);
-      c.drawImage(img, -ww/2, 0, ww, hh);
-      c.restore();
-    }
-    portrait(hero === 'vlad' ? 'agi' : 'vlad', .195, .86, '#ff764b');
-    portrait(hero, -.135, 1, hue);
-    const fade = c.createLinearGradient(0, tall ? h * .28 : h * .64, 0, tall ? h*.61 : h);
-    fade.addColorStop(0,'#08091800');
-    fade.addColorStop(1,tall ? '#080918' : '#080918c0');
-    c.fillStyle = fade;
-    c.fillRect(0,0,w,h);
-    for (let i=0; i<125; i++) {
-      const z = noise(i*6+2);
-      const y = ((noise(i+5)+t*(.5+z*.8))%1)*h;
-      const a = w*noise(i+1)-y*.45;
-      const px = (a+w)%w;
-      line(c, i%2 ? '#d9f4ff62' : '#a6dcff40',z*1.7,px,y,px+z*9,y-z*20);
-    }
+  draw(c, w, h, t, reduced, cover) {
+    if (cover) paintCover(c, cover, w, h, true);
+    else drawCast(c, w, h, t, reduced);
+    rain(c, w, h, t);
   },
 };
+
+function drawCast(c, w, h, t, reduced) {
+  const tall = w < h * .96;
+  drawVista(c, w, h, 0, t, reduced);
+  const height = tall ? Math.min(h * .69, w * 1.29) : Math.min(w * .66, h * 1.18);
+  const x = w * (tall ? .51 : .716), top = tall ? h * .067 : Math.max(h * .055, h - .91 * height);
+  const hue = hero === 'vlad' ? '#5bffff' : '#ff95ea';
+  for (let i = 0; i < 21; i++) {
+    const u = (noise(i*3.75) + t * (.15 + noise(i) * .18)) % 1;
+    const edge = w * 1.55 * (1 - u) - w * .24;
+    const y = h * (.3 + noise(i+3)*.6);
+    line(c, i%3 ? '#ffc45e86' : '#8af8ffdc', i%3 ? 1.4 : 3, edge,y, edge + w*.2,y-h*.017);
+  }
+  const slant = h * .11;
+  const cross = x + height * .05;
+  poly(c, '#140f24b3',cross+slant,top, cross+slant+height*.2,top, cross-slant+height*.2,h,cross-slant,h);
+  line(c, hue, 3, cross+slant,top, cross-slant,h);
+  function portrait(id, offset, scale, glow) {
+    const img = cast[id];
+    const hh = height * scale, ww = hh * img.naturalWidth / img.naturalHeight;
+    c.save();
+    c.translate(x+offset*height, top + height*(1-scale)*.61);
+    if (id === 'vlad' && offset < 0) c.scale(-1,1);
+    c.shadowColor = glow;
+    c.shadowOffsetX = Math.ceil(height*.004);
+    c.shadowOffsetY = -Math.ceil(height*.003);
+    c.drawImage(img, -ww/2, 0, ww, hh);
+    c.restore();
+  }
+  portrait(hero === 'vlad' ? 'agi' : 'vlad', .195, .86, '#ff764b');
+  portrait(hero, -.135, 1, hue);
+  const fade = c.createLinearGradient(0, tall ? h * .28 : h * .64, 0, tall ? h*.61 : h);
+  fade.addColorStop(0,'#08091800');
+  fade.addColorStop(1,tall ? '#080918' : '#080918c0');
+  c.fillStyle = fade;
+  c.fillRect(0,0,w,h);
+}
+
+function rain(c, w, h, t) {
+  for (let i=0; i<125; i++) {
+    const z = noise(i*6+2);
+    const y = ((noise(i+5)+t*(.5+z*.8))%1)*h;
+    const a = w*noise(i+1)-y*.45;
+    const px = (a+w)%w;
+    line(c, i%2 ? '#d9f4ff62' : '#a6dcff40',z*1.7,px,y,px+z*9,y-z*20);
+  }
+}
+
 function select(track) {
   const row = el('div', 'lt-pick');
   const picks = Object.keys(cast).map(id => {

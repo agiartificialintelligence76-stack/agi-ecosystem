@@ -33,13 +33,21 @@ export async function launch(game) {
   const pad = el('div', 'du-pad');
   panel.append(el('h2', null, game.loading));
   root.replaceChildren(canvas, bar, panel, pad);
+  // A missing painting must never block play. The animated cast also stays
+  // available behind the story and guide, and demos need no title download.
+  let phase, run, day, restartMode, primary, t = 0, frozenSize;
+  let cover;
+  if (!DEMO) {
+    const art = new Image();
+    art.src = '/images/' + id + '/' + edition + '/cover.webp?art=2';
+    art.decode().then(() => { cover = art; frozenSize = null; }).catch(() => {});
+  }
   const view = fitCanvas(canvas, { alpha: false });
   const site = createSite(id);
   const save = gameStore('studio:' + edition);
   const audio = createAudio();
   const music = game.createScore(audio);
   const renderer = game.createRenderer({ reduced: REDUCED, demo: DEMO });
-  let phase, run, day, restartMode, primary, t = 0, frozenSize;
   const playing = () => phase === 'play';
   controls.bind(canvas, pad, playing);
 
@@ -230,7 +238,7 @@ export async function launch(game) {
     c.save();
     if (!run) {
       if (!REDUCED) t += dt;
-      scene.draw(c, view.w, view.h, t, REDUCED);
+      scene.draw(c, view.w, view.h, t, REDUCED, phase === 'title' && cover);
     } else {
       renderer.draw(c, run, view.w, view.h);
       if (playing() && !DEMO) controls.paint?.(run);

@@ -4,7 +4,7 @@
   --round: 2px; --tip: #ffdc5b; --display: 400 clamp(19px, 3.1vh, 36px)/1.1 Bangers, Impact, sans-serif;
 }
 .lasttrain .du-bar > * { transform: skewX(-6deg); border-bottom-color: #878694; }
-.lasttrain .du-menu { left: 25%; top: 52.5%; }
+.lasttrain .du-menu { left: 20%; top: 52.5%; width: min(36vw, 61vh, 605px); }
 .lt-logo { position: relative; width: 100%; height: min(37vh,29vw); filter: drop-shadow(0 .6vh #05050b); }
 .lt-logo > img { width: 100%; height: 100%; object-fit: contain; }
 .lt-logo span {
@@ -42,7 +42,7 @@
 .du-pad button[data-energy="100"] { background: var(--accent); color: var(--contrast); border-color: white; text-shadow: none; }
 .du-pad button:active { background: #7b5812; }
 @media (max-aspect-ratio: 24/25) {
-  .lasttrain .du-menu { left: 50%; top: auto; bottom: max(var(--bottom),3%); }
+  .lasttrain .du-menu { left: 50%; width: min(91vw, 54vh, 575px); top: auto; bottom: max(var(--bottom),3%); }
   .lt-logo { height: min(26vh,57vw); }
   .lt-logo span { font-size: min(3.6vh,7vw); }
   .lt-pick { width: 84%; }
@@ -53,5 +53,9 @@
   .lt-pick button { font-size: 4vh; height: 10vh; min-height: 25px; }
   .lasttrain .du-action:is(.story,.main) { min-height: 10vh; font-size: 5vh; }
   .du-pad button { height: 11vh; min-height: 34px; font-size: 5vh; }
+}
+@media (max-height: 650px) and (max-aspect-ratio: 24/25) {
+  .lt-logo { height: 21vh; }
+  .lt-logo span { font-size: 3vh; }
 }
 @media (max-width: 500px) { .du-pad kbd { display: none; } }

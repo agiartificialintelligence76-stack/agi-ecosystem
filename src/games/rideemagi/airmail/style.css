@@ -4,7 +4,7 @@
   --display: 400 clamp(14px, 2.25vh, 24px)/1.35 "Mochiy Pop One", sans-serif;
   font-family: "M PLUS Rounded 1c", "AK Sans", sans-serif;
 }
-.airmail .du-menu { width: min(43vw,65vh,690px); gap: calc(var(--gap) * 1.7); }
+.airmail .du-menu { left: 21.5%; width: min(42vw,65vh,690px); gap: calc(var(--gap) * 1.7); }
 .am-logo {
   font: 400 calc(var(--unit)*5.7)/1.08 "Mochiy Pop One", sans-serif;
   display: flex; flex-direction: column; align-items: center; transform: rotate(-6deg);
@@ -55,12 +55,16 @@
   border: double 5px; width: 7em; aspect-ratio: 1; font-size: clamp(9px, 1.3vh, 13px); border-radius: 50%; color: #aa3030;
 }
 @media (max-aspect-ratio: 24/25) {
-  .airmail .du-menu { width: min(96vw,52vh,610px); bottom: max(var(--bottom),5%); }
+  .airmail .du-menu { left: 50%; width: min(96vw,52vh,610px); bottom: max(var(--bottom),5%); }
   .airmail .du-modes { width: 93%; }
-  .am-logo { font-size: min(11vw,5.65vh); }
+  .am-logo { font-size: min(12vw,6.2vh); }
+}
+@media (max-height: 700px) and (max-aspect-ratio: 24/25) {
+  .am-logo { font-size: min(11vw,5.1vh); }
+  .airmail .du-menu { bottom: max(var(--bottom),3%); }
 }
 @media (max-height: 550px) and (min-aspect-ratio: 24/25) {
-  .airmail .du-menu { width: min(49vw,88vh); gap: 2.2vh; }
+  .airmail .du-menu { width: min(42vw,83vh); gap: 2.2vh; }
   .airmail .du-action:is(.story,.main) { font-size: 4.2vh; }
   .am-logo { font-size: 10vh; }
   .am-postage img { height: 12vh; }

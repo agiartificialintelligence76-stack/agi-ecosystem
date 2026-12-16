@@ -1,5 +1,6 @@
 import { el } from '../../kit/shell.js';
 import { TOUCH } from '../../kit/env.js';
+import { paintCover } from '../../duet/illustration.js';
 import { launch } from '../../duet/session.js';
 import * as rules from './rules.js';
 import { createScore } from './audio.js';
@@ -13,53 +14,76 @@ import './style.css';
 const kitty = el('img', { src: riders, alt: '' });
 const scene = {
   ready: kitty.decode(),
-  draw(c, w, h, t, reduced) {
-    drawVista(c, w, h, 0, t, reduced, t * 75);
-    const tall = w < .96 * h;
-    const size = tall ? Math.min(w * .83, h * .53) : Math.min(w * .46, h * .85);
-    const x = w * (tall ? .51 : .722), y = (tall ? h * .295 : h * .48);
-    c.save();
-    c.translate(x, y);
-    c.scale(size/400, size/400);
-    c.lineCap = 'round'; c.lineJoin = 'round';
-    // Lost letters ride the updraft behind the folded wing.
-    for (let i = 0; i < 7; i++) {
-      const k = (i / 7 + t * .093) % 1;
-      envelope(c, -135 - 505 * k, 72 + 190*k + 54*Math.sin(k*10+t), 45-21*k, k*5+t*.44);
-    }
-    c.translate(0, 13 * Math.sin(t*1.78));
-    c.rotate(-.075 + .035*Math.cos(t*1.78));
-    poly(c, '#b5dbef', [-204,54,251,71,-120,112], INK, 5);
-    poly(c, '#fffdf4', [-194,57,204,71,-167,72]);
-    poly(c, RED, [-180,57,-165,58,-127,96,-141,96]);
-    c.save();
-    c.shadowColor = '#fffef0'; c.shadowOffsetX = -3; c.shadowOffsetY = 2;
-    c.drawImage(kitty, -204,-183, 400,400*kitty.height/kitty.width);
-    c.restore();
-    poly(c, '#95bed7', [-131,95,251,71,-96,137],INK,5);
-    poly(c, PAPER, [-96,95,251,71,-199,156],INK,5);
-    poly(c, '#ffd47e', [-186,151,184,82,-170,137]);
-    for(let i=0;i<2;i++) {
-      const a=-85+i*37;
-      poly(c, i?'#2871aa':RED,[a,97,a+20,96,a-50,126-i*7,a-77,132-i*7]);
-    }
-    line(c, '#fff', 3, -88,98, 200,77);
-    for(let i=0;i<6;i++){
-      const angle=i*1.047+t*.19;
-      shine(c,Math.cos(angle)*214,Math.sin(angle)*188,10+6*Math.sin(4*t+i),i%2?SUN:PAPER);
-    }
-    c.restore();
-    // Red and blue harbor pennants strung between the two sides of the pier.
-    const count = Math.max(7, Math.floor(w/64));
-    const sag = k => h*(.88 + .103*Math.sin(Math.PI*k));
-    for(let i=0;i<count;i++) {
-      const x0=i*w/count, x1=(i+1)*w/count, a=sag(i/count), b=sag((i+1)/count);
-      line(c,INK,3,x0,a,x1,b);
-      const tip = x0+(x1-x0)*.38+Math.sin(i*.6+t*4)*5;
-      poly(c,[PAPER,RED,SUN,'#228fb6'][i%4],[x0+4,a+1,x1-4,b+1,tip,a+46+Math.sin(i*.6+t*4)*4],INK,2.5);
-    }
+  draw(c, w, h, t, reduced, cover) {
+    if (cover) {
+      const bottom = paintCover(c, cover, w, h, false);
+      const water = Math.min(bottom - 2, h * .95);
+      c.save();
+      c.lineCap = 'round';
+      for (let i = 1; i <= 56; i++) {
+        const x = ((i * .618 + t * .038) % 1) * w;
+        const y = water + (i * .429 % 1) * (h - water);
+        if (bottom > h && x > .45 * w) continue;
+        c.globalAlpha = .36 + .26 * Math.sin(i + 3 * t);
+        line(c, '#94f8fc', 1 + i % 3, x, y, x + 7 + (i * 23) % 34, y);
+        if (i % 5 === 0) shine(c, x, y, 2.5 + 2 * Math.sin(t * 4 + i));
+      }
+      c.restore();
+      if (bottom >= h * .92) return;
+    } else drawRiders(c, w, h, t, reduced);
+    pennants(c, w, h, t);
   },
 };
+
+function drawRiders(c, w, h, t, reduced) {
+  drawVista(c, w, h, 0, t, reduced, t * 75);
+  const tall = w < .96 * h;
+  const size = tall ? Math.min(w * .83, h * .53) : Math.min(w * .46, h * .85);
+  const x = w * (tall ? .51 : .722), y = (tall ? h * .295 : h * .48);
+  c.save();
+  c.translate(x, y);
+  c.scale(size/400, size/400);
+  c.lineCap = 'round'; c.lineJoin = 'round';
+  // Lost letters ride the updraft behind the folded wing.
+  for (let i = 0; i < 7; i++) {
+    const k = (i / 7 + t * .093) % 1;
+    envelope(c, -135 - 505 * k, 72 + 190*k + 54*Math.sin(k*10+t), 45-21*k, k*5+t*.44);
+  }
+  c.translate(0, 13 * Math.sin(t*1.78));
+  c.rotate(-.075 + .035*Math.cos(t*1.78));
+  poly(c, '#b5dbef', [-204,54,251,71,-120,112], INK, 5);
+  poly(c, '#fffdf4', [-194,57,204,71,-167,72]);
+  poly(c, RED, [-180,57,-165,58,-127,96,-141,96]);
+  c.save();
+  c.shadowColor = '#fffef0'; c.shadowOffsetX = -3; c.shadowOffsetY = 2;
+  c.drawImage(kitty, -204,-183, 400,400*kitty.height/kitty.width);
+  c.restore();
+  poly(c, '#95bed7', [-131,95,251,71,-96,137],INK,5);
+  poly(c, PAPER, [-96,95,251,71,-199,156],INK,5);
+  poly(c, '#ffd47e', [-186,151,184,82,-170,137]);
+  for(let i=0;i<2;i++) {
+    const a=-85+i*37;
+    poly(c, i?'#2871aa':RED,[a,97,a+20,96,a-50,126-i*7,a-77,132-i*7]);
+  }
+  line(c, '#fff', 3, -88,98, 200,77);
+  for(let i=0;i<6;i++){
+    const angle=i*1.047+t*.19;
+    shine(c,Math.cos(angle)*214,Math.sin(angle)*188,10+6*Math.sin(4*t+i),i%2?SUN:PAPER);
+  }
+  c.restore();
+}
+
+function pennants(c, w, h, t) {
+  // Red and blue harbor pennants strung between the two sides of the pier.
+  const count = Math.max(7, Math.floor(w/64));
+  const sag = k => h*(.88 + .103*Math.sin(Math.PI*k));
+  for(let i=0;i<count;i++) {
+    const x0=i*w/count, x1=(i+1)*w/count, a=sag(i/count), b=sag((i+1)/count);
+    line(c,INK,3,x0,a,x1,b);
+    const tip = x0+(x1-x0)*.38+Math.sin(i*.6+t*4)*5;
+    poly(c,[PAPER,RED,SUN,'#228fb6'][i%4],[x0+4,a+1,x1-4,b+1,tip,a+46+Math.sin(i*.6+t*4)*4],INK,2.5);
+  }
+}
 
 const keys = new Set(), pointers = new Set();
 const controls = {

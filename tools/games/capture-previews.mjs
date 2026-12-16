@@ -1,12 +1,12 @@
 // AGI games' gameplay previews (2026-11-08, the owner: "there should ba a preview of gameplay on every game"): each game's
-// tile on agi1.app/games plays a short muted loop of the game playing itself, with a still from it. This records them.
+// tile on agi1.app/games plays a short muted loop of the game playing itself, with a cover image. This records them.
 //
 //   node tools/games/capture-previews.mjs [--base http://127.0.0.1:5173] [game …]
 //
 // It opens each game in Chromium (Playwright) with a fake clock, so every frame is stepped exactly (1/30 s) however slow
 // the machine draws (a 3D game in a software renderer included), screenshots it, and encodes the frames with ffmpeg:
 //   public/images/games/<id>.mp4   480 × 480, H.264, 30 fps, about 6 s, no sound, fast start (Safari and every phone)
-//   public/images/games/<id>.webp  600 × 600 by default, a still from the loop (the tile's picture until the loop plays)
+//   public/images/games/<id>.webp  600 × 600 by default, a gameplay frame or illustrated cover
 // Most titles, including Airmail Express and Last Train, play themselves with ?demo&seed=… .
 // Trenching Simulator uses scripted presses. Requires a running site, Chromium and ffmpeg.
 import { createRequire } from 'node:module';
@@ -55,8 +55,8 @@ export const RECIPES = {
   skyhook: kit('skyhook', 7, { poster: 0.5, posterSize: SIZE }),
   nightlight: kit('nightlight', 7, { poster: 0.27, posterSize: SIZE }),
   twintide: kit('twintide', 7, { poster: 0.23, posterSize: SIZE }),
-  rideemagi: kit('rideemagi', 7, { warm: 2150, poster: .52, posterSize: SIZE }),
-  vladrunner2049: kit('vladrunner2049', 1, { warm: 6200, poster: .62, posterSize: SIZE }),
+  rideemagi: kit('rideemagi', 7, { warm: 2150, cover: 'airmail', left: 647, posterSize: SIZE }),
+  vladrunner2049: kit('vladrunner2049', 1, { warm: 6200, cover: 'lasttrain', left: 715, posterSize: SIZE }),
   // a free-play market on its first terminal, then a trending coin's page: its candles and volume moving with the crowd
   trenchingsimulator: {
     url: '/games/trenchingsimulator', warm: 2500, dur: 6000, poster: 0.7, vp: [1100, 620], crop: [330, 150, 470, 470],
@@ -126,8 +126,12 @@ async function capture(browser, id, r) {
     '-vf', `${cropOf(r)}scale=${SIZE}:${SIZE}:flags=lanczos,format=yuv420p`, '-c:v', 'libx264', '-profile:v', 'high', '-level', '4.0',
     '-preset', 'slow', '-crf', '27', '-g', String(FPS * 2), '-movflags', '+faststart', '-an', mp4]);
   const posterSize = r.posterSize || 600;
-  const pick = join(dir, `f${String(Math.min(n - 1, Math.round(n * r.poster))).padStart(4, '0')}.jpg`);
-  execFileSync(ffmpeg, ['-y', '-loglevel', 'error', '-i', pick, '-vf', `${cropOf(r)}scale=${posterSize}:${posterSize}:flags=lanczos`, '-quality', '82', webp]);
+  // The two painted covers have a deliberate square crop. Re-recording
+  // their gameplay must keep those stills, including the cast at the right.
+  const pick = r.cover ? join('public/images', id, r.cover, 'cover.webp')
+    : join(dir, `f${String(Math.min(n - 1, Math.round(n * r.poster))).padStart(4, '0')}.jpg`);
+  const crop = r.cover ? `crop=ih:ih:${r.left}:0:exact=1,` : cropOf(r);
+  execFileSync(ffmpeg, ['-y', '-loglevel', 'error', '-i', pick, '-vf', `${crop}scale=${posterSize}:${posterSize}:flags=lanczos`, '-quality', r.cover ? '88' : '82', webp]);
   console.log(`  → ${mp4} (${Math.round(statSync(mp4).size / 1024)} KB), ${webp} (${Math.round(statSync(webp).size / 1024)} KB)`);
   rmSync(dir, { recursive: true, force: true });
   return errors;
