@@ -1,6 +1,6 @@
-// Choreograph a resolved spin. Cancelling an animation or changing speed
-// never consumes a random number, moves an award or rolls another board.
-import { COLS, ROWS } from './rules.js';
+// All draws are resolved up front. Stopping a deal or changing the speed
+// can only affect the presentation, never the cards or the score.
+import { COLS, ROWS, NAMES } from './rules.js';
 
 export function falls(previous) {
   const distance = Array(COLS * ROWS);
@@ -16,35 +16,33 @@ export function falls(previous) {
   return distance;
 }
 
-export function sequence(result, old, bank, fast) {
+export function sequence(result, old, fast = false) {
   const cues = [];
-  let mult = bank, base = 0;
-  const speed = fast ? .54 : 1;
+  let won = 0, combo = 0;
+  const rate = fast ? 1.22 : 1;
   const cue = (type, step, seconds, extra) => {
-    cues.push({ type, step, mult, base, seconds: seconds * speed, ...extra });
+    cues.push({ type, step, combo, won, rate, seconds, ...extra });
   };
   for (const [index, step] of result.steps.entries()) {
-    if (index === 0) cue('roll', step, .96, { old });
-    else cue('drop', step, .39, { distance: falls(result.steps[index - 1]) });
-    // Only a scoring spin lights the orbs. An orb can fall several times
-    // without another announcement. The new-arrival indices are unique.
-    if (result.base) for (const i of step.arrivals) {
-      const value = -step.board[i];
-      if (value <= 0) continue;
-      mult += value;
-      const rate = fast ? 1.2 : 1;
-      cue('strike', step, 0, { i, value, rate, seconds: (value >= 15 ? 1 : .86) / rate });
+    if (!index) cue('roll', step, fast ? .34 : .78, { old });
+    else cue('drop', step, fast ? .19 : .43, { distance: falls(result.steps[index - 1]) });
+    if (!step.wins.length) continue;
+    combo++;
+    // The dealer calls each rank, highest first, then the multiplier once
+    // for the entire hand. Keep the win lit until the voice finishes.
+    for (const win of step.wins.slice().reverse()) {
+      cue('light', step, .48 / rate, { win, call: NAMES[win.id].toLowerCase() });
     }
-    if (step.wins.length) {
-      base += step.base;
-      cue('light', step, .52);
-      cue('burst', step, .25);
-    }
+    won += step.points;
+    const duration = step.mult === 1 ? .39 : step.mult === 2 ? .56 : .78;
+    cue('strike', step, duration / rate, { call: step.mult > 1 ? step.mult : null });
+    if (step.flipped.length) cue('flip', step, .48 / rate, { call: 'lucky' });
+    else cue('burst', step, fast ? .1 : .2);
   }
   const final = result.steps.at(-1);
-  if (base) cue('collect', final, result.points >= 250 ? 1.42 : .82);
-  else cue('rest', final, .32);
-  if (result.awarded) cue('bonus', final, 0, { seconds: fast ? 1.26 : 1.92 });
-  if (result.bonus && !result.free) cue('finale', final, 0, { seconds: fast ? 1.55 : 2.18 });
+  if (won) cue('collect', final, (won >= 250 ? 1.35 : .54) * (fast ? .52 : 1));
+  else if (!result.awarded) cue('rest', final, fast ? .15 : .36);
+  if (result.awarded) cue('bonus', final, fast ? 1.06 : 1.85);
+  if (result.bonus && !result.free) cue('finale', final, fast ? 1.48 : 2.22);
   return cues;
 }

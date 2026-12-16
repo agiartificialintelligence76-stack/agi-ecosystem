@@ -59,11 +59,11 @@ export const RECIPES = {
   skyhook: kit('skyhook', 7, { poster: 0.5, posterSize: SIZE }),
   nightlight: kit('nightlight', 7, { poster: 0.27, posterSize: SIZE }),
   twintide: kit('twintide', 7, { poster: 0.23, posterSize: SIZE }),
-  scatter: kit('scatter', 305, {
-    warm: 0, poster: .025, posterSize: SIZE,
-    // Begin on the first audible strike even when the intro runs long.
+  scatter: kit('scatter', 1602467, {
+    warm: 0, poster: .23, posterSize: SIZE,
+    // Start at the first free-spin combo so the clip shows a gold flip.
     steps: async page => {
-      for (let n = 0; n < 70; n++) {
+      for (let n = 0; n < 100; n++) {
         if (await page.locator('[data-phase="strike"]').count()) return;
         await page.clock.runFor(90);
       }

@@ -1,12 +1,12 @@
-import { SCATTER, ROWS, COLS } from './rules.js';
+import { COLS, ROWS, SCATTER, WILD, GOLD } from './rules.js';
 import { REDUCED } from '../kit/env.js';
-import symbols from './symbols.webp';
+import court from './court.webp';
 
-const W = COLS * 100, H = ROWS * 100;
+const CW = 100, CH = 122, W = COLS * CW, H = ROWS * CH;
 const tau = Math.PI * 2;
 const unit = x => Math.max(0, Math.min(x, 1));
 const out = x => 1 - (1 - unit(x)) ** 3;
-const center = i => [50 + i % COLS * 100, 50 + Math.floor(i / COLS) * 100];
+const center = i => [CW / 2 + i % COLS * CW, CH / 2 + Math.floor(i / COLS) * CH];
 const fmt = number => number.toLocaleString('en-US');
 const pulse = (t, period = 1) => .5 + .5 * Math.cos(tau * t / period);
 
@@ -31,55 +31,6 @@ function glow(c, x, y, r, color) {
   gradient.addColorStop(1, 'transparent');
   c.fillStyle = gradient;
   c.fillRect(x - r, y - r, r * 2, r * 2);
-}
-
-function ring(c, x, y, radius, width, color) {
-  c.beginPath();
-  c.arc(x, y, radius, 0, tau);
-  c.lineWidth = width;
-  c.strokeStyle = color;
-  c.stroke();
-}
-
-// A glass storm pearl. Its four-pointed glints and gold bezel are legible
-// even when the entire board is less than 320 pixels across.
-function pearl(c, value, t) {
-  const fill = c.createRadialGradient(-10, -13, 2, 0, 0, 45);
-  const colors = value >= 10 ? ['#fff9be','#ef3e79','#8c1458','#ffba41'] :
-    ['#afffff','#14d5ff','#2431b3','#25ffff'];
-  [0, .36, .76, 1].forEach((v,i) => fill.addColorStop(v, colors[i]));
-  glow(c, 0, 0, 62, colors[1]);
-  c.fillStyle = fill;
-  c.beginPath(); c.arc(0, 0, 42, 0, tau); c.fill();
-  ring(c, 0, 0, 43, 6, '#151027');
-  ring(c, 0, 0, 43, 3.6, '#ffbd3c');
-  ring(c, 0, 0, 40, 1.6, '#fffbd2');
-  c.save();
-  c.rotate(t * 1.7);
-  for (let i = 0; i < 4; i++) {
-    c.rotate(tau / 4);
-    c.fillStyle = '#ffffdf';
-    c.beginPath(); c.moveTo(-10, -42); c.lineTo(0, -45); c.lineTo(0,-50);
-    c.lineTo(11,-42); c.lineTo(0,-40); c.lineTo(0,-35); c.fill();
-  }
-  c.restore();
-  label(c, value + '×', 0, 3, value >= 10 ? 34 : 43, undefined, 75);
-}
-
-function bolt(c, x, y, t) {
-  c.beginPath();
-  const start = x > 300 ? 400 : 200;
-  c.moveTo(start, -12);
-  for (let k = 1; k < 13; k++) {
-    const dx = Math.sin(k * 54 + Math.floor(t * 18) * 31) * 19;
-    c.lineTo(start + (x - start) * k / 13 + dx, y * k / 13);
-  }
-  c.lineTo(x, y);
-  for (const [width, color] of [[22,'#15b7ff55'],[9,'#40dfff'],[4,'#fff']]) {
-    c.lineWidth = width;
-    c.strokeStyle = color;
-    c.stroke();
-  }
 }
 
 function sparks(c, x, y, progress, amount, reach) {
@@ -116,67 +67,164 @@ function banner(c, title, detail, p) {
     c.moveTo(-2, 30); c.lineTo(18, 350); c.lineTo(-8, 330); c.fill();
     c.restore();
   }
-  label(c, title, 0, -50, 59, ['#fff', '#fff7d6', '#ffc876'], 536);
-  label(c, detail, 0, 48, 102, undefined, 540);
+  label(c, title, 0, -50, 59, ['#fff', '#fff7d6', '#ffc876'], 460);
+  label(c, detail, 0, 48, 102, undefined, 464);
   sparks(c, 0, 0, p, 90, 390);
+  c.restore();
+}
+
+// The four low ranks are suits in their own right. Aces have an extra
+// gold keyline and an inscription to distinguish them from single spades.
+const pips = [
+  new Path2D('M0 -37 Q11 -17 29 0 Q11 17 0 37 Q-11 17 -29 0 Q-11 -17 0 -37Z'),
+  new Path2D('M-5 -6 C-30 -42 30 -42 5 -6 C35 -24 45 31 15 22 Q7 20 3 12 Q3 25 13 32 L-13 32 Q-3 25 -3 12 Q-7 20 -15 22 C-45 31 -35 -24 -5 -6Z'),
+  new Path2D('M0 32 C-6 21 -34 3 -34 -13 C-34 -34 -9 -36 0 -17 C9 -36 34 -34 34 -13 C34 3 6 21 0 32Z'),
+  new Path2D('M0 -35 C8 -23 32 -7 32 6 C32 27 10 27 3 14 Q3 26 14 33 H-14 Q-3 26 -3 14 C-10 27 -32 27 -32 6 C-32 -7 -8 -23 0 -35Z'),
+];
+const inks = [
+  ['#ff8830', '#e74708', '#9f1c0a'], ['#388dff', '#0b60c0', '#0c2e75'],
+  ['#ff424b', '#dc062c', '#8b0823'], ['#353857', '#111329', '#060716'],
+];
+
+function shade(c, colors, y = 55, tilt = 0) {
+  const g = c.createLinearGradient(-tilt, -y, tilt, y);
+  colors.forEach((color, i) => g.addColorStop(i / (colors.length - 1), color));
+  return g;
+}
+
+function pip(c, id, ace) {
+  const ink = inks[id], path = pips[id];
+  c.save();
+  if (ace) {
+    c.translate(0, 8);
+    c.scale(1.13, 1.13);
+    c.lineWidth = 5;
+    c.strokeStyle = shade(c, ['#834115', '#ffce45', '#9e4a10', '#f8cb65'], 34);
+    c.stroke(path);
+  }
+  c.lineWidth = 1.6;
+  c.strokeStyle = ink[2];
+  c.stroke(path);
+  c.fillStyle = shade(c, ink, 33, 9);
+  c.fill(path);
+  if (ace) label(c, 'ACE', 0, 4, 17, undefined, 47);
+  c.restore();
+}
+
+// Rasterize each print once. The animated table only moves these small
+// cached plates, including when a joker turns edge-on during a flip.
+function printCard(card, sheet) {
+  const face = document.createElement('canvas');
+  face.width = CW * 3;
+  face.height = CH * 3;
+  const c = face.getContext('2d');
+  c.setTransform(3, 0, 0, 3, face.width / 2, face.height / 2);
+  c.lineJoin = 'round';
+  const gold = card >= GOLD, id = card % GOLD;
+  const special = id === WILD || id === SCATTER;
+  const rect = (d, fill) => {
+    c.beginPath();
+    c.roundRect(-47 + d, -57 + d, 94 - d * 2, 114 - d * 2, 6 - d * .52);
+    c.fillStyle = fill;
+    c.fill();
+  };
+  c.translate(0, 2);
+  rect(0, '#231609a0');
+  c.translate(0, -3);
+  rect(0, gold || special ? '#9c4301' : '#be9b6e');
+  rect(1.3, gold || special ?
+    shade(c, ['#fff2a9', '#ffac14', '#fff6bc', '#d97705', '#ffe995'], 41, 20) :
+    shade(c, ['#fff', '#fffcf4', '#f6eddd', '#eee0d1']));
+  if (gold || special) {
+    rect(4, '#a04e15');
+    rect(5.3, shade(c, id === WILD ? ['#311262', '#b33adb', '#2a0d50'] :
+      id === SCATTER ? ['#6d1034', '#f02d0c', '#770514'] :
+      ['#ffd146', '#fff1a2', '#ffa90b', '#fff29c'], 39, 29));
+    if (special) {
+      for (let i = 0; i < 16; i++) {
+        c.rotate(tau / 16);
+        c.fillStyle = '#ffffbc42';
+        c.beginPath();
+        c.moveTo(0, 0); c.lineTo(-2, 40); c.lineTo(4, 40); c.fill();
+      }
+    }
+  }
+  if (id < 4) pip(c, id, false);
+  else {
+    if (!special) {
+      c.font = 'bold 32px Georgia, serif';
+      c.textBaseline = 'top';
+      c.fillStyle = ['#123779', '#b2062f', '#722408', '#121125'][id - 4];
+      c.fillText('JQKA'[id - 4], -39, -51);
+    }
+    if (id === 7) pip(c, 3, true);
+    else if (sheet.naturalWidth) {
+      const index = id === SCATTER ? 4 : id === WILD ? 3 : id - 4;
+      const size = id === WILD ? 81 : 90;
+      c.drawImage(sheet, index * 256, 0, 256, 256, -size / 2, special ? -53 : -34, size, size);
+    }
+    if (special) label(c, id === WILD ? 'WILD' : 'SCATTER', 0, 36, id === WILD ? 23 : 17, undefined, 85);
+  }
+  return face;
+}
+
+function glint(c, x, y, r) {
+  if (r <= 0) return;
+  c.save();
+  c.translate(x, y);
+  c.fillStyle = '#ffffdb';
+  c.beginPath();
+  c.moveTo(0, -r);
+  for (let i = 0; i < 4; i++) {
+    c.quadraticCurveTo(r * .09, -r * .09, r, 0);
+    c.rotate(tau / 4);
+  }
+  c.fill();
   c.restore();
 }
 
 export function createRenderer(canvas) {
   const c = canvas.getContext('2d');
-  const sheet = new Image();
-  sheet.src = symbols;
-  let dirty = true;
+  const sheet = new Image(), faces = new Map();
+  let dirty = true, last;
+  function refresh() {
+    faces.clear();
+    dirty = true;
+  }
   const resize = () => {
-    const width = Math.ceil(Math.min(canvas.clientWidth * Math.min(devicePixelRatio, 2.5), 1800) / COLS) * COLS;
-    if (!width || width === canvas.width) return;
+    const width = Math.ceil(Math.min(canvas.clientWidth * Math.min(devicePixelRatio, 2.5), 1600));
+    if (!width) return;
     canvas.width = width;
-    canvas.height = width * ROWS / COLS;
-    c.setTransform(width / W, 0, 0, width / W, 0, 0);
+    canvas.height = Math.round(width * H / W);
+    c.setTransform(width / W, 0, 0, canvas.height / H, 0, 0);
     c.imageSmoothingQuality = 'high';
     dirty = true;
   };
   new ResizeObserver(resize).observe(canvas);
   resize();
-  sheet.onload = () => { dirty = true; };
-  document.fonts.ready.then(() => { dirty = true; });
+  sheet.onload = refresh;
+  sheet.src = court;
+  document.fonts.ready.then(refresh);
 
-  function tile(id, x, y, scale, t, reel = false) {
-    c.save();
-    c.translate(x, y);
-    c.scale(scale, scale);
-    if (id < 0) pearl(c, -id, t);
-    else if (sheet.complete && sheet.naturalWidth) {
-      const size = id === SCATTER ? 93 : id < 4 ? 73 : 84;
-      const scatter = id === SCATTER && !reel;
-      if (scatter) glow(c, 0, 0, 66, '#ff8723bf');
-      c.drawImage(sheet, id % 3 * 256, Math.floor(id / 3) * 256, 256, 256,
-        -size / 2, -size / 2 - (scatter ? 5 : 0), size, size);
-      if (scatter) label(c, 'SCATTER', 0, 32, 18, undefined, 92);
-    }
-    c.restore();
+  function tile(id, x, y, sx = 1, sy = sx) {
+    if (!faces.has(id)) faces.set(id, printCard(id, sheet));
+    c.drawImage(faces.get(id), x - CW * sx / 2, y - CH * sy / 2, CW * sx, CH * sy);
   }
 
-  // Strip travel is continuous, even at the handoff between the old board,
-  // fast filler symbols and the six independently braking reels.
-  function reels({ old, step }, p, t) {
-    for (let col = 0; col < COLS; col++) {
-      const v = unit((p - col * .026) / (.54 + col * .066));
-      const length = ROWS * 3 + col;
-      const travel = v < .8 ? length * v / .8 : length + .116 * Math.sin((v - .8) * 5 * Math.PI);
-      const offset = Math.floor(travel);
-      for (let row = -1; row <= ROWS; row++) {
-        const r = row - offset;
-        const id = r >= 0 ? old[r * COLS + col] : r + length < ROWS ?
-          step.board[(r + length) * COLS + col] : (col * 11 - r * 7) % 8;
-        if (id == null) continue;
-        const y = 50 + (row + travel - offset) * 100;
-        tile(id, col * 100 + 50, y, 1, t, v > 0 && v < .8);
-      }
+  // Clear the old hand, then fan the new one down from the dealer's edge.
+  // The four cards in a column settle together with a short felt bounce.
+  function deal({ old, step }, p) {
+    for (let i = 0; i < old.length; i++) {
+      const [x, y] = center(i), col = i % COLS;
+      const leave = unit((p - col * .018) / .28);
+      if (leave < 1) tile(old[i], x, y + H * leave ** 2);
+      const v = unit((p - col * .075 - .25) / .36);
+      if (v <= 0) continue;
+      const bounce = 8 * Math.sin(Math.PI * unit((p - col * .075 - .61) / .09));
+      tile(step.board[i], x, y - (1 - v ** 2) * H - bounce);
     }
   }
 
-  let last;
   return function paint(cue, p, t, result) {
     const { type, step } = cue;
     if (!dirty && type === 'idle' && last === cue) return;
@@ -184,46 +232,64 @@ export function createRenderer(canvas) {
     last = cue;
     if (REDUCED) t = 0;
     c.clearRect(0, 0, W, H);
-    if (type === 'roll' && !REDUCED) { reels(cue, p, t); return; }
-    const lighting = type === 'light' || type === 'burst';
-    const strike = type === 'strike';
+    if (type === 'roll' && !REDUCED) { deal(cue, p); return; }
+    const highlight = type === 'light' || type === 'strike';
+    const clearing = type === 'burst' || type === 'flip';
     const trigger = type === 'bonus';
-    const focus = i => lighting ? step.removed.includes(i) : strike ? i === cue.i : trigger && step.board[i] === SCATTER;
-    const draw = (id, i) => {
+    const focus = i => type === 'light' ? cue.win.indices.includes(i) :
+      trigger ? step.board[i] === SCATTER :
+      (highlight || clearing) && (step.removed.includes(i) || step.flipped.includes(i));
+
+    function draw(id, i) {
       let [x, y] = center(i);
-      let scale = 1;
       const active = focus(i);
       c.save();
       if (type === 'roll' && REDUCED) c.globalAlpha = .55 + .45 * p;
       if (type === 'drop' && !REDUCED) {
-        const v = unit(p * 1.22 - (i % COLS) * .037);
+        const v = unit(p * 1.69 - (i % COLS) * .04);
         const d = cue.distance[i];
-        if (d) y += v < .79 ? -100 * d * (1 - (v / .79) ** 2) : -7 * Math.sin((v - .79) * Math.PI / .21);
+        if (d) y -= v < .81 ? CH * d * (1 - (v / .81) ** 2) : 6 * Math.sin((v - .81) * Math.PI / .19);
       }
-      if ((lighting || strike || trigger) && !active) c.globalAlpha = strike ? .76 : .48;
-      if (active) {
-        glow(c, x, y, 76, strike ? '#44feff' : '#ffbc1c');
-        if (!REDUCED) scale += .09 + pulse(t, .43) * .075;
-        if (type === 'light') {
-          c.strokeStyle = '#fff4a6'; c.lineWidth = 3;
-          c.beginPath(); c.roundRect(x - 46, y - 46, 92, 92, 14); c.stroke();
+      if (active && clearing) {
+        if (step.flipped.includes(i)) {
+          const turn = REDUCED ? 1 : Math.cos(unit(p * 1.28) * Math.PI);
+          glow(c, x, y, 92, '#ffbd0a');
+          tile(p > .39 ? WILD : id, x, y, Math.abs(turn), 1);
+        } else {
+          const v = unit(p * (type === 'flip' ? 1.65 : 1));
+          c.globalAlpha = 1 - v;
+          tile(id, x, y, REDUCED ? 1 : 1 - v * v);
         }
-        if (type === 'burst') {
-          scale = REDUCED ? 1 : 1.15 * (1 - p * p);
-          c.globalAlpha = 1 - p;
-        }
-        if (strike) {
-          if (!REDUCED && p < .52) bolt(c, x, y, t);
-          sparks(c, x, y, p, 36, 147);
-        }
+        sparks(c, x, y, p, 13, 74);
+      } else if (active) {
+        const size = REDUCED ? 1 : 1.01 + .03 * pulse(t, .46);
+        c.shadowBlur = 13;
+        c.shadowColor = '#ffcc23';
+        c.fillStyle = '#ffe526';
+        c.beginPath();
+        c.roundRect(x - 50, y - 60, 100, 120, 7);
+        c.fill();
+        c.shadowBlur = 0;
+        tile(id, x, y, size);
+        if (!REDUCED) glint(c, x + 37, y - 46, 17 * pulse(t + i * .17, .48));
+      } else {
+        if (highlight || trigger) c.globalAlpha = .47;
+        tile(id, x, y);
       }
-      tile(id, x, y, scale, t);
       c.restore();
-      if (active && type === 'burst') sparks(c, x, y, p, 12, 92);
-    };
+    }
+
     step.board.forEach((id, i) => { if (!focus(i)) draw(id, i); });
     step.board.forEach((id, i) => { if (focus(i)) draw(id, i); });
     const count = points => fmt(REDUCED ? points : Math.round(points * out(p * 2.45)));
+    if (type === 'strike') {
+      c.save();
+      c.translate(W / 2, H / 2 - (REDUCED ? 0 : p * 16));
+      const scale = REDUCED ? 1 : .78 + out(p * 5) * .22 + Math.sin(unit(p * 4) * Math.PI) * .13;
+      c.scale(scale, scale);
+      label(c, '+' + fmt(step.points), 0, 0, 62, undefined, 300);
+      c.restore();
+    }
     if (trigger) banner(c, result.bonus ? 'ENCORE!' : 'SCATTER!', '+' + result.awarded + ' FREE SPINS', p);
     if (type === 'collect' && result.points >= 250) banner(c, result.points >= 1500 ? 'STORM WIN' : 'BIG WIN', count(result.points), p);
     if (type === 'finale') banner(c, 'BONUS TOTAL', count(result.bonusTotal), p);

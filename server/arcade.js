@@ -431,7 +431,7 @@ export const LOOK_GAMES = Object.freeze({
     advice: 'financial advice or price talk (buy, sell, pump, dump)',
   }),
   scatter: Object.freeze({
-    what: '"THUNDER SCATTER", a free slot simulator with tumbling symbols, voiced multipliers and eight free spins for four lightning drums. Players score points only. Comments about spins, scores, sound, controls and AGI-1 are part of reviewing it',
+    what: '"THUNDER SCATTER", a free slot simulator with cascading playing cards, gold cards that turn wild, voiced multipliers and ten free spins for three drums. Players score points only. Comments about spins, scores, sound, controls and AGI-1 are part of reviewing it',
     promo: 'other games, real-money gambling, coins, tokens, channels, groups, services',
     advice: 'gambling advice, financial advice or price talk (buy, sell, pump, dump)',
   }),
