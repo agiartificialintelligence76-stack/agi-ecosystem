@@ -1,6 +1,19 @@
 // SINGULARITY (2026-11-08): AGI-1's words, in her voice (lowercase, playful, a 💜 now and then, a 🙈 when she's
 // flustered). PG-13, no money talk, nobody real. Pure data, read by the game and checked by tests/singularity.test.js.
 
+export const COMET = {
+  hello: 'see those dots? move the mint arc there. i’ll catch the crumbs.',
+  welcome: ['you came back 💜', 'i saved you a seat at the telescope.', 'hi again. ready to go in circles?'],
+  first: 'hi. i think i’m a spark? my tail just lit up 💜',
+  last: 'one small spark. an entire sky. thanks for catching me 💜',
+};
+
+export function logLine(i, comet) {
+  if (comet && i === 0) return COMET.first;
+  if (comet && i === LOG.length - 1) return COMET.last;
+  return LOG[i].text;
+}
+
 // Her log: a line for every milestone of FLOPs ever made (kept through every singularity)
 export const LOG = [
   { at: 10, text: "hi. i think i'm a spark? it tickles when you tap 💜" },

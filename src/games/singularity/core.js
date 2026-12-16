@@ -377,6 +377,11 @@ export class Core {
       ctx.beginPath(); ctx.arc(cx, cy, rr, -Math.PI / 2, -Math.PI / 2 + TAU * left); ctx.stroke();
       ctx.lineCap = 'butt';
     }
+    this.drawEffects(ctx,world);
+  }
+
+  drawEffects(ctx,world) {
+    const { w, h, t, cx, cy } = this;
     // shockwaves
     for (const s of this.shocks) {
       if (!s.on) continue;

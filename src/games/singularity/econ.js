@@ -195,16 +195,19 @@ export const insightGain = (s) => Math.max(0, insightFor(s.all) - s.insight);
 export const canAscend = (s) => s.run >= SING_AT && insightGain(s) >= 1;
 // FLOPs still to make before the singularity offers one more Insight
 export function toNextInsight(s) {
-  const target = Math.max(s.insight, insightFor(s.all)) + 1;
-  const all = (target / 10) ** 2 * SING_AT;
-  return Math.max(all - s.all, SING_AT - s.run, 0);
+  const current = Math.max(s.insight, insightFor(s.all));
+  let all = Math.max(SING_AT, ((current + 1) / 10) ** 2 * SING_AT);
+  // At very large totals +1 can round away, or the inverse can round back
+  // to the same reward. Advance by floating-point steps until it pays.
+  while (Number.isFinite(all) && insightFor(all) <= current) all += all * Number.EPSILON;
+  return Math.max(Math.min(all, Number.MAX_VALUE) - s.all, SING_AT - s.run, 0);
 }
 // the singularity: Insight found, this run starts over (Insight, perks, the log, the stats are kept). → Insight found
 export function ascend(s) {
   if (!canAscend(s)) return 0;
   const gain = insightGain(s);
-  s.insight += gain;
-  s.sing++;
+  s.insight = insightFor(s.all);
+  s.sing = Math.min(s.sing + 1, Number.MAX_SAFE_INTEGER);
   s.flops = 0; s.run = 0; s.runTime = 0; s.taps = 0;
   s.owned.fill(0);
   if (!s.perks.has('total')) s.up.clear();

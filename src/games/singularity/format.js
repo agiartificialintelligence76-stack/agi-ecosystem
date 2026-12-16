@@ -19,6 +19,9 @@ export function flops(n, digits = 1) {
   if (n < 1e4) return Math.floor(n).toLocaleString('en-US');
   return compact(n, digits);
 }
+// Keep ordinary Insight totals exact and fit long-running minds on a phone.
+export const count = n => n < 1e7 ? n.toLocaleString('en-US') : flops(n, 2);
+
 // FLOPs something needs (rounded up, so "15" really is enough)
 export function need(n, digits = 1) {
   if (!Number.isFinite(n)) return '∞';

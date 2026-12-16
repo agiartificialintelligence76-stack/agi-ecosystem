@@ -70,7 +70,7 @@ export const SHELF = Object.freeze([
   { id: 'epochs', genre: 'Echo puzzle', edition: 'Time Splice', line: 'Trade places with your past self', classic: 'Echo puzzle Solve echo puzzles and collect hourglasses', tags: ['puzzle'], added: '2026-11-08T10:00' },
   { id: 'jaywalk', genre: 'Hopper', edition: 'Duck Crossing', line: 'Lead a flock and whistle for safe passage', classic: 'Hopper Deliver parcels across busy streets', tags: ['arcade', '3d'], added: '2026-11-08' },
   { id: 'jailbreak', genre: 'Brick breaker', edition: 'Jailbirds', line: 'Aim a midair dash to free the flock', classic: 'Brick breaker Warp the ball to burn through bricks', tags: ['arcade'], added: '2026-11-08' },
-  { id: 'singularity', genre: 'Orbital arcade', edition: 'Comet Keeper', line: 'Catch a comet to feed an evolving mind', classic: 'Idle Sync comet laps to grow her mind', tags: ['chill'], added: '2026-11-08' },
+  { id: 'singularity', genre: 'Orbital arcade', edition: 'Comet Keeper', line: 'Catch comets and raise a star kitten', classic: 'Idle Sync comet laps to grow her mind', tags: ['chill'], added: '2026-11-08' },
 ].map((g) => Object.freeze({ ...g, name: GAMES[g.id]?.name, path: GAMES[g.id]?.path, tags: Object.freeze(g.tags) })));
 
 // each game's preview on its tile: a short muted loop of the game playing itself (its `?demo`, recorded by

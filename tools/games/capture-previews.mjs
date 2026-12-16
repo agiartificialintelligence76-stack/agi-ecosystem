@@ -30,7 +30,7 @@ const kit = (id, seed = 7, { warm = 2500, dur = 6000, poster = 0.45, ...more } =
 export const RECIPES = {
   mergeagi: kit('mergeagi'), blockchain: kit('blockchain'), heartbeat: kit('heartbeat'), scamslayer: kit('scamslayer'),
   // (its pixel art is small on a wide field: drawn twice as fine and cropped around her, so the bots read on a small tile)
-  lastmodel: kit('lastmodel', 7, { dpr: 2, crop: [110, 80, 260, 260] }), singularity: kit('singularity'), jailbreak: kit('jailbreak'), stacked: kit('stacked'),
+  lastmodel: kit('lastmodel', 7, { dpr: 2, crop: [110, 80, 260, 260] }), singularity: kit('singularity', 7, { poster: .51, posterSize: SIZE }), jailbreak: kit('jailbreak'), stacked: kit('stacked'),
   jaywalk: kit('jaywalk'), robotaxi: kit('robotaxi', 7, { poster: 0.53 }),
   // (2026-11-08, the second night)
   realorai: kit('realorai'), notarobot: kit('notarobot', 7, { poster: 0.2 }), alignment: kit('alignment'), gradient: kit('gradient'), epochs: kit('epochs'),

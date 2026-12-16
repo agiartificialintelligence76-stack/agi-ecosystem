@@ -6,7 +6,7 @@
 // comes back is checked field by field (`fromSave`): numbers that aren't finite, counts that aren't whole, upgrades and
 // perks the game doesn't know, perks the Insight can't cover. A save that can't be read at all gives a new mind.
 import { N, GENS, UPGRADE_BY_ID, PERKS, PERK_BY_ID, EUREKA } from './data.js';
-import { newMind } from './econ.js';
+import { insightFor, newMind } from './econ.js';
 
 export const SAVE_VERSION = 2;
 export const TABS = ['build', 'upgrades', 'insight', 'log'];
@@ -64,7 +64,9 @@ export function fromSave(raw) {
   const owned = list(d.owned, N);
   for (let k = 0; k < N; k++) s.owned[k] = whole(owned[k], 1e5);
   for (const id of list(d.up)) if (typeof id === 'string' && UPGRADE_BY_ID[id]) s.up.add(id);
-  s.insight = whole(d.insight, 1e15);
+  // Match the highest lifetime total the save accepts. This leaves room for
+  // production multipliers and the square in the next Insight calculation.
+  s.insight = whole(d.insight, insightFor(BIG));
   // perks: known ones whose path is open, in the tree's order, as many as the Insight covers
   const want = new Set(list(d.perks).filter((id) => typeof id === 'string' && PERK_BY_ID[id]));
   for (const p of PERKS) {
@@ -72,7 +74,7 @@ export function fromSave(raw) {
     const open = !p.after.length || p.after.some((a) => s.perks.has(a));
     if (open && s.spent + p.cost <= s.insight) { s.perks.add(p.id); s.spent += p.cost; }
   }
-  s.sing = whole(d.sing, 1e6);
+  s.sing = whole(d.sing, Number.MAX_SAFE_INTEGER);
   if (s.insight > 0 && s.sing === 0) s.sing = 1;
   s.frenzy = Math.min(num(d.frenzy), 600);
   s.frenzyMax = s.frenzy > 0 ? Math.max(s.frenzy, Math.min(num(d.frenzyMax), 600)) : 0;

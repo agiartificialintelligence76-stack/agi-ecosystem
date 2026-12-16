@@ -3,12 +3,13 @@
 // methods (the CSP: no inline styles; positions move with transforms set from code). It reads the game's state and calls
 // the game's actions (`g.act`); it never changes the mind itself. Numbers are synced a few times a second, and only what
 // changed is written.
+import { pixelIcon } from './machines.js';
 import { el } from '../kit/shell.js';
 import { shareUrl } from '../kit/share.js';
 import { fmtTime } from '../kit/fx.js';
 import { GENS, N, UPGRADES, UPGRADE_BY_ID, PERKS, PERK_BY_ID, SING_AT, INSIGHT_BONUS, STAGES, MILESTONES } from './data.js';
 import * as E from './econ.js';
-import { LOG, shareText } from './lines.js';
+import { LOG, logLine, shareText } from './lines.js';
 import * as F from './format.js';
 import { glyphEl, svgEl, GEN_COLORS, GLYPH_OF_GEN, GLYPH_OF_KIND, C } from './icons.js';
 
@@ -22,6 +23,9 @@ const upColor = (u) => (u.kind === 'gen' ? GEN_COLORS[u.gen] : u.kind === 'syn' 
 const PERK_COLORS = { warm: C.honey, lucky: C.honey, dream: C.lav2, takeoff: C.pink, golden: C.honey, nature: C.mint, recall: C.sky, total: C.pink };
 
 export function createUI(g) {
+  const description = item => g.comet
+    ? item.text.replace('Taps are', 'Comet passes are').replace('Every tap', 'Each pass')
+    : item.text;
   // ---------- the core's region: the readout, a tap zone, the hint ----------
   const flopsN = el('span', 'sg-flops-n', '0');
   const rateN = el('span', 'sg-rate-n', '0');
@@ -36,7 +40,8 @@ export function createUI(g) {
   const bubbleTag = el('span', { class: 'sg-bubble-tag', hidden: true }, '');
   const bubble = el('div', { class: 'sg-bubble', role: 'status', 'aria-live': 'polite', hidden: true },
     el('img', { src: FACE, alt: '', width: 40, height: 40, decoding: 'async' }), el('div', 'sg-bubble-body', el('p', 'sg-bubble-who', 'AGI-1', bubbleTag), bubbleText));
-  const view = el('div', 'sg-view', tapzone, hint, bubble, readout);
+  const dial = g.comet ? el('div','sg-dial') : null;
+  const view = el('div', 'sg-view', dial, tapzone, hint, bubble, readout);
   // the Eureka spark's button follows the spark drawn on the canvas
   const eurekaBtn = el('button', { class: 'sg-eureka', type: 'button', 'aria-label': 'Catch the Eureka spark', hidden: true });
 
@@ -47,7 +52,11 @@ export function createUI(g) {
     badges[t] = el('span', { class: 'sg-badge', hidden: true, 'aria-hidden': 'true' }, '');
     tabBtns[t] = el('button', { class: 'sg-tab', type: 'button', role: 'tab', id: `sg-tab-${t}`, 'aria-controls': `sg-pane-${t}`, 'aria-selected': 'false', tabindex: '-1' },
       el('span', null, TAB_NAMES[t]), badges[t]);
-    tabBtns[t].addEventListener('click', () => g.act.tab(t));
+    if(g.comet)tabBtns[t].prepend(pixelIcon(t));
+    tabBtns[t].addEventListener('click', e => {
+      g.act.tab(t);
+      if (g.comet && e.detail) tapzone.focus({ preventScroll: true });
+    });
     tablist.append(tabBtns[t]);
     panes[t] = el('div', { class: `sg-pane sg-pane-${t}`, role: 'tabpanel', id: `sg-pane-${t}`, 'aria-labelledby': `sg-tab-${t}`, hidden: true, tabindex: '0' });
   }
@@ -60,11 +69,13 @@ export function createUI(g) {
     else if (e.key === 'Home') j = 0; else if (e.key === 'End') j = 3;
     if (j == null) return;
     e.preventDefault();
+    e.stopPropagation();
     g.act.tab(order[j]);
     tabBtns[order[j]].focus();
   });
   const panel = el('section', { class: 'sg-panel', 'aria-label': 'Machines, upgrades, Insight and her log' }, tablist, ...Object.values(panes));
   const root = el('div', 'sg', view, panel, eurekaBtn);
+  if(g.comet)panel.append(bubble);
 
   // ---------- BUILD ----------
   const amountBtns = {};
@@ -87,7 +98,7 @@ export function createUI(g) {
     const costN = el('span', 'sg-cost-n', F.need(gen.cost));
     const costX = el('span', 'sg-cost-x', '');
     const btn = el('button', { class: 'sg-gen', type: 'button', hidden: true },
-      el('span', 'sg-icon', fg, el('span', 'sg-disc', glyphEl(GLYPH_OF_GEN[k], GEN_COLORS[k])), owned),
+      el('span', 'sg-icon', fg, el('span', 'sg-disc', g.comet ? pixelIcon(k) : glyphEl(GLYPH_OF_GEN[k], GEN_COLORS[k])), owned),
       el('span', 'sg-main', name, sub),
       el('span', 'sg-cost', costN, costX));
     btn.style.setProperty('--gen', GEN_COLORS[k]);
@@ -98,7 +109,7 @@ export function createUI(g) {
   const teaserName = el('span', 'sg-name', '???');
   const teaserSub = el('span', 'sg-sub', '');
   const teaser = el('div', { class: 'sg-gen is-teaser', hidden: true, 'aria-hidden': 'true' },
-    el('span', 'sg-icon', el('span', 'sg-disc', glyphEl('lock', C.lav2))), el('span', 'sg-main', teaserName, teaserSub));
+    el('span', 'sg-icon', el('span', 'sg-disc', g.comet ? pixelIcon('lock') : glyphEl('lock', C.lav2))), el('span', 'sg-main', teaserName, teaserSub));
   list.append(teaser);
   const tip = el('p', { class: 'sg-tip', hidden: true }, 'Your first tap each lap counts. Hit gold 3 laps in a row for extra FLOPs. At ', el('b', null, '15'), ' you can build a Spark Notebook: it thinks for you, every second.');
   panes.build.append(amountBar, tip, list);
@@ -201,6 +212,7 @@ export function createUI(g) {
         set(row.owned, owned.toLocaleString('en-US'));
         const span = E.milestoneSpan(owned);
         const frac = span.next == null ? 1 : (owned - span.prev) / (span.next - span.prev);
+        if(g.comet)row.btn.style.setProperty('--milestone',Math.round(100*frac)+'%');
         row.ringFg.setAttribute('stroke-dashoffset', String(Math.round(100 - frac * 100)));
         flag(row.btn, 'is-owned', owned > 0);
       }
@@ -210,7 +222,8 @@ export function createUI(g) {
       const seconds = Math.ceil(E.waitForBuild(s, r, p.cost));
       let wait = '';
       if (!p.ok) {
-        if (!r.base) {
+        if (g.comet && !r.base) wait = F.need(p.cost - s.flops) + ' left';
+        else if (!r.base) {
           const taps = Math.ceil((p.cost - s.flops) / r.tap);
           wait = F.need(taps) + (taps === 1 ? ' tap' : ' taps');
         } else wait = seconds > 86400 * 999 ? '999d+' : '~' + F.duration(seconds);
@@ -220,7 +233,7 @@ export function createUI(g) {
       if (L.ok !== p.ok) { L.ok = p.ok; flag(row.btn, 'is-ready', p.ok); }
       // its line: what it makes, its share, and the next ×2
       let sub;
-      if (owned === 0) sub = GENS[k].blurb;
+      if (owned === 0) sub = g.comet ? '+' + F.rate(GENS[k].rate) + ' FLOPs/s base' : GENS[k].blurb;
       else {
         const span = E.milestoneSpan(owned);
         const share = r.base > 0 ? r.line[k] / r.base : 0;
@@ -248,12 +261,12 @@ export function createUI(g) {
       for (const u of shown) {
         let card = upCards.get(u.id);
         if (!card) {
-          const disc = el('span', 'sg-up-disc', glyphEl(upGlyph(u), upColor(u)));
+          const disc = el('span', 'sg-up-disc', g.comet ? pixelIcon(u.kind === 'gen' ? u.gen : 'upgrades') : glyphEl(upGlyph(u), upColor(u)));
           if (u.kind === 'gen') disc.append(el('b', 'sg-up-x', `×${u.x}`));
           card = el('button', { class: 'sg-up', type: 'button' }, disc,
-            el('span', 'sg-up-main', el('span', 'sg-up-name', u.name), el('span', 'sg-up-text', u.text)),
+            el('span', 'sg-up-main', el('span', 'sg-up-name', u.name), el('span', 'sg-up-text', description(u))),
             el('span', 'sg-up-cost', F.need(u.cost)));
-          card.setAttribute('aria-label', `${u.name}: ${u.text} Needs ${F.need(u.cost)} FLOPs.`);
+          card.setAttribute('aria-label', `${u.name}: ${description(u)} Needs ${F.need(u.cost)} FLOPs.`);
           card.addEventListener('click', () => g.act.install(u.id));
           upCards.set(u.id, card);
         }
@@ -266,7 +279,7 @@ export function createUI(g) {
       if (ok) ready++;
       flag(upCards.get(u.id), 'is-ready', ok);
     }
-    set(upHead, shown.length ? `Ready to install · ${shown.length}` : 'Nothing to install right now');
+    set(upHead, shown.length ? `Ready to install · ${ready} of ${shown.length}` : 'Nothing to install right now');
     // the next one to show up
     const next = UPGRADES.filter((u) => E.upgradeState(s, u) === 'hidden' && u.need.run != null && !u.need.own).sort((a, b) => a.need.run - b.need.run)[0];
     set(upNext, next ? `Next one appears at ${F.need(next.need.run)} FLOPs this mind.` : shown.length ? '' : 'Build more machines: each kind brings its own.');
@@ -276,7 +289,7 @@ export function createUI(g) {
       upOwnedKey = ok2;
       upOwnedList.replaceChildren(...ownedIds.map((id) => {
         const u = UPGRADE_BY_ID[id];
-        return el('span', { class: 'sg-chip', title: u.text }, el('span', 'sg-chip-disc', glyphEl(upGlyph(u), upColor(u))), u.name);
+        return el('span', { class: 'sg-chip', title: description(u) }, el('span', 'sg-chip-disc', glyphEl(upGlyph(u), upColor(u))), u.name);
       }));
       set(upOwnedSum, `Installed · ${ownedIds.length}`);
       upOwned.hidden = !ownedIds.length;
@@ -290,7 +303,7 @@ export function createUI(g) {
     // the rest only while its tab is open (its numbers change every frame)
     if (g.tab !== 'insight' && !force) return open || anyPerk;
     const gain = E.insightGain(s);
-    set(singGain, `+${gain.toLocaleString('en-US')}`);
+    set(singGain, `+${F.count(gain)}`);
     const prog = s.run >= SING_AT ? 1 : Math.max(0, Math.log10(Math.max(1, s.run)) / Math.log10(SING_AT));
     singBar.style.setProperty('--p', prog.toFixed(4));
     flag(singCard, 'is-open', open);
@@ -300,8 +313,8 @@ export function createUI(g) {
     else if (!open) line = `${F.need(E.toNextInsight(s))} more FLOPs for the next Insight.`;
     else line = `+${Math.round(gain * INSIGHT_BONUS * 100)}% to everything, forever. Next +1 in ${F.need(E.toNextInsight(s))} FLOPs.`;
     set(singLine, line);
-    set(insightN, s.insight.toLocaleString('en-US'));
-    set(insightLeftN, E.insightLeft(s).toLocaleString('en-US'));
+    set(insightN, F.count(s.insight));
+    set(insightLeftN, F.count(E.insightLeft(s)));
     set(bonusN, `+${F.pct(s.insight * INSIGHT_BONUS).replace('%', '')}%`);
     for (const p of PERKS) {
       const st = E.perkState(s, p.id);
@@ -325,7 +338,7 @@ export function createUI(g) {
       } else {
         const st = E.perkState(s, p.id);
         set(perkName, p.name);
-        set(perkText, p.text);
+        set(perkText, description(p));
         perkLearn.hidden = false;
         perkLearn.disabled = st !== 'ready';
         set(perkLearn, st === 'owned' ? 'Learned' : st === 'locked' ? 'Learn the one before it first' : st === 'short' ? `Needs ${p.cost} Insight` : `Learn · ${p.cost} Insight`);
@@ -334,7 +347,7 @@ export function createUI(g) {
     // stats and the share post
     const stats = [
       ['FLOPs ever', F.flops(s.all)], ['This mind', F.flops(s.run)], ['Peak', `${F.rate(s.best)}/s`], ['Singularities', String(s.sing)],
-      ['Taps', s.tapsAll.toLocaleString('en-US')], ['Eurekas', String(s.eurekas)], ['Form', STAGES[E.stageOf(s.run)].name], ['Time', F.duration(s.time)],
+      [g.comet ? 'Passes' : 'Taps', s.tapsAll.toLocaleString('en-US')], ['Eurekas', String(s.eurekas)], ['Form', STAGES[E.stageOf(s.run)].name], ['Time', F.duration(s.time)],
     ];
     const sk = stats.map((x) => x.join(':')).join('|');
     if (statsList.dataset.key !== sk) {
@@ -360,7 +373,7 @@ export function createUI(g) {
     for (let i = count - 1; i >= 0; i--) {
       items.push(el('li', `sg-entry${i >= logNewFrom ? ' is-new' : ''}`,
         el('img', { class: 'sg-entry-face', src: FACE, alt: '', width: 40, height: 40, loading: 'lazy', decoding: 'async' }),
-        el('div', 'sg-entry-main', el('p', 'sg-entry-line', LOG[i].text), el('p', 'sg-entry-at', `#${i + 1} · at ${F.need(LOG[i].at)} FLOPs`))));
+        el('div', 'sg-entry-main', el('p', 'sg-entry-line', logLine(i, g.comet)), el('p', 'sg-entry-at', `#${i + 1} · at ${F.need(LOG[i].at)} FLOPs`))));
     }
     logList.replaceChildren(...items);
   }
@@ -385,7 +398,7 @@ export function createUI(g) {
   }
 
   const api = {
-    root, view, readout, tapzone, eurekaBtn, panel,
+    root, view, dial, readout, tapzone, eurekaBtn, panel,
     // a tab: shown, and its contents synced at once
     showTab(t) {
       for (const k of Object.keys(panes)) {

@@ -9,14 +9,117 @@ import {
   GENS, N, GROWTH, MILESTONES, UPGRADES, UPGRADE_BY_ID, PERKS, PERK_BY_ID, SING_AT, INSIGHT_BONUS, EUREKA, AWAY,
   STAGES, WARM_START, TAPS_PER_SECOND,
 } from '../src/games/singularity/data.js';
+import { chart, objective, observe, readAtlas, resumeLights, saveAtlas } from '../src/games/singularity/atlas.js';
+import { SIGNS } from '../src/games/singularity/signs.js';
+import { ARC, crystal, drift, launch, orbit } from '../src/games/singularity/orbit.js';
 import * as E from '../src/games/singularity/econ.js';
-import { LOG, FIRST, STAGE_LINES, FRENZY_LINES, LUMP_LINES, ASCEND_LINES, AWAY_LINES, WELCOME, HELLO, READY_LINE, PERK_LINE, shareText } from '../src/games/singularity/lines.js';
+import { COMET, logLine, LOG, FIRST, STAGE_LINES, FRENZY_LINES, LUMP_LINES, ASCEND_LINES, AWAY_LINES, WELCOME, HELLO, READY_LINE, PERK_LINE, shareText } from '../src/games/singularity/lines.js';
 import { toSave, fromSave, migrate, SAVE_VERSION } from '../src/games/singularity/save.js';
 import * as F from '../src/games/singularity/format.js';
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const close = (a, b, rel = 1e-9) => assert.ok(Math.abs(a - b) <= rel * Math.max(1, Math.abs(a), Math.abs(b)), `${a} ≈ ${b}`);
 const mind = (fn) => { const s = E.newMind(); fn?.(s); return s; };
+
+// ---------- Comet Keeper ----------
+
+const orbitStep = 1 / 120; // the Arcade Kit simulation tick
+
+// Put an incoming comet one tick from the rim. Let drift adjudicate the
+// actual contact so the assertions cover both the return and the next shot.
+function strike(o, angle, paddle = angle) {
+  launch(o);
+  Object.assign(o, { travel: .999, angle, turn: paddle, aim: paddle, spin: 0 });
+  return drift(o, orbitStep);
+}
+
+test('a direction key steers before launch and holding it never relaunches the comet', () => {
+  for (const sign of [-1, 1]) {
+    const keys = orbit(), pointer = orbit();
+    drift(keys, orbitStep);
+    drift(pointer, orbitStep);
+    assert.equal(keys.active, false);
+    keys.keys = sign;
+    pointer.aim += sign * 4.3 * orbitStep;
+    launch(pointer);
+    drift(keys, orbitStep);
+    drift(pointer, orbitStep);
+    assert.ok(keys.active);
+    close(keys.angle, pointer.angle);
+    close(keys.turn, pointer.turn);
+    close(keys.travel, pointer.travel);
+    drift(keys, orbitStep);
+    launch(keys);
+    close(keys.travel, .05 + 2 * .92 * orbitStep);
+    close(keys.aim, pointer.aim + sign * 4.3 * orbitStep);
+  }
+});
+
+test('a centre catch returns straight, an offset catch bends and the tips cap spin in both directions', () => {
+  const o = orbit();
+  strike(o, 0);
+  assert.equal(o.spin, 0);
+  drift(o, orbitStep);
+  close(o.angle, Math.PI);
+  for (const sign of [-1, 1]) {
+    const a = sign * .32;
+    const hit = strike(o, a, sign * 2 * Math.PI);
+    assert.ok(hit.caught);
+    close(o.angle, a + Math.PI + .88 * a);
+    close(o.spin, 2.18 * a);
+    // One representable step to either side of .62. At exact equality
+    // the sin/cos round trip can differ by one step between JS engines.
+    assert.ok(strike(o, sign * (ARC - Number.EPSILON / 2), 0).caught);
+    close(o.spin, sign * 1.16);
+    assert.equal(strike(o, sign * (ARC + Number.EPSILON / 2), 0).caught, false);
+  }
+});
+
+test('a miss drops the streak, reverses incoming spin and leaves lit crystals intact', () => {
+  for (const sign of [-1, 1]) {
+    const o = orbit();
+    strike(o, sign * .23, 0);
+    assert.equal(o.chain, 1);
+    o.travel = .999;
+    o.aim = o.turn = o.angle + Math.PI;
+    const hit = drift(o, orbitStep);
+    assert.deepEqual([hit.caught, hit.full, hit.power], [false, false, 1]);
+    assert.deepEqual([o.laps, o.travel, o.chain], [2, 0, 0]);
+    close(o.spin, -sign * .65);
+    assert.deepEqual(o.lit, [true]);
+    assert.equal(strike(o, 0).power, 6);
+  }
+});
+
+test('five distinct rotating crystals pay 48x once, clear the set and keep the streak', () => {
+  const o = orbit();
+  o.t = 10;
+  close(crystal(o, 0), -.88);
+  for (const j of [2, 0, 4, 2, 3]) {
+    const hit = strike(o, crystal(o, j));
+    assert.equal(hit.j, j);
+    assert.equal(hit.full, false);
+  }
+  assert.equal(o.lit.filter(Boolean).length, 4);
+  const hit = strike(o, crystal(o, 1));
+  assert.deepEqual([hit.j, hit.full, hit.power], [1, true, 48]);
+  assert.deepEqual(o.lit, []);
+  assert.equal(strike(o, crystal(o, 1)).power, 12);
+  assert.equal(o.chain, 7);
+});
+
+test('a fixed-step demo volley preserves the original acceleration, payout caps and first full ring', () => {
+  const o = orbit(), ticks = [], powers = [];
+  for (let i = 1; i <= 1784; i++) {
+    const hit = drift(o, orbitStep, true);
+    if (!hit) continue;
+    ticks.push(i);
+    powers.push(hit.power);
+  }
+  assert.deepEqual(ticks, [124, 250, 371, 487, 599, 707, 812, 913, 1011, 1106, 1198, 1288, 1375, 1460, 1543, 1624, 1704, 1784]);
+  assert.deepEqual(powers, [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 17, 17, 17, 17, 48, 17]);
+  assert.equal(o.chain, 18);
+});
 
 // ---------- its content ----------
 
@@ -92,9 +195,18 @@ test('her log: about thirty lines, in order, the singularity among them', () => 
 // every word the player can read
 const WORDS = [
   ...GENS.flatMap((g) => [g.name, g.blurb]), ...UPGRADES.flatMap((u) => [u.name, u.text]), ...PERKS.flatMap((p) => [p.name, p.text]),
-  ...LOG.map((l) => l.text), ...FIRST, ...STAGE_LINES, ...FRENZY_LINES, ...LUMP_LINES, ...ASCEND_LINES, ...AWAY_LINES, ...WELCOME,
+  ...LOG.map((l) => l.text), ...FIRST, ...STAGE_LINES, ...FRENZY_LINES, ...LUMP_LINES, ...ASCEND_LINES, ...AWAY_LINES, ...WELCOME, ...Object.values(COMET).flat(),
   HELLO, READY_LINE, PERK_LINE, shareText('1.2Qa'), ...STAGES.map((s) => s.name),
 ];
+test('Comet Keeper keeps the original log milestones and Classic voice', () => {
+  for (const [i, entry] of LOG.entries()) {
+    assert.equal(logLine(i, false), entry.text);
+    assert.doesNotMatch(logLine(i, true), /\btap(ping)?\b/i);
+  }
+  assert.equal(logLine(0, true), COMET.first);
+  assert.equal(logLine(LOG.length - 1, true), COMET.last);
+});
+
 const MONEY = /\b(?:buy|buys|buying|bought|sell|sold|price[sd]?|pricing|cash|money|dollars?|profit\w*|gains?|invest\w*|pump\w*|dump\w*|rich|wealth|coin|coins|token|tokens|crypto|wallet|lambo|hodl|earn\w*|purchase\w*|afford\w*)\b|\$|to the moon/i;
 test('its words: no money talk, nobody real, PG-13, and AGI-1 in her own voice', () => {
   for (const w of WORDS) {
@@ -103,7 +215,7 @@ test('its words: no money talk, nobody real, PG-13, and AGI-1 in her own voice',
     assert.doesNotMatch(w, /\b(?:sexy|sex|hot|nude|kiss(?:es|ing)?|bed|lingerie)\b/i, w);
   }
   // her lines: lowercase (her voice), short
-  for (const l of [...LOG.map((x) => x.text), ...FIRST, ...STAGE_LINES, ...FRENZY_LINES, ...LUMP_LINES, ...ASCEND_LINES, ...AWAY_LINES, ...WELCOME, HELLO, READY_LINE, PERK_LINE]) {
+  for (const l of [...LOG.map((x) => x.text), ...FIRST, ...STAGE_LINES, ...FRENZY_LINES, ...LUMP_LINES, ...ASCEND_LINES, ...AWAY_LINES, ...WELCOME, ...Object.values(COMET).flat(), HELLO, READY_LINE, PERK_LINE]) {
     assert.equal(l, l.toLowerCase(), `her voice is lowercase: ${l}`);
     assert.ok(l.length <= 90, `short: ${l}`);
   }
@@ -675,4 +787,97 @@ test('fusion counts only first taps of consecutive laps', async () => {
   for (const t of [3, 5, 7]) assert.equal(play(t), true);
   assert.equal(p.combo, 3);
   play(11); assert.equal(p.combo, 1);
+});
+
+test('late ascensions survive a reload without losing Insight or offering the same reward twice', () => {
+  for (const all of [1e44, 1e45, 1e50, 1e100, 1e200, 1e300]) {
+    const s = mind();
+    s.all = s.run = all;
+    s.sing = 1e6;
+    assert.equal(E.ascend(s), E.insightFor(all));
+    const saved = fromSave(JSON.parse(JSON.stringify(toSave(s)))).mind;
+    assert.equal(saved.sing, 1000001);
+    assert.equal(saved.insight, E.insightFor(all));
+    assert.equal(E.insightGain(saved), 0);
+    assert.equal(E.rates(saved).tap, E.rates(s).tap);
+    const gap = E.toNextInsight(saved);
+    assert.ok(Number.isFinite(gap) && gap > 0);
+    saved.all += gap;
+    saved.run += gap;
+    assert.ok(E.canAscend(saved), 'the displayed target must unlock another reward');
+    assert.ok(E.ascend(saved) > 0);
+    assert.equal(E.insightGain(saved), 0);
+  }
+});
+
+test('invalid counters are rejected and even the largest permitted saved mind keeps finite production', () => {
+  for (const value of [Infinity, NaN, -1, '123']) {
+    const s = fromSave({ v: 2, insight: value, sing: value }).mind;
+    assert.equal(s.insight, 0);
+    assert.equal(s.sing, 0);
+  }
+  const s = fromSave({ v: 2, insight: Number.MAX_VALUE, sing: Number.MAX_VALUE,
+    owned: Array(N).fill(1e5), up: UPGRADES.map(u => u.id), perks: PERKS.map(p => p.id), frenzy: 60 }).mind;
+  assert.equal(s.sing, Number.MAX_SAFE_INTEGER);
+  assert.equal(s.insight, E.insightFor(1e300));
+  const r = E.rates(s);
+  for (const n of [E.toNextInsight(s), r.total, r.tap, E.awayGain(s, 86400, r).flops]) {
+    assert.ok(Number.isFinite(n) && n > 0);
+  }
+});
+
+test('the atlas maps every outline before cycling and has no final chart', () => {
+  const count = SIGNS.length, offset = 10n ** 55n * BigInt(count);
+  const pages = Array.from({length: count}, (_, i) => chart(offset + BigInt(i), count));
+  assert.equal(new Set(pages.map(p => p.index)).size, count);
+  assert.deepEqual(pages[0], chart(offset, count));
+  assert.equal(pages[1].number, String(offset + 2n));
+  assert.notDeepEqual(pages[0], chart(offset + BigInt(count), count));
+  const a = readAtlas({sets:String(offset), gold:'37'}), o = orbit();
+  for (let i = 0; i < 5; i++) observe(a, o, strike(o, crystal(o,i)));
+  assert.equal(a.sets, offset + 1n);
+  assert.deepEqual(readAtlas(JSON.parse(JSON.stringify(saveAtlas(a)))), a);
+  assert.equal(readAtlas({mask:31,sets:'-1',gold:4}).mask, 0);
+});
+
+test('the atlas keeps the right crystals across sessions without adding spin, a payout or a chain', () => {
+  const a = readAtlas(), o = orbit();
+  for (const i of [3,2,2,4]) observe(a, o, strike(o, crystal(o,i)));
+  assert.equal(objective(a).done, true);
+  assert.equal(objective(a).lit, 3);
+  const after = readAtlas(saveAtlas(a)), fresh = orbit();
+  resumeLights(after, fresh);
+  assert.deepEqual(fresh.lit, o.lit);
+  assert.equal(fresh.chain, 0);
+  assert.equal(fresh.active, false);
+  assert.equal(fresh.spin, orbit().spin);
+  const miss = strike(fresh, 0, Math.PI);
+  observe(after, fresh, miss);
+  assert.equal(objective(after).lit, 3);
+  observe(after, fresh, strike(fresh, crystal(fresh,1)));
+  const last = strike(fresh, crystal(fresh,0));
+  assert.equal(last.power, 48);
+  assert.deepEqual(observe(after, fresh, last), {finished:0n,gold:true});
+  assert.equal(after.gold,1n);
+  assert.equal(objective(after).lit,0);
+  assert.equal(fresh.chain,2);
+});
+
+test('all optional gold challenges can be completed, and failing one never blocks the next sky', () => {
+  const a=readAtlas(), o=orbit();
+  for(let round=0;round<120;round++){
+    for(let i=0;i<5;i++){
+      const angle=crystal(o,i);
+      const hit=strike(o,angle,angle+(i<3?0:i===3 ? .52 : -.52));
+      const before=structuredClone(o);
+      const result=observe(a,o,hit);
+      assert.deepEqual(o,before);
+      if(i===4)assert.equal(result.gold,true);
+    }
+  }
+  assert.equal(a.gold,120n);
+  const b=readAtlas({sets:1});
+  for(let i=0;i<5;i++)observe(b,o,strike(o,crystal(o,i)));
+  assert.equal(b.sets,2n);
+  assert.equal(b.gold,0n);
 });
