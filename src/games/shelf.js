@@ -28,7 +28,8 @@ export const SORTS = Object.freeze([
 // Only the latest release gets the New badge and filter.
 export const SHELF = Object.freeze([
   { id: 'trenchingsimulator', genre: 'Trading sim', line: 'Six trading terminals, play money only', tags: ['chill'], added: '2026-10-20', badge: 'Play money' },
-  { id: 'scatter', genre: 'Slot simulator', line: 'Flip gold cards and climb to 20×', tags: ['new', 'arcade', 'chill'], added: '2026-12-16' },
+  { id: 'bassriot', genre: 'Rhythm brawler', line: 'Punch, parry and spin to the beat', tags: ['new', 'arcade', 'action', '3d'], added: '2026-12-16T22:00' },
+  { id: 'scatter', genre: 'Slot simulator', line: 'Flip gold cards and climb to 20×', tags: ['arcade', 'chill'], added: '2026-12-16' },
   { id: 'catburglar', genre: 'Stealth puzzle', edition: 'Inside Job', line: 'Sneak two cats out in opposite directions', classic: 'Stealth puzzle Steal the fish, leap for the diamond', tags: ['puzzle'], added: '2026-12-15T21:05' },
   { id: 'bentoshift', genre: 'Kitchen arcade', edition: 'Sushi Dominoes', line: 'Chain three lunches on the last train', classic: 'Kitchen arcade Swap orders, serve triples, pour tea', tags: ['arcade'], added: '2026-12-15T21:04' },
   { id: 'skyhook', genre: 'Space courier', edition: 'Whiplash', line: 'Hook twice to deliver mail through gravity', classic: 'Orbit arcade Swing parcels through express gates', tags: ['arcade', 'action'], added: '2026-12-15T21:03' },

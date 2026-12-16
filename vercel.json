@@ -102,6 +102,8 @@
     { "source": "/games/twintide/", "destination": "/twintide" },
     { "source": "/games/scatter", "destination": "/scatter" },
     { "source": "/games/scatter/", "destination": "/scatter" },
+    { "source": "/games/bassriot", "destination": "/bassriot" },
+    { "source": "/games/bassriot/", "destination": "/bassriot" },
     { "source": "/vote/owner", "destination": "/vote" },
     { "source": "/vote/owner/", "destination": "/vote" },
     { "source": "/mod", "has": [{ "type": "host", "value": "studio.agi1.app" }], "destination": "/studio-team" },

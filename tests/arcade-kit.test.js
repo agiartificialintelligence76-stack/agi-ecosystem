@@ -9,7 +9,7 @@ import { readFileSync, existsSync, readdirSync } from 'node:fs';
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const exists = (p) => existsSync(new URL(`../${p}`, import.meta.url));
-const KIT_IDS = ['mergeagi', 'blockchain', 'heartbeat', 'scamslayer', 'lastmodel', 'singularity', 'jailbreak', 'stacked', 'jaywalk', 'robotaxi', 'realorai', 'notarobot', 'alignment', 'gradient', 'epochs', 'synapse', 'overclock', 'beattheagi', 'hallucination', 'guardrails', 'bubblesort', 'airgap', 'cookies', 'packetloss', 'autocomplete', 'overthinking', 'growthstock', 'goinglive', 'finalanswer', 'contextwindow', 'toomanytabs', 'scalinglaws', 'webscraper', 'hotfix', 'starfold', 'catburglar', 'bentoshift', 'skyhook', 'nightlight', 'twintide', 'scatter'];
+const KIT_IDS = ['mergeagi', 'blockchain', 'heartbeat', 'scamslayer', 'lastmodel', 'singularity', 'jailbreak', 'stacked', 'jaywalk', 'robotaxi', 'realorai', 'notarobot', 'alignment', 'gradient', 'epochs', 'synapse', 'overclock', 'beattheagi', 'hallucination', 'guardrails', 'bubblesort', 'airgap', 'cookies', 'packetloss', 'autocomplete', 'overthinking', 'growthstock', 'goinglive', 'finalanswer', 'contextwindow', 'toomanytabs', 'scalinglaws', 'webscraper', 'hotfix', 'starfold', 'catburglar', 'bentoshift', 'skyhook', 'nightlight', 'twintide', 'scatter', 'bassriot'];
 
 test('the kit games are in the games list, after the first four, with their names and addresses', async () => {
   const { GAMES, isGame } = await import('../src/games/list.js');
@@ -197,6 +197,8 @@ test('the arcade shelf finds titles and mechanics and deals every eligible pick 
   const { SHELF } = await import('../src/games/shelf.js');
   const { matchesGame, pickGames, collectible } = await import('../src/games/collection.js');
   const find = q => SHELF.filter(g => matchesGame(g, q)).map(g => g.id);
+  assert.deepEqual(find('Bass-Riot'), ['bassriot']);
+  assert.deepEqual(find('rhythm brawler'), ['bassriot']);
   assert.deepEqual(find('scatter'), ['scatter']);
   assert.deepEqual(find('slot sim'), ['scatter']);
   assert.deepEqual(find('Star fold'), ['starfold']);
@@ -262,8 +264,8 @@ test('result history compares the same mode, respects lower scores and caps loca
 test('star map covers each participating game once with playable, connected constellations', async () => {
   const { SKY, locate } = await import('../src/games/constellations.js');
   const { GOALS } = await import('../src/games/trophies.js');
-  // Spins award points only. The star map is for the skill challenges.
-  const ids = ['rideemagi', 'skybreak', 'vladrunner2049', ...KIT_IDS.filter(id => id !== 'scatter')].sort();
+  // Standalone releases after the Classic reworks have no star challenges.
+  const ids = ['rideemagi', 'skybreak', 'vladrunner2049', ...KIT_IDS.filter(id => id !== 'scatter' && id !== 'bassriot')].sort();
   assert.deepEqual(Object.keys(GOALS).sort(), ids);
   assert.deepEqual(SKY.flatMap(g => g.games).sort(), ids);
   for (const g of SKY) {
@@ -290,6 +292,7 @@ test('a star is awarded once, ignores foreign IDs and never changes the game sav
   const before = save.read();
   assert.equal(award('trenchingsimulator'), false);
   assert.equal(award('scatter'), false);
+  assert.equal(award('bassriot'), false);
   assert.equal(award('__proto__'), false);
   const oldDocument = globalThis.document;
   try {
@@ -309,7 +312,7 @@ test('a star is awarded once, ignores foreign IDs and never changes the game sav
 test('every kit title has its own scene, with no painting required in demos', async () => {
   const { PAINTS } = await import('../src/games/kit/marquee.js');
   const paints = read('src/games/kit/marquee.js');
-  const own = ['starfold', 'catburglar', 'bentoshift', 'skyhook', 'nightlight', 'twintide', 'scatter'];
+  const own = ['starfold', 'catburglar', 'bentoshift', 'skyhook', 'nightlight', 'twintide', 'scatter', 'bassriot'];
   assert.deepEqual(Object.keys(PAINTS).sort(), KIT_IDS.filter(id => !own.includes(id)).sort());
   for (const id of Object.keys(PAINTS)) assert.ok(paints.includes("case '" + id + "':"), id);
   assert.match(read('src/games/kit/shell.js'), /if \(!DEMO\) illustration/);

@@ -603,7 +603,7 @@ test('AGI games: its page at /games, its head and link preview (its own picture)
   // (2026-11-08) its own link preview since the arcade's ten games: a wall of its games (tools/cards/games-all.mjs)
   assert.ok(page.includes('<meta property="og:image" content="__SITE__/cards/games-all.jpg" />'), 'its own link preview (tools/cards/games-all-card.html)');
   assert.match(page, /<meta property="og:image:width" content="1200" \/>\s*<meta property="og:image:height" content="630" \/>/);
-  assert.match(page, /<meta property="og:image:alt" content="A wall of AGI games being played, next to the words GAMES, 45 and Forty-five games, one girlfriend\." \/>/, 'its preview\'s words for screen readers');
+  assert.match(page, /<meta property="og:image:alt" content="A wall of AGI games being played, next to the words GAMES, 46 and Forty-six games, one girlfriend\." \/>/, 'its preview\'s words for screen readers');
   for (const re of [/<meta name="description" content="([^"]+)"/, /<meta property="og:description" content="([^"]+)"/]) {
     const words = page.match(re)[1];
     assert.match(words, /not financial advice/i, 'its preview says so');
@@ -625,7 +625,7 @@ test('AGI games: its page at /games, its head and link preview (its own picture)
   assert.ok(vercel.rewrites.some((r) => r.source === '/games/rideemagi' && r.destination === '/rideemagi'), 'its game at /games/rideemagi');
   // (2026-10-21) its second game at /games/trenchingsimulator, with its own picture (its test below)
   assert.ok(vercel.rewrites.some((r) => r.source === '/games/trenchingsimulator' && r.destination === '/trenchingsimulator'), 'its second game at /games/trenchingsimulator');
-  assert.match(page.match(/<meta property="og:description" content="([^"]+)"/)[1], /^Forty-five free browser games with AGI-1, including THUNDER SCATTER, CAT BURGLAR, BENTO SHIFT, SKYHOOK, NIGHTLIGHT and TWIN TIDE\./, 'its preview names the games');
+  assert.match(page.match(/<meta property="og:description" content="([^"]+)"/)[1], /^Forty-six free browser games with AGI-1, including BASS RIOT, THUNDER SCATTER, CAT BURGLAR, BENTO SHIFT, SKYHOOK, NIGHTLIGHT and TWIN TIDE\./, 'its preview names the games');
   // the site's own top bar and footer, Games marked as the page you're on (and nothing else)
   const strip = (s) => s.replace(/ aria-current="page"/g, '');
   const live = readPage('live.html');
@@ -654,13 +654,13 @@ test('AGI games\' wall of games (its link preview since 2026-11-08): a real 1200
   assert.deepEqual(size, [1200, 630]);
   const card = readPage('tools/cards/games-all-card.html');
   const words = textOf(card.slice(card.indexOf('<body>'), card.indexOf('<script>')));
-  for (const w of ['AGI games · free to play', 'GAMES', 'Forty-five games,', 'one girlfriend.', 'No wallet needed.', 'agi1.app/games', 'Free to play · not financial advice']) assert.ok(words.includes(w), w);
+  for (const w of ['AGI games · free to play', 'GAMES', 'Forty-six games,', 'one girlfriend.', 'No wallet needed.', 'agi1.app/games', 'Free to play · not financial advice']) assert.ok(words.includes(w), w);
   assert.match(card, /\.\.\/\.\.\/public\/images\/games\/\$\{id\}\.webp/, 'the games\' own stills (their previews)');
   assert.doesNotMatch(card, /\.glb\b|https?:\/\//, 'never the 3D model, nothing from another site');
   assert.doesNotMatch(words, /\bbuy\b|%|\$\s?\d/i, 'no price talk');
   // its count is the shelf's, and every game on its wall has its still
   const { SHELF } = await import('../src/games/shelf.js');
-  assert.equal(SHELF.length, 45);
+  assert.equal(SHELF.length, 46);
   for (const g of SHELF.slice(0, 12)) assert.ok(existsSync(new URL(`../public/images/games/${g.id}.webp`, import.meta.url)), g.id);
 });
 
@@ -908,7 +908,7 @@ test('AGI games: "GAME beta" on top (beta stuck over GAME), a compact picker of 
   const { GAMES } = await import('../src/games/list.js');
   const { SHELF, FILTERS, SORTS, countIn, sortShelf, inFilter, previewOf, pickOrder } = await import('../src/games/shelf.js');
   const IDS = Object.keys(GAMES);
-  assert.equal(IDS.length, 45, 'forty-five games in the catalog');
+  assert.equal(IDS.length, 46, 'forty-six games in the catalog');
   // the picker's order ("Featured") covers every game once
   assert.deepEqual([...SHELF.map((g) => g.id)].sort(), [...IDS].sort(), 'every game on the shelf, once');
   for (const g of SHELF) {
@@ -921,8 +921,8 @@ test('AGI games: "GAME beta" on top (beta stuck over GAME), a compact picker of 
     assert.deepEqual(previewOf(g.id), { video: `/images/games/${g.id}.mp4`, poster: `/images/games/${g.id}.webp` });
   }
   // The latest release is featured after TRENCHING SIMULATOR.
-  const latest = ['scatter'];
-  const newest = [...latest, 'catburglar', 'bentoshift', 'skyhook', 'nightlight', 'twintide',
+  const latest = ['bassriot'];
+  const newest = [...latest, 'scatter', 'catburglar', 'bentoshift', 'skyhook', 'nightlight', 'twintide',
     'starfold', 'contextwindow', 'toomanytabs', 'scalinglaws', 'webscraper', 'hotfix',
     'finalanswer', 'goinglive', 'growthstock', 'overthinking'];
   assert.deepEqual(SHELF.filter((g) => g.tags.includes('new')).map((g) => g.id), latest, 'only the latest release is New');
@@ -944,17 +944,17 @@ test('AGI games: "GAME beta" on top (beta stuck over GAME), a compact picker of 
   assert.deepEqual(picked.slice(0, 6), ['stacked', 'synapse', 'jaywalk', 'robotaxi', 'epochs', 'skybreak'], 'rated by average, then ratings; then plays (an odd average counts as none)');
   assert.deepEqual(picked.slice(6), SHELF.map((g) => g.id).filter((id) => !picked.slice(0, 6).includes(id)), 'the rest in the Featured order');
   assert.deepEqual(pickOrder().map((g) => g.id), SHELF.map((g) => g.id), 'no numbers yet: Featured');
-  assert.equal(countIn('all'), 45);
+  assert.equal(countIn('all'), 46);
   assert.equal(SHELF.filter((g) => inFilter(g, 'puzzle')).length, countIn('puzzle'));
   const page = GAMES_PAGE();
   const main = mainOf(page);
   assert.equal((page.match(/<h1\b/g) || []).length, 1, 'one h1');
   assert.match(main, /<h1 class="gm-title" id="gm-title"><span class="gm-word">GAME<\/span> <span class="gm-beta">beta<\/span><\/h1>/, 'screen readers hear "GAME beta"');
-  assert.match(textOf(between(main, '<p class="gm-say">', '</p>')), /AGI-1: forty-five games now 💜 .* no prizes yet, just bragging rights\./, 'her line, for all of them');
+  assert.match(textOf(between(main, '<p class="gm-say">', '</p>')), /AGI-1: forty-six games now 💜 .* no prizes yet, just bragging rights\./, 'her line, for all of them');
   // the picker: a filter for each kind (with how many), the sort, then a tile for each game in the Featured order
   const shelf = between(main, '<section class="section gm-shelf"', '</section>');
   assert.match(shelf, /^<section class="section gm-shelf" id="play" aria-labelledby="gm-shelf-title">/);
-  assert.match(textOf(shelf), /Pick a game 45/);
+  assert.match(textOf(shelf), /Pick a game 46/);
   assert.match(textOf(shelf), /No sign-in or wallet needed to play: runs are counted, never who\./);
   assert.deepEqual([...shelf.matchAll(/<button class="gm-filter" type="button" aria-pressed="(true|false)" data-gm-filter="([\w]+)">([^<]+) <span class="gm-filter-n" aria-hidden="true">(\d+)<\/span><\/button>/g)]
     .map((m) => [m[2], m[3].replaceAll('&amp;', '&'), Number(m[4]), m[1]]), FILTERS.map((f, i) => [f.id, f.label, countIn(f.id), String(i === 0)]), 'its filters, All picked');

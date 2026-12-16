@@ -59,6 +59,17 @@ export const RECIPES = {
   skyhook: kit('skyhook', 7, { poster: 0.5, posterSize: SIZE }),
   nightlight: kit('nightlight', 7, { poster: 0.27, posterSize: SIZE }),
   twintide: kit('twintide', 7, { poster: 0.23, posterSize: SIZE }),
+  bassriot: kit('bassriot', 1, {
+    warm: 0, poster: .34, posterSize: SIZE,
+    steps: async page => {
+      // Wait for the dynamic WebGL (or sprite) renderer and the first jab.
+      for (let i = 0; i < 60; i++) {
+        if (await page.evaluate(() => Number(document.querySelector('.br-right strong')?.textContent.replace(/,/g, '')) > 0)) return;
+        await page.clock.runFor(90);
+      }
+      throw new Error('BASS RIOT did not reach the first scored beat');
+    },
+  }),
   scatter: kit('scatter', 1602467, {
     warm: 0, poster: .23, posterSize: SIZE,
     // Start at the first free-spin combo so the clip shows a gold flip.

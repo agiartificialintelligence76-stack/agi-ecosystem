@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 410" role="img" aria-label="Bass Riot">
+  <defs>
+    <path id="b" fill-rule="evenodd" d="M2 0H121L137 16V58L119 77L135 90V137L112 160H2ZM49 32V63H85L91 57V33ZM49 95V127H87V100L81 95Z"/>
+    <path id="a" fill-rule="evenodd" d="M0 160L31 0H120L148 160H98L94 129H56L50 160ZM61 96H90L82 33H72Z"/>
+    <path id="s" d="M0 160V125H88V100L15 87L2 72V21L23 0H138L133 36H49V57L121 70L136 87V139L115 160Z"/>
+    <g id="bass">
+      <use href="#b"/><use href="#a" x="138"/><use href="#s" x="291"/><use href="#s" x="435"/>
+    </g>
+    <g id="riot" fill-rule="evenodd">
+      <path d="M0 0H121L144 22V84L117 105L148 163L84 180L62 112H51V171L0 184ZM51 36V75H89V36Z"/>
+      <path d="M154 0H211V111L154 179Z M146 178L235 72L210 129L233 122L163 202L184 158Z"/>
+      <path d="M225 59V22L248 0H358L377 19V140L354 163H242L226 147L267 97L254 108L278 49V122H324V39H277L222 102L237 54Z"/>
+      <path d="M382 0H548L526 42H477V152L422 180V42H382Z"/>
+    </g>
+    <g id="body"><use href="#bass"/><use href="#riot" transform="translate(32 169) scale(1.01 1.04)"/></g>
+    <pattern id="tone" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(20)"><circle cx="4" cy="4" r="2.7" fill="#0e082d"/></pattern>
+  </defs>
+  <g transform="translate(63 60) rotate(-5) skewX(-13)" stroke-linejoin="bevel">
+    <path fill="#ff2168" d="M-23 15L579 -8L464 37L614 27L496 98L594 152L490 164L596 185L372 307L196 400L239 332L-9 386L33 287L-37 350L-20 192L-49 180L26 135Z"/>
+    <use href="#body" transform="translate(1 11)" fill="#110726" stroke="#110726" stroke-width="23"/>
+    <use href="#body" fill="#110726" stroke="#110726" stroke-width="16"/>
+    <use href="#bass" fill="#fff9e6"/>
+    <use href="#riot" transform="translate(32 169) scale(1.01 1.04)" fill="#ffcb22"/>
+    <path d="M-46 123L156 112L-18 120ZM-18 161L79 142L-18 152ZM67 253L298 216L170 246ZM423 123L571 102L446 125ZM343 290L586 255L477 278L450 275Z" fill="#110726"/>
+    <path d="M5 310L419 273L44 375ZM89 318L578 279L295 373Z" fill="url(#tone)" opacity=".35"/>
+    <path d="M16 6L-29 79L-22 49L-57 97L-20 14L-29 45ZM573 66L603 34L578 107L595 88L558 178L570 127L551 148Z" fill="#2bfff2" stroke="#110726" stroke-width="3"/>
+  </g>
+</svg>

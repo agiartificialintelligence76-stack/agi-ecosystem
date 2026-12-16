@@ -65,10 +65,20 @@ export const COVERS = {
   nightlight: { lines: ['NIGHT', 'LIGHT'], bg: '#082332', bg2: '#196365', accent: '#ff8bb4' },
   twintide: { lines: ['TWIN', 'TIDE'], bg: '#063f54', bg2: '#0f9890', accent: '#ffba50' },
   scatter: { art: 'src/games/scatter' },
+  bassriot: { art: 'src/games/bassriot' },
 };
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
 function page(id, c) {
+  if (id === 'bassriot') {
+    return `<!doctype html><html><head><meta charset="utf-8"><style>
+      @font-face{font-family:D;src:url('${url('public/fonts/Anybody-Variable.woff2')}');font-weight:100 900}
+      body{margin:0;height:630px;background:#120822 url('${url(c.art + '/cover.webp')}') center/cover}
+      img{position:absolute;left:34px;top:92px;width:550px;transform:rotate(-4deg)}
+      b{position:absolute;top:458px;left:89px;color:#190829;background:#20f7ef;padding:9px 18px;
+        font:900 22px D;letter-spacing:.06em;transform:rotate(-8deg) skewX(-12deg)}
+    </style></head><body><img src="${url(c.art + '/mark.svg')}"><b>AGI GAMES / RHYTHM BRAWLER</b></body></html>`;
+  }
   if (id === 'scatter') {
     const art = name => url(c.art + '/' + name + '.webp');
     return `<!doctype html><html><head><meta charset="utf-8"><style>
