@@ -5,7 +5,7 @@
 // the board and plays the rules' result into it step by step; when a shot is over it takes the rules' board again.
 import { Board, ROWS, LIMIT, W, RH, rowY, DEADLINE_Y, LAUNCHER, FIELD_H, STONE, LOCK, MEMORY, SORT, WILD, BOMB, isColor, isSpecial } from './grid.js';
 import { makeSprites, stamp, C, COLORS, fillOf, roundRectPath, RAINBOW, makeCanvas, INK } from './art.js';
-import { Particles, Shake, FloatText, ease, clamp, lerp, fmt } from '../kit/fx.js';
+import { Particles, Shake, FloatText, Hitstop, Flash, Callouts, AmbientMotes, drawVignette, ease, clamp, lerp, fmt } from '../kit/fx.js';
 import { REDUCED } from '../kit/env.js';
 
 export const M = 0.62;                       // the frame around the board (units)
@@ -101,24 +101,33 @@ export function drawPanel(L, dpr) {
   return { cv, pad };
 }
 
-// the page around the board: deep night, a few big faint bubbles drifting (drawn live: cheap)
+// the page around the board: bioluminescent coral grotto & rising underwater bubbles
 import { backdrop } from '../kit/backdrop.js';
 import coveUrl from './cove.webp';
+const grotto = backdrop('/images/games/scenes/bubblesort.webp');
 const cove = backdrop(coveUrl);
+const bubbleMotes = new AmbientMotes(32, { style: 'bubbles', colors: ['#79f6e5', '#fffaf0', '#ffc933', '#ff8fd0'], seed: 5112 });
+let lastPageT = 0;
 
 export function drawPage(g, L, t) {
+  const dt = clamp(t - lastPageT, 0, 0.05);
+  lastPageT = t;
+  bubbleMotes.update(dt, 1);
   const grd = g.createRadialGradient(L.w * 0.5, L.h * 0.55, 10, L.w * 0.5, L.h * 0.55, Math.max(L.w, L.h) * 0.75);
-  grd.addColorStop(0, '#1d1150'); grd.addColorStop(1, '#0b0720');
+  grd.addColorStop(0, '#13325c'); grd.addColorStop(1, '#080e24');
   g.fillStyle = grd; g.fillRect(0, 0, L.w, L.h);
-  g.globalAlpha = .78;
-  cove.draw(g, 0, 0, L.w, L.h);
-  g.globalAlpha = 1;
+  g.save();
+  g.globalAlpha = 0.86;
+  if (!grotto.draw(g, 0, 0, L.w, L.h)) cove.draw(g, 0, 0, L.w, L.h);
+  g.restore();
+  drawVignette(g, L.w, L.h, '#060c22', 0.44);
+  bubbleMotes.draw(g, L.w, L.h, 0.65);
   g.lineWidth = Math.max(1.5, L.s * 0.12);
-  for (let i = 0; i < 9; i++) {
-    const r = (0.05 + ((i * 37) % 11) / 90) * Math.max(L.w, L.h);
+  for (let i = 0; i < 7; i++) {
+    const r = (0.04 + ((i * 37) % 11) / 100) * Math.max(L.w, L.h);
     const x = ((i * 0.37 + 0.11) % 1) * L.w + Math.sin(t * 0.13 + i) * 18;
     const y = ((i * 0.61 + 0.2) % 1) * L.h + Math.cos(t * 0.11 + i * 2) * 14;
-    g.strokeStyle = `rgba(139,102,255,${0.05 + (i % 3) * 0.02})`;
+    g.strokeStyle = `rgba(121,246,229,${0.05 + (i % 3) * 0.025})`;
     g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.stroke();
   }
 }
@@ -127,9 +136,14 @@ export function drawPage(g, L, t) {
 export class Scene {
   constructor(hooks = {}) {
     this.hooks = hooks;          // { sfx(name, …), haptic(p), event(name, data) }
-    this.parts = new Particles(520);
+    this.parts = new Particles(560);
     this.floats = new FloatText();
     this.shake = new Shake({ max: 13, decay: 2.1 });
+    this.hitstop = new Hitstop();
+    this.hitFlash = new Flash();
+    this.callouts = new Callouts();
+    this.starbursts = [];
+    this.rescues = [];
     this.t = 0;
     this.slow = 1;               // time scale (a big drop slows the world a moment)
     this.slowT = 0;
@@ -152,6 +166,11 @@ export class Scene {
     this.sortRows = null;        // rows lit while sorting
     this.banner = null;
     this.flash = 0;
+    this.hitstop.clear();
+    this.hitFlash.clear();
+    this.callouts.clear();
+    this.starbursts = [];
+    this.rescues = [];
     this.quiet = false;
     this.calm = false;
     this.swapT = 1;              // a swap: the old loaded bubble sliding to the next spot
@@ -176,6 +195,26 @@ export class Scene {
   run(steps) { this.steps.push(...steps); }
   update(dt) {
     this.t += dt;
+    this.hitFlash.update(dt);
+    this.callouts.update(dt);
+    for (let i = this.starbursts.length - 1; i >= 0; i--) {
+      this.starbursts[i].t += dt;
+      if (this.starbursts[i].t >= this.starbursts[i].dur) this.starbursts.splice(i, 1);
+    }
+    for (let i = this.rescues.length - 1; i >= 0; i--) {
+      const r = this.rescues[i];
+      r.t += dt;
+      r.x += Math.sin(r.t * 7 + r.phase) * 3.8 * dt + r.vx * dt;
+      r.y += r.vy * dt;
+      r.vy -= 14 * dt;
+      r.trail.push(r.x, r.y);
+      if (r.trail.length > 26) r.trail.splice(0, 2);
+      if (r.t >= r.dur || r.y < -3) this.rescues.splice(i, 1);
+    }
+    if (this.hitstop.step(dt)) {
+      this.shake.update(dt);
+      return;
+    }
     if (this.slowT > 0) { this.slowT -= dt; if (this.slowT <= 0) this.slow = 1; }
     const sdt = dt * this.slow;
     // the script
@@ -266,17 +305,25 @@ export class Scene {
     const cellX = (r, c) => mir.x(r, c), cellY = (r) => mir.y(r);
     const landX = cellX(res.r, res.c), landY = cellY(res.r);
     // 1. the flight
-    const dur = res.path.length / SPEED;
+    const dur = res.path.length / (res.tsunami ? SPEED * 1.35 : SPEED);
     let seg = 1, travelled = 0, transformed = false;
     this.shown = this.shown.slice(1);
     this.reload = 1;
     this.run([{
       dur: Math.max(0.06, dur),
       start: () => {
-        this.flying = { k: res.original || res.k, x: pts[0].x, y: pts[0].y, vx: 0, vy: 0 };
+        this.flying = { k: res.original || res.k, x: pts[0].x, y: pts[0].y, vx: 0, vy: 0, tsunami: Boolean(res.tsunami) };
         this.trail.length = 0;
-        sfx('fire');
-        H.haptic?.(8);
+        if (res.tsunami) {
+          sfx('tsunami');
+          this.hitFlash.trigger('#3ff0c3', 0.34, 0.24);
+          this.callouts.show('PEARL TSUNAMI!', { color: '#3ff0c3', sub: 'RAINBOW PIERCE SHOT', size: 32, yRatio: 0.24 });
+          this.shake.kick(0.45);
+          H.haptic?.([22, 24, 42]);
+        } else {
+          sfx('fire');
+          H.haptic?.(8);
+        }
       },
       tick: (k) => {
         if (res.pearl && !transformed && this.flying.y <= res.pearl.y) {
@@ -291,7 +338,7 @@ export class Scene {
           if (travelled + L > d) break;
           travelled += L; seg++;
           sfx('bounce', 1 + seg * 0.05);
-          this.burst(b.x, b.y, { count: 6, speed: [4, 10], life: [0.15, 0.3], size: [0.15, 0.3], colors: [C.paper, fillOf(res.k)], drag: 4 });
+          this.burst(b.x, b.y, { count: 8, speed: [4, 11], life: [0.18, 0.35], size: [0.16, 0.34], colors: [C.honey, C.paper, fillOf(res.k)], drag: 4 });
         }
         const a = pts[seg - 1], b = pts[seg], L = Math.hypot(b.x - a.x, b.y - a.y) || 1;
         const f = clamp((d - travelled) / L, 0, 1);
@@ -300,18 +347,40 @@ export class Scene {
         f0.vx = nx - f0.x; f0.vy = ny - f0.y;
         f0.x = nx; f0.y = ny;
         this.trail.push(nx, ny);
-        if (this.trail.length > 16) this.trail.splice(0, 2);
+        if (this.trail.length > (res.tsunami ? 32 : 16)) this.trail.splice(0, 2);
+        if (res.tsunami && (this.trail.length / 2) % 2 === 0) {
+          this.burst(nx, ny, { count: 2, speed: [2, 6], life: [0.22, 0.45], size: [0.2, 0.45], colors: RAINBOW, shape: 'star', spin: 6, drag: 3 });
+        }
       },
       end: () => {
-        // 2. it lands: a snap to its cell, the neighbours wobble
+        // 2. it lands: a snap to its cell (except tsunami pierce, which dissolves through the cluster)
         this.flying = null;
         this.trail.length = 0;
         this.reload = 0;
-        mir.rows[res.r][res.c] = { id: res.id, k: res.k, hits: 0 };
-        this.wob.set(res.id, { ox: res.path.end.x - landX, oy: res.path.end.y - landY, vx: 0, vy: 0, hold: 0 });
-        this.nudge(landX, landY, isSpecial(res.k) ? 10 : 6);
-        sfx('stick');
-        if (res.path.bounces && (res.pops.length || res.drops.length)) say('bank', res);
+        if (!res.tsunami) {
+          mir.rows[res.r][res.c] = { id: res.id, k: res.k, hits: 0 };
+          this.wob.set(res.id, { ox: res.path.end.x - landX, oy: res.path.end.y - landY, vx: 0, vy: 0, hold: 0 });
+          this.nudge(landX, landY, isSpecial(res.k) ? 10 : 6);
+          sfx('stick');
+        } else {
+          this.hitstop.hit(0.055);
+          this.starbursts.push({ x: landX, y: landY, r0: 1.0, r1: 5.8, rays: 14, color: C.mint, rot: this.t, t: 0, dur: 0.48 });
+          this.burstRainbow(landX, landY, 28);
+        }
+        if (res.bankBonus > 0 && !quiet) {
+          sfx('bank');
+          this.float(landX, Math.max(2.5, landY - 1.6), `BANK +${res.bankBonus}`, { color: C.mint, size: 1.08, life: 1.15 });
+          this.starbursts.push({ x: landX, y: landY, r0: 0.6, r1: 3.1, rays: 10, color: C.mint, rot: 0.4, t: 0, dur: 0.36 });
+          say('bank', res);
+        }
+        if (res.savedCells?.length) {
+          if (!quiet) sfx('rescue');
+          for (const sc0 of res.savedCells) {
+            const rx = cellX(sc0.r, sc0.c), ry = cellY(sc0.r);
+            this.rescues.push({ x: rx, y: ry, vx: (rx < W / 2 ? -1 : 1) * 1.4, vy: -5.5, phase: sc0.id * 1.7, t: 0, dur: 1.6, trail: [rx, ry] });
+            this.burst(rx, ry, { count: 14, speed: [4, 11], life: [0.35, 0.75], size: [0.25, 0.55], colors: ['#ffc933', '#3ff0c3', '#fffaf0'], shape: 'star', spin: 6, drag: 2.5 });
+          }
+        }
       },
     }]);
     // 3. the specials
@@ -476,14 +545,26 @@ export class Scene {
     const dropPts = res.points - Math.round(res.pops.length * 10 * res.mult) - res.freed * 500;
     if (dropPts > 0) this.float(cx, cy, `+${fmt(dropPts)}`, { color: C.honey, size: 1.3 + Math.min(1.1, n * 0.05), life: 1.3 });
     if (n >= 15) {
+      this.hitstop.hit(0.068);
+      this.hitFlash.trigger(C.pink, 0.32, 0.22);
+      this.starbursts.push({ x: cx, y: cy, r0: 1.2, r1: 6.4, rays: 14, color: C.pink, rot: this.t, t: 0, dur: 0.55 });
+      this.callouts.show('MEGA AVALANCHE!', { color: C.pink, sub: `${n} BUBBLES DROPPED`, size: 34, yRatio: 0.24 });
       this.slow = 0.3; this.slowT = 0.2;
       this.shake.kick(0.6);
       this.banner_('MEGA DROP!', { sub: `${n} bubbles`, tone: C.pink, dur: 1.5, big: 1.15 });
       if (!quiet) { this.hooks.haptic?.([30, 40, 60]); this.hooks.sfx?.('mega', n); }
-    } else if (n >= 8) {
-      this.shake.kick(0.35);
-      this.banner_('BIG DROP!', { sub: `${n} bubbles`, tone: C.honey, dur: 1.1 });
-      if (!quiet) { this.hooks.haptic?.([20, 30, 30]); this.hooks.sfx?.('bigdrop', n); }
+    } else if (n >= 5) {
+      this.hitstop.hit(0.042);
+      this.hitFlash.trigger(C.honey, 0.2, 0.16);
+      this.starbursts.push({ x: cx, y: cy, r0: 0.9, r1: 4.5, rays: 12, color: C.honey, rot: this.t, t: 0, dur: 0.44 });
+      this.shake.kick(n >= 8 ? 0.38 : 0.24);
+      if (n >= 8) {
+        this.banner_('BIG DROP!', { sub: `${n} bubbles`, tone: C.honey, dur: 1.1 });
+        if (!quiet) { this.hooks.haptic?.([20, 30, 30]); this.hooks.sfx?.('bigdrop', n); }
+      } else if (!quiet) {
+        this.hooks.sfx?.('drop', n);
+        this.hooks.sfx?.('harp', Math.min(7, n));
+      }
     } else if (!quiet) this.hooks.sfx?.('drop', n);
     if (res.freed && !quiet) { this.hooks.sfx?.('memory'); this.hooks.event?.('memory', res); }
     if (!quiet) this.hooks.event?.('drop', res);

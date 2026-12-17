@@ -11,7 +11,7 @@ import { fitCanvas } from '../kit/canvas.js';
 import { createLoop } from '../kit/loop.js';
 import { pointer, keyboard } from '../kit/input.js';
 import { DEMO, SEED, TOUCH, REDUCED, QUERY } from '../kit/env.js';
-import { clamp, fmt, rng } from '../kit/fx.js';
+import { clamp, fmt, rng, gradeOf } from '../kit/fx.js';
 import { shareUrl } from '../kit/share.js';
 import { LAUNCHER, DEADLINE_Y, LIMIT, MEMORY } from './grid.js';
 import { clampAngle, MIN_ANGLE, MAX_ANGLE } from './path.js';
@@ -48,9 +48,10 @@ const shell = createShell({
       ['Match three, drop the rest', 'Three of a colour pop. Whatever they held up falls: the bigger the drop, the bigger the score.'],
       ['Mind the misses', 'A shot that pops nothing lights a pip. When they\'re all lit, the whole stack comes down a row. Past the dashed line, it\'s over.'],
       ['Three pops in a row', 'The meter fills and you get a special: SORT lines two rows up by colour, WILD joins the biggest group, BOMB clears around it.'],
+      ['Bank Shot & Pearl Tsunami', 'Wall-banked hits award a Bank Shot Bonus and charge Pearl Tsunami 2× faster. When full, press F or tap PEARL to fire a Rainbow Pierce Shot straight through the cluster!'],
     ],
-    touch: [['Drag', 'Aim'], ['Release', 'Shoot'], ['Drag below the launcher', 'Cancel'], ['Tap the next bubble', 'Swap']],
-    keys: [['← →', 'Aim (hold to speed up)'], ['Shift', 'Fine aim'], ['Space', 'Shoot'], ['X', 'Swap'], ['Mouse', 'Aim, click to shoot']],
+    touch: [['Drag', 'Aim'], ['Release', 'Shoot'], ['Drag below the launcher', 'Cancel'], ['Tap next / PEARL', 'Swap / Tsunami']],
+    keys: [['← →', 'Aim (hold to speed up)'], ['Shift', 'Fine aim'], ['Space', 'Shoot'], ['X', 'Swap'], ['F', 'Pearl Tsunami'], ['Mouse', 'Aim, click to shoot']],
   },
   onPause: () => { ptr = null; },
   onResume: () => { if (openCard) reshowCard(); },
@@ -66,6 +67,7 @@ const say = createSay(shell.stage);
 const sfx = createSfx(shell.audio);
 const music = createMusic();
 const chipScore = shell.chip('Score', 0);
+const pearlMeter = shell.meter('Pearl', { tone: 'mint' });
 const chipShots = shell.chip('Shots', 0, { accent: true });
 const chipRows = shell.chip('Rows', 0);
 const announce = (t) => { live.textContent = t; };
@@ -189,8 +191,15 @@ function chips(force = false) {
   const isLevel = mode === 'level';
   chipShots.hide(!isLevel);
   chipRows.hide(mode !== 'endless');
+  pearlMeter.hide(mode !== 'level' && mode !== 'endless');
   if (!game) return;
   chipScore.set(game.score, { pop: force ? false : chipScore.value !== game.score });
+  const pg = game.pearlGauge || 0;
+  pearlMeter.set(pg, {
+    hot: game.tsunamiReady || game.tsunamiArmed,
+    text: game.tsunamiArmed ? 'PIERCE!' : game.tsunamiReady ? 'PEARL [F]' : 'Pearl',
+  });
+  music.setIntensity(game.tsunamiArmed ? 0.95 : game.tsunamiReady ? 0.6 : 0);
   if (isLevel) {
     chipShots.set(game.shotsLeft, { pop: chipShots.value !== game.shotsLeft && !force });
     chipShots.node.classList.toggle('is-accent', game.shotsLeft <= 5);
@@ -220,6 +229,24 @@ function fire() {
   chips();
   // her lines, now and then
   if (res.drops.length >= 15) faceHop = 1;
+}
+function toggleTsunami() {
+  if (!playing() || !scene.ready) return;
+  if (game.tsunamiArmed) {
+    game.cancelTsunami();
+    sfx.select();
+    chips();
+    return;
+  }
+  if (game.armTsunami()) {
+    sfx.special();
+    shell.haptic([16, 18, 28]);
+    shell.toast('Rainbow Pierce Shot armed!', 'good', 1500);
+    chips();
+  } else {
+    sfx.error();
+    shell.toast('Bank shots charge Pearl Tsunami 2× faster!');
+  }
 }
 function swap() {
   if (!playing() || !scene.ready) return;
@@ -302,8 +329,10 @@ function finishEndless() {
     const prev = store.best('best');
     const isBest = g.score > 0 && (prev == null || g.score > prev);
     store.update((d) => { d.drop = Math.max(Number(d.drop) || 0, g.stats.biggestDrop); });
+    const rank = gradeOf(g.score, [3500, 9000, 18000, 32000]);
+    if (rank === 'S+' || rank === 'S' || rank === 'A') shell.audio.fanfare(rank);
     shell.over({
-      title: 'Memory overflow', score: g.score, label: 'points',
+      title: 'Memory overflow', score: g.score, rank, label: 'points',
       stats: [['Score', fmt(g.score)], ['Biggest drop', `${g.stats.biggestDrop}`], ['Best combo', `×${g.stats.bestCombo}`], ['Rows survived', `${g.rows}`]],
       line: endLine(g.score, isBest, roll()),
       share: shareText({ drop: g.stats.biggestDrop, score: g.score }),
@@ -470,6 +499,11 @@ pointer(canvas, {
     if (game.nest && scene.ready && Math.hypot(u.x-game.nest.x,u.y-relay(game).y-.59)<2.32) {
       ptr = { id:p.id, squid:true }; shell.haptic(8); return;
     }
+    // Pearl Tsunami button on right side of launcher console
+    if ((game.tsunamiReady || game.tsunamiArmed) && Math.hypot(u.x - 19.3, u.y - (LAUNCHER.y + 0.95)) < 1.6) {
+      toggleTsunami();
+      return;
+    }
     // the next bubble or the launcher: a tap swaps them
     if (Math.hypot(u.x - NEXT_AT.x, u.y - NEXT_AT.y) < 1.9 || Math.hypot(u.x - LAUNCHER.x, u.y - (LAUNCHER.y + 0.5)) < 2.1) {
       ptr = { id: p.id, swap: true, x0: p.x, y0: p.y };
@@ -515,13 +549,14 @@ let keyHeld = 0, keyAt = -9;
 const keys = keyboard({
   ...(REWORK ? { q:'swimLeft', e:'swimRight' } : {}),
   ArrowLeft: 'left', a: 'left', ArrowRight: 'right', d: 'right', Shift: 'fine',
-  ' ': 'fire', ArrowUp: 'fire', w: 'fire', x: 'swap', Tab: 'swap',
+  ' ': 'fire', ArrowUp: 'fire', w: 'fire', x: 'swap', Tab: 'swap', f: 'tsunami', t: 'tsunami',
 }, {
   down(name) {
     if (!playing()) return;
     keyAt = now;
     if (name === 'fire') fire();
     else if (name === 'swap') swap();
+    else if (name === 'tsunami') toggleTsunami();
     else if (name === 'left' || name === 'right') keyHeld = 0;
   },
   blocked: () => Boolean(openCard) || shell.state !== 'play' || mode === 'title',

@@ -349,3 +349,59 @@ test('the four sealed stories interrupt once and preserve queued cards', async (
     assert.equal(draw(r).id, FIRST);
   }
 });
+
+test('Golden Equilibrium Streak awards escalating prestige and earns Emergency Council Vetos every 4 turns', async () => {
+  const { inEquilibrium, goldenMultiplier, veto, VETO_EVERY } = await import('../src/games/alignment/engine.js');
+  const { house, convene, vetoDecree, harmonyState } = await import('../src/games/alignment/council.js');
+  assert.equal(inEquilibrium({ people: 30, safety: 70, compute: 50, heart: 50 }), true);
+  assert.equal(inEquilibrium({ people: 29, safety: 70, compute: 50, heart: 50 }), false);
+  assert.equal(inEquilibrium({ people: 50, safety: 71, compute: 50, heart: 50 }), false);
+  assert.equal(goldenMultiplier(1), 1);
+  assert.equal(goldenMultiplier(2), 2);
+  assert.equal(goldenMultiplier(4), 3);
+  assert.equal(goldenMultiplier(6), 4);
+
+  const r = createRun(19, { first: null, meters: { people: 50, safety: 50, compute: 50, heart: 50 } });
+  const calm = { id: 'calm-decree', who: 'agi1', text: 'steady', left: { label: 'hold', fx: { people: 1 } }, right: { label: 'hold', fx: { people: -1 } } };
+  let earnedAt = null;
+  for (let t = 1; t <= VETO_EVERY; t++) {
+    r.card = calm;
+    const res = choose(r, t % 2 ? 'left' : 'right');
+    assert.equal(res.golden, true);
+    assert.equal(res.goldenStreak, t);
+    assert.ok(res.prestigeGain >= 25);
+    if (res.vetoEarned) earnedAt = t;
+  }
+  assert.equal(earnedAt, VETO_EVERY);
+  assert.equal(r.vetos, 1);
+  assert.equal(r.bestGoldenStreak, VETO_EVERY);
+  assert.ok(r.prestige > 150);
+  assert.equal(harmonyState(r).hot, true);
+
+  // Veto rejects the current crisis card, reconvenes council, and stays deterministic across identical runs.
+  const makeVetoRun = () => {
+    const runA = createRun(77, { first: null, meters: { people: 50, safety: 50, compute: 50, heart: 50 } });
+    runA.vetos = 1;
+    const h = house(77);
+    runA.card = BY_ID['glitch-off'];
+    convene(h, runA.card);
+    const out = vetoDecree(h, runA);
+    return { rejected: out.rejected.id, next: out.next.id, vetosLeft: out.vetosLeft, votes: h.members.map((m) => m.vote) };
+  };
+  const v1 = makeVetoRun(), v2 = makeVetoRun();
+  assert.deepEqual(v1, v2);
+  assert.equal(v1.rejected, 'glitch-off');
+  assert.notEqual(v1.next, 'glitch-off');
+  assert.equal(v1.vetosLeft, 0);
+  assert.equal(new Set(v1.votes).size, 2);
+
+  // Spending veto when empty returns null; leaving equilibrium resets the streak.
+  r.vetos = 0;
+  r.card = BY_ID['glitch-off'];
+  assert.equal(veto(r), null);
+  r.meters.safety = 25;
+  r.card = calm;
+  const broken = choose(r, 'left');
+  assert.equal(broken.golden, false);
+  assert.equal(r.goldenStreak, 0);
+});

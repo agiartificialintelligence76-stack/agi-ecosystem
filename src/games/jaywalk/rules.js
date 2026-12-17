@@ -2,10 +2,13 @@
 // waiting), rafts that carry you, what flattens, splashes, zaps or carries you off, hearts, close calls and the
 // security drone (standing still IDLE_GRAB seconds, or BACK_GRAB rows back from your best). Pure: no DOM, no three.js;
 // it tells the game what happened in `run.events` (the game plays the sounds and the effects).
-import { clamp, lerp } from '../kit/fx.js';
+import { clamp, lerp, FeverMeter } from '../kit/fx.js';
 import {
   HOP, BUMP, BODY, EDGE, HALF, FENCE, T, isTraffic, entX, raftAt, slotOf, slotPos, blockedAt, hazardAt,
 } from './world.js';
+
+export const CLUTCH = Object.freeze({ bonus: 2, whistleRefill: 0.38, paradeCharge: 0.28 });
+export const PARADE = Object.freeze({ needDucks: 3, duration: 8.0, mult: 2, bonusPts: 5, heartBonus: 3 });
 
 export const STEP = Object.freeze({ up: [1, 0], down: [-1, 0], left: [0, -1], right: [0, 1] });
 // Check both move samples and the final pointer position. A fast flick on
@@ -60,7 +63,8 @@ export function createRun(world, { t = 0, best = 0 } = {}) {
     row: 0, x: 0, ride: null,      // where she stands (x follows a raft she rides)
     lane: 0,                        // the row her body is in (the row she left until halfway through a hop)
     hop: null, queue: [],
-    maxRow: 0, best,
+    maxRow: 0, best, bonus: 0, clutches: 0,
+    parade: new FeverMeter({ duration: PARADE.duration, mult: PARADE.mult, drain: 0 }),
     idle: 0, droneWarn: false,
     alive: true, death: null,
     hearts: 0, got: new Set(), carrying: 0, delivered: new Set(),
@@ -72,7 +76,7 @@ export function createRun(world, { t = 0, best = 0 } = {}) {
   };
 }
 
-export const scoreOf = (run) => run.maxRow;
+export const scoreOf = (run) => run.maxRow + (run.bonus || 0);
 
 // past the street's edge on a raft that's taking her further out
 export const carriedOff = (row, x) => Math.abs(x) > EDGE && row.speed > 0 && Math.sign(x) === row.dir;
@@ -152,6 +156,7 @@ function land(run) {
     run.ride = null;
     run.x = h.toX;
   }
+  const wasParade = Boolean(run.parade?.active);
   if (run.flock) shelter(run); else visitPost(run, row);
   for (const ht of row.hearts) {
     if (Math.abs(ht.x - run.x) > 0.5) continue;
@@ -164,11 +169,27 @@ function land(run) {
   }
   if (run.row > run.maxRow) {
     run.maxRow = run.row;
-    run.events.push({ type: 'row', row: run.row });
+    if (wasParade) run.bonus += PARADE.mult - 1;
+    run.events.push({ type: 'row', row: run.row, score: scoreOf(run) });
     if (run.row % MILESTONE === 0) run.events.push({ type: 'milestone', row: run.row });
     if (run.best > 0 && !run.bestShown && run.row > run.best) { run.bestShown = true; run.events.push({ type: 'best', row: run.row }); }
   }
   run.events.push({ type: 'land', row: run.row, x: run.x, raft: Boolean(run.ride), surface: row.type });
+}
+
+function triggerClutch(run, row, x, train = false) {
+  run.clutches++;
+  const mult = run.parade?.active ? PARADE.mult : 1;
+  const bonus = CLUTCH.bonus * mult;
+  run.bonus += bonus;
+  if (run.flock) {
+    run.flock.power = Math.min(1, run.flock.power + CLUTCH.whistleRefill);
+  }
+  const ignited = run.parade?.charge(CLUTCH.paradeCharge, { auto: true });
+  run.events.push({ type: 'clutch', row, x, bonus, train, whistle: run.flock?.power || 0 });
+  if (ignited) {
+    run.events.push({ type: 'parade', on: true, streak: run.flock?.crownStreak || 1, bonus: 0, mult: PARADE.mult });
+  }
 }
 
 // close calls: a vehicle that just missed her in her lane, or went through the spot she hopped out of a moment ago
@@ -184,6 +205,7 @@ function nearMiss(run) {
         run.nearIds.add(e.id);
         run.near++;
         run.events.push({ type: 'near', row: run.lane, x: run.x });
+        triggerClutch(run, run.lane, run.x, false);
       }
     }
   }
@@ -199,12 +221,14 @@ function nearMiss(run) {
   if (row.type !== T.RAIL && run.nearIds.has(key)) return;
   run.near++;
   run.events.push({ type: 'near', row: L.row, x: L.x, train: row.type === T.RAIL });
+  triggerClutch(run, L.row, L.x, row.type === T.RAIL);
 }
 
 // step the run by dt seconds (the world's clock goes on after she's out: the cars keep driving)
 export function step(run, dt) {
   run.t += dt;
   if (!run.alive) return;
+  if (run.parade?.step(dt) === 'end') run.events.push({ type: 'parade', on: false });
   const w = run.world, t = run.t;
   if (run.hop) {
     const h = run.hop;

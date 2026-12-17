@@ -5,7 +5,7 @@ import { tourNote, gold } from './tour.js';
 // judgment, the combo, FEVER, the song's intro card, the countdown after a pause, the stamp at the end.
 import { LANE_COLORS, INK, PAPER, drawHeart, heartPath } from './sprites.js';
 import { project, laneX, depthOf } from './layout.js';
-import { clamp, ease, rgba, TAU, mix } from '../kit/fx.js';
+import { clamp, ease, rgba, TAU, mix, drawGlow, drawStarburst } from '../kit/fx.js';
 import { REDUCED } from '../kit/env.js';
 
 const JUDGE_STYLE = {
@@ -79,27 +79,31 @@ function drawCombo(ctx, L, v) {
   const size = P.combo;
   const bump = v.comboAge < 0.12 && !REDUCED ? 1 + 0.14 * (1 - v.comboAge / 0.12) : 1;
   const y = P.comboY;
-  const f = v.fever > 0.5;
+  const star = (v.starlight || 0) > 0.2;
+  const f = v.fever > 0.5 || star;
   ctx.save();
-  ctx.globalAlpha = 0.92;
+  ctx.globalAlpha = 0.94;
   ctx.translate(L.cx, y);
   ctx.scale(bump, bump);
-  stickerText(ctx, String(v.combo), 0, 0, size, f ? '#ffc933' : PAPER, { shadow: f ? '#ff4da6' : INK });
+  if (star) drawGlow(ctx, 0, 0, size * 1.35, '#ffc933', 0.28 + v.onBeat * 0.14);
+  stickerText(ctx, String(v.combo), 0, 0, size, f ? '#ffc933' : PAPER, { shadow: star ? '#ff4da6' : f ? '#ff4da6' : INK });
   ctx.restore();
   ctx.save();
   const ly = y + size * 0.78;
-  if (v.fever > 0.02) {
+  if (star || v.fever > 0.02) {
     const ls = Math.max(11, size * 0.23);
     setFont(ctx, 900, ls, undefined, 'expanded');
-    const text = 'FEVER ×1.2';
+    const text = star
+      ? (v.fever > 0.5 ? 'STARLIGHT ×3.2' : 'STARLIGHT +2×')
+      : 'FEVER ×1.2';
     const w = ctx.measureText(text).width + ls * 1.5, h = ls * 1.75;
     const intro = v.feverAge < 0.35 ? ease.outBack(v.feverAge / 0.35) : 1;
-    ctx.globalAlpha = Math.min(1, v.fever * 1.4);
+    ctx.globalAlpha = Math.min(1, Math.max(v.fever, v.starlight || 0) * 1.4);
     ctx.translate(L.cx, ly);
     ctx.rotate(-0.04);
     ctx.scale(intro * (1 + v.onBeat * 0.05), intro * (1 + v.onBeat * 0.05));
-    pill(ctx, -w / 2, -h / 2, w, h, '#ff4da6', { shadow: 2.5 });
-    ctx.fillStyle = PAPER;
+    pill(ctx, -w / 2, -h / 2, w, h, star ? '#ffc933' : '#ff4da6', { shadow: 2.5 });
+    ctx.fillStyle = star ? INK : PAPER;
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText(text, 0, 1);
   } else {
@@ -117,6 +121,7 @@ import { decks, vinyl, bridge } from './vinyl.js';
 export function createHighway(sprites) {
   let first = 0;
   let lastSong = -Infinity;
+  let ringSeq = 0;
   const rings = [];
 
   function quad(ctx, l0, l1, s0, s1, a0 = 0, a1 = 0) {
@@ -131,24 +136,42 @@ export function createHighway(sprites) {
   }
 
   return {
-    // a hit's ring at (x, y)
-    ring(x, y, color, big = false) { rings.push({ x, y, color, big, age: 0 }); if (rings.length > 12) rings.shift(); },
-    update(dt) {
-      for (let i = rings.length - 1; i >= 0; i--) { rings[i].age += dt; if (rings[i].age > 0.34) rings.splice(i, 1); }
+    // a hit's shockwave ring + golden starburst on Perfect hits at (x, y)
+    ring(x, y, color, big = false, star = big) {
+      rings.push({ x, y, color, big, star, rot: (ringSeq++ * 0.73) % TAU, age: 0 });
+      if (rings.length > 16) rings.shift();
     },
-    // v: { songT, approach, notes, beats, bar, down[4], flash[4], missFlash[4], onBeat, fever, dpr, keys, touch, t,
+    update(dt) {
+      for (let i = rings.length - 1; i >= 0; i--) { rings[i].age += dt; if (rings[i].age > 0.42) rings.splice(i, 1); }
+    },
+    // v: { songT, approach, notes, beats, bar, down[4], flash[4], missFlash[4], onBeat, fever, starlight, dpr, keys, touch, t,
     //      judgment {kind, age, err}, combo, comboAge, holding[4] }
     draw(ctx, L, v) {
       const q = quad.bind(L);
       const bottomS = v.keys ? depthAtY(L, L.hitY + 30) : depthAtY(L, L.h + 2);
       const fever = v.fever;
-      // the road
+      const starlight = v.starlight || 0;
+      const hype = Math.max(fever, starlight);
+      // the road: glossy dark vinyl glass highway
       q(ctx, -0.5, 3.5, bottomS, 1);
-      ctx.fillStyle = 'rgba(14,7,34,0.9)';
+      const roadG = ctx.createLinearGradient(0, L.farY, 0, L.h);
+      roadG.addColorStop(0, 'rgba(18, 9, 44, 0.86)');
+      roadG.addColorStop(0.55, 'rgba(13, 6, 33, 0.90)');
+      roadG.addColorStop(1, 'rgba(22, 10, 52, 0.94)');
+      ctx.fillStyle = roadG;
+      ctx.fill();
+      // Diagonal glossy glass sheen across the vinyl deck
+      q(ctx, -0.5, 3.5, bottomS, 1);
+      const sheen = ctx.createLinearGradient(L.cx - L.nearW * 0.55, L.farY, L.cx + L.nearW * 0.55, L.hitY);
+      sheen.addColorStop(0, 'rgba(255, 255, 255, 0.0)');
+      sheen.addColorStop(0.45, rgba(starlight > 0.2 ? '#ffc933' : '#b899ff', 0.06 + v.onBeat * 0.04));
+      sheen.addColorStop(0.52, 'rgba(255, 255, 255, 0.10)');
+      sheen.addColorStop(0.6, 'rgba(255, 255, 255, 0.0)');
+      ctx.fillStyle = sheen;
       ctx.fill();
       for (let l = 0; l < 4; l++) {
         q(ctx, l - 0.5, l + 0.5, bottomS, 1);
-        ctx.fillStyle = rgba(LANE_COLORS[l], 0.035 + (v.down[l] ? 0.05 : 0));
+        ctx.fillStyle = rgba(LANE_COLORS[l], 0.045 + (v.down[l] ? 0.07 : 0) + starlight * 0.025);
         ctx.fill();
       }
       // pressed lanes light up
@@ -191,23 +214,35 @@ export function createHighway(sprites) {
           ctx.stroke();
         }
       }
-      // lane lines
-      ctx.lineWidth = 1.5;
-      ctx.strokeStyle = 'rgba(205,184,255,0.16)';
+      // lane lines: glossy illuminated vinyl-deck dividers
       const pf = project(L, 1), pb = project(L, bottomS);
       for (let l = 0; l < 3; l++) {
-        ctx.beginPath();
-        ctx.moveTo(laneX(L, l + 0.5, pf.k), pf.y);
-        ctx.lineTo(laneX(L, l + 0.5, pb.k), pb.y);
-        ctx.stroke();
+        const ax = laneX(L, l + 0.5, pf.k), bx = laneX(L, l + 0.5, pb.k);
+        const lg = ctx.createLinearGradient(0, pf.y, 0, pb.y);
+        lg.addColorStop(0, rgba(starlight > 0.2 ? '#ffc933' : '#cdb8ff', 0.14));
+        lg.addColorStop(0.7, rgba(starlight > 0.2 ? '#ffc933' : LANE_COLORS[l], 0.32 + v.onBeat * 0.14));
+        lg.addColorStop(1, rgba('#fffaf0', 0.42 + hype * 0.18));
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = lg;
+        ctx.beginPath(); ctx.moveTo(ax, pf.y); ctx.lineTo(bx, pb.y); ctx.stroke();
       }
-      // its edges: an ink rail with marquee bulbs rolling down with the song, chasing the beat (all lit in FEVER)
+      // its edges: glossy illuminated neon rails with marquee bulbs rolling down with the song
       for (const side of [-0.5, 3.5]) {
         const a = laneX(L, side, pf.k), b = laneX(L, side, pb.k);
-        ctx.lineWidth = 7; ctx.strokeStyle = INK;
+        const railCol = starlight > 0.15 ? mix('#ff4da6', '#ffc933', starlight) : fever > 0.05 ? mix('#8b66ff', '#ff4da6', fever) : '#7c4dff';
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.lineWidth = 11 + v.onBeat * 4 + starlight * 5;
+        ctx.strokeStyle = rgba(railCol, 0.24 + hype * 0.22);
         ctx.beginPath(); ctx.moveTo(a, pf.y); ctx.lineTo(b, pb.y); ctx.stroke();
-        ctx.lineWidth = 2.5;
-        ctx.strokeStyle = fever > 0.05 ? mix('#8b66ff', '#ff4da6', fever) : '#6b3bff';
+        ctx.restore();
+        ctx.lineWidth = 7.5; ctx.strokeStyle = INK;
+        ctx.beginPath(); ctx.moveTo(a, pf.y); ctx.lineTo(b, pb.y); ctx.stroke();
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = railCol;
+        ctx.beginPath(); ctx.moveTo(a, pf.y); ctx.lineTo(b, pb.y); ctx.stroke();
+        ctx.lineWidth = 1.1;
+        ctx.strokeStyle = 'rgba(255, 250, 240, 0.72)';
         ctx.beginPath(); ctx.moveTo(a, pf.y); ctx.lineTo(b, pb.y); ctx.stroke();
       }
       const step = 0.25 / v.approach;                    // a bulb every quarter second of song
@@ -356,16 +391,33 @@ export function createHighway(sprites) {
     // the run's words over the highway
     hud(ctx, L, v) {
       const cx = L.cx;
-      // the hit rings
+      // the hit shockwave rings + golden starbursts on Perfect hits
       for (const r of rings) {
-        const k = r.age / 0.34;
+        const k = r.age / 0.42;
         if (k >= 1) continue;
-        ctx.globalAlpha = (1 - k) * 0.85;
-        ctx.lineWidth = 3 * (1 - k) + 1;
+        const ek = ease.outCubic(k);
+        if (r.star) {
+          ctx.save();
+          ctx.globalAlpha = (1 - k) * 0.92;
+          drawGlow(ctx, r.x, r.y, L.note * (0.55 + 0.45 * ek), '#ffc933', (1 - k) * 0.5);
+          const starR = L.note * (0.24 + 0.46 * ek);
+          drawStarburst(ctx, r.x, r.y, starR, 8, '#ffc933', INK, r.rot + k * 0.8);
+          ctx.restore();
+        }
+        ctx.globalAlpha = (1 - k) * 0.9;
+        ctx.lineWidth = (r.big ? 4.2 : 3) * (1 - k) + 1;
         ctx.strokeStyle = r.color;
         ctx.beginPath();
-        ctx.arc(r.x, r.y, L.note * (0.36 + 0.34 * ease.outCubic(k)) * (r.big ? 1.12 : 1), 0, TAU);
+        ctx.arc(r.x, r.y, L.note * (0.36 + 0.48 * ek) * (r.big ? 1.2 : 1), 0, TAU);
         ctx.stroke();
+        if (r.big) {
+          ctx.globalAlpha = (1 - k) * 0.55;
+          ctx.lineWidth = 2 * (1 - k) + 0.8;
+          ctx.strokeStyle = '#ffc933';
+          ctx.beginPath();
+          ctx.arc(r.x, r.y, L.note * (0.24 + 0.72 * ek), 0, TAU);
+          ctx.stroke();
+        }
       }
       ctx.globalAlpha = 1;
       // the judgment

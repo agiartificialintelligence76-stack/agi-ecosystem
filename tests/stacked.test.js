@@ -316,3 +316,73 @@ test('three accurate landings build a skybridge and repair the latest cut', () =
   assert.deepEqual([run.links, run.bridges], [0, 1]);
   assert.ok(skyBlocks.topOf(run).w > 2.8);
 });
+
+import { rig, advance as craneAdvance, release as craneRelease } from '../src/games/stacked/crane.js';
+test('Golden Cantilever & Harmonic Focus Overdrive: 3 consecutive perfects restore trimmed width, crown spires, double points, and steady swing', () => {
+  const run = L.createRun({ skyline: true });
+  // First make a cut on X so floor width is trimmed below BASE
+  run.offset = 0.7; run.moving.x = 0.7;
+  const cut = L.dropRun(run);
+  assert.equal(cut.kind, 'cut');
+  const trimmedW = L.topOf(run).w;
+  assert.ok(trimmedW < BASE - 0.5);
+  // Now land 3 consecutive perfect drops (Z, X, Z -> floor 3 is X or floor 4 is X; let's check all 3 perfects)
+  let ev = null;
+  for (let i = 0; i < 3; i++) {
+    const top = L.topOf(run);
+    run.offset = 0;
+    if (run.axis === 'x') run.moving.x = top.x; else run.moving.z = top.z;
+    ev = L.dropRun(run);
+    assert.equal(ev.kind, 'perfect');
+  }
+  assert.equal(ev.overdrive, true, '3rd consecutive perfect ignites Skyline Overdrive');
+  assert.equal(ev.cantilever, true, 'awards Golden Cantilever');
+  assert.equal(ev.spire, true, 'crowns floor with radiant spires');
+  assert.equal(ev.points, L.pointsFor('perfect', 3) * L.SKYLINE.mult, 'doubles combo points during overdrive');
+  assert.equal(run.skyline.active, true);
+  assert.equal(run.cantilevers, 1);
+  // Next perfect on trimmed axis restores overhang width smoothly as a Golden Cantilever
+  const topBefore = L.topOf(run);
+  run.offset = 0;
+  if (run.axis === 'x') run.moving.x = topBefore.x; else run.moving.z = topBefore.z;
+  const ev4 = L.dropRun(run);
+  assert.equal(ev4.cantilever, true);
+  assert.ok(ev4.grew > 0, 'Golden Cantilever restores trimmed block width');
+  assert.ok(L.topOf(run).w > trimmedW, 'floor width grew back');
+  // Harmonic Focus steadies swing speed while active
+  const o0 = run.offset;
+  L.stepRun(run, 0.1);
+  const deltaFocus = Math.abs(run.offset - o0);
+  assert.ok(near(deltaFocus, run.speed * L.SKYLINE.focusSpeed * 0.1, 1e-6), 'Harmonic Focus slows swing cleanly');
+});
+
+test('Sky Crane rig: 3 consecutive perfect drops trigger Skyline Overdrive, Golden Cantilever spires, and steady crane swing', () => {
+  const run = L.createRun({ skyline: true });
+  rig(run);
+  const landPerfect = () => {
+    // Advance until moving block crosses directly over top floor center
+    let ev = null;
+    for (let step = 0; step < 600 && !ev; step++) {
+      craneAdvance(run, 1 / 120);
+      if (!run.crane.fall && run.age >= 0.12 && Math.abs(run.crane.predicted) < 0.05) {
+        craneRelease(run);
+      }
+      if (run.crane.fall > 0) {
+        for (let k = 0; k < 40 && !ev; k++) ev = craneAdvance(run, 1 / 120);
+      }
+    }
+    return ev;
+  };
+  const e1 = landPerfect();
+  const e2 = landPerfect();
+  const e3 = landPerfect();
+  assert.equal(e1?.kind, 'perfect');
+  assert.equal(e2?.kind, 'perfect');
+  assert.equal(e3?.kind, 'perfect');
+  assert.equal(e3.overdrive, true, '3rd consecutive Sky Crane perfect ignites Skyline Overdrive');
+  assert.equal(e3.cantilever, true, 'Golden Cantilever triggered on crane deck');
+  assert.equal(e3.spire, true, 'Spire flag set on crane deck');
+  assert.equal(run.skyline.active, true);
+  assert.equal(run.cantilevers, 1);
+  assert.ok(e3.points >= 4, 'Skyline Overdrive doubles combo points');
+});

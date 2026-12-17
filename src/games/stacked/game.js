@@ -9,7 +9,10 @@ import './style.css';
 import { createShell, el } from '../kit/shell.js';
 import { createLoop } from '../kit/loop.js';
 import { fitCanvas } from '../kit/canvas.js';
-import { Particles, FloatText, Shake, rng, fmt } from '../kit/fx.js';
+import {
+  Particles, FloatText, Shake, Hitstop, Flash, Callouts, AmbientMotes,
+  drawStarburst, drawSpeedLines, drawVignette, gradeOf, rng, fmt,
+} from '../kit/fx.js';
 import { rig, advance, release } from './crane.js';
 import { landing } from './freighter.js';
 import { REWORK, DEMO, SEED, REDUCED, TOUCH, QUERY } from '../kit/env.js';
@@ -32,6 +35,7 @@ const shell = createShell({
       ['Drop', 'Release to drop. A quick tap drops at speed. The cargo keeps some momentum in flight.'],
       ['Balance', 'Green lands safely. Gold snaps to centre. Red tips the tower. An off-centre floor shifts the weight of every floor below.'],
       ['Anchor', 'Land a steel skybridge every five floors. The tower locks into place below it.'],
+      ['Skyline Overdrive', 'Chain 3 perfect drops to ignite Harmonic Focus, crown a Golden Cantilever with radiant spires, and score 2x points.'],
     ],
     touch: [['Hold', 'Brake'],['Release / tap', 'Drop']],
     keys: [['Hold Space', 'Brake'],['Release', 'Drop']],
@@ -54,6 +58,7 @@ const sound = createSound(shell.audio);
 const music = towerMusic();
 const scoreChip = shell.chip('Score', 0);
 const bestChip = shell.chip('Best', shell.store.best() ?? 0);
+const skylineMeter = REWORK ? shell.meter('Skyline', { tone: 'gold' }) : null;
 
 // ---------- the stage: the 3D canvas, a canvas for sparkles and words, the HUD ----------
 const glCanvas = el('canvas', { class: 'st-gl', role: 'img', 'aria-label': "AGI-1's tower" });
@@ -78,6 +83,16 @@ const fxView = fitCanvas(fxCanvas, { maxDpr: 2 });
 const parts = new Particles(240);
 const floats = new FloatText();
 const shake = new Shake({ max: 9, decay: 1.8 });
+const hitstop = new Hitstop();
+const flash = new Flash();
+const callouts = new Callouts();
+const motes = new AmbientMotes(REDUCED ? 10 : 32, {
+  style: 'dust',
+  colors: ['#fff7d6', '#ffd659', '#ffe8a8', '#ffffff'],
+  seed: 5119,
+});
+const bursts = [];
+let skylineWasActive = false;
 const fontReady = document.fonts?.load?.("900 40px 'AK Display'").catch(() => {});
 
 // ---------- the run's state ----------
@@ -247,12 +262,36 @@ const clampY = (y) => Math.max(y, hudBottom + 70);
 function drawFx(dt) {
   parts.update(dt);
   floats.update(dt);
-  const busy = parts.count > 0 || floats.items.length > 0;
+  callouts.update(dt);
+  flash.update(dt);
+  const skylineHot = Boolean(run?.skyline?.active);
+  if (REWORK) motes.update(dt, skylineHot ? 1.9 : 1);
+  const busy = parts.count > 0 || floats.items.length > 0 || bursts.length > 0 || callouts.items.length > 0 || flash.life > 0 || skylineHot;
   if (!REWORK && !busy && !fxDirty) return;
   const ctx = fxView.begin();
+  if (REWORK) {
+    motes.draw(ctx, fxView.w, fxView.h, skylineHot ? 0.72 : 0.45);
+    if (skylineHot && phase === 'play') {
+      drawSpeedLines(ctx, fxView.w, fxView.h, simT, '#ffe26a', 0.32);
+      drawVignette(ctx, fxView.w, fxView.h, '#ffc933', 0.18);
+    }
+  }
   if (REWORK && phase === 'play') landing(ctx,fxView,run,scene,levelY(run.floors.length),DEMO);
+  for (let i = bursts.length - 1; i >= 0; i--) {
+    const b = bursts[i];
+    b.t += dt;
+    if (b.t >= b.life) { bursts.splice(i, 1); continue; }
+    const k = b.t / b.life;
+    ctx.save();
+    ctx.globalAlpha = (1 - k) * 0.9;
+    drawStarburst(ctx, b.x, b.y, b.r * (0.4 + k * 0.9), 10, b.color, '#170a36', k * 0.75);
+    drawStarburst(ctx, b.x, b.y, b.r * (0.22 + k * 0.4), 10, '#fffdf0', '', -k * 1.1);
+    ctx.restore();
+  }
   parts.draw(ctx);
   floats.draw(ctx);
+  callouts.draw(ctx, fxView.w, fxView.h);
+  flash.draw(ctx, fxView.w, fxView.h);
   fxDirty = busy;
 }
 
@@ -263,11 +302,15 @@ function syncMoving(spawned) {
 
 function newRun() {
   if (!scene) return;
-  run = L.createRun();
+  run = L.createRun({ skyline: REWORK });
   runs++;
   phase = 'play'; phaseT = 0; zoomed = false; freezeT = 0;
   firstDrop = false; tinySaid = false; closeAt = -99; sayT = 9; bannerT = 9;
-  parts.clear(); floats.clear(); fxDirty = true;
+  parts.clear(); floats.clear(); hitstop.clear(); flash.clear(); callouts.clear();
+  bursts.length = 0; skylineWasActive = false;
+  skylineMeter?.set(0);
+  music.setIntensity(0);
+  fxDirty = true;
   if (DEMO) {
     // the demo starts a few floors under a new zone, so the sky changes within seconds (the arcade's preview, seed 7,
     // opens just below the sunrise; no seed, just below orbit)
@@ -328,7 +371,44 @@ function onLand(ev) {
   sound.drop(ev);
   if (ev.kind === 'perfect') {
     perfectFx(ev);
-    shell.haptic(ev.milestone ? [16, 40, 22] : 14);
+    hitstop.hit(ev.overdrive ? 0.055 : ev.cantilever ? 0.044 : 0.032);
+    flash.trigger(ev.cantilever ? '#ffe26a' : '#fff5cf', ev.cantilever ? 0.34 : 0.18, ev.cantilever ? 0.24 : 0.14);
+    scene.project(ev.placed.x, levelY(ev.n) + L.FLOOR_H, ev.placed.z, P);
+    bursts.push({
+      x: P.x,
+      y: P.y,
+      t: 0,
+      life: ev.cantilever ? 0.52 : 0.38,
+      r: ev.cantilever ? 68 : 44,
+      color: ev.cantilever ? '#ffe26a' : '#fff0a8',
+    });
+    if (ev.cantilever) {
+      sound.cantilever(ev.streak);
+      scene.ring(ev.placed, ev.n, { tone: '#ffe26a', delay: 0.07, dur: 0.72 });
+      scene.ring(ev.placed, ev.n, { tone: '#3ff0c3', delay: 0.2, dur: 0.82 });
+      shake.kick(0.22);
+      if (ev.overdrive) {
+        sound.skyline(true);
+        music.setIntensity(1);
+        skylineWasActive = true;
+        callouts.show('SKYLINE OVERDRIVE!', {
+          sub: 'GOLDEN CANTILEVER · 2x POINTS · STEADY FOCUS',
+          color: '#ffe26a',
+          life: 1.55,
+        });
+      } else {
+        floats.add({
+          x: clampX(P.x),
+          y: clampY(P.y - 54),
+          text: 'GOLDEN CANTILEVER! 2x',
+          color: '#ffe26a',
+          size: 22,
+          life: 1.0,
+          rise: 44,
+        });
+      }
+    }
+    shell.haptic(ev.milestone || ev.overdrive ? [16, 40, 22] : 14);
     if (ev.milestone) { freezeT = 0.08; sound.milestone(); shake.kick(0.18); sayLine(ev.streak === 10 ? LINES.streak[1] : pick(LINES.streak)); }
   } else {
     cutFx(ev);
@@ -370,6 +450,9 @@ function enterZone(i) {
 
 function onMiss(ev) {
   scene.miss(ev);
+  music.setIntensity(0);
+  skylineWasActive = false;
+  skylineMeter?.set(0);
   shell.audio.stopMusic();
   phase = 'falling'; phaseT = 0; zoomed = false;
   sound.miss();
@@ -391,6 +474,11 @@ function endRun() {
   if (DEMO) { newRun(); return; }
   swallowUntil = performance.now() + 500;
   const s = L.summary(run);
+  const rank = gradeOf(s.score, [18, 48, 90, 150]);
+  music.setIntensity(0);
+  skylineWasActive = false;
+  skylineMeter?.set(0);
+  if (rank === 'S+' || rank === 'S') sound.fanfare(rank);
   const before = shell.store.best();
   const isBest = s.score > 0 && (before == null || s.score > before);
   const line = endLine({ floors: s.floors, isBest, next: s.next, bestStreak: s.bestStreak }, pick);
@@ -398,9 +486,17 @@ function endRun() {
     d.bestFloors = Math.max(Number(d.bestFloors) || 0, s.floors);
     d.bestZone = Math.max(Number(d.bestZone) || 0, s.zone);
   });
+  const stats = [
+    ['Floors', fmt(s.floors)],
+    ['Perfects', fmt(s.perfects)],
+    ['Best streak', s.bestStreak ? `×${s.bestStreak}` : '—'],
+    ['Altitude', s.altitudeText],
+    ['Skybridges', run.bridges],
+  ];
+  if (REWORK) stats.push(['Cantilevers', fmt(s.cantilevers || 0)]);
   shell.over({
-    score: s.score, label: 'Score', title: 'Topped out',
-    stats: [['Floors', fmt(s.floors)], ['Perfects', fmt(s.perfects)], ['Best streak', s.bestStreak ? `×${s.bestStreak}` : '—'], ['Altitude', s.altitudeText], ['Skybridges', run.bridges]],
+    score: s.score, label: 'Score', title: 'Topped out', rank,
+    stats,
     line,
     share: `I stacked ${fmt(s.floors)} floors (${s.altitudeText}) for AGI-1 in STACKED on agi1.app 💜`,
     extra: zoneTrack(s),
@@ -528,9 +624,18 @@ createLoop({
   update(dt) {
     simT += dt;
     if (phase === 'play') {
+      if (hitstop.step(dt)) return;
       // a beat of stillness after a big moment (the next floor waits a hair before it moves)
       if (freezeT > 0) { freezeT -= dt; return; }
-      if (REWORK) { fly(dt); return; }
+      if (REWORK) {
+        fly(dt);
+        if (skylineWasActive && !run?.skyline?.active) {
+          skylineWasActive = false;
+          music.setIntensity(0);
+          sound.skyline(false);
+        }
+        return;
+      }
       L.stepRun(run, dt);
       if (DEMO) demoStep();
     } else if (phase === 'falling') {
@@ -543,7 +648,15 @@ createLoop({
     if (!scene) return;
     const dt = shell.state === 'pause' ? 0 : Math.min(frameDt, 0.05);
     if (phase === 'play' && run?.moving) scene.setMoving(run.moving, run.moving.n);
-    if (REWORK && phase==='play') scene.lift(run.crane);
+    if (REWORK && phase==='play') {
+      scene.lift(run.crane, Boolean(run.skyline?.active));
+      const sk = run.skyline;
+      const chargeStep = sk ? Math.min(L.SKYLINE.need, Math.round(sk.value * L.SKYLINE.need)) : 0;
+      skylineMeter?.set(sk?.ratio || 0, {
+        hot: Boolean(sk?.active),
+        text: sk?.active ? '2x FOCUS' : chargeStep ? `${chargeStep}/${L.SKYLINE.need}` : '',
+      });
+    }
     // the sky: blending into a new zone; the clouds pass as the tower climbs
     if (zoneT < 1) { zoneT = Math.min(1, zoneT + dt / 2.4); scene.setTheme(zonePrev, zoneCur, zoneT); }
     if (run) {

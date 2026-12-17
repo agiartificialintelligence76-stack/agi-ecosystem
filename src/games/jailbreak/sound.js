@@ -48,6 +48,8 @@ export function createSound(audio) {
     zap() { audio.tone({ freq: 140, type: 'sawtooth', dur: 0.3, vol: 0.14, filter: 1800 }); audio.noise({ dur: 0.25, vol: 0.14, filter: 3000, type: 'bandpass', q: 2 }); },
     start() { audio.sfx('select'); },
     tap() { audio.sfx('tap'); },
+    wingtip(charge = 0.4) { audio.sfx('parry', { pitch: 0.95 + charge * 0.35 }); audio.comboChime(Math.max(1, Math.round(charge * 8)), { base: 523, vol: 0.12 }); },
+    storm(on = true) { audio.fever(on); if (on) audio.sfx('shimmer', { pitch: 1.1 }); },
   };
   return s;
 }

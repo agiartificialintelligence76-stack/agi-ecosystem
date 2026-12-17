@@ -3,6 +3,8 @@
 // freezes both sides, even the tell for the *next* incoming passenger.
 export const FIXED_DT = 1 / 120;
 export const RANGE = .44;
+export const OVERDRIVE_DURATION = 6.5;
+export const RELAY_RUSH = 4.0;
 const CONTACT = .22;
 export const DISTRICTS = [
   { name: 'Neon Downpour', boss: 'Neon Warden', kind: 'warden', hp: 6 },
@@ -30,11 +32,32 @@ function act(s, kind, side, duration, contact = 0, perfect = false) {
   };
 }
 
+export function styleGrade(s) {
+  if (!s) return 'C';
+  const pts = (s.bestChain || 0) * 4 + (s.perfects || 0) * 3 + (s.bestDriveStreak || 0) * 12 + (s.tags || 0) * 18 + (s.surges || 0) * 30;
+  if (pts >= 220 || (s.score || 0) >= 24000) return 'S+';
+  if (pts >= 135 || (s.score || 0) >= 14000) return 'S';
+  if (pts >= 75 || (s.score || 0) >= 7000) return 'A';
+  if (pts >= 35 || (s.score || 0) >= 2500) return 'B';
+  return 'C';
+}
+
+export function liveStyleRank(s) {
+  if (!s) return 'C';
+  const meter = (s.chain || 0) * 5 + (s.driveStreak || 0) * 12 + (s.overdrive > 0 ? 45 : 0) + (s.relayRush > 0 ? 20 : 0);
+  if (meter >= 110) return 'S+';
+  if (meter >= 72) return 'S';
+  if (meter >= 42) return 'A';
+  if (meter >= 18) return 'B';
+  return 'C';
+}
+
 export function createRun({ seed = 1, mode = 'story', hero = 'vlad' } = {}) {
   const s = {
     seed, rng: seedOf(seed), mode: ['story', 'endless', 'daily'].includes(mode) ? mode : 'story',
     status: 'playing', hero: hero === 'agi' ? 'agi' : 'vlad',
     time: 0, clock: 0, score: 0, chain: 0, bestChain: 0, perfects: 0, kills: 0,
+    driveStreak: 0, bestDriveStreak: 0, afterimage: 0, overdrive: 0, relayRush: 0, surges: 0,
     hp: 5, maxHp: 5, echo: 0, tags: 0, invulnerable: 0, waveHits: 0,
     level: 0, district: 0, progress: 0, boss: null, interlude: 0,
     freeze: 0, cooldown: 0, pending: null, tagTime: 0, whiffs: 0,
@@ -124,9 +147,9 @@ function phase(e, name) {
   }
 }
 
-function place(e) {
+function place(e, overdrive = false) {
   e.inRange = e.eta <= e.window;
-  e.perfect = e.inRange && e.eta <= e.window * .32;
+  e.perfect = e.inRange && e.eta <= e.window * (overdrive ? .48 : .32);
   const t = Math.max(0, e.eta);
   e.distance = e.inRange
     ? CONTACT + (RANGE - CONTACT) * t / e.window
@@ -206,7 +229,7 @@ function advance(s, dt) {
     e.phaseAge += dt;
     if (incoming(e)) {
       e.eta = Math.max(0, e.eta - dt);
-      place(e);
+      place(e, s.overdrive > 0);
     } else if (e.phase === 'hurt') {
       if (e.phaseAge >= (e.boss ? .18 : .14)) rebound(s, e);
     } else if (e.phaseAge >= (e.phase === 'ko' ? .42 : .32)) {
@@ -218,18 +241,32 @@ function advance(s, dt) {
 
 function contact(s, e, tag) {
   const perfect = !tag && e.perfect;
+  const overdrive = s.overdrive > 0;
+  const rush = !tag && s.relayRush > 0;
   const damage = Math.min(e.hp, tag ? 2 : 1);
   e.hp -= damage;
   const kill = e.hp === 0;
   // The first target alone pays less than a perfect. Hold for armor or
   // catch two enemies in the same wave for the bigger relay bonus.
   const relay = tag ? 280 * s.waveHits++ + 155 * (damage - 1) : 0;
-  const points = damage * ((tag ? 135 : perfect ? 180 : 100) + (e.boss ? 60 : 0) + Math.min(320, s.chain * 8))
+  const basePoints = damage * ((tag ? 135 : perfect ? 180 : 100) + (e.boss ? 60 : 0) + Math.min(320, s.chain * 8))
     + relay + (kill && e.maxHp > 1 ? 100 : 0);
+  const points = overdrive ? basePoints * 2 : rush ? Math.round(basePoints * 1.25) : basePoints;
   s.score += points;
   s.chain++;
   s.bestChain = Math.max(s.chain, s.bestChain);
-  if (perfect) s.perfects++;
+  if (perfect) {
+    s.perfects++;
+    s.driveStreak++;
+    s.bestDriveStreak = Math.max(s.driveStreak, s.bestDriveStreak);
+    if (!overdrive && s.afterimage < 100) {
+      const gain = s.driveStreak >= 4 ? 34 : s.driveStreak >= 2 ? 28 : 22;
+      s.afterimage = Math.min(100, s.afterimage + gain);
+      if (s.afterimage === 100) s.events.push({ type: 'driveReady' });
+    }
+  } else if (!tag) {
+    s.driveStreak = 0;
+  }
   if (kill) s.kills++;
   if (!tag) {
     act(s, 'hit', e.side, .285, e.distance, perfect);
@@ -238,11 +275,12 @@ function contact(s, e, tag) {
   }
   s.events.push({
     type: 'hit', id: e.id, side: e.side, kind: e.kind, distance: e.distance,
-    perfect, kill, points, chain: s.chain, tag,
+    perfect, kill, points, chain: s.chain, tag, driveStreak: s.driveStreak, overdrive, rush,
   });
   retire(e, kill ? 'ko' : 'hurt');
   if (!tag && s.echo < 100) {
-    s.echo = Math.min(100, s.echo + (perfect ? 19 : 11));
+    const echoGain = overdrive ? (perfect ? 28 : 16) : (perfect ? 19 : 11);
+    s.echo = Math.min(100, s.echo + echoGain);
     if (s.echo === 100) s.events.push({ type: 'ready' });
   }
 }
@@ -253,12 +291,28 @@ function tagTeam(s) {
   s.tags++;
   s.waveHits = 0;
   s.echo = 0;
+  s.relayRush = RELAY_RUSH;
+  if (s.overdrive <= 0 && s.afterimage < 100) {
+    s.afterimage = Math.min(100, s.afterimage + 30);
+    if (s.afterimage === 100) s.events.push({ type: 'driveReady' });
+  }
   s.freeze = .105;
   s.cooldown = s.tagTime = .46;
   s.invulnerable = .55;
   s.whiffs = 0;
   act(s, 'tag', s.face, .46);
   s.events.push({ type: 'tag', hero: s.hero, partner, side: s.face });
+}
+
+function surgeDrive(s) {
+  s.afterimage = 0;
+  s.overdrive = OVERDRIVE_DURATION;
+  s.surges++;
+  s.invulnerable = Math.max(s.invulnerable, .65);
+  s.freeze = .075;
+  s.whiffs = 0;
+  for (const e of s.enemies) if (incoming(e)) place(e, true);
+  s.events.push({ type: 'overdrive', hero: s.hero, duration: OVERDRIVE_DURATION });
 }
 
 function nearest(s, side) {
@@ -281,6 +335,7 @@ function strike(s, side) {
   // Long repeated whiffs expose the player. A late tap just before the
   // range marker is handled by the short input buffer below.
   s.chain = 0;
+  s.driveStreak = 0;
   s.whiffs = Math.min(2, s.whiffs + 1);
   s.cooldown = s.whiffs === 1 ? .35 : .55;
   act(s, 'miss', side, s.cooldown);
@@ -298,6 +353,8 @@ function resolveInput(s, dt) {
   const cmd = input.cmd;
   if (cmd === 'tag') {
     if (s.echo === 100) tagTeam(s);
+  } else if (cmd === 'surge') {
+    if (s.afterimage === 100 && s.overdrive <= 0) surgeDrive(s);
   } else {
     const e = nearest(s, cmd);
     if (e && !e.inRange && e.eta - e.window < input.remaining) return;
@@ -311,6 +368,7 @@ function enemyStrike(s, e) {
   if (s.invulnerable > 0) return;
   s.hp--;
   s.chain = 0;
+  s.driveStreak = 0;
   s.pending = null;
   s.invulnerable = .72;
   s.freeze = .092;
@@ -353,6 +411,11 @@ function tick(s, dt) {
   s.cooldown = Math.max(0, s.cooldown - dt);
   s.invulnerable = Math.max(0, s.invulnerable - dt);
   s.tagTime = Math.max(0, s.tagTime - dt);
+  s.relayRush = Math.max(0, s.relayRush - dt);
+  if (s.overdrive > 0) {
+    s.overdrive = Math.max(0, s.overdrive - dt);
+    if (!s.overdrive) s.events.push({ type: 'overdriveEnd' });
+  }
   advance(s, dt);
   if (s.interlude > 0) {
     s.interlude = Math.max(0, s.interlude - dt);
@@ -388,7 +451,9 @@ function tick(s, dt) {
 export function step(s, dt = FIXED_DT, command = null) {
   s.events = [];
   if (s.status !== 'playing' || !Number.isFinite(dt) || dt <= 0) return s.events;
-  if (!s.interlude && !s.pending && (command === -1 || command === 1 || (command === 'tag' && s.echo === 100))) {
+  if (!s.interlude && !s.pending && (command === -1 || command === 1 ||
+      (command === 'tag' && s.echo === 100) ||
+      (command === 'surge' && s.afterimage === 100 && s.overdrive <= 0))) {
     s.pending = { cmd: command, remaining: .095 };
   }
   // Even an unusually large host interval cannot spin the update loop

@@ -71,7 +71,7 @@ export function createSim({ map = 'chat', seed = 1, compute = null, hearts = STA
     wave, hearts, compute: compute ?? def.compute,
     towers: [], creatures: [], shots: [], spawns: [],
     nextIn: null, started: wave > 0, waves: new Map(), cleared: wave, victory: false, unlocked: false,
-    kills: 0, built: 0, bosses: 0, leaks: 0, over: false,
+    kills: 0, built: 0, bosses: 0, leaks: 0, score: 0, over: false,
     events: [], auraT: 0, uid: 1,
   };
 
@@ -105,16 +105,18 @@ export function createSim({ map = 'chat', seed = 1, compute = null, hearts = STA
     if (added?.network > 1) ev({ type: 'circuit', x: added.x, y: added.y, size: added.network });
   }
   function discharge() {
+    const overclock = Boolean(S.owl && S.owl.overclockT > 0);
     for (const { a, b, bridge } of S.links) {
-      if (!bridge || a.network < 3) continue;
+      if (!overclock && (!bridge || a.network < 3)) continue;
       const x = (a.x + b.x) / 2, y = (a.y + b.y) / 2;
+      const rad = overclock ? 1.15 : .78;
       let live = false;
       for (const c of S.creatures) {
-        if (!targetable(c) || (x - c.x) ** 2 + (y - c.y) ** 2 > .78 ** 2) continue;
-        hurt(c, 3 + a.tier + b.tier, 'pulse', a);
+        if (!targetable(c) || (x - c.x) ** 2 + (y - c.y) ** 2 > rad ** 2) continue;
+        hurt(c, (3 + a.tier + b.tier) * (overclock ? 2 : 1), 'pulse', a);
         live = true;
       }
-      if (live) ev({ type: 'arc', x, y });
+      if (live) ev({ type: 'arc', x, y, overclock });
     }
   }
 
@@ -170,7 +172,9 @@ export function createSim({ map = 'chat', seed = 1, compute = null, hearts = STA
     c.dead = true;
     if (c.argue) release(c);
     const reward = Math.max(1, Math.round(c.def.reward * rewardMul(c.wave)));
+    const scoreMult = S.owl?.overclockT > 0 ? 2 : 1;
     S.compute += reward;
+    S.score += Math.round((c.def.boss ? 250 : 25) * scoreMult);
     S.kills++;
     if (tower) tower.kills++;
     if (c.def.boss) S.bosses++;
@@ -202,6 +206,7 @@ export function createSim({ map = 'chat', seed = 1, compute = null, hearts = STA
     }
     if (c.def.armored && kind === 'bolt') amount *= 0.5;
     if (c.markT > 0) amount *= 1.2;
+    if (tower && tower.network >= 2 && S.owl?.overclockT > 0) amount *= 1.35;
     const dealt = Math.min(amount, c.hp);
     c.hp -= amount;
     c.hitT = 0.14;
@@ -525,7 +530,8 @@ export function createSim({ map = 'chat', seed = 1, compute = null, hearts = STA
       S.pulseT -= dt;
       if (S.pulseT <= 0) { S.pulseT = 1; discharge(); }
     }
-    for (const t of S.towers) towerStep(t, dt * (t.network >= 3 ? 1.16 : t.network === 2 ? 1.08 : 1));
+    const oc = Boolean(S.owl && S.owl.overclockT > 0);
+    for (const t of S.towers) towerStep(t, dt * (oc && t.network >= 2 ? 1.4 : t.network >= 3 ? 1.16 : t.network === 2 ? 1.08 : 1));
     let k = 0;
     for (let i = 0; i < S.shots.length; i++) { const s = S.shots[i]; if (shotStep(s, dt)) S.shots[k++] = s; }
     // (a bomb that bursts adds its bomblets at the end of the list: this same pass steps and keeps them)

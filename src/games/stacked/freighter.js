@@ -30,6 +30,7 @@ export function carrier(parent) {
   part(light,0,.59,.38,.87,.052,.035);
   part(sun,0,.67,0,.68,.16,.56);
   part(light,0,.746,0,.51,.048,.48);
+  const flameMat = new THREE.MeshBasicMaterial({ color: water });
   const flames=[], slings=[], eyes=[], rotors=[];
   for (const s of [-1,1]) {
     part(coal,s*.372,.674,-.08,.13,.28,.22).rotation.z=s*.34;
@@ -47,13 +48,16 @@ export function carrier(parent) {
       slings.push({a,s,rope});
     }
     part(0x04bedf,s*.95,-.13,0,.28,.1,.5);
-    flames.push(part(water,s*.95,-.25,0,.18,.22,.37));
+    const fl = new THREE.Mesh(geometry, flameMat);
+    fl.position.set(s*.95,-.25,0); fl.scale.set(.18,.22,.37);
+    group.add(fl);
+    flames.push(fl);
     for (let k=0;k<3;k++) part(sun,s*(.45+.085*k),-.025,.255,.04,.08,.02).rotation.z=-.42;
   }
   const up = new THREE.Vector3(0,1,0), vector = new THREE.Vector3();
   return {
     hide(){ group.visible = false; },
-    fly(rect,y,t,fall,brake){
+    fly(rect,y,t,fall,brake,focused=false){
       group.visible = !fall;
       group.position.set(rect.x,y,rect.z);
       for (const {a,s,rope} of slings) {
@@ -63,7 +67,8 @@ export function carrier(parent) {
         rope.scale.y=vector.length();
         rope.quaternion.setFromUnitVectors(up,vector.normalize());
       }
-      for (const m of flames) m.scale.y=.21+.10*Math.sin(t*31);
+      flameMat.color.setHex(focused ? 0xffe26a : water);
+      for (const m of flames) m.scale.y=(focused ? .3 : .21)+.10*Math.sin(t*31);
       for (const eye of eyes) eye.scale.y=brake ? .042 : .115;
       rotors[0].rotation.y=t*19;
       rotors[1].rotation.y=-t*19;
@@ -77,7 +82,8 @@ export function landing(c,view,run,scene,y,demo) {
   const at = { ...m, [run.axis]:base[run.axis]+h.predicted };
   const valid = h.landing;
   const near = Math.abs(h.predicted)<.18;
-  const color = valid ? near ? '#ffdd54' : '#46ffe0' : '#ff4269';
+  const focused = Boolean(run.skyline?.active);
+  const color = valid ? (near || focused) ? '#ffdd54' : '#46ffe0' : '#ff4269';
   c.save();
   if (h.fall) c.globalAlpha=.32;
   c.lineJoin='round';
@@ -101,8 +107,9 @@ export function landing(c,view,run,scene,y,demo) {
   const rise=REDUCED ? 0 : Math.sin(run.age*5)*2;
   foreman.draw(c,mood,-extent-side*.45,36-side*.5+rise,side);
   c.fillStyle='#18142fed'; c.beginPath(); c.roundRect(-extent-6,-18,extent*2+12,55,11); c.fill();
-  c.fillStyle='#fff1cd'; c.textAlign='center'; c.font="900 13px 'AK Mono', monospace";
+  c.fillStyle=focused ? '#ffe26a' : '#fff1cd'; c.textAlign='center'; c.font="900 13px 'AK Mono', monospace";
   const msg=h.fall ? 'DROPPING' : h.brake ? (h.charge>0?'RELEASE TO DROP':'BRAKE EMPTY') :
+    focused ? 'HARMONIC FOCUS · 2x POINTS' :
     run.floors.length<3&&!demo ? 'HOLD TO SLOW  /  TAP TO DROP' : h.brace ? 'LOCK IN THE SKYBRIDGE' : 'BRIDGE IN  '+(5-m.n%5);
   c.fillText(msg,0,0,extent*2-9);
   for (let n=0;n<28;n++) {

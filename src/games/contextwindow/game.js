@@ -9,7 +9,7 @@ import { createShell, el } from '../kit/shell.js';
 import { createLoop } from '../kit/loop.js';
 import { pointer, keyboard } from '../kit/input.js';
 import { DEMO, SEED, TOUCH, QUERY } from '../kit/env.js';
-import { fmt, clamp } from '../kit/fx.js';
+import { fmt, clamp, gradeOf } from '../kit/fx.js';
 import { createHer } from '../kit/her.js';
 import { createRun, update, drain, turn, dimsFor, holding, frontRun, dailySeed, TUNE, TRAILS, trailOpen, colorsAt } from './rules.js';
 import { createBot, think } from './ai.js';
@@ -25,6 +25,7 @@ const shell = createShell({
     steps: [
       ['Paint a ribbon', 'Drag through three identical tokens and switch colors to bloom. Each cell uses one ink drop. A bloom refills the brush.'],
       ['Turn the koi', 'Flip to swim from the other end of your body. Your colors reverse too. Every bloom restores one flip.'],
+      ['Hanko Seal Overdrive', 'Forging a 5+ token chain (especially after a Tail-Flip!) slams a crimson Master Calligrapher Seal for bonus ink, escalating Brushwork Multiplier, and Golden Lotus Surge (2× flourish points)!'],
       ['Reach dawn', 'Make twelve blooms. Get more points for long runs and quick consecutive blooms. In Zen the ink never runs out.'],
       ['Currents', 'Side gates copy your color. Top and bottom gates shed a scale. Each bloom recharges these gifts. Red stones block the route.'],
     ],
@@ -63,6 +64,8 @@ flip.addEventListener('click',reverseKoi);
 const her = createHer(shell.stage, { cls: 'cw-her', status: 'listening…' });
 const snd = createSound(shell.audio);
 const scoreChip = shell.chip('', 0, { accent: true });
+const inkMeter = shell.meter('Ink', { tone: 'gold' });
+if (!REWORK) inkMeter.hide(true);
 const levelChip = shell.chip('Lv', 1);
 const heartChip = shell.chip('', '♥♥♥');
 try { document.fonts?.load("900 20px 'AK Display'"); } catch { /* fallback font meanwhile */ }
@@ -165,6 +168,22 @@ function handle(e) {
     case 'tide':
       fx.tide(R, e);
       if (loud) { snd.chain(2); shell.haptic(15); }
+      break;
+    case 'seal':
+      fx.seal(R, e);
+      if (!quiet) {
+        snd.seal(e.mult);
+        if (e.lotus) snd.lotus();
+        scoreChip.set(S.score, { pop: true });
+        shell.haptic([16, 26, 20]);
+      }
+      break;
+    case 'lotus':
+      fx.lotus(R, e);
+      if (!quiet) {
+        if (e.ignited) snd.lotus();
+        scoreChip.set(S.score, { pop: true });
+      }
       break;
     case 'commit':
       if (loud && (REWORK ? S.stats.commits>=3 : e.n >= 4)) award('contextwindow');
@@ -272,10 +291,14 @@ function finish() {
   const bestKey = run.mode === 'daily' ? `daily:${run.daily.key}` : run.mode === 'zen' ? 'zen' : 'best';
   const before = shell.store.best(bestKey);
   const isBest = S.score > 0 && (before == null || S.score > before);
+  const rank = gradeOf(S.score, [600, 1800, 3800, 7000]);
+  if (!DEMO && (S.cause === 'dawn' || S.score >= 1800)) shell.audio.fanfare(rank);
+  const stats = [['Commits', fmt(S.stats.commits)], ['Biggest', S.stats.biggest ? `×${S.stats.biggest}` : '–'], ['Best chain', S.stats.chainMax ? `×${S.stats.chainMax}` : '–'], ['Level', String(S.level)]];
+  if (REWORK && S.river) stats.push(['Hanko seals', String(S.river.seals)], ['Brush mult', `×${S.river.brushMult}`]);
   shell.over({
-    score: S.score, label: 'points', bestKey,
+    score: S.score, rank, label: 'points', bestKey,
     title: S.cause==='dawn'?'All twelve in bloom':S.cause==='dry'?'Out of ink': S.cause === 'overflow' ? 'Context overflow' : S.cause === 'self' ? 'Tangled up' : 'Game over',
-    stats: [['Commits', fmt(S.stats.commits)], ['Biggest', S.stats.biggest ? `×${S.stats.biggest}` : '–'], ['Best chain', S.stats.chainMax ? `×${S.stats.chainMax}` : '–'], ['Level', String(S.level)]],
+    stats,
     line: S.cause==='dry' ? 'one more drop would have been very dramatic.' : S.cause==='dawn' ? 'twelve flowers. my little pond has a sky.' : endLine({ score: S.score, best: before, isBest, cause: S.cause }),
     share: shareText(S.score, run.mode, S.stats.biggest),
     extra: opened.length ? el('p', 'cw-unlock', '✦ New trail: ', el('b', null, opened.map((t) => t.name).join(', '))) : null,
@@ -331,6 +354,7 @@ function toTitle() {
 createLoop({
   update(dt) {
     if (!S || !run) return;
+    if (R.hitstop.step(dt)) return;
     if (R.freeze > 0) { R.freeze -= dt; return; }
     const live = run.attract ? shell.state === 'title' : DEMO || shell.state === 'play';
     if (!live) return;
@@ -343,6 +367,13 @@ createLoop({
         flip.disabled=!S.river.charge||!S.body.length||S.river.sailing;
         const label = S.river.charge ? 'Flip ends' : 'Bloom to flip';
         if (flip.textContent !== label) flip.textContent = label;
+        if (!run.attract) {
+          const r = S.river;
+          const lotusHot = r.lotusLeft > 0;
+          const ratio = lotusHot ? r.lotusLeft / 4 : S.mode === 'zen' ? r.lotusGauge : clamp(r.ink / 52, 0, 1);
+          const meterLabel = lotusHot ? `LOTUS ×2 (${r.lotusLeft})` : r.brushMult > 1 ? `Ink · ×${r.brushMult}` : `Ink ${r.ink}`;
+          inkMeter.set(ratio, { hot: lotusHot || r.lotusGauge >= 0.75, text: meterLabel });
+        }
       } else update(S, dt, bot ? (s) => think(bot, s) : null);
       for (const e of drain(S)) handle(e);
       if (!run.attract && !DEMO) {

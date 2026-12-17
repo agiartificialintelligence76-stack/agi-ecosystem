@@ -112,6 +112,15 @@ export function createSound(audio) {
       }
     },
     sticker() { a.sfx('levelup', { pitch: 1.1 }); },
+    bank() {
+      a.tone({ freq: 880, type: 'sine', dur: 0.09, vol: 0.08, slide: 1320, attack: 0.002 });
+      a.tone({ freq: 1760, type: 'triangle', dur: 0.12, vol: 0.045, at: 0.02 });
+    },
+    lucid(combo = 3, ignited = false) {
+      a.comboChime(combo, { base: 523.25, vol: 0.14 });
+      a.sfx('shimmer', { pitch: ignited ? 1.2 : 1.08 });
+      if (ignited) a.fever(true);
+    },
     page() { a.noise({ dur: 0.05, vol: 0.05, filter: 3000, type: 'highpass' }); a.tone({ freq: 1174.66, type: 'sine', dur: 0.08, vol: 0.04, at: 0.03 }); },
   };
 

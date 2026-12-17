@@ -45,6 +45,25 @@
   outline: 3px solid var(--edge);
 }
 .airmail .du-caption { color: #1b6281; }
+.airmail .du-pad {
+  position: absolute; right: clamp(12px, 2.4vw, 28px); bottom: max(var(--bottom), 14px);
+  display: flex; pointer-events: none;
+}
+.am-gust {
+  pointer-events: auto; touch-action: none; display: inline-flex; align-items: center; gap: 7px;
+  padding: 10px 18px; border-radius: 999px; border: 3px solid var(--edge);
+  background: #14364ae0; color: #d8faff; font: 800 clamp(12px, 2vh, 17px)/1 "M PLUS Rounded 1c", "AK Sans", sans-serif;
+  text-transform: uppercase; letter-spacing: .04em; box-shadow: 0 4px var(--edge);
+}
+.am-gust kbd { font: 800 .75em "AK Sans", sans-serif; border: 1.5px solid currentColor; padding: 2px 6px; border-radius: 6px; }
+.am-gust[data-ready="1"] {
+  background: linear-gradient(135deg, #67fff0, #ffe65c); color: #1d1536;
+  box-shadow: 0 0 20px #67fff0cc, 0 4px var(--edge);
+}
+.am-gust[data-live="1"] {
+  background: #67fff0; color: #1d1536; box-shadow: 0 0 24px #ffe65ccc, 0 4px var(--edge);
+}
+.am-gust[aria-disabled="true"] { opacity: .68; }
 .am-postage {
   display: flex; position: relative; justify-content: center; align-items: center; margin: auto;
   width: 60%; background: #9de4ec; border: dashed 3px #fffde6; box-shadow: 0 0 0 2px #86c7dc; transform: rotate(-4deg);

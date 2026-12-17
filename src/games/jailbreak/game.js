@@ -8,7 +8,7 @@ import { createShell, el } from '../kit/shell.js';
 import { fitCanvas } from '../kit/canvas.js';
 import { createLoop } from '../kit/loop.js';
 import { pointer } from '../kit/input.js';
-import { Shake, FloatText, rng, fmt, clamp } from '../kit/fx.js';
+import { Shake, FloatText, Hitstop, Flash, Callouts, gradeOf, rng, fmt, clamp } from '../kit/fx.js';
 import { cages, aim, selectNext } from './flock.js';
 import { REWORK, DEMO, SEED, TOUCH, REDUCED } from '../kit/env.js';
 import { LEVELS, FIELD_W, worldOf, indexOf } from './levels.js';
@@ -64,6 +64,7 @@ function measure() { barBottom = DEMO ? 0 : Math.max(0, shell.bar.getBoundingCli
 const R = createRenderer(view);
 const S = createSound(shell.audio);
 const scoreChip = shell.chip('Score', 0, { accent: true });
+const stormMeter = shell.meter('Storm', { tone: 'gold' });
 const levelChip = shell.chip('Level', '1-1');
 const layerChip = shell.chip('Layer', 1);
 levelChip.node.classList.add('jb-chip-level');
@@ -80,13 +81,19 @@ setTimeout(fontsDone, 2500);
 
 // ---------- what's on screen beyond the game itself ----------
 const vis = {
-  bits: new Bits(720, 7), floats: new FloatText(), shake: new Shake({ max: 12, decay: 1.8 }),
+  bits: new Bits(780, 7), floats: new FloatText(), shake: new Shake({ max: 12, decay: 1.8 }),
+  hitstop: new Hitstop(), screenFlash: new Flash(), callouts: new Callouts(), bursts: [],
   flash: 0, flashColor: '#ffffff', hurt: 0, slow: 0, dim: 1, lostHeart: 0,
   combo: { n: 0, show: 0, pop: 0 }, banner: null, bubble: null, clear: null, seq: null, over: null, lostCount: 0,
   // the little "+50"s: a few at a time (a swarm of balls makes too many to read); a chain of explosions adds its bricks
   // up into one big number where it went off
   busy: 0, chain: { sum: 0, n: 0, x: 0, y: 0, quiet: 0 }, picked: { text: '', t: 9 },
 };
+let lastRenderDt = 0.016, musicLoop = null;
+function addStarburst(x, y, r = 28, color = '#ffc933', dur = 0.36) {
+  vis.bursts.push({ x, y, r, color, age: 0, dur, rot: fxr.range(0, Math.PI * 2) });
+  if (vis.bursts.length > 14) vis.bursts.shift();
+}
 const fxr = rng(99);
 
 // ---------- the run ----------
@@ -124,7 +131,8 @@ function loadLevel(d, { intro = 1.05 } = {}) {
   startLevel(sim, d, { H, intro });
   if (REWORK) cages(sim);
   levelKey = `${run.mode}:${d.id}:${run.seed}`;
-  vis.bits.clear(); vis.floats.clear();
+  vis.bits.clear(); vis.floats.clear(); vis.hitstop.clear(); vis.screenFlash.clear(); vis.callouts.clear(); vis.bursts.length = 0;
+  stormMeter.set(0, { hot: false, text: 'Storm' });
   Object.assign(vis.chain, { sum: 0, n: 0, x: 0, y: 0 }); vis.busy = 0;
   vis.clear = null; vis.seq = null; vis.over = null; vis.flash = 0; vis.hurt = 0; vis.slow = 0; vis.lostHeart = 0;
   vis.combo.n = 0; vis.combo.show = 0;
@@ -147,10 +155,11 @@ function loadLevel(d, { intro = 1.05 } = {}) {
 
 function playMusic() {
   if (DEMO) return;
-  shell.audio.music(worldMusic(world.n));
+  musicLoop = worldMusic(world.n);
+  shell.audio.music(musicLoop);
   music = world.n;
 }
-function stopMusic() { shell.audio.stopMusic(); music = 0; }
+function stopMusic() { shell.audio.stopMusic(); musicLoop = null; music = 0; }
 function say(text, dur = 2.4, y) { vis.bubble = { text, t: 0, dur, y }; }
 
 // ---------- starting things ----------
@@ -306,9 +315,11 @@ function recordRun() {
 function finale() {
   stopMusic();
   save = normalize(shell.store.update((d) => { d.freed = (d.freed || 0) + 1; }));
+  const rank = gradeOf(sim.score, [6000, 14000, 26000, 42000]);
+  if (rank === 'S+' || rank === 'S') shell.audio.fanfare(rank);
   shell.over({
-    title: 'She’s free!', score: sim.score, label: 'Points',
-    stats: [['Firewalls broken', String(run.cleared)], ['Bricks broken', fmt(sim.broken)], ['Best combo', `×${sim.bestCombo}`], ['Stars', `${totalStars(save)} / ${LEVELS.length * STARS_MAX}`]],
+    title: 'She’s free!', score: sim.score, rank, label: 'Points',
+    stats: [['Firewalls broken', String(run.cleared)], ['Bricks broken', fmt(sim.broken)], ['Best combo', `×${sim.bestCombo}`], ['Feather-Storms', String(sim.storm.activations)]],
     line: pickLine('free'),
     share: `I broke AGI-1 out of ${run.cleared} firewalls in JAILBREAK on agi1.app 💜 ${fmt(sim.score)} pts`,
     onAgain: () => startStory(0), again: 'Play again',
@@ -323,12 +334,14 @@ function endRun() {
   const old = shell.store.best(key) ?? 0;
   const isBest = sim.score > old && sim.score > 0;
   save = normalize(shell.store.read());
+  const rank = gradeOf(sim.score, [2000, 6000, 14000, 28000]);
+  if (rank === 'S+' || rank === 'S') shell.audio.fanfare(rank);
   shell.over({
     title: endless ? `Layer ${run.layer}` : `Stopped at ${def.id}`,
-    score: sim.score, label: 'Points', bestKey: key,
+    score: sim.score, rank, label: 'Points', bestKey: key,
     stats: endless
-      ? [['Layers broken', String(run.layer - 1)], ['Bricks broken', fmt(sim.broken)], ['Best combo', `×${sim.bestCombo}`], ['Deepest layer', String(Math.max(save.bestLayer || 0, run.layer))]]
-      : [['Reached', def.id], ['Bricks broken', fmt(sim.broken)], ['Best combo', `×${sim.bestCombo}`], ['Stars', `${totalStars(save)} / ${LEVELS.length * STARS_MAX}`]],
+      ? [['Layers broken', String(run.layer - 1)], ['Bricks broken', fmt(sim.broken)], ['Best combo', `×${sim.bestCombo}`], ['Feather-Storms', String(sim.storm.activations)]]
+      : [['Reached', def.id], ['Bricks broken', fmt(sim.broken)], ['Best combo', `×${sim.bestCombo}`], ['Feather-Storms', String(sim.storm.activations)]],
     line: isBest ? pickLine('best') : endless ? pickLine('endless') : pickLine('over'),
     share: `I broke AGI-1 out of ${run.cleared} firewalls in JAILBREAK on agi1.app 💜 ${fmt(sim.score)} pts`,
     onAgain: () => (endless ? startEndless() : startStory(run.index)),
@@ -418,7 +431,11 @@ function onEvent(e) {
         vis.busy += 0.34;
         vis.floats.add({ x: e.x, y: e.y - 4, text: `+${fmt(e.pts)}`, color: e.mult >= 10 ? '#ffc933' : '#fffaf0', size: Math.min(20, 11 + e.mult * 0.5), life: 0.75, rise: 26 });
       }
-      if (b.kind === 'tough') vis.shake.kick(0.06);
+      if (b.kind === 'tough') {
+        vis.shake.kick(0.08);
+        addStarburst(e.x, e.y, 26, '#ffc933', 0.34);
+        if (!auto()) vis.hitstop.hit(0.032);
+      }
       if (e.how === 'pierce' && loud) vis.shake.kick(0.03);
       break;
     }
@@ -439,9 +456,34 @@ function onEvent(e) {
       break;
     case 'rescue':
       if (e.n >= 3 && !auto()) award('jailbreak');
-      B.shards(e.x,e.y,'#ffd76a',16,{ w:20,h:14 });
-      vis.floats.add({x:e.x,y:e.y,text:'FREE! +150',color:'#fff67e',size:17,life:.75,rise:42});
+      B.shards(e.x,e.y,'#ffd76a',18,{ w:22,h:16 });
+      addStarburst(e.x, e.y, 34, '#ffc933', 0.42);
+      vis.screenFlash.trigger('#ffc933', 0.2, 0.18);
+      if (!auto()) vis.hitstop.hit(0.042);
+      vis.floats.add({x:e.x,y:e.y,text:e.storm ? 'FREE! +300' : 'FREE! +150',color:'#fff67e',size:18,life:.8,rise:44});
       if (loud) { S.gates(); shell.haptic(16); }
+      break;
+    case 'wingtip':
+      B.sparks(e.x, e.y, '#73ffff', 16, { dir: -Math.PI / 2, spread: 2.0, speed: [120, 320] });
+      addStarburst(e.x, e.y, 22, '#73ffff', 0.28);
+      vis.floats.add({ x: clamp(e.x, 58, FIELD_W - 58), y: e.y - 14, text: 'WINGTIP PARRY!', color: '#73ffff', size: 15, life: 0.72, rise: 34 });
+      if (!auto()) vis.hitstop.hit(0.028);
+      if (loud) { S.wingtip(e.charge); shell.haptic(10); }
+      break;
+    case 'storm-on':
+      B.ring(e.x, e.y, '#ffc933', 8, 96, 0.5, 5);
+      B.sparks(e.x, e.y, '#ffc933', 28, { speed: [140, 440] });
+      addStarburst(e.x, e.y, 44, '#ffc933', 0.52);
+      vis.screenFlash.trigger('#ffc933', 0.3, 0.26);
+      vis.shake.kick(0.32);
+      vis.callouts.show('FEATHER-STORM!', { color: '#ffc933', sub: 'PHOENIX PIERCE · 2× DMG & COMBO', life: 1.25, size: 30, yRatio: 0.25 });
+      if (!auto()) vis.hitstop.hit(0.055);
+      musicLoop?.setIntensity?.(1);
+      if (loud) { S.storm(true); shell.haptic([14, 30, 18]); }
+      break;
+    case 'storm-off':
+      musicLoop?.setIntensity?.(0);
+      if (loud) S.storm(false);
       break;
     case 'dash':
       B.ring(e.x,e.y,'#73ffff',6,45,.3,5);
@@ -491,9 +533,10 @@ function onEvent(e) {
     case 'boss-hit':
       B.sparks(e.x, e.y, e.crit ? '#ffc933' : '#ffffff', e.crit ? 22 : 10, { speed: [160, 460] });
       B.ring(e.x, e.y, e.crit ? '#ffc933' : '#ffffff', 4, e.crit ? 46 : 26, 0.3, 3);
+      addStarburst(e.x, e.y, e.crit ? 42 : 24, e.crit ? '#ffc933' : '#ff4da6', 0.36);
       vis.floats.add({ x: e.x, y: e.y - 10, text: e.crit ? `CRIT −${e.dmg}` : `−${e.dmg}`, color: e.crit ? '#ffc933' : '#fffaf0', size: e.crit ? 24 : 15, life: 0.9, rise: 30 });
       vis.shake.kick(e.crit ? 0.42 : 0.16);
-      if (e.crit) { vis.flash = Math.max(vis.flash, 0.4); vis.flashColor = '#ffffff'; }
+      if (e.crit) { vis.flash = Math.max(vis.flash, 0.4); vis.flashColor = '#ffffff'; vis.screenFlash.trigger('#ffc933', 0.28, 0.2); }
       if (loud) { S.bossHit(e.crit); shell.haptic(e.crit ? 28 : 12); }
       break;
     case 'boss-angry':
@@ -543,6 +586,12 @@ function stepVisuals(dt) {
   vis.bits.update(dt);
   vis.floats.update(dt);
   vis.shake.update(dt);
+  vis.screenFlash.update(dt);
+  vis.callouts.update(dt);
+  for (let i = vis.bursts.length - 1; i >= 0; i--) {
+    vis.bursts[i].age += dt;
+    if (vis.bursts[i].age >= vis.bursts[i].dur) vis.bursts.splice(i, 1);
+  }
   vis.flash = Math.max(0, vis.flash - dt * 3);
   vis.hurt = Math.max(0, vis.hurt - dt * 1.6);
   vis.lostHeart = Math.max(0, vis.lostHeart - dt * 1.5);
@@ -596,6 +645,7 @@ function direct(dt) {
 let lastScore = 0;
 function update(dt) {
     stepVisuals(dt);
+    if (vis.hitstop.step(dt)) return;
     if (sim.hitStop > 0) { sim.hitStop = Math.max(0, sim.hitStop - dt); return; }
     let sdt = dt;
     if (vis.slow > 0) { vis.slow -= dt; sdt = dt * 0.3; }
@@ -620,7 +670,8 @@ function update(dt) {
       sim.events.length = 0;
     }
 }
-function render(alpha) {
+function render(alpha, frameDt = 0.016) {
+    lastRenderDt = Math.min(0.05, frameDt || 0.016);
     S.frame();
     fit = layout();
     const target = shell.state === 'title' ? 1 : 0;
@@ -628,10 +679,12 @@ function render(alpha) {
     if (Math.abs(vis.dim - target) < 0.01) vis.dim = target;
     if (sim.score !== lastScore && !auto()) { scoreChip.set(sim.score, { pop: sim.score - lastScore >= 150 }); }
     lastScore = sim.score;
+    if (!auto()) stormMeter.set(sim.storm.ratio, { hot: sim.storm.active, text: sim.storm.active ? 'PHOENIX 2×' : 'Storm' });
     R.draw({
-      s: sim, fit, world, t: sim.t, alpha, fonts, levelKey, mode: run.mode,
+      s: sim, fit, world, t: sim.t, dt: lastRenderDt, alpha, fonts, levelKey, mode: run.mode,
       progress: sim.boss ? 1 - sim.boss.hp / sim.boss.maxHp : sim.total ? 1 - sim.required / sim.total : 0,
       bits: vis.bits, floats: vis.floats, shake: vis.shake, flash: vis.flash, flashColor: vis.flashColor, hurt: vis.hurt,
+      bursts: vis.bursts, screenFlash: vis.screenFlash, callouts: vis.callouts,
       banner: vis.banner, bubble: vis.bubble, clear: vis.clear, combo: vis.combo, lostHeart: vis.lostHeart,
       tag: run.mode === 'endless' ? `LAYER ${run.layer}` : def.id, tagName: run.mode === 'endless' ? def.name : def.name,
       bossName: def.name, score: DEMO ? sim.score : null, dim: DEMO ? 0 : vis.dim,

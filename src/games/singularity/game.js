@@ -17,8 +17,8 @@ import { createShell, el } from '../kit/shell.js';
 import { fitCanvas } from '../kit/canvas.js';
 import { createLoop } from '../kit/loop.js';
 import { keyboard } from '../kit/input.js';
-import { rng } from '../kit/fx.js';
-import { orbit, launch, drift } from './orbit.js';
+import { Hitstop, rng } from '../kit/fx.js';
+import { orbit, launch, drift, syzygyRatio } from './orbit.js';
 import { REWORK, DEMO, SEED, REDUCED } from '../kit/env.js';
 import { GENS, N, EUREKA, AWAY, STAGES, UPGRADE_BY_ID, PERK_BY_ID, TAPS_PER_SECOND, INSIGHT_BONUS } from './data.js';
 import * as E from './econ.js';
@@ -43,7 +43,7 @@ const shell = createShell({
   howTo: {
     intro: REWORK ? 'Raise a star kitten. Each pass gives you FLOPs to help it evolve. Your machines keep working while you’re away.' : "Grow AGI-1's mind from one spark of compute to the singularity. She keeps thinking while you're away.",
     steps: [
-      ...(REWORK ? [['Catch the comet', 'Drag or use Left and Right to steer the mint paddle to the white dots. Each catch sends the comet through the core. Catch it near a tip to bend the next flight.'], ['Light the ring', 'A catch lights the nearest crystal. Collect all five for a 48× payout. A miss breaks your chain but keeps your crystals. Each set charts a new sky. Tap the crystals to see its optional gold challenge.']] : [['Tap the core', 'Every tap makes FLOPs: compute, her only currency.']]),
+      ...(REWORK ? [['Catch the comet', 'Drag or use Left and Right to steer the mint paddle to the white dots. Each catch sends the comet through the core. Catch it near a tip to bend the next flight.'], ['Light the ring', 'A catch lights the nearest crystal. Collect all five for a 48× payout. A miss breaks your chain but keeps your crystals. Each set charts a new sky. Tap the crystals to see its optional gold challenge.'], ['Syzygy Overdrive', 'Consecutive curved passes and crystal streaks ignite Syzygy Overdrive: ×2 comet yield and bonus Radiant Star-Comets.']] : [['Tap the core', 'Every tap makes FLOPs: compute, her only currency.']]),
       ['Build machines', 'Machines make FLOPs each second. At 10, 25, 50 and 100 copies, that machine doubles its output.'],
       ['Install upgrades', REWORK ? 'Boost your comet, a machine or the whole workshop.' : 'They make your taps, one kind of machine, or everything at once faster.'],
       ['Catch Eureka sparks', 'A golden spark drifts by every minute or two: tap it for a ×7 Frenzy or a burst of FLOPs.'],
@@ -69,6 +69,7 @@ let tab = DEMO ? 'build' : kept ? kept.ui.tab : 'build';
 let eureka = null;               // { x, y, age, life, … } while a spark drifts by
 let started = false, hiddenAt = 0, saveIn = 5, lastLog = E.logCount(s), streak = 0, lastTap = 0, folding = -1, demoClock = 0;
 let comet = REWORK ? orbit() : null;
+const hitstop = new Hitstop();
 let activePointer=null;
 let pulse = { time: 0, combo: 0, attempt: -1 };
 const gate = E.tapGate(TAPS_PER_SECOND);
@@ -126,6 +127,7 @@ if (E.stageOf(s.run) >= 4) loadSilhouette();
 // the HUD chips in the kit's bar
 const chipRate = shell.chip('FLOPs/s', '0', { fmtFn: (v) => v });
 const chipInsight = shell.chip('Insight', '0', { fmtFn: (v) => v, accent: true });
+const meterSyzygy = comet ? shell.meter('Syzygy', { tone: 'gold' }) : null;
 // on a narrow phone the chips keep a glyph instead of their words (the rate says /s itself)
 chipRate.node.classList.add('sg-chip-rate');
 chipInsight.node.classList.add('sg-chip-insight');
@@ -332,8 +334,10 @@ function askAscend() {
   const no = el('button', { class: 'ak-btn ak-btn-sm ak-btn-ghost', type: 'button' }, 'Not yet');
   go.addEventListener('click', () => { shell.closeCard(); ascend(); });
   no.addEventListener('click', () => shell.closeCard());
+  const rankTag = keeper ? el('p', `ak-rank is-rank-${keeper.rank.toLowerCase().replace('+', 'plus')}`, el('span', 'ak-rank-kicker', 'RANK'), el('b', null, keeper.rank)) : null;
   const card = el('div', 'ak-card sg-card',
     el('p', 'ak-card-kicker', 'The singularity'),
+    rankTag,
     el('h2', 'ak-card-title', 'Start a new mind?'),
     el('p', 'sg-card-big', el('b', null, `+${F.count(gain)}`), ' Insight'),
     el('p', 'sg-card-sub', `Everything gets ${then}% faster, forever (${now}% now).`),
@@ -351,6 +355,7 @@ function ascend() {
   ui.eurekaBtn.hidden = true;
   core.fold0(0);
   sound.ascend();
+  if (keeper) shell.audio.fanfare(keeper.rank);
 }
 function ascendNow() {
   if (REWORK) { comet=orbit(); keeper.restore(comet); ui.hint(true); }
@@ -396,24 +401,39 @@ function volley(dt) {
   const before=comet.lit.filter(Boolean).length;
   const hit=drift(comet,dt,DEMO);
   if(!hit)return;
-  const payout=E.tapCore(s,r)*hit.power;
+  const payout=E.tapCore(s,r)*(hit.effectivePower || hit.power);
   const bonus=payout-r.tap;
   s.flops+=bonus;s.all+=bonus;s.run+=bonus;
   const a=comet.ripples.at(-1).angle;
   const x=core.cx+Math.cos(a)*core.dial*.83,y=core.cy+Math.sin(a)*core.dial*.83;
-  observatory.hit(hit,core.t);
+  observatory.hit(hit,core.t,a);
   keeper.impact(comet,hit);
   sound.impact({...hit,chain:comet.chain,fresh:hit.full || comet.lit.filter(Boolean).length>before});
   if(!hit.caught){
     core.float(x,y,'+'+F.flops(payout),{c:'#ffa8a8',size:14,life:.65,rise:12});
     return;
   }
-  core.tap(x,y,'+'+F.flops(payout),{frenzy:s.frenzy>0,big:hit.full});
+  shell.audio.comboChime(comet.chain,{base:hit.syzygyActive?523.25:440,vol:.11});
+  core.tap(x,y,'+'+F.flops(payout),{frenzy:s.frenzy>0 || hit.syzygyActive,big:hit.full || hit.starComet || hit.syzygyTriggered});
+  if(hit.syzygyTriggered){
+    if(!DEMO) hitstop.hit(.055);
+    shell.audio.fever(true);
+    shell.audio.sfx('shimmer',{pitch:1.15});
+    core.shock(core.R*.7,core.R*3.1,'#ffc933',.65,4);
+    core.eurekaBurst(core.cx,core.cy,true);
+    shell.haptic([12,24,18]);
+  } else if(hit.starComet){
+    if(!DEMO) hitstop.hit(.045);
+    shell.audio.sfx('crit',{pitch:1.1});
+    shell.audio.sfx('parry',{pitch:1.2});
+    core.shock(core.R*.8,core.R*2.5,'#7df7e0',.45,3);
+    shell.haptic([10,20]);
+  }
   if(hit.full){
-    if(!DEMO){ award('singularity'); save(); }
+    if(!DEMO){ award('singularity'); save(); hitstop.hit(.05); }
     core.eurekaBurst(core.cx,core.cy,true);
     shell.haptic([10,30,18]);
-  }else shell.haptic(6);
+  }else if(!hit.syzygyTriggered && !hit.starComet) shell.haptic(6);
 }
 
 let checkIn = 0;
@@ -423,7 +443,7 @@ function step(dt) {
     if (folding < 0) { if (DEMO) demoReset(); else ascendNow(); }
     return;
   }
-  if(comet)volley(dt);
+  if(comet && !hitstop.step(dt)) volley(dt);
   if (!DEMO) pulse.time += dt;
   if (E.tick(s, dt, r)) { refresh(); sound.frenzyEnd(); }
   if (eureka) {
@@ -582,8 +602,11 @@ createLoop({
     core.update(frameDt, W);
     const ctx = view.begin(false);
     if(comet){
-      sound.setState({stage:core.form,chain:comet.chain,frenzy:s.frenzy});
+      const syz = comet.syzygyTimer > 0;
+      sound.setState({stage:core.form,chain:comet.chain,frenzy:s.frenzy,syzygy:syz});
       keeper.frame(comet,s);
+      meterSyzygy?.set(syzygyRatio(comet), { hot: syz, text: syz ? 'Syzygy ×2' : 'Syzygy' });
+      observatory.update(frameDt, syz);
       W.skySeed=DEMO?0:keeper.skySeed;
       observatory.paint(ctx,core,comet,W,!started,DEMO);
     }else core.draw(ctx,W);

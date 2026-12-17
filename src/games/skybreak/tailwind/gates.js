@@ -22,9 +22,12 @@ function enamel(kind) {
     for(let i=0;i<p.length;i+=2) c.lineTo(p[i],p[i+1]);
     c.closePath();c.fillStyle=fill;c.fill();
   };
-  const glow=c.createRadialGradient(0,0,260,0,0,500);
-  glow.addColorStop(0,gem+'00');glow.addColorStop(.53,gem+'9a');glow.addColorStop(.78,gem+'30');glow.addColorStop(1,gem+'00');
+  const glow=c.createRadialGradient(0,0,240,0,0,510);
+  glow.addColorStop(0,gem+'00');glow.addColorStop(.44,gem+'b8');glow.addColorStop(.66,(gold?'#fff176':beacon?'#64f8ff':'#ffe46b')+'77');glow.addColorStop(.84,gem+'2a');glow.addColorStop(1,gem+'00');
   c.fillStyle=glow;c.fillRect(-512,-512,1024,1024);
+  // Luminous prism shimmer aura ring around gate perimeter
+  line(426,12,(gold?'#fff39c':beacon?'#ff98e8':'#68fff2')+'88');
+  line(446,5,'#ffffff66');
   line(389,63,ink);line(389,49,rim);line(389,39,base);
   line(382,13,gem);line(370,7,'#ffffff');
   line(353,2,rim);
@@ -112,7 +115,9 @@ export function gates(scene) {
         rim.visible=true;
         rim.material.map=maps[kind];
         rim.position.set(g.x,g.y,-d);
-        rim.scale.setScalar(g.r*1024/370);
+        const pulse = active ? 1 + .035 * Math.sin(t * 6.5) : 1;
+        rim.scale.setScalar((g.r*1024/370)*pulse);
+        rim.rotation.z = active ? Math.sin(t * 1.4) * .09 : 0;
         rim.material.opacity=clamp((212-d)/145,.1,1)*(active?1:.66);
         pin.position.copy(rim.position);
         pin.visible=active && kind!=='gold';

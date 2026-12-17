@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  createRun, step, autoplay, continueEndless, FEVER_TIME, ROUTES, STOPS
+  createRun, step, autoplay, continueEndless, airmailGrade,
+  FEVER_TIME, SLIPSTREAM_MAX, BOOST_TIME, ROUTES, STOPS
 } from '../src/games/rideemagi/airmail/rules.js';
 
 const dt = 1 / 120;
@@ -199,4 +200,37 @@ test('Airmail • the dive cue has a human-sized reaction window, including the 
   assert.equal(s.status, 'won');
   assert.equal(s.deliveries, STOPS * ROUTES.length);
   assert.equal(s.hp, s.maxHp);
+});
+
+test('Airmail • Skystream Slipstream fills on high glides & clean dives and Wind-Burst gives updraft lift & wide magnet sweep', () => {
+  const s = createRun({ seed: 7 });
+  assert.equal(s.slipstream, 0);
+  assert.equal(s.slipTier, 0);
+  // Cannot trigger boost before Skystream is full
+  assert.ok(!types(step(s, dt, 'boost')).includes('boost'));
+  // Chain clean dives and high glides until Skystream fills
+  let sawReady = false;
+  for (let i = 0; i < 120 * 18 && s.slipstream < SLIPSTREAM_MAX; i++) {
+    if (types(play(s)).includes('slipReady')) sawReady = true;
+  }
+  assert.equal(s.slipstream, SLIPSTREAM_MAX);
+  assert.equal(s.slipTier, 3);
+  assert.equal(sawReady, true);
+  assert.ok(s.highGlideTime > 0);
+  assert.ok(s.bestCleanDives >= 2);
+  // Force downward velocity near an uncollected letter to verify updraft lift + wide magnet sweep
+  const farItem = s.items.find(it => !it.taken && it.x > s.x + 80 && it.x < s.x + 170);
+  s.vy = 220;
+  const beforeScore = s.score;
+  const ev = step(s, dt, { held: false, boost: true });
+  assert.ok(types(ev).includes('boost'));
+  assert.equal(s.slipstream, 0);
+  assert.equal(s.boosts, 1);
+  assert.ok(s.boost > BOOST_TIME - .05);
+  assert.ok(s.vy < -500, 'Wind-Burst grants strong updraft lift');
+  assert.ok(s.score > beforeScore);
+  if (farItem && Math.hypot(farItem.x - s.x, farItem.y - s.y + 42) <= 195) {
+    assert.equal(farItem.taken, true);
+  }
+  assert.ok(['C', 'B', 'A', 'S', 'S+'].includes(airmailGrade(s)));
 });

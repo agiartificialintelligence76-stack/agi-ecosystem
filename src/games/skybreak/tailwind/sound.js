@@ -342,6 +342,16 @@ export function createSound() {
         [74, 79, 83].forEach((key, i) => pluck(fx, key, t + .209 + i * .066, .086, true));
         brush(fx, t + .14, .43, .06, 950, 3520, .08);
         break;
+      case 'galeReady':
+        bells([71, 74, 79, 83, 86], .11, .052);
+        brush(fx, t, .35, .07, 1400, 4200, .06);
+        break;
+      case 'surge':
+        brush(fx, t, .72, .36, 380, 4400, .05);
+        tone(fx, t, 148, 56, .58, .18);
+        bells([67, 71, 74, 79, 83, 86], .16, .052);
+        tone(fx, t + .04, 293.66, 587.33, .62, .08, bow, .08);
+        break;
       case 'checkpoint':
         bells([67, 71, 74, 79], .172, .091);
         tone(fx, t, 195, 196, .79, .092, bow, .052);

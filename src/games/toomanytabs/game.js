@@ -3,14 +3,14 @@
 // ./render.js and ./art.js, the sound ./sound.js, her words ./lines.js.
 import './style.css';
 import { REWORK } from '../kit/env.js';
-import { postOffice, retrieve } from './rules.js';
-import { pigeonholes } from './manifest.js';
+import { postOffice, retrieve, registerMisclick } from './rules.js';
+import { pigeonholes, EXPRESS_STREAK_NEED } from './manifest.js';
 import { award } from '../trophies.js';
 import { createShell, el } from '../kit/shell.js';
 import { createLoop } from '../kit/loop.js';
 import { pointer, keyboard } from '../kit/input.js';
 import { DEMO, SEED, QUERY } from '../kit/env.js';
-import { fmt, fmtTime, clamp } from '../kit/fx.js';
+import { fmt, fmtTime, clamp, gradeOf } from '../kit/fx.js';
 import { createHer } from '../kit/her.js';
 import host from './host.webp';
 import { createLevel, pick, fetchThird, settle, undo, shuffle, tabOut, revive, update, drain, isFree, freeTiles, starsOf, dailySeed, paramsFor, DAILY_LEVEL, rushLevel, TUNE, TRAY, WALLPAPERS } from './rules.js';
@@ -27,7 +27,8 @@ const shell = createShell({
     steps: [
       ['Read the stamps', 'The three icons on the left are due now. Tap matching exposed tabs to stamp them. All three stamped? Off it goes.'],
       ['Borrow ahead', 'Other tabs queue on the right and ship automatically when needed. A fourth queued tab jams the mail. Ship with an empty queue for express points.'],
-      ['Send the pup', 'Tap an unfilled stamp to fetch a buried tab. Two regular deliveries recharge Fetch.'],
+      ['Express Dispatch', 'Ship 3 clean parcels back-to-back without mis-clicks to ignite Express Dispatch: 2× parcel bonus, golden target highlights, and instant pup fetch refills!'],
+      ['Send the pup', 'Tap an unfilled stamp to fetch a buried tab. Two regular deliveries recharge Fetch (one during Express Dispatch!).'],
       ['Unjam', 'Undo a pick, shuffle the board, or park queued tabs on the shelf. One of each per board. Deliver fast for stars and new wallpapers.'],
     ],
     touch: [['Tap tab', 'Pack it'], ['Tap stamp', 'Fetch']],
@@ -67,6 +68,8 @@ const H = { undo: helper('undo', 'Undo', REWORK ? 'Z' : '↶'), shuffle: helper(
 const R = createRenderer(canvas);
 const snd = createSound(shell.audio);
 const scoreChip = shell.chip('', 0, { accent: true });
+const expressMeter = shell.meter('Express', { tone: 'gold' });
+if (!REWORK) expressMeter.hide(true);
 const levelChip = shell.chip('Lv', 1);
 try { document.fonts?.load("900 20px 'AK Display'"); } catch { /* fallback font meanwhile */ }
 
@@ -106,9 +109,20 @@ function layout() {
 new ResizeObserver(() => layout()).observe(shell.stage);
 
 // ---------- input ----------
+function syncExpressMeter() {
+  if (!REWORK || !S?.mail) return;
+  const m = S.mail;
+  const ratio = m.fever ? 1 : Math.min(1, m.expressStreak / EXPRESS_STREAK_NEED);
+  const label = m.fever ? `EXPRESS ×2 (${m.expressStreak})` : `Express ${m.expressStreak}/${EXPRESS_STREAK_NEED}`;
+  expressMeter.set(ratio, { hot: Boolean(m.fever), text: label });
+}
+
 function tapTile(t) {
   if (!playing() || !t) return;
-  if (!isFree(S, t)) { fx.blocked(R, t.id); snd.blocked(); shell.haptic(6); if (Math.random() < 0.3) her.say(say('blocked')); return; }
+  if (!isFree(S, t)) {
+    if (REWORK && S.mail) { registerMisclick(S); syncExpressMeter(); }
+    fx.blocked(R, t.id); snd.blocked(); shell.haptic(6); if (Math.random() < 0.3) her.say(say('blocked')); return;
+  }
   // A fast follow-up tap can arrive while the seventh tab is still flying.
   // Resolve the pending triple before deciding whether there is room.
   if (S.tray.length >= TRAY) {
@@ -117,7 +131,7 @@ function tapTile(t) {
     if (S.over) return;
   }
   const from = t.where === 'board' ? tilePos(R, t) : R.vis.get(t.id);
-  if (pick(S, t.id)) { flush(from); settleAt = clock + 0.17; }
+  if (pick(S, t.id)) { flush(from); syncExpressMeter(); settleAt = clock + 0.17; }
 }
 function fetchPair(index) {
   if (!playing() && !(DEMO && bot)) return;
@@ -130,6 +144,7 @@ function fetchPair(index) {
   const t=S.tiles[S.fetchId-1];
   const from=R.vis.get(t.id) || tilePos(R,t);
   fx.fetch(R,from);
+  if (!DEMO) snd.fetch();
   flush(from);
   settleAt=clock+.25;
   if (!DEMO) shell.haptic([10,35,10]);
@@ -215,13 +230,15 @@ function handle(e, from) {
       break;
     case 'triple':
       fx.triple(R, e);
+      syncExpressMeter();
       if (!quiet) {
         if (e.combo >= 3) award('toomanytabs');
-        snd.triple(e.combo);
+        snd.triple(e.combo, Boolean(e.expressFever), Boolean(e.expressIgnited));
         scoreChip.set(run.base + S.score, { pop: true });
-        shell.haptic(e.combo >= 3 ? [10, 30, 14] : 10);
-        her.mood(e.combo >= 3 ? 'wow' : 'happy');
-        if (REWORK && e.express) her.say('same day delivery. same second, actually.',1700);
+        shell.haptic(e.expressIgnited || e.combo >= 3 ? [10, 30, 14] : 10);
+        her.mood(e.expressFever || e.combo >= 3 ? 'wow' : 'happy');
+        if (REWORK && e.expressIgnited) her.say('express dispatch! priority airmail all the way.', 2000);
+        else if (REWORK && e.express) her.say('same day delivery. same second, actually.',1700);
         else if (e.fetched) speak('fetch',{force:true});
         else if (e.combo >= 3) speak('streak'); else if (Math.random() < 0.3) speak('triple');
       }
@@ -248,6 +265,7 @@ function newBoard(level, seed) {
   S = createLevel({ level, seed, mode: run.mode });
   if (REWORK) postOffice(S);
   fx.reset(R);
+  syncExpressMeter();
   R.hideDeep = level >= 8;
   recount(R, S);
   settleAt = 0; endAt = 0; endKind = ''; hover = null;
@@ -299,7 +317,11 @@ function reviveButton() {
 }
 function ending() {
   snd.stopMusic();
+  const totalScore = run.mode === 'rush' ? run.base + S.score : S.score;
+  const rank = gradeOf(totalScore, [350, 800, 1500, 2600]);
+  if (!DEMO && S.won) shell.audio.fanfare(rank);
   const stats = [['Time', fmtTime(S.time)], ['Closed', `${S.closed * 3} tabs`]];
+  if (REWORK && S.mail) stats.push(['Express streak', String(S.mail.bestExpress || 0)]);
   if (run.mode === 'levels') {
     const n = run.level;
     if (S.won) {
@@ -308,30 +330,30 @@ function ending() {
       save.level = Math.max(save.level, n + 1);
       persist();
       shell.over({
-        score: S.score, label: 'points', bestKey: `lv${n}`, title: `Level ${n} cleared`,
+        score: S.score, rank, label: 'points', bestKey: `lv${n}`, title: `Level ${n} cleared`,
         stats: [...stats, ['Stars', '★'.repeat(stars) + '☆'.repeat(3 - stars)], ['Next', `${paramsFor(n + 1).tiles} tabs`]],
         line: say(stars === 3 ? 'three' : 'clear'), share: shareText({ mode: 'levels', level: n }),
         again: `Level ${n + 1}`, onAgain: () => begin('levels', n + 1), onMenu: () => toTitle(),
         extra: el('p', 'tt-stars', '★'.repeat(stars) + '☆'.repeat(3 - stars)),
       });
     } else {
-      shell.over({ score: S.score, label: 'points', best: null, title: 'Browser froze', stats: [...stats, ['Level', String(n)]],
+      shell.over({ score: S.score, rank, label: 'points', best: null, title: 'Browser froze', stats: [...stats, ['Level', String(n)]],
         line: say('endLow'), share: shareText({ mode: 'levels', level: n }), again: 'Try again',
         onAgain: () => begin('levels', n), onMenu: () => toTitle(), extra: reviveButton() });
     }
   } else if (run.mode === 'daily') {
     const score = S.won ? S.score : null;
     if (S.won) {
-      shell.over({ score, label: 'points', bestKey: `daily:${run.daily.key}`, title: 'Daily cleared', stats: [...stats, ['Stars', '★'.repeat(starsOf(S))]],
+      shell.over({ score, rank, label: 'points', bestKey: `daily:${run.daily.key}`, title: 'Daily cleared', stats: [...stats, ['Stars', '★'.repeat(starsOf(S))]],
         line: say('clear'), share: shareText({ mode: 'daily', time: S.time }), onAgain: () => begin('daily'), onMenu: () => toTitle() });
     } else {
-      shell.over({ score: S.score, label: 'points', best: null, title: 'Browser froze', stats, line: say('endLow'), share: shareText({ mode: 'daily', time: S.time }),
+      shell.over({ score: S.score, rank, label: 'points', best: null, title: 'Browser froze', stats, line: say('endLow'), share: shareText({ mode: 'daily', time: S.time }),
         again: 'Try again', onAgain: () => begin('daily'), onMenu: () => toTitle(), extra: reviveButton() });
     }
   } else {
     const total = run.base + S.score;
-    shell.over({ score: total, label: 'points', bestKey: 'rush', title: run.rushLeft <= 0 ? 'Time’s up' : 'Browser froze',
-      stats: [['Boards', String(run.board + (S.won ? 1 : 0))], ['Closed', `${S.closed * 3} tabs`]], line: say(total > 1500 ? 'endHigh' : 'endLow'),
+    shell.over({ score: total, rank, label: 'points', bestKey: 'rush', title: run.rushLeft <= 0 ? 'Time’s up' : 'Browser froze',
+      stats: [['Boards', String(run.board + (S.won ? 1 : 0))], ['Closed', `${S.closed * 3} tabs`], ...(REWORK && S.mail ? [['Express streak', String(S.mail.bestExpress || 0)]] : [])], line: say(total > 1500 ? 'endHigh' : 'endLow'),
       share: shareText({ mode: 'rush', score: total }), onAgain: () => begin('rush'), onMenu: () => toTitle(), extra: run.rushLeft > 0 ? reviveButton() : null });
   }
   drawHelpers();
@@ -380,6 +402,7 @@ function toTitle() {
 createLoop({
   update(dt) {
     if (!S || !run) return;
+    if (R.hitstop.step(dt)) return;
     const live = run.attract ? shell.state === 'title' : DEMO || shell.state === 'play';
     if (!live) return;
     clock += dt;

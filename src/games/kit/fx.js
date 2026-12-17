@@ -282,3 +282,295 @@ export const fmtTime = (sec) => {
   const s = Math.max(0, Math.floor(sec));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 };
+
+// ---------- GOTY game-feel helpers (hitstop, springs, flashes, overdrive, callouts, lighting) ----------
+// Brief impact freeze-frame (in seconds, e.g. 0.045) for crisp Celeste/Hades hit weight.
+export class Hitstop {
+  constructor() { this.t = 0; }
+  hit(sec = 0.04) { if (!REDUCED) this.t = Math.max(this.t, sec); }
+  step(dt) {
+    if (this.t <= 0) return false;
+    this.t = Math.max(0, this.t - dt);
+    return true;
+  }
+  get active() { return this.t > 0; }
+  clear() { this.t = 0; }
+}
+
+// Damped harmonic spring for juicy squash/stretch, card pops and UI bounce.
+export class Spring {
+  constructor(value = 1, { stiffness = 260, damping = 18 } = {}) {
+    this.v = value; this.target = value; this.vel = 0;
+    this.stiffness = stiffness; this.damping = damping;
+  }
+  impulse(dv) { if (!REDUCED) this.vel += dv; }
+  set(target) { this.target = target; if (REDUCED) { this.v = target; this.vel = 0; } }
+  update(dt) {
+    if (REDUCED) { this.v = this.target; this.vel = 0; return this.v; }
+    const step = Math.min(dt, 0.05);
+    const f = (this.target - this.v) * this.stiffness - this.vel * this.damping;
+    this.vel += f * step;
+    this.v += this.vel * step;
+    return this.v;
+  }
+}
+
+// Additive screen / radial impact flash (respects reduced motion).
+export class Flash {
+  constructor() { this.color = '#ffffff'; this.alpha = 0; this.life = 0; this.max = 0.16; }
+  trigger(color = '#ffffff', alpha = 0.32, dur = 0.16) {
+    if (REDUCED) return;
+    this.color = color; this.alpha = Math.max(this.alpha, alpha); this.life = dur; this.max = Math.max(0.01, dur);
+  }
+  update(dt) { if (this.life > 0) this.life = Math.max(0, this.life - dt); else this.alpha = 0; }
+  draw(ctx, w, h) {
+    if (this.life <= 0 || this.alpha <= 0.004) return;
+    const a = this.alpha * (this.life / this.max);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = a;
+    ctx.fillStyle = this.color;
+    ctx.fillRect(0, 0, w, h);
+    ctx.restore();
+  }
+  clear() { this.life = 0; this.alpha = 0; }
+}
+
+// Reusable pure-JS Overdrive / Fever gauge (safe in Node tests too).
+export class FeverMeter {
+  constructor({ duration = 7.5, mult = 2, drain = 0.018 } = {}) {
+    this.duration = duration; this.baseMult = mult; this.drain = drain;
+    this.value = 0; this.timer = 0; this.activations = 0;
+  }
+  get active() { return this.timer > 0; }
+  get ratio() { return this.active ? clamp(this.timer / this.duration, 0, 1) : clamp(this.value, 0, 1); }
+  get ready() { return !this.active && this.value >= 1; }
+  get mult() { return this.active ? this.baseMult : 1; }
+  charge(amount = 0.14, { auto = true } = {}) {
+    if (this.active) {
+      this.timer = Math.min(this.duration, this.timer + amount * this.duration * 0.35);
+      return false;
+    }
+    this.value = clamp(this.value + amount, 0, 1);
+    if (auto && this.value >= 1) return this.trigger();
+    return false;
+  }
+  trigger() {
+    if (this.active || this.value < 1) return false;
+    this.value = 0; this.timer = this.duration; this.activations++;
+    return true;
+  }
+  step(dt) {
+    if (this.active) {
+      this.timer = Math.max(0, this.timer - dt);
+      return this.timer === 0 ? 'end' : 'active';
+    }
+    if (this.value > 0 && this.drain > 0) this.value = Math.max(0, this.value - this.drain * dt);
+    return 'idle';
+  }
+  reset() { this.value = 0; this.timer = 0; this.activations = 0; }
+}
+
+// Bold arcade hype banner callouts ("OVERDRIVE!", "UNSTOPPABLE!", "CLUTCH!").
+export class Callouts {
+  constructor() { this.items = []; }
+  show(text, { color = '#ffc933', sub = '', life = 1.15, size = 34, yRatio = 0.24 } = {}) {
+    this.items = [{ text: String(text), sub: String(sub), color, life, max: life, size, yRatio }];
+  }
+  update(dt) {
+    for (let i = this.items.length - 1; i >= 0; i--) {
+      this.items[i].life -= dt;
+      if (this.items[i].life <= 0) this.items.splice(i, 1);
+    }
+  }
+  draw(ctx, w, h) {
+    for (const c of this.items) {
+      const t = 1 - c.life / c.max;
+      const pop = t < 0.16 ? ease.outBack(t / 0.16) : 1;
+      const a = t > 0.74 ? clamp(1 - (t - 0.74) / 0.26, 0, 1) : 1;
+      const cx = w * 0.5, cy = h * c.yRatio - ease.outCubic(t) * 14;
+      const sz = clamp(Math.min(w * 0.082, c.size), 18, 44) * pop;
+      ctx.save();
+      ctx.globalAlpha = a;
+      ctx.translate(cx, cy);
+      ctx.rotate(-0.045);
+      ctx.font = `900 ${sz}px 'AK Display', system-ui, sans-serif`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      const tw = ctx.measureText(c.text).width;
+      const rw = tw + sz * 1.4, rh = sz * 1.32;
+      // Angled arcade speed-ribbon behind text
+      ctx.fillStyle = 'rgba(18, 8, 44, 0.84)';
+      ctx.beginPath();
+      ctx.moveTo(-rw / 2 + 12, -rh / 2); ctx.lineTo(rw / 2, -rh / 2);
+      ctx.lineTo(rw / 2 - 12, rh / 2); ctx.lineTo(-rw / 2, rh / 2);
+      ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = c.color; ctx.lineWidth = 3; ctx.stroke();
+      ctx.lineJoin = 'round'; ctx.lineWidth = Math.max(4, sz * 0.2); ctx.strokeStyle = '#170a36';
+      ctx.strokeText(c.text, 0, 1);
+      ctx.fillStyle = c.color;
+      ctx.fillText(c.text, 0, 1);
+      if (c.sub) {
+        ctx.font = `800 ${Math.max(11, sz * 0.38)}px 'AK Sans', system-ui, sans-serif`;
+        ctx.fillStyle = '#fffaf0';
+        ctx.strokeStyle = '#170a36'; ctx.lineWidth = 3;
+        ctx.strokeText(c.sub, 0, rh * 0.64);
+        ctx.fillText(c.sub, 0, rh * 0.64);
+      }
+      ctx.restore();
+    }
+  }
+  clear() { this.items.length = 0; }
+}
+
+// Living atmospheric floating motes (petals, embers, stardust, bubbles, sparks).
+export class AmbientMotes {
+  constructor(count = 26, { style = 'dust', colors = ['#fffaf0', '#ffc933', '#3ff0c3'], seed = 1337 } = {}) {
+    const r = rng(seed);
+    this.style = style;
+    const n = REDUCED ? Math.min(8, count) : count;
+    this.motes = Array.from({ length: n }, () => ({
+      x: r.next(), y: r.next(),
+      z: 0.35 + r.next() * 0.85,
+      size: 1.4 + r.next() * 3.4,
+      phase: r.next() * TAU,
+      speed: 0.015 + r.next() * 0.045,
+      color: r.pick(colors),
+    }));
+    this.t = 0;
+  }
+  update(dt, boost = 1) {
+    this.t += dt * (REDUCED ? 0.2 : boost);
+    for (const m of this.motes) {
+      const s = m.speed * m.z * (REDUCED ? 0.2 : boost);
+      if (this.style === 'embers' || this.style === 'bubbles') {
+        m.y -= s * dt * 1.4;
+        m.x += Math.sin(this.t * 1.6 + m.phase) * 0.018 * dt;
+        if (m.y < -0.05) { m.y = 1.05; m.x = (m.x + 0.37) % 1; }
+      } else if (this.style === 'petals' || this.style === 'snow') {
+        m.y += s * dt * 1.1;
+        m.x += (Math.sin(this.t * 1.4 + m.phase) * 0.03 + 0.014) * dt;
+        if (m.y > 1.05) { m.y = -0.05; m.x = (m.x + 0.41) % 1; }
+        if (m.x > 1.05) m.x -= 1.1;
+      } else {
+        m.y -= s * dt * 0.4;
+        m.x += Math.cos(this.t * 0.9 + m.phase) * 0.012 * dt;
+        if (m.y < -0.05) m.y = 1.05;
+        if (m.x < -0.05) m.x = 1.05; else if (m.x > 1.05) m.x = -0.05;
+      }
+    }
+  }
+  draw(ctx, w, h, alpha = 0.55) {
+    ctx.save();
+    for (const m of this.motes) {
+      const x = m.x * w, y = m.y * h;
+      const pulse = 0.55 + 0.45 * Math.sin(this.t * 2.2 + m.phase);
+      ctx.globalAlpha = alpha * m.z * pulse;
+      ctx.fillStyle = m.color;
+      if (this.style === 'petals') {
+        ctx.save(); ctx.translate(x, y); ctx.rotate(this.t + m.phase);
+        ctx.beginPath(); ctx.ellipse(0, 0, m.size * 1.7, m.size * 0.85, 0, 0, TAU); ctx.fill();
+        ctx.restore();
+      } else if (this.style === 'bubbles') {
+        ctx.strokeStyle = m.color; ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.arc(x, y, m.size * 1.35, 0, TAU); ctx.stroke();
+      } else {
+        ctx.beginPath(); ctx.arc(x, y, m.size * m.z, 0, TAU); ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+}
+
+export function drawGlow(ctx, x, y, r, color = '#ffc933', alpha = 0.45) {
+  if (r <= 0 || alpha <= 0.004) return;
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+  g.addColorStop(0, rgba(color, alpha));
+  g.addColorStop(0.55, rgba(color, alpha * 0.35));
+  g.addColorStop(1, rgba(color, 0));
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill();
+  ctx.restore();
+}
+
+export function drawStarburst(ctx, x, y, r, rays = 10, color = '#ffc933', stroke = '#170a36', rot = 0) {
+  ctx.save();
+  ctx.translate(x, y); ctx.rotate(rot);
+  ctx.beginPath();
+  for (let i = 0; i < rays * 2; i++) {
+    const rad = i % 2 ? r * 0.46 : r;
+    const a = (i / (rays * 2)) * TAU;
+    ctx[i ? 'lineTo' : 'moveTo'](Math.cos(a) * rad, Math.sin(a) * rad);
+  }
+  ctx.closePath();
+  ctx.fillStyle = color; ctx.fill();
+  if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = Math.max(2, r * 0.08); ctx.lineJoin = 'round'; ctx.stroke(); }
+  ctx.restore();
+}
+
+export function drawVignette(ctx, w, h, color = '#090418', strength = 0.48) {
+  const g = ctx.createRadialGradient(w * 0.5, h * 0.48, Math.min(w, h) * 0.3, w * 0.5, h * 0.5, Math.hypot(w, h) * 0.62);
+  g.addColorStop(0, 'rgba(0,0,0,0)');
+  g.addColorStop(1, rgba(color, strength));
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, w, h);
+}
+
+export function drawSpeedLines(ctx, w, h, t, color = '#ffc933', intensity = 0.65) {
+  if (REDUCED || intensity <= 0.02) return;
+  const cx = w * 0.5, cy = h * 0.5, maxR = Math.hypot(cx, cy);
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.strokeStyle = rgba(color, 0.38 * intensity);
+  const count = 28;
+  for (let i = 0; i < count; i++) {
+    const a = (i / count) * TAU + Math.sin(t * 2.7 + i * 1.7) * 0.04;
+    const phase = ((t * 3.4 + i * 0.37) % 1);
+    const r0 = maxR * (0.56 + phase * 0.16);
+    const r1 = maxR * (0.94 + phase * 0.12);
+    ctx.lineWidth = 1.5 + (i % 3) * 1.2;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
+    ctx.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+export function drawRimPanel(ctx, x, y, w, h, r = 18, { fill = 'rgba(18, 10, 42, 0.78)', border = '#fffaf0', glow = '#6b3bff', bevel = true } = {}) {
+  ctx.save();
+  if (glow) {
+    ctx.shadowColor = glow;
+    ctx.shadowBlur = 18;
+  }
+  roundRect(ctx, x, y, w, h, r);
+  ctx.fillStyle = fill;
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  if (bevel) {
+    const sheen = ctx.createLinearGradient(x, y, x, y + h);
+    sheen.addColorStop(0, 'rgba(255,255,255,0.14)');
+    sheen.addColorStop(0.18, 'rgba(255,255,255,0.02)');
+    sheen.addColorStop(0.84, 'rgba(0,0,0,0)');
+    sheen.addColorStop(1, 'rgba(0,0,0,0.22)');
+    roundRect(ctx, x, y, w, h, r);
+    ctx.fillStyle = sheen;
+    ctx.fill();
+  }
+  roundRect(ctx, x, y, w, h, r);
+  ctx.strokeStyle = border;
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+  ctx.restore();
+}
+
+// Compute a GOTY letter rank ('S+' | 'S' | 'A' | 'B' | 'C') from score and tier thresholds [C, B, A, S, S+].
+export function gradeOf(score, tiers = [250, 750, 1800, 3800]) {
+  if (!Number.isFinite(score)) return 'B';
+  if (score >= tiers[3]) return 'S+';
+  if (score >= tiers[2]) return 'S';
+  if (score >= tiers[1]) return 'A';
+  if (score >= tiers[0]) return 'B';
+  return 'C';
+}

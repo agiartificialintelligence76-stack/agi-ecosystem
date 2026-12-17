@@ -91,6 +91,12 @@ export function createSound(audio) {
     bonusTick(i) { A.tone({ freq: 523 * 2 ** (i / 12), type: 'square', dur: 0.05, vol: 0.06 }); },
     bonusTotal() { A.chord([523, 659, 784], { dur: 0.3, type: 'triangle', vol: 0.09 }); },
     serve() { A.tone({ freq: 196, type: 'triangle', dur: 0.08, vol: 0.08 }); A.noise({ dur: 0.08, vol: 0.12, filter: 500, type: 'lowpass', at: 0.05 }); },
+    parry(chain = 1) { A.sfx('parry', { pitch: 0.95 + Math.min(5, chain) * 0.08 }); A.comboChime(chain, { base: 523, vol: 0.13 }); },
+    railChain(chain = 2) { A.comboChime(chain + 1, { base: 587, vol: 0.15 }); A.sfx('shimmer'); },
+    surgeMode() { A.fever(true); A.sfx('slam'); A.impact(1.3); },
+    surgeEnd() { A.fever(false); },
+    bossHit(down = false) { if (down) { A.sfx('boss'); A.sfx('crit'); A.impact(1.4); } else { A.sfx('crit', { pitch: 0.9 }); A.impact(0.95); } },
+    fanfare(rank) { A.fanfare(rank); },
     over() { A.sfx('lose'); },
   };
 }

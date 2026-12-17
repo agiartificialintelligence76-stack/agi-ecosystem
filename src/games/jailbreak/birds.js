@@ -1,5 +1,6 @@
 import { cast } from '../kit/cast.js';
 import { target } from './flock.js';
+import { drawGlow, rgba } from '../kit/fx.js';
 const chick = cast('jailbreak');
 const colors=['#ffd13b','#60f2d6','#ff7397','#9de4ff'];
 const ink='#1e123d';
@@ -27,9 +28,31 @@ export function drawFlock(g,s,reduced) {
   g.save();
   if(f.full && b && (k || s.boss)){
     const x=k?k.x+k.w/2:s.boss.x, y=k?k.y+k.h/2:s.boss.y;
-    g.save();g.setLineDash([3,9]);g.lineCap='round';g.lineDashOffset=t*35;
-    g.strokeStyle='#fff292c4';g.lineWidth=3;
-    g.beginPath();g.moveTo(b.x,b.y);g.lineTo(x,y);g.stroke();g.restore();
+    const storm = Boolean(s.storm?.active);
+    const beamCol = storm ? '#ffc933' : '#6cf5ff';
+    g.save();
+    g.globalCompositeOperation = 'lighter';
+    // Shimmering wide prism laser glow + animated dash trajectory core
+    const lg = g.createLinearGradient(b.x, b.y, x, y);
+    lg.addColorStop(0, rgba(beamCol, 0.18));
+    lg.addColorStop(0.5, rgba(beamCol, 0.55));
+    lg.addColorStop(1, rgba('#fff7a8', 0.85));
+    g.strokeStyle = lg; g.lineWidth = storm ? 8 : 6; g.lineCap = 'round';
+    g.beginPath(); g.moveTo(b.x, b.y); g.lineTo(x, y); g.stroke();
+    g.setLineDash([6, 8]); g.lineDashOffset = -t * 54;
+    g.strokeStyle = '#fffaf0'; g.lineWidth = 2.2;
+    g.beginPath(); g.moveTo(b.x, b.y); g.lineTo(x, y); g.stroke();
+    g.setLineDash([]);
+    // Travelling light beads along the laser trajectory
+    if (!reduced) {
+      for (let i = 0; i < 3; i++) {
+        const u = (t * 1.45 + i / 3) % 1;
+        const px = b.x + (x - b.x) * u, py = b.y + (y - b.y) * u;
+        drawGlow(g, px, py, 9, storm ? '#ffc933' : '#73ffff', 0.72);
+      }
+    }
+    drawGlow(g, x, y, 26, storm ? '#ffc933' : '#fff451', 0.42);
+    g.restore();
   }
   for(const cell of s.bricks){
     if(!cell.alive || !cell.captive) continue;

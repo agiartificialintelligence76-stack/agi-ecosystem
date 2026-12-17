@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { checkLines } from './helpers/agi1-lines.js';
 import { R, HZ, DAILY, dailySeed, stop, createRun, aim, position, hold, release, cancel, tick, pilot, relayCenter, boost } from '../src/games/skyhook/rules.js';
+import { startRoute, fly, aimBank, launchBank, point, sweetSpot, parcelRadius, whiplashRatio, courierRank } from '../src/games/skyhook/whiplash.js';
 import { LINES, say, shareText } from '../src/games/skyhook/lines.js';
 
 function launch(s, angle) {
@@ -167,4 +168,35 @@ test('skyhook: a single relay input per flight links three different windows', (
   assert.equal(s.relays,6);
   assert.equal(s.relayChain,0);
   assert.equal(s.stamps,3);
+});
+
+test('skyhook: tangent apex whiplash fires boom, charges hyper-mail overdrive for 2x score and wider parcel catch', () => {
+  const s = startRoute({ seed: 7, mode: 'daily', day: '2026-12-16' });
+  assert.equal(parcelRadius(s), 25);
+  assert.equal(whiplashRatio(s), 0);
+  // Aim dead-center into the chute on stop 0 (tangent sweet-spot)
+  assert.ok(aimBank(s));
+  point(s, s.dest);
+  assert.equal(sweetSpot(s).active, true);
+  assert.equal(launchBank(s), true);
+  assert.equal(s.whiplash, true);
+  assert.equal(s.whiplashes, 1);
+  assert.ok(s.lastLaunch.whiplash);
+  assert.ok(whiplashRatio(s) > 0);
+  // Fly consecutive sweet-spot deliveries via auto-pilot until Hyper-Mail Overdrive ignites
+  let sawOverdriveDelivery = false;
+  for (let i = 0; !s.over && i < 10000; i++) {
+    const ev = fly(s, true);
+    if (ev?.overdrive && ev.hit) {
+      sawOverdriveDelivery = true;
+      assert.equal(ev.mult, 2);
+    }
+    if (s.overdriveLeft > 0) {
+      assert.equal(parcelRadius(s), 44);
+    }
+  }
+  assert.ok(s.won && s.delivered === DAILY);
+  assert.ok(s.overdrives >= 1, 'Hyper-Mail Overdrive activates on chained sweet-spot deliveries');
+  assert.ok(sawOverdriveDelivery, 'Overdrive doubles delivery points');
+  assert.ok(['A', 'S', 'S+'].includes(courierRank(s)));
 });

@@ -10,8 +10,22 @@ export function createSound(audio) {
   return {
     pick() { a.tone({ freq: 440, type: 'triangle', dur: 0.06, vol: 0.12, slide: 660 }); },
     swap(n) { a.tone({ freq: 300 * 2 ** (Math.min(n, 24) / 24), type: 'square', dur: 0.03, vol: 0.05, filter: 2200 }); },
-    combo(n) { const f = SCALE[Math.min(n - 1, SCALE.length - 1)]; a.tone({ freq: f, type: 'triangle', dur: 0.14, vol: 0.14 }); a.tone({ freq: f * 2, type: 'sine', dur: 0.08, vol: 0.05, at: 0.02 }); a.noise({ dur: 0.06, vol: 0.05, filter: 6000, type: 'highpass' }); },
+    combo(n) {
+      const f = SCALE[Math.min(n - 1, SCALE.length - 1)];
+      a.tone({ freq: f, type: 'triangle', dur: 0.14, vol: 0.14 });
+      a.tone({ freq: f * 2, type: 'sine', dur: 0.08, vol: 0.05, at: 0.02 });
+      a.noise({ dur: 0.06, vol: 0.05, filter: 6000, type: 'highpass' });
+      a.comboChime(n, { base: 440, vol: 0.13 });
+    },
+    overclock(tier = 1) {
+      a.fever(true);
+      a.comboChime(tier >= 2 ? 8 : 5, { base: 523.25, vol: 0.16 });
+    },
+    lightning() {
+      a.sfx('crit', { pitch: 1.25 });
+    },
     hit(weak) { a.noise({ dur: 0.08, vol: 0.22, filter: 1400, type: 'lowpass' }); a.tone({ freq: 150, type: 'square', dur: 0.06, vol: 0.1, slide: 80 }); if (weak) a.tone({ freq: 1568, type: 'sine', dur: 0.12, vol: 0.07, slide: 2349 }); },
+    setIntensity(v) { loop?.setIntensity(v); },
     kill() { a.tone({ freq: 220, type: 'sawtooth', dur: 0.18, vol: 0.12, slide: 60, filter: 1600 }); a.noise({ dur: 0.25, vol: 0.18, filter: 900 }); setTimeout(() => a.sfx('coin'), 120); },
     bite() { a.noise({ dur: 0.14, vol: 0.3, filter: 2600, type: 'bandpass', q: 0.9 }); a.tone({ freq: 110, type: 'square', dur: 0.12, vol: 0.14, slide: 55 }); },
     heal() { [880, 1108.7, 1318.5].forEach((f, i) => a.tone({ freq: f, type: 'sine', dur: 0.14, vol: 0.09, at: i * 0.05 })); },

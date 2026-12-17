@@ -1,8 +1,14 @@
 import { OUT, speed, separation, linedUp } from './rules.js';
 import { DEMO, REDUCED } from '../kit/env.js';
 import { cast } from '../kit/cast.js';
+import { backdrop } from '../kit/backdrop.js';
+import {
+  AmbientMotes, Callouts, Flash,
+  drawGlow, drawSpeedLines, drawStarburst, drawVignette, rgba,
+} from '../kit/fx.js';
 
 const tide = cast('twintide');
+const pond = backdrop('/images/games/scenes/twintide.webp');
 
 const PI = Math.PI, TAU = PI * 2;
 const ink = '#062d43', cream = '#fff6dc', sun = '#ffbd42';
@@ -242,11 +248,14 @@ function shrine(c, y, t) {
   c.restore();
 }
 
-import { arc, bloom, phase, margin } from './duet.js';
+import { arc, bloom, phase, margin, eclipseRatio } from './duet.js';
 export function createRenderer(canvas) {
   const c = canvas.getContext('2d', { alpha: false });
   let w, h, ratio, bed, wasTitle, scale, t = 0, tilt = 0, lastX = 0;
   const waves = [];
+  const petals = new AmbientMotes(30, { style: 'petals', colors: ['#ffc4d6', '#ffe3ef', '#ff99b8', '#fff5de'], seed: 777 });
+  const flash = new Flash();
+  const callouts = new Callouts();
   function gate(row, y, caught) {
     if (!row.gold) {
       if (row.target === OUT) stone(c, 0, y, 86);
@@ -257,10 +266,29 @@ export function createRenderer(canvas) {
     }
   }
   return {
-    reset() { waves.length = 0; tilt = 0; lastX = 0; },
-    event(e, run) { waves.push({ ...e, x: separation(run) }); },
+    reset() { waves.length = 0; tilt = 0; lastX = 0; flash.clear(); callouts.clear(); },
+    event(e, run) {
+      if (!run.duet) waves.push({ ...e, x: separation(run) });
+      if (e.eclipseTriggered) {
+        flash.trigger('#ffc933', .42, .28);
+        callouts.show('ECLIPSE HARMONY!', {
+          color: '#ffc933',
+          sub: e.cleared > 0 ? `×2 WALTZ · ${e.cleared} EDDY CLEARED` : '×2 WALTZ · GOLDEN LOTUS',
+          life: 1.35, size: 30, yRatio: .2,
+        });
+      } else if (e.cleared > 0 && e.caught) {
+        flash.trigger('#ffde75', .26, .18);
+        callouts.show('LOTUS WAVE!', { color: '#ffde75', sub: `+${e.cleared * 120} HARMONY`, life: .95, size: 26, yRatio: .21 });
+      } else if (e.caught && e.eclipse && e.perfect) {
+        flash.trigger('#fff0a8', .2, .14);
+      }
+    },
     draw(run, title, dt) {
       if (!REDUCED) t += dt;
+      const eclipseOn = Boolean(run?.eclipsePairs > 0);
+      petals.update(dt, eclipseOn ? 1.9 : 1);
+      flash.update(dt);
+      callouts.update(dt);
       const dpr = Math.min(2, devicePixelRatio || 1);
       if (w !== canvas.clientWidth || h !== canvas.clientHeight || wasTitle !== title || ratio !== dpr) {
         w = canvas.clientWidth;
@@ -275,13 +303,31 @@ export function createRenderer(canvas) {
       }
       c.setTransform(ratio, 0, 0, ratio, 0, 0);
       c.drawImage(bed, 0, 0, w, h);
+      // Render the brand-new moonlit celestial lotus pond backdrop beneath animated water ripples.
+      c.save();
+      c.globalAlpha = title ? .74 : run?.duet ? (eclipseOn ? .78 : .68) : .38;
+      pond.draw(c, 0, 0, w, h, .5, .5);
+      c.restore();
       if (!title) {
         const gradient = c.createLinearGradient(0, 0, 0, h);
-        gradient.addColorStop(0, ['#281344d9', '#8e2448b0', '#151c52cf', '#521b42bd'][Math.floor(run.gates / 10) % 4]);
-        gradient.addColorStop(.65, '#10346b77');
-        gradient.addColorStop(1, '#140e43dc');
+        gradient.addColorStop(0, ['#281344a6', '#8e244888', '#151c52a0', '#521b4292'][Math.floor(run.gates / 10) % 4]);
+        gradient.addColorStop(.55, eclipseOn ? '#2d245848' : '#10346b55');
+        gradient.addColorStop(1, '#140e43b8');
         c.fillStyle = gradient;
         c.fillRect(0, 0, w, h);
+      }
+      // Subtle animated water shimmer ripples across the pond surface
+      if (!REDUCED) {
+        c.save();
+        c.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < 6; i++) {
+          const rx = ((i * .193 + .11) % 1) * w;
+          const ry = ((i * .271 + .17) % 1) * h;
+          const rp = ((t * .42 + i * .37) % 1);
+          c.globalAlpha = (1 - rp) * (eclipseOn ? .24 : .15);
+          ring(c, rx, ry, 10 + rp * 48, eclipseOn ? '#ffe088' : '#a8f2e8', 1.2, (10 + rp * 48) * .72);
+        }
+        c.restore();
       }
       c.lineCap = c.lineJoin = 'round';
       c.save();
@@ -332,12 +378,19 @@ export function createRenderer(canvas) {
           shine(c, -94, 35, 11 + Math.sin(t * 3) * 2, cream);
         }
         c.restore();
+        petals.draw(c, w, h, .72);
+        drawVignette(c, w, h, '#061529', .34);
         return;
       }
       c.save();
       if (run.duet) {
+        if (eclipseOn && !REDUCED) drawSpeedLines(c, w, h, t, '#ffd866', .38);
         waltz(c,run,w,h,t);
         c.restore();
+        petals.draw(c, w, h, eclipseOn ? .86 : .62);
+        drawVignette(c, w, h, '#061529', eclipseOn ? .24 : .34);
+        flash.draw(c, w, h);
+        callouts.draw(c, w, h);
         return;
       }
       c.translate(w / 2, h * .695);
@@ -425,6 +478,10 @@ export function createRenderer(canvas) {
         c.fillText(text, 0, offset);
       }
       c.restore();
+      petals.draw(c, w, h, .55);
+      drawVignette(c, w, h, '#061529', .3);
+      flash.draw(c, w, h);
+      callouts.draw(c, w, h);
     },
   };
 }
@@ -432,28 +489,109 @@ export function createRenderer(canvas) {
 function waltz(c,s,w,h,t) {
   const scale = Math.min(w,h)/468, f = phase(s), a = bloom(s);
   const locked = Math.abs(arc(s.angle - a)) < margin(s);
+  const eclipse = s.eclipsePairs > 0;
+  const charge = eclipseRatio(s);
   c.translate(w / 2,h / 2);
   c.scale(scale,scale);
-  dot(c,0,0,204,'#06193966');
+  dot(c,0,0,204,eclipse?'#19164258':'#06193954');
+  if (eclipse) {
+    drawGlow(c, 0, 0, 224, '#ffc933', .26 + .06 * Math.sin(t * 6));
+  }
   for (let i=0; i<24; i++) {
     const u = i*TAU/24;
-    dot(c,Math.cos(u)*207,Math.sin(u)*207,i%3 ? 1.4 : 3,'#fff5c478');
+    dot(c,Math.cos(u)*207,Math.sin(u)*207,i%3 ? 1.4 : 3,eclipse?'#ffe894b8':'#fff5c478');
   }
-  ring(c,0,0,135,'#b7f5e8a1',1.6);
+  // Eclipse Harmony progress ring around the outer lotus basin
+  if (charge > .01) {
+    ring(c, 0, 0, 200, eclipse ? '#ffc933cc' : '#89f7e899', eclipse ? 4.2 : 2.6, 200, -PI / 2, -PI / 2 + TAU * charge);
+  }
+  ring(c,0,0,135,eclipse?'#ffe799c0':'#b7f5e8a1',1.8);
   ring(c,0,0,135+65*f,locked?'#fff2a3bb':'#b1efe967',2);
+  // Luminous concentric pond ripple rings on every turn or swap
+  if (!REDUCED && s.turnRipples?.length) {
+    c.save();
+    c.globalCompositeOperation = 'lighter';
+    for (const rp of s.turnRipples) {
+      const age = (s.tick - rp.tick) / 72;
+      if (age < 0 || age >= 1) continue;
+      const alpha = (1 - age) * (rp.swap ? .72 : .42);
+      for (const side of [0, PI]) {
+        const rx = Math.cos(rp.angle + side) * 135;
+        const ry = Math.sin(rp.angle + side) * 135;
+        c.globalAlpha = alpha;
+        ring(c, rx, ry, 14 + age * (rp.swap ? 58 : 38), rp.swap ? '#ffe588' : '#b7f5e8', rp.swap ? 2.4 : 1.5);
+        ring(c, rx, ry, 7 + age * (rp.swap ? 34 : 22), '#fff8e0', 1);
+      }
+    }
+    c.restore();
+  }
+  // Golden Lotus Shockwave expanding across the pond when Eclipse triggers / clears eddies
+  const waveAge = (s.tick - (s.eclipseWaveAt ?? -999)) / 92;
+  if (!REDUCED && waveAge >= 0 && waveAge < 1) {
+    const wr = 34 + waveAge * 196;
+    c.save();
+    c.globalCompositeOperation = 'lighter';
+    c.globalAlpha = (1 - waveAge) * .9;
+    drawGlow(c, 0, 0, wr * 1.15, '#ffc933', .42 * (1 - waveAge));
+    ring(c, 0, 0, wr, '#ffd659', 5 * (1 - waveAge) + 1.5);
+    ring(c, 0, 0, wr * .86, '#fff8d4', 2.4 * (1 - waveAge) + .8);
+    drawStarburst(c, 0, 0, 28 + waveAge * 84, 12, rgba('#ffc933', .42 * (1 - waveAge)), null, waveAge * 1.4);
+    for (let k = 0; k < 12; k++) {
+      const ang = k * TAU / 12 + waveAge * .9;
+      c.save();
+      c.rotate(ang);
+      c.translate(wr, 0);
+      dot(c, 0, 0, 12 * (1 - waveAge * .5), '#ffe78f', 5.5 * (1 - waveAge * .4));
+      c.restore();
+    }
+    c.restore();
+  }
+  // Swirling dark shadow eddies along the pond perimeter (cleared by Golden Lotus Waves!)
+  if (s.eddies?.length) {
+    for (const eddy of s.eddies) {
+      const ex = Math.cos(eddy.angle) * eddy.r, ey = Math.sin(eddy.angle) * eddy.r;
+      c.save();
+      c.translate(ex, ey);
+      c.rotate(t * 3.2 * Math.sign(eddy.speed || 1));
+      dot(c, 0, 0, 19, '#120b34c8');
+      ring(c, 0, 0, 17, '#8d66ffaa', 2.2, 17, 0, PI * 1.35);
+      ring(c, 0, 0, 11, '#c8a8ffbb', 1.6, 11, PI * .5, PI * 1.8);
+      dot(c, 0, 0, 5, '#07041c');
+      c.restore();
+    }
+  }
   ring(c,0,0,45,'#d6e0eb3d',1.5);
-  ring(c,0,0,45,'#ffefad',3,45,-PI/2,TAU*(1-f)-PI/2);
-  dot(c,0,0,35,'#fff4be');
-  dot(c,8,-5,29,'#283960');
+  ring(c,0,0,45,eclipse?'#ffc933':'#ffefad',eclipse?4:3,45,-PI/2,TAU*(1-f)-PI/2);
+  if (eclipse) {
+    drawGlow(c, 0, 0, 68, '#ffc933', .55);
+    ring(c, 0, 0, 38, '#ffe278', 3.4);
+  }
+  dot(c,0,0,35,eclipse?'#ffdc6b':'#fff4be');
+  dot(c,8,-5,29,eclipse?'#1a1444':'#283960');
   if (s.ward) lantern(c,0,0,.72,t);
-  else shine(c,10,0,12,'#ffcd80');
+  else shine(c,10,0,eclipse?16:12,eclipse?'#fff6b8':'#ffcd80');
   for (let i=0; i<2; i++) {
     const b = a+i*PI, k = s.angle+i*PI, col = i?'#c6f8ff':'#ff7746';
+    const wakeCol = i ? '#c6f8ff' : '#ffc933';
     const x = Math.cos(k)*135, y = Math.sin(k)*135;
-    for (let j=s.trail.length-1; j>0; j--) {
-      const z = s.trail[j]+i*PI;
-      c.globalAlpha = (26-j)*.006;
-      dot(c,135*Math.cos(z),135*Math.sin(z),20-j*.65,col);
+    // Glowing gold-sun & silver-moon koi ribbon wakes
+    if (s.trail.length > 1) {
+      c.save();
+      c.globalCompositeOperation = 'lighter';
+      for (let j = s.trail.length - 1; j > 0; j--) {
+        const a0 = s.trail[j] + i * PI, a1 = s.trail[j - 1] + i * PI;
+        const frac = 1 - j / s.trail.length;
+        c.strokeStyle = rgba(eclipse ? '#ffe07a' : wakeCol, frac * (eclipse ? .62 : .42));
+        c.lineWidth = Math.max(1.5, frac * (eclipse ? 16 : 12));
+        c.beginPath();
+        c.moveTo(135 * Math.cos(a0), 135 * Math.sin(a0));
+        c.lineTo(135 * Math.cos(a1), 135 * Math.sin(a1));
+        c.stroke();
+        c.strokeStyle = rgba('#fffaf0', frac * .34);
+        c.lineWidth = Math.max(.8, frac * 4.2);
+        c.stroke();
+      }
+      c.restore();
     }
     c.globalAlpha = 1;
     ring(c,0,0,135,col,10,135,b-margin(s),b+margin(s));
@@ -473,6 +611,7 @@ function waltz(c,s,w,h,t) {
     if (locked) ring(c,0,0,25,'#fffec8',2.4);
     c.restore();
     const steer = Math.max(-1.15, Math.min(1.15, arc(s.aim - s.angle)*2));
+    if (eclipse) drawGlow(c, x, y, 36, wakeCol, .35);
     koi(c,x,y,1.07,k+PI*.5,!i,t*4+i*PI,steer);
     ring(c,x,y,21,locked?'#ffeb8a':'#fffdedab',2);
   }
@@ -482,14 +621,14 @@ function waltz(c,s,w,h,t) {
     for (const d of [-1,1]) {
       const x=Math.cos(e.row.angle)*135*d, y=Math.sin(e.row.angle)*135*d;
       if (!REDUCED) {
-        ring(c,x,y,25+age*48,e.caught?'#ffefbc':'#ff786c',2);
-        for (let j=0;j<10;j++) dot(c,x+Math.cos(j*3.77)*age*64,y+Math.sin(j*3.77)*age*64,3,'#ffa7ba',5);
+        ring(c,x,y,25+age*54,e.eclipse?'#ffd866':e.caught?'#ffefbc':'#ff786c',e.eclipse?3:2);
+        for (let j=0;j<10;j++) dot(c,x+Math.cos(j*3.77)*age*64,y+Math.sin(j*3.77)*age*64,3,e.eclipse?'#ffe07a':'#ffa7ba',5);
       }
     }
-    c.font='bold 17px system-ui';
+    c.font='bold 18px system-ui';
     c.textAlign='center';
-    c.lineWidth=5; c.strokeStyle='#151842'; c.fillStyle=cream;
-    const line=e.hit?'−1 heart':e.saved?'Saved!':(e.perfect?'Perfect  ':'')+'+'+e.points;
+    c.lineWidth=5; c.strokeStyle='#151842'; c.fillStyle=e.eclipse?'#ffe07a':cream;
+    const line=e.hit?'−1 heart':e.saved?'Saved!':(e.eclipse?'×2 ':'')+(e.perfect?'Perfect ':'')+'+'+e.points;
     c.strokeText(line,0,72); c.fillText(line,0,72);
   }
 }

@@ -50,6 +50,15 @@ export function createSound(audio) {
       if (perfect) audio.chord([1047, 1319, 1568], { dur: 0.35, type: 'square', vol: 0.04, at: 0.34 });
     },
     victory() { audio.sfx('win'); setTimeout(() => audio.sfx('levelup'), 450); },
+    talonChain(count = 2) {
+      audio.comboChime(count, { base: 523, vol: 0.16 });
+      audio.sfx('dash', { pitch: 1.1 + count * 0.08 });
+    },
+    overclock() {
+      audio.fever(true);
+      audio.comboChime(7, { base: 523, vol: 0.17 });
+    },
+    rankFanfare(rank = 'S') { audio.fanfare(rank); },
     lose() { audio.sfx('lose'); },
   };
 }

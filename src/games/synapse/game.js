@@ -10,7 +10,7 @@ import { createLoop } from '../kit/loop.js';
 import { award } from '../trophies.js';
 import { pointer } from '../kit/input.js';
 import { DEMO, SEED, TOUCH, QUERY, REDUCED } from '../kit/env.js';
-import { Particles, Shake, FloatText, rng, fmt, fmtTime, clamp } from '../kit/fx.js';
+import { Particles, Shake, FloatText, Hitstop, Flash, Callouts, AmbientMotes, gradeOf, rng, fmt, fmtTime, clamp } from '../kit/fx.js';
 import { Board } from './rules.js';
 import {
   PACKS, packSize, TOTAL_BOARDS, UNLOCK_AT, boardAt, dayKey, dailyBoard, nextStreak, rushBoard, RUSH,
@@ -25,7 +25,7 @@ import { COLORS } from './art.js';
 import { BRIDGE, GATE, DEAD } from './puzzle.js';
 
 import { REWORK } from '../kit/env.js';
-import { Organ } from './organ.js';
+import { Organ, virtuosoBonus } from './organ.js';
 const TAGLINE = REWORK ? 'Turn the gears. Send a song through every pipe.' : 'Connect the neurons. Fill the brain.';
 const root = document.getElementById('ak-root');
 const shell = createShell({
@@ -70,8 +70,15 @@ const bubble = createSay(shell.stage);
 const chipBoard = shell.chip('Board', '');
 chipBoard.node.classList.add('sy-chip-board');
 const chipMoves = shell.chip('Moves', 0);
+const choirMeter = shell.meter('Choir', { tone: 'gold' });
 const chipTime = shell.chip('Time', '3:00', { accent: true });
 const chipBoards = shell.chip('Boards', 0);
+const hitstop = new Hitstop();
+const flash = new Flash();
+const callouts = new Callouts();
+const motes = new AmbientMotes(28, { style: 'dust', colors: ['#ffe79b', '#ffc933', '#3ff0c3', '#fffaf0'], seed: 909 });
+let chimes = [];
+let virtuosoStreak = Number(shell.store.read().vStreak) || 0;
 let view = null;
 let L = null;
 const demoRoll = rng(SEED || 7);
@@ -135,6 +142,8 @@ function relayout() {
 function show(scene) {
   sc = scene;
   sc.swap = mode === 'play' && !REDUCED ? 0 : 1;
+  chimes = [];
+  hitstop.clear(); flash.clear(); callouts.clear();
   renderer.resetDisplay(sc.board);
   relayout();
   canvas.setAttribute('aria-label', `SYNAPSE: a ${sc.pz.n} by ${sc.pz.n} board with ${sc.pz.pairs.length} pairs of neurons`);
@@ -287,6 +296,10 @@ function updateChips(force = false) {
     chipBoard.set(label);
     chipMoves.set(REWORK ? sc.board.moves + '/' + sc.board.par : sc.board.moves);
   }
+  const resRatio = Math.min(1, Math.max(sc.board.resonance || 0, virtuosoStreak * 0.25));
+  const hot = Boolean(sc.board.overdrive) || virtuosoStreak >= 2;
+  choirMeter.set(resRatio, { hot, text: hot ? `Choir ×${(1 + Math.min(2, virtuosoStreak * 0.25 + (sc.board.polyphonies ? 0.5 : 0))).toFixed(1)}` : 'Choir' });
+  music.setIntensity(hot ? 0.82 : resRatio * 0.45);
   // Undo and Reset only when there's something to take back
   const b = sc.board;
   tools.setEnabled({ undo: b.history.length > 0 || Boolean(b.drag), reset: b.paths.some((P) => P.length) || Boolean(b.drag) });
@@ -427,6 +440,25 @@ function afterBloom(s) {
 // a solved board, kept: its mark (solved, perfect), its best time, the hints it earns, the Daily, the streak
 function record(s) {
   const b = s.board, perfect = b.perfect;
+  const vb = virtuosoBonus({
+    moves: b.moves, par: b.par ?? b.K, perfect,
+    polyphonies: b.polyphonies || 0, streak: virtuosoStreak, hints: b.hints, undos: b.undos,
+  });
+  virtuosoStreak = vb.nextStreak;
+  s.virtuoso = vb;
+  shell.store.update((d) => { d.vStreak = virtuosoStreak; });
+  if (mode === 'play' && !s.quiet) {
+    if (vb.underPar || vb.polyphonies > 0) {
+      hitstop.hit(0.06);
+      flash.trigger('#ffc933', 0.34, 0.28);
+      sfx.virtuoso(vb.nextStreak);
+      callouts.show(
+        vb.nextStreak >= 2 ? `VIRTUOSO STREAK ×${vb.nextStreak}!` : b.polyphonies ? 'POLYPHONIC FINALE!' : 'PAR MASTERED!',
+        { color: '#ffc933', sub: `CHOIR RANK ${vb.rank} · ×${vb.mult} HARMONY`, life: 1.4, size: 30 }
+      );
+    }
+    choirMeter.set(vb.choirMeter, { hot: vb.resonant || vb.nextStreak >= 2, text: vb.nextStreak >= 2 ? `Choir ×${vb.mult}` : 'Choir' });
+  }
   let unlocked = null, earned = false;
   if (run.kind === 'camp') {
     s.prevBest = (shell.store.read().times || {})[markKey(run.p, run.i)] ?? null;
@@ -545,10 +577,13 @@ function showPackDone(p) {
 }
 function finishDaily(day) {
   const total = day.t.reduce((a, b) => a + b, 0);
+  const perfects = day.perfect.filter(Boolean).length;
+  const rank = gradeOf(1500 - total * 3 + perfects * 260, [300, 650, 1050, 1450]);
   shell.audio.stopMusic();
+  sfx.fanfare(rank);
   shell.over({
-    title: 'Daily done', score: total, format: fmtTime, label: 'total time', bestKey: 'daily', lower: true,
-    stats: [['Small', fmtTime(day.t[0])], ['Medium', fmtTime(day.t[1])], ['Large', fmtTime(day.t[2])], ['Streak', `${day.streak} day${day.streak === 1 ? '' : 's'}`]],
+    title: 'Daily done', score: total, format: fmtTime, label: 'total time', bestKey: 'daily', lower: true, rank,
+    stats: [['Small', fmtTime(day.t[0])], ['Medium', fmtTime(day.t[1])], ['Large', fmtTime(day.t[2])], ['Virtuoso', `×${Math.max(1, virtuosoStreak)}`], ['Streak', `${day.streak} day${day.streak === 1 ? '' : 's'}`]],
     line: say('dailyDone', pick), share: dailyShare(fmtTime(total)),
     again: 'Play Rush', onAgain: () => startRush(), onMenu: () => toTitle(),
   });
@@ -665,11 +700,28 @@ function tune(s,i) {
   if (!s.quiet) {
     s.started = true;
     sfx.cell(b.n,i,res.c,b.moves);
-    shell.haptic(res.connected ? 20 : 7);
+    shell.haptic(res.polyphonic ? [14, 30, 20] : res.connected ? 20 : 7);
   }
   if (res.connected) {
-    const end = renderer.center(b.paths[res.c].at(-1));
-    s.parts.burst({ ...end, count: 16, speed: [35,120], life:[.3,.7], size:[3,5], colors:[COLORS[res.c].hex,'#ffffff'] });
+    const locked = res.newly?.length ? res.newly : [res.c];
+    for (const c of locked) {
+      const end = renderer.center(b.paths[c].at(-1));
+      chimes.push({ x: end.x, y: end.y, t: 0, dur: 0.55, color: res.polyphonic ? '#ffc933' : COLORS[c].hex, rot: c * 0.9 });
+      s.parts.burst({ ...end, count: res.polyphonic ? 24 : 18, speed: [50, 180], life: [.35, .8], size: [3, 7], colors: ['#ffc933', COLORS[c].hex, '#ffffff'], shape: 'star', spin: 6 });
+    }
+    if (!s.quiet && mode === 'play') {
+      if (res.polyphonic) {
+        hitstop.hit(0.06);
+        flash.trigger('#ffc933', 0.34, 0.25);
+        s.shake.kick(0.28);
+        sfx.polyphony(locked, virtuosoStreak + 1);
+        callouts.show('POLYPHONIC HARMONY!', { color: '#ffc933', sub: `${locked.length} VOICES LOCKED · GOLDEN PIPE OVERDRIVE`, life: 1.35, size: 30 });
+      } else {
+        hitstop.hit(0.032);
+        flash.trigger('#3ff0c3', 0.16, 0.16);
+        sfx.chime(res.c, b.stats().pairs);
+      }
+    }
   }
   onRelease(s,res);
 }
@@ -822,6 +874,15 @@ addEventListener('keydown', (e) => {
 // ---------- the loop ----------
 let lastStats = null;
 function step(s, dt) {
+  motes.update(dt, (s.board?.overdrive || virtuosoStreak >= 2) ? 1.8 : 1);
+  flash.update(dt);
+  callouts.update(dt);
+  for (const ch of chimes) ch.t += dt;
+  chimes = chimes.filter((ch) => ch.t < ch.dur);
+  if (mode === 'play' && hitstop.step(dt)) {
+    s.shake.update(dt);
+    return;
+  }
   s.t += dt;
   if (s.swap < 1) s.swap = Math.min(1, s.swap + dt / 0.42);
   if (s.ap && !s.ap.finished) s.ap.update(dt);
@@ -902,6 +963,8 @@ const loop = createLoop({
       cursor: mode === 'play' && !TOUCH && cursor >= 0 && keyUser ? cursor : -1,
       fire: sc.fire, bloom: sc.bloom, gateFlash: sc.gateFlash, swap: sc.swap, sources: sc.sources, shake: sc.shake,
       finger: fingerPx || ghostFinger, ghost: sc.ghost && sc.ghost.t > 0 && !sc.ghost.hold ? sc.ghost : null,
+      title: mode === 'title', motes, chimes, flash, callouts,
+      overdrive: Boolean(b.overdrive) || (mode === 'play' && virtuosoStreak >= 2),
     });
     sc.parts.draw(g);
     sc.floats.draw(g);
@@ -923,9 +986,11 @@ function endRush() {
   const prev = shell.store.best('rush');
   const n = rush.boards;
   const isBest = n > 0 && (prev == null || n > prev);
+  const rank = gradeOf(n * 180 + rush.perfect * 140 + virtuosoStreak * 90, [250, 600, 1100, 1750]);
+  if (n >= 3) sfx.fanfare(rank);
   shell.over({
-    title: "Time's up", score: n, label: n === 1 ? 'board' : 'boards', bestKey: 'rush',
-    stats: [['Boards', fmt(n)], ['Perfect', fmt(rush.perfect)], ['Best time', rush.bestTime != null ? fmtTime(rush.bestTime) : '—']],
+    title: "Time's up", score: n, label: n === 1 ? 'board' : 'boards', bestKey: 'rush', rank,
+    stats: [['Boards', fmt(n)], ['Perfect', fmt(rush.perfect)], ['Virtuoso', `×${Math.max(1, virtuosoStreak)}`], ['Best time', rush.bestTime != null ? fmtTime(rush.bestTime) : '—']],
     line: rushLine(n, isBest, prev, pick), share: rushShare(n),
     onAgain: () => startRush(), onMenu: () => toTitle(),
   });

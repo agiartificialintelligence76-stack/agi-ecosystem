@@ -12,13 +12,13 @@ import { createLoop } from '../kit/loop.js';
 import { pointer } from '../kit/input.js';
 import { DEMO, SEED, QUERY, REDUCED } from '../kit/env.js';
 import { award } from '../trophies.js';
-import { Particles, Shake, rng, fmt, fmtTime, ease, roundRect } from '../kit/fx.js';
+import { Particles, Shake, Hitstop, Flash, Callouts, AmbientMotes, gradeOf, drawSpeedLines, rng, fmt, fmtTime, ease, roundRect } from '../kit/fx.js';
 import { createDict } from './dict.js';
 import { newBoard, refill } from './board.js';
 import { solve, predict, lockLength, typedPath, stepPath, wordOf, hintWord, COLS, ROWS } from './solver.js';
 import {
   dispatch, scoreWord, scorePath, CONTEXT, refillFor, newContext, drainContext, addContext, newGlitch, glitchDue, startGlitch, glitchAfterWord,
-  pickGlitchCell, DAILY, dayKey, daySeed, newTally, tallyWord,
+  pickGlitchCell, DAILY, dayKey, daySeed, newTally, tallyWord, newQuill, applyQuill,
 } from './rules.js';
 import { computeLayout, cellAt, cellCenter } from './layout.js';
 import { createRenderer, COLOR } from './render.js';
@@ -60,6 +60,7 @@ const music = createMusic();
 const tools = createTools(shell.stage, { hint: () => doHint(), finish: () => finishZen() });
 const chipScore = shell.chip('Score', 0, { accent: true });
 const chipWords = shell.chip('Words', 0);
+const quillMeter = shell.meter('Quill', { tone: 'gold' });
 const chipTime = shell.chip('Time', '2:00');
 let view = null, L = null;
 
@@ -86,9 +87,13 @@ let lesson = null;                 // the first run's ghost finger
 const vis = new Map();             // tile id → { y (rows above its cell), vy, delay, scale, press, wobble, flash }
 const parts = new Particles(500);
 const shake = new Shake({ max: 9, decay: 2.4 });
-let bursts = [], stamps = [], flyers = [], fadePath = null;
+const hitstopFx = new Hitstop();
+const flash = new Flash();
+const callouts = new Callouts();
+const motes = new AmbientMotes(28, { style: 'petals', colors: ['#ffb454', '#ff6e54', '#ffe48f', '#5fe2ff'], seed: 707 });
+let bursts = [], stamps = [], flyers = [], ripples = [], fadePath = null;
 let faceMood = { mood: 'idle', t: 0, hold: 0 };
-let result = null, invalidShake = null, ctxGlow = 0, hitstop = 0, clockT = 0, bestToasted = false;
+let result = null, invalidShake = null, ctxGlow = 0, clockT = 0, bestToasted = false;
 const pick = (list) => list[Math.floor((DEMO && ai ? ai.rng.next() : Math.random()) * list.length)];
 
 function emptySel() { return { path: [], lock: null, word: '', valid: false, typed: '', partial: 0, tap: false, src: null, following: null, passed: false }; }
@@ -101,6 +106,7 @@ class Run {
     if (tiles) { this.tiles = tiles; this.check = refillCheck(tiles); }
     else { const b = newBoard(dict, this.rng); this.tiles = b.tiles; this.check = b.check; }
     this.tally = newTally();
+    this.quill = newQuill();
     this.streak = this.deliveries = 0;
     this.route = null;
     if (REWORK) {
@@ -141,8 +147,9 @@ function relayout() {
 
 // ---------- starting things ----------
 function resetVisuals() {
-  vis.clear(); parts.clear(); bursts = []; stamps = []; flyers = []; fadePath = null;
-  result = null; invalidShake = null; ctxGlow = 0; hitstop = 0;
+  vis.clear(); parts.clear(); hitstopFx.clear(); flash.clear(); callouts.clear();
+  bursts = []; stamps = []; flyers = []; ripples = []; fadePath = null;
+  result = null; invalidShake = null; ctxGlow = 0;
   sel = emptySel(); lesson = null;
   faceMood = { mood: 'idle', t: 0, hold: 0 };
 }
@@ -306,7 +313,8 @@ function pathChanged() {
   if (valid && !sel.valid && loud() && sel.path.length > 1) sfx.valid();
   sel.valid = valid;
   sel.points = valid && mode === 'play' ? scorePath(tiles, sel.path, word, g, run.hint, run.route, run.streak).points : 0;
-  if (sel.points && run.front) sel.points += invade({ ...run.front, map: run.front.map.slice() },sel.path).bonus;
+  if (sel.points && run.front) sel.points += invade({ ...run.front, map: run.front.map.slice() }, sel.path, { wordLen: word.length, surge: true }).bonus;
+  if (sel.points && run.quill?.ready && run.hint?.word !== word) sel.points = Math.round((sel.points * 2) / 5) * 5;
   sel.word = word;
   if (!sel.path.length) return;
   const seen = showGuess() || mode !== 'play';
@@ -338,11 +346,13 @@ function invalidWord(path, why) {
 function acceptWord(path, word) {
   const tiles = run.tiles;
   const g = sel.lock && sel.lock.guesses[0];
-  const action = run.front ? invade(run.front,path) : null;
+  const action = run.front ? invade(run.front, path, { wordLen: word.length, surge: true }) : null;
   const { kind, points: basePoints, hinted, glitch, postage } = scorePath(tiles, path, word, g, run.hint, run.route, run.streak);
-  const points = basePoints + (action?.bonus || 0);
+  const rawPoints = basePoints + (action?.bonus || 0);
+  const qRes = applyQuill(run.quill, { wordLen: word.length, flippedRed: action?.flippedRed || 0, points: rawPoints, hinted });
+  const points = qRes.points;
   if (action?.bonus || action?.side) {
-    const text = action.side === RED ? 'RED CROSSES' : action.side === BLUE ? 'BLUE +' + action.bonus : 'BLOCK +12';
+    const text = action.side === RED ? 'RED CROSSES' : action.side === BLUE ? 'BLUE +' + action.bonus : action.surge ? 'INK WAVE +' + action.bonus : 'BLOCK +12';
     stamps.push({text, t:0, dur:.94, x:L.board.x+L.board.w/2, y:L.board.y+L.board.h*.69,
       rot:-.085, color:action.side===RED ? COLOR.pink : COLOR.mint, size:.55});
     if (loud()) sfx.stamp();
@@ -359,6 +369,18 @@ function acceptWord(path, word) {
   // where it happened, on the screen
   const pts = path.map((i) => renderer.centerOf({ tiles, vis }, i));
   const cx = pts.reduce((s, p) => s + p.x, 0) / pts.length, cy = pts.reduce((s, p) => s + p.y, 0) / pts.length;
+  // Dramatic sumi-e ink-splash wave ripples across newly captured territory
+  const splashColor = qRes.masterpiece ? '#ffc933' : action?.surge ? '#3fc4ff' : '#4fa8ff';
+  path.forEach((i, k) => {
+    ripples.push({ x: pts[k].x, y: pts[k].y, t: -k * 0.03, dur: 0.62, scale: qRes.masterpiece ? 1.5 : 1.05, color: splashColor, rot: i * 0.7 });
+  });
+  if (action?.splashed?.length) {
+    for (const si of action.splashed) {
+      const sp = renderer.centerOf({ tiles, vis }, si);
+      ripples.push({ x: sp.x, y: sp.y, t: -0.08, dur: 0.72, scale: 1.45, color: '#ffc933', rot: si * 1.1 });
+      parts.burst({ x: sp.x, y: sp.y, count: 14, speed: [80, 280], life: [0.4, 0.85], size: [5, 10], colors: ['#3fc4ff', '#ffc933', '#fffaf0'], shape: 'star', spin: 7, drag: 2.0 });
+    }
+  }
   // the keys pop, letters fly
   path.forEach((i, k) => {
     const t = tiles[i];
@@ -368,17 +390,33 @@ function acceptWord(path, word) {
   if (kind !== 'predictable') parts.burst({ x: cx, y: cy, count: kind === 'longer' ? 22 : 12, speed: [120, 380], life: [0.5, 1], size: [7, 12], colors: kind === 'longer' ? [COLOR.mint, COLOR.honey, '#ffffff'] : [COLOR.pink, COLOR.honey], shape: 'star', spin: 6, drag: 2.2, stroke: COLOR.ink });
   // the word and its points fly up to the score
   const target = scoreTarget();
-  flyers.push({ word: word.toUpperCase(), pts: `+${fmt(points)}`, x0: cx, y0: cy - L.pitch * 0.4, x1: target.x, y1: target.y, t: -0.18, dur: 0.62, color: kind === 'longer' ? COLOR.mint : kind === 'surprise' ? COLOR.pink : COLOR.honey, landed: false, score: tally.score });
-  // long words: a stamp, a shake, a beat of stillness
+  flyers.push({ word: word.toUpperCase(), pts: `+${fmt(points)}`, x0: cx, y0: cy - L.pitch * 0.4, x1: target.x, y1: target.y, t: -0.18, dur: 0.62, color: qRes.masterpiece ? COLOR.honey : kind === 'longer' ? COLOR.mint : kind === 'surprise' ? COLOR.pink : COLOR.honey, landed: false, score: tally.score });
+  // Poet's Ink-Wave / Golden Quill Masterpiece / 5+ letter words: Hitstop + Callouts + Flash
+  if (qRes.masterpiece) {
+    hitstopFx.hit(0.085);
+    flash.trigger('#ffc933', 0.36, 0.28);
+    shake.kick(0.42);
+    callouts.show('MASTERPIECE ×2!', { color: '#ffc933', sub: `${word.toUpperCase()} · GOLDEN QUILL BOOST`, life: 1.35, size: 32 });
+    if (loud()) sfx.masterpiece();
+  } else if (word.length >= 5 || action?.surge || qRes.surge) {
+    hitstopFx.hit(word.length >= 6 ? 0.075 : 0.048);
+    flash.trigger(qRes.becameReady ? '#ffc933' : '#5fe2ff', word.length >= 6 ? 0.3 : 0.2, 0.2);
+    shake.kick(word.length >= 6 ? 0.32 + 0.08 * (word.length - 6) : 0.2);
+    const title = qRes.becameReady ? 'GOLDEN QUILL READY!' : action?.flippedRed ? 'INK TIDAL SURGE!' : word.length >= 6 ? `${word.length}-LETTER VERSE!` : 'POET\'S INK-WAVE!';
+    const sub = qRes.becameReady ? 'NEXT WORD SCORES ×2' : action?.splashed?.length ? `CAPTURED +${action.splashed.length} EXTRA INK` : `QUILL STREAK ×${qRes.streak || 1}`;
+    callouts.show(title, { color: qRes.becameReady ? '#ffc933' : '#5fe2ff', sub, life: 1.2, size: word.length >= 6 ? 32 : 28 });
+    if (loud()) {
+      sfx.surge(qRes.streak || 1);
+      if (qRes.becameReady) sfx.quillReady();
+    }
+  }
   if (word.length >= 6) {
     const names = ['SIX!', 'SEVEN!!', 'EIGHT!!!', 'NINE!!!!', 'TEN!!!!!'];
     stamps.push({ text: names[Math.min(4, word.length - 6)], t: 0, dur: 0.9, x: L.board.x + L.board.w / 2, y: L.board.y + L.board.h * 0.3, rot: -0.1 + (word.length % 2) * 0.06, color: word.length >= 7 ? COLOR.mint : COLOR.honey, size: word.length >= 7 ? 0.92 : 0.8 });
-    shake.kick(0.32 + 0.08 * (word.length - 6));
-    hitstop = 0.08;
   }
   // her reaction
   const glitchRes = run.kind === 'endless' || run.kind === 'demo' ? glitchAfterWord(run.glitch, glitch, run.t) : 'none';
-  const badge = action?.side ? `BLUE ${run.front.wins} / RED ${run.front.losses}` : hinted ? 'HER HINT' : kind === 'longer' ? 'LONGER 2X' : kind === 'surprise' ? 'SURPRISE 1.5X' : 'PREDICTABLE';
+  const badge = qRes.masterpiece ? 'GOLDEN QUILL 2X' : action?.side ? `BLUE ${run.front.wins} / RED ${run.front.losses}` : hinted ? 'HER HINT' : kind === 'longer' ? 'LONGER 2X' : kind === 'surprise' ? 'SURPRISE 1.5X' : 'PREDICTABLE';
   let line = hinted ? 'told you 💜' : say(word.length >= 7 && kind !== 'predictable' && Math.random() < 0.4 ? 'long' : kind, pick);
   if (action?.side === RED) line = 'i made it to your shore. rematch?';
   else if (action?.side === BLUE) line = 'blue all the way up. again?';
@@ -535,11 +573,13 @@ function showOver() {
     best = isBest ? t.score : prev;
   }
   const score = t.score;
+  const rank = gradeOf(score, [450, 1200, 2600, 4800]);
+  if (score >= 1200) sfx.fanfare(rank);
   shell.over({
     title: kind === 'endless' ? 'Context lost' : kind === 'daily' ? "Time's up" : 'Zen done',
-    score, label: 'points',
+    score, label: 'points', rank,
     ...(kind === 'daily' ? { best, isBest } : { bestKey: kind === 'zen' ? 'zen' : 'best' }),
-    stats: [['Words', fmt(t.words)], ['Deliveries', fmt(run.deliveries)], ['Longest word', t.longest ? t.longest.toUpperCase() : '—'], ['Surprises', fmt(t.surprises)], ['Longer words', fmt(t.longer)]],
+    stats: [['Words', fmt(t.words)], ['Ink Surges', fmt(run.quill.surges)], ['Masterpieces', fmt(run.quill.masterpieces)], ['Longest word', t.longest ? t.longest.toUpperCase() : '—'], ['Surprises', fmt(t.surprises)]],
     line: endLine({ score, isBest: kind === 'daily' ? isBest : (score > 0 && (run.prevBest == null || score > run.prevBest)), mode: kind, surprises: t.surprises, words: t.words }, pick),
     share: shareText({ surprises: t.surprises, score: fmt(score), mode: kind }),
     extra: topWordsNode(t.top),
@@ -578,6 +618,8 @@ function updateChips(pop = false, { score = false } = {}) {
   if (!run || mode !== 'play') return;
   if (score) chipScore.set(run.tally.score);
   chipWords.set(run.tally.words, { pop });
+  quillMeter.set(run.quill.ready ? 1 : run.quill.charge, { hot: run.quill.ready, text: run.quill.ready ? 'Quill ×2!' : 'Quill' });
+  music.setIntensity(run.quill.ready ? 0.85 : run.quill.charge * 0.55);
   if (daily) chipTime.set(fmtTime(Math.ceil(run.clock)));
   chipTime.node.classList.toggle('is-low', daily && run.clock <= 15);
   tools.set({ mode: run.kind, cost: hintCost(), enabled: !run.ended && !run.hint, active: Boolean(run.hint) });
@@ -744,8 +786,12 @@ function stepVisuals(dt) {
   clockT += dt;
   shake.update(dt);
   parts.update(dt);
-  const settle = hitstop > 0;
-  hitstop = Math.max(0, hitstop - dt);
+  motes.update(dt, run?.quill?.ready ? 1.9 : 1);
+  flash.update(dt);
+  callouts.update(dt);
+  for (const rp of ripples) rp.t += dt;
+  ripples = ripples.filter((rp) => rp.t < rp.dur);
+  const settle = mode !== 'demo' && hitstopFx.step(dt);
   for (const [, v] of vis) {
     if (v.delay > 0) { if (!settle) v.delay -= dt; }
     else if (v.y < 0 || v.vy !== 0) {
@@ -786,8 +832,12 @@ function render(alpha, frameDt) {
   if (mode === 'title' || mode === 'demo') stepAI(dt, now);
   if (mode === 'play' && shell.state === 'play') stepLesson(dt);
   if (shell.state !== 'pause') stepVisuals(dt);
-  renderer.background(g, view.w, view.h);
+  renderer.background(g, view.w, view.h, mode === 'title');
+  motes.draw(g, view.w, view.h, mode === 'title' ? 0.45 : 0.65);
   if (!run || !dict) { drawLoading(g); return; }
+  if (run.quill?.ready && mode === 'play' && !REDUCED) {
+    drawSpeedLines(g, view.w, view.h, clockT, '#ffc933', 0.36);
+  }
   g.save();
   shake.apply(g, L.board.x + L.board.w / 2, L.board.y + L.board.h / 2);
   // the board
@@ -799,7 +849,7 @@ function render(alpha, frameDt) {
   const lessonF = lesson && lesson.swiper.finger.show ? toPx(lesson.swiper.finger) : null;
   const finger = fingerPt && sel.path.length ? fingerPt : aiF && aiF.down ? aiF : null;
   renderer.drawBoard(g, {
-    route: run.ended ? null : run.route, front: run.front,
+    route: run.ended ? null : run.route, front: run.front, ripples, quillReady: Boolean(run.quill?.ready),
     tiles: run.tiles, vis, sel: sel.path, selSet, over: run.ended ? Math.min(1, run.endT / 0.5) : 0, ghost,
     hint: run.hint && !run.ended ? { path: run.hint.path } : null, finger: finger ? { ...finger, show: false } : null, t: clockT,
     fade: fadePath ? { path: fadePath.path, a: fadePath.a } : lesson && lesson.drawn.length ? { path: lesson.drawn, a: 0.7 * (lesson.swiper.busy ? 1 : lesson.fade || 0), color: COLOR.lav2 } : null,
@@ -814,6 +864,8 @@ function render(alpha, frameDt) {
     drawContextNow(g);
     for (const s of stamps) renderer.drawStamp(g, s);
     for (const f of flyers) if (f.t > 0) renderer.drawFlyer(g, f);
+    flash.draw(g, view.w, view.h);
+    callouts.draw(g, view.w, view.h);
   }
   if (aiF) renderer.drawFinger(g, aiF);
   if (lessonF) renderer.drawFinger(g, lessonF);

@@ -51,7 +51,16 @@ export function createSound(audio) {
       audio.tone({ freq: 1100 + 500 * k, type: 'triangle', dur: 0.04, vol: 0.05 + 0.08 * k });
       audio.noise({ dur: 0.015, vol: 0.08 + 0.1 * k, filter: 4200, type: 'highpass' });
     },
-    block() { if (!on()) return; audio.tone({ freq: 220, type: 'square', dur: 0.1, vol: 0.08, slide: 440, filter: 2200 }); audio.noise({ dur: 0.06, vol: 0.12, filter: 2600, type: 'bandpass', q: 2 }); },
+    block() { if (!on()) return; audio.sfx('parry'); },
+    shatter(plasma = false) {
+      if (!on()) return;
+      if (plasma) { audio.sfx('slam', { pitch: 1.1 }); audio.sfx('crit'); }
+      else { audio.impact(0.95); audio.sfx('shimmer', { pitch: 1.2 }); }
+    },
+    curve() { if (on()) audio.sfx('dash', { pitch: 1.25 }); },
+    plasma(active = true) { if (on()) { audio.fever(active); if (active) audio.impact(1.1); } },
+    volley(n) { if (on()) audio.comboChime(n, { base: 440, vol: 0.11 }); },
+    fanfare(rank) { if (on()) audio.fanfare(rank); },
     goal(yours) {
       if (!on()) return;
       if (yours) {

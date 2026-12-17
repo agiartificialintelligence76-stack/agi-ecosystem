@@ -117,3 +117,52 @@ test('nightlight: each gate transmits in both directions including cell zero', (
   assert.equal(last.gates.length,2);
   assert.ok(last.goals.some(mask => trace(last,mask).segments.filter(s=>s.jump != null).length >= 2));
 });
+
+test('Unbroken Moonbeam Flow & Lantern Resonance: single-sweep Full Moon Bloom escalates streak multiplier and earns free Hint Pulse', async () => {
+  const { flight, weave, back, nextBed, hintPulse } = await import('../src/games/nightlight/firefly.js');
+  const s = flight({ seed: 7 });
+  const sweep = (run) => {
+    while (!run.light.solved) {
+      const next = run.board.order[run.thread.length];
+      assert.equal(weave(run, next), true);
+    }
+  };
+  // Garden 1: unbroken sweep -> Full Moon Bloom (1x + 200 bonus, moonStreak 1)
+  sweep(s);
+  assert.equal(s.fullMoon, true);
+  assert.equal(s.moonStreak, 1);
+  assert.equal(s.fullMoons, 1);
+  assert.equal(s.moonMult, 1);
+  assert.equal(s.hintPulses, 0, 'first perfect garden builds streak to 1');
+  const g1 = s.earned;
+  assert.equal(g1, 1000 + s.board.buds.length * 50 + 200);
+
+  // Garden 2: second consecutive unbroken sweep -> Moonbeam Streak Multiplier 1.25x + earns 1 Firefly Hint Pulse!
+  nextBed(s);
+  sweep(s);
+  assert.equal(s.fullMoon, true);
+  assert.equal(s.moonStreak, 2);
+  assert.equal(s.bestMoonStreak, 2);
+  assert.equal(s.moonMult, 1.25);
+  assert.equal(s.pulseEarned, true);
+  assert.equal(s.hintPulses, 1);
+  const g2Base = 1000 + s.board.buds.length * 50;
+  assert.equal(s.earned, Math.round(g2Base * 1.25) + 200);
+
+  // Garden 3: use free Firefly Hint Pulse (illuminates next bud without breaking unbroken flow or charging hints!)
+  nextBed(s);
+  const pulsed = hintPulse(s);
+  assert.equal(pulsed, s.board.order[1]);
+  assert.equal(s.pulseCell, pulsed);
+  assert.equal(s.hintPulses, 0);
+  assert.equal(s.hints, 0);
+  assert.equal(s.unbroken, true);
+  // Backtracking breaks unbroken flow so Full Moon Bloom does not trigger and streak resets
+  assert.equal(weave(s, s.board.order[1]), true);
+  assert.equal(back(s), true);
+  assert.equal(s.unbroken, false);
+  sweep(s);
+  assert.equal(s.fullMoon, false);
+  assert.equal(s.moonStreak, 0);
+  assert.equal(s.bestMoonStreak, 2);
+});

@@ -8,7 +8,7 @@ import {
   WINDOW, WORTH, FEVER_AT, HOLD_GRACE, MAX_SCORE, judge, medianHitMs, gradeOf, withArticle, maxValue, maxComboSum, scoreOf,
   accuracyOf, stampOf, approachOf, clampOffset, clampSpeed, SPEED, OFFSET,
 } from '../src/games/heartbeat/rules.js';
-import { createRun, MISS_GRACE } from '../src/games/heartbeat/engine.js';
+import { createRun, MISS_GRACE, STARLIGHT_CHAIN, STARLIGHT_DUR, REMIX_DROP_BONUS } from '../src/games/heartbeat/engine.js';
 import { notesOf, applyOffset, densityOf, levelOf, beatAt, energyAt, isDownbeat, clock, DIFFS } from '../src/games/heartbeat/chart.js';
 import { createSongClock, eventPerf, SNAP } from '../src/games/heartbeat/clock.js';
 import { createAutoplay } from '../src/games/heartbeat/autoplay.js';
@@ -559,4 +559,44 @@ test('gold notes count only heads, three perfects win a venue, streaks reset', (
   assert.equal(hit(20, null, 'miss'), true);
   for (const i of [26, 32, 38, 44]) hit(i, 'good');
   assert.deepEqual([t.venues, t.streak, t.best], [1, 0, 1]);
+});
+
+test('Starlight Fever Overdrive: 12 Perfect/Great notes ignite +2x multiplier and expire cleanly', () => {
+  const notes = Array.from({ length: 16 }, (_, i) => N(1 + i * 0.25, i % 4));
+  const run = createRun(notes);
+  for (let i = 0; i < STARLIGHT_CHAIN - 1; i++) run.press(i % 4, notes[i].t);
+  assert.equal(run.starlight.active, false);
+  assert.equal(run.multiplier, 1);
+  run.press((STARLIGHT_CHAIN - 1) % 4, notes[STARLIGHT_CHAIN - 1].t);
+  assert.equal(run.starlight.active, true);
+  assert.equal(run.multiplier, 3);
+  assert.equal(run.starlight.activations, 1);
+  const ev = run.drain().filter((e) => e.type === 'starlight');
+  assert.deepEqual(ev.map((e) => e.on), [true]);
+  run.press(STARLIGHT_CHAIN % 4, notes[STARLIGHT_CHAIN].t);
+  assert.ok(run.remixBonus > 0, 'Starlight Fever awards bonus points on hits');
+  // Advance past Starlight duration -> ends cleanly
+  run.update(notes[STARLIGHT_CHAIN].t + STARLIGHT_DUR + 1);
+  assert.equal(run.starlight.active, false);
+  assert.equal(run.multiplier, 1);
+});
+
+test('Phantom Crossfade Bonus: clean deck crossfade awards Remix Drop bonus and recovers rhythm groove', () => {
+  const notes = [N(1, 0), N(3.0, 3), N(4.5, 1)];
+  const run = createRun(notes, { remix: true });
+  // Miss the first pair to lower groove, then land a clean linked crossfade pair
+  run.update(2.0);
+  const dipped = run.groove;
+  assert.ok(dipped < 0.6);
+  const pairStart = run.notes.find((n) => n.cross && n.head === null);
+  const pairEnd = run.notes.find((n) => n.link === pairStart);
+  assert.ok(pairStart && pairEnd);
+  run.press(pairStart.lane, pairStart.t);
+  run.press(pairEnd.lane, pairEnd.t);
+  assert.equal(run.remixDrops, 1);
+  assert.ok(run.remixBonus >= REMIX_DROP_BONUS);
+  assert.ok(run.groove > dipped, 'clean crossfade recovers rhythm groove');
+  const drops = run.drain().filter((e) => e.type === 'remixDrop');
+  assert.equal(drops.length, 1);
+  assert.equal(drops[0].bonus, REMIX_DROP_BONUS);
 });

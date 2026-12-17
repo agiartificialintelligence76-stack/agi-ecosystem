@@ -2,9 +2,16 @@
 // pink / mint / sky / violet). Her cursor is her face; her tail is a chain of sticker tiles in the order she ate them, the
 // thought she's holding outlined and breathing; the strip over the board is her context window, 24 slots, newest first.
 import { brush, lilies } from './ink.js';
-import { Particles, FloatText, Shake, roundRect, star, clamp, lerp, ease, rgba, shade, TAU } from '../kit/fx.js';
-import { REDUCED, DEMO } from '../kit/env.js';
+import {
+  Particles, FloatText, Shake, Hitstop, Flash, Callouts, AmbientMotes,
+  drawGlow, drawVignette, drawSpeedLines, drawRimPanel,
+  roundRect, star, clamp, lerp, ease, rgba, shade, TAU, fmt,
+} from '../kit/fx.js';
+import { backdrop } from '../kit/backdrop.js';
+import { REDUCED, DEMO, REWORK } from '../kit/env.js';
 import { COLORS, SPAM, TUNE, frontRun, tokenCue } from './rules.js';
+
+const scrollScene = backdrop('/images/games/scenes/contextwindow.webp');
 
 export const PAL = Object.freeze({
   honey: '#ffc933', pink: '#ff4da6', mint: '#3ff0c3', sky: '#59c8ff', violet: '#9b7bff', spam: '#8f88a6',
@@ -19,7 +26,14 @@ export function createRenderer(canvas) {
   const face = new Image();
   face.decoding = 'async';
   face.src = '/images/landing/agi1-face.webp';
-  return { canvas, ctx, face, parts: new Particles(700), floats: new FloatText(), shake: new Shake({ max: 12 }), flash: 0, flashColor: PAL.paper, freeze: 0, L: null, t: 0 };
+  return {
+    canvas, ctx, face,
+    parts: new Particles(700), floats: new FloatText(), shake: new Shake({ max: 12 }),
+    hitstop: new Hitstop(), flashFx: new Flash(), callouts: new Callouts(),
+    petals: new AmbientMotes(26, { style: 'petals', colors: ['#ffd1dc', '#ffb7c9', '#fff4d2', '#ffe082'], seed: 505 }),
+    ripples: [], hanko: null,
+    flash: 0, flashColor: PAL.paper, freeze: 0, L: null, t: 0,
+  };
 }
 
 // where the board goes: as big as fits between the top bar and her panel, whole cells only
@@ -137,16 +151,44 @@ export function draw(R, S, alpha, dt, { trail = 'sticker', time = 0, attract = f
   R.t = time;
   ctx.setTransform(L.dpr, 0, 0, L.dpr, 0, 0);
   ctx.fillStyle = '#072a42'; ctx.fillRect(0, 0, L.w, L.h);
+  // Showcase the sumi-e ink-wash & gold-leaf river scroll backdrop in Ink River mode
+  if (REWORK && scrollScene.draw(ctx, 0, 0, L.w, L.h, 0.5, 0.5)) {
+    const scrim = ctx.createLinearGradient(0, 0, 0, L.h);
+    scrim.addColorStop(0, 'rgba(9, 20, 34, 0.44)');
+    scrim.addColorStop(0.5, 'rgba(10, 26, 40, 0.3)');
+    scrim.addColorStop(1, 'rgba(8, 16, 30, 0.54)');
+    ctx.fillStyle = scrim; ctx.fillRect(0, 0, L.w, L.h);
+    drawVignette(ctx, L.w, L.h, '#061322', 0.48);
+  }
+  const lotusHot = Boolean(S.river && S.river.lotusLeft > 0);
+  if (lotusHot && !attract) {
+    drawSpeedLines(ctx, L.w, L.h, time, '#ffe066', 0.36);
+  }
   ctx.save();
   R.shake.apply(ctx, L.w / 2, L.h / 2);
   // the board
   const { bx, by, bw, bh, cell } = L;
-  const edge = S.level >= 2 ? [PAL.honey, PAL.pink, PAL.mint, PAL.sky, PAL.violet][(S.level - 1) % 5] : '#6dcec2';
-  ctx.fillStyle = PAL.ink; roundRect(ctx, bx - 5, by - 5 + 6, bw + 10, bh + 10, 16); ctx.fill();
+  const edge = lotusHot ? '#ffe066' : S.river ? '#ecc46e' : S.level >= 2 ? [PAL.honey, PAL.pink, PAL.mint, PAL.sky, PAL.violet][(S.level - 1) % 5] : '#6dcec2';
+  if (S.river) {
+    drawRimPanel(ctx, bx - 7, by - 7, bw + 14, bh + 14, 18, {
+      fill: 'rgba(10, 28, 44, 0.86)',
+      border: edge,
+      glow: lotusHot ? '#ffd44d' : '#c89b44',
+      bevel: true,
+    });
+  } else {
+    ctx.fillStyle = PAL.ink; roundRect(ctx, bx - 5, by - 5 + 6, bw + 10, bh + 10, 16); ctx.fill();
+  }
   const water = ctx.createLinearGradient(bx, by, bx + bw, by + bh);
-  water.addColorStop(0, '#126474'); water.addColorStop(.55, '#104059'); water.addColorStop(1, '#141e40');
+  water.addColorStop(0, lotusHot ? '#175e6c' : '#126474'); water.addColorStop(.55, '#104059'); water.addColorStop(1, '#141e40');
   ctx.fillStyle = water; roundRect(ctx, bx - 5, by - 5, bw + 10, bh + 10, 16); ctx.fill();
   ctx.save(); ctx.clip();
+  if (REWORK && S.river) {
+    ctx.save();
+    ctx.globalAlpha = 0.2;
+    scrollScene.draw(ctx, bx - 5, by - 5, bw + 10, bh + 10, 0.5, 0.5);
+    ctx.restore();
+  }
   const tideTime = REDUCED ? 0 : time;
   if (S.river) lilies(ctx,L,tideTime);
   for (let i = 0; i < 4; i++) {
@@ -177,6 +219,19 @@ export function draw(R, S, alpha, dt, { trail = 'sticker', time = 0, attract = f
     const k = (i * .37 + tideTime * .21) % 1;
     ctx.beginPath(); ctx.ellipse(bx + ((i * .618) % 1) * bw, by + ((i * .31) % 1) * bh, k * cell, k * cell * .5, 0, 0, TAU);
     ctx.strokeStyle = 'rgba(166,246,253,' + (.24 * (1 - k)) + ')'; ctx.stroke();
+  }
+  // Concentric water ripples from Tail-Flip & tide warps
+  for (const rp of R.ripples) {
+    const p = 1 - rp.life / rp.max;
+    const rad = rp.r0 + ease.outCubic(p) * rp.r1;
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, (1 - p) * 0.85);
+    ctx.strokeStyle = rp.color;
+    ctx.lineWidth = Math.max(1.2, 3.4 * (1 - p));
+    ctx.beginPath();
+    ctx.arc(rp.x, rp.y, rad, 0, TAU);
+    ctx.stroke();
+    ctx.restore();
   }
   ctx.restore();
   ctx.lineWidth = 3; ctx.strokeStyle = edge; roundRect(ctx, bx - 5, by - 5, bw + 10, bh + 10, 16); ctx.stroke();
@@ -320,6 +375,9 @@ export function draw(R, S, alpha, dt, { trail = 'sticker', time = 0, attract = f
   R.floats.draw(ctx);
   ctx.restore();
 
+  // Drifting sakura petals over the ink river scroll
+  if (REWORK && S.river) R.petals.draw(ctx, L.w, L.h, lotusHot ? 0.8 : 0.56);
+
   if (attract) { ctx.fillStyle = 'rgba(15, 8, 38, .5)'; ctx.fillRect(0, 0, L.w, L.h); } else drawStrip(R, S, time);
   // chain and power-ups, in the board's top right corner
   let bxr = bx + bw - 8;
@@ -337,10 +395,48 @@ export function draw(R, S, alpha, dt, { trail = 'sticker', time = 0, attract = f
     bxr = x - 6;
   };
   if (!attract) {
+    if (S.river?.lotusLeft > 0) pill(`LOTUS ×2 (${S.river.lotusLeft})`, PAL.honey, S.river.lotusLeft / 4);
+    if (S.river?.brushMult > 1) pill(`BRUSH ×${S.river.brushMult}`, '#ff8c6b', null);
     if (S.chain >= 2) pill(`CHAIN ×${S.chain}`, PAL.pink, S.chainT / TUNE.chainWindow);
     if (S.boostT > 0) pill('×2', PAL.honey, S.boostT / TUNE.boostT);
     if (S.coffeeT > 0) pill('SLOW', '#c8a27a', S.coffeeT / TUNE.coffeeT);
   }
+
+  // Crimson Japanese Hanko Seal slam overlay
+  if (R.hanko) {
+    const h = R.hanko;
+    const prog = 1 - h.life / h.max;
+    const slam = prog < 0.14 ? lerp(2.15, 0.96, ease.outCubic(prog / 0.14)) : prog < 0.24 ? lerp(0.96, 1, (prog - 0.14) / 0.1) : 1;
+    const alphaH = prog > 0.72 ? clamp(1 - (prog - 0.72) / 0.28, 0, 1) : 1;
+    const sz = clamp(Math.min(L.bw, L.bh) * 0.23, 62, 108);
+    ctx.save();
+    ctx.globalAlpha = alphaH;
+    ctx.translate(h.x, h.y);
+    ctx.rotate(h.angle);
+    ctx.scale(slam, slam);
+    drawGlow(ctx, 0, 0, sz * 1.15, '#ff453a', 0.35 * alphaH);
+    ctx.fillStyle = 'rgba(186, 26, 36, 0.92)';
+    roundRect(ctx, -sz / 2, -sz / 2, sz, sz, 10);
+    ctx.fill();
+    ctx.strokeStyle = '#ffdf85';
+    ctx.lineWidth = 3;
+    roundRect(ctx, -sz / 2 - 3, -sz / 2 - 3, sz + 6, sz + 6, 12);
+    ctx.stroke();
+    ctx.strokeStyle = '#fff5e6';
+    ctx.lineWidth = 2.6;
+    roundRect(ctx, -sz / 2 + 7, -sz / 2 + 7, sz - 14, sz - 14, 6);
+    ctx.stroke();
+    ctx.fillStyle = '#fff6e8';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = `900 ${Math.round(sz * 0.5)}px serif`;
+    ctx.fillText(h.kanji, 0, -sz * 0.04);
+    ctx.font = `800 ${Math.max(10, Math.round(sz * 0.17))}px ${DISPLAY}`;
+    ctx.fillText(h.tag, 0, sz * 0.33);
+    ctx.restore();
+  }
+
+  R.flashFx.draw(ctx, L.w, L.h);
+  R.callouts.draw(ctx, L.w, L.h);
 
   if (R.flash > 0 && !REDUCED) {
     ctx.globalAlpha = Math.min(0.5, R.flash);
@@ -377,8 +473,52 @@ const FONT = `900 1em ${DISPLAY}`;
 export const fx = {
   tide(R, e) {
     const p = cellCenter(R, e.x, e.y);
-    R.parts.burst({ x: p.x, y: p.y, count: 22, speed: [50, 170], life: [.28, .6], size: [2, 6], colors: [PAL.sky, PAL.pink, PAL.paper], shape: 'star' });
+    R.parts.burst({ x: p.x, y: p.y, count: 22, speed: [50, 170], life: [.28, .6], size: [2, 6], colors: [PAL.sky, PAL.pink, PAL.paper, '#ffe27a'], shape: 'star' });
     R.floats.add({ x: clamp(p.x, 46, R.L.w - 46), y: Math.max(p.y, R.L.by + 50), text: e.effect, color: PAL.paper, size: 18, life: 1, rise: 34, font: FONT });
+    // Concentric water ripples when flipping your tail or crossing a tide gate
+    const origins = [p];
+    if (e.tailX != null && e.tailY != null) origins.push(cellCenter(R, e.tailX, e.tailY));
+    for (const o of origins) {
+      for (let i = 0; i < 3; i++) {
+        R.ripples.push({
+          x: o.x, y: o.y,
+          r0: R.L.cell * (0.2 + i * 0.25),
+          r1: R.L.cell * (2.6 + i * 0.8),
+          life: 0.72 + i * 0.14,
+          max: 0.72 + i * 0.14,
+          color: i === 0 ? '#ffe588' : '#7ef3ff',
+        });
+      }
+    }
+  },
+  seal(R, e) {
+    const p = cellCenter(R, e.x, e.y);
+    R.hitstop.hit(0.075);
+    R.flashFx.trigger(e.lotus ? '#ffd859' : '#ff554a', 0.3, 0.24);
+    R.shake.kick(0.45);
+    R.parts.burst({ x: p.x, y: p.y, count: 32, speed: [90, 320], life: [0.45, 0.95], size: [4, 9], colors: ['#d62828', '#ffd859', '#fff6e0', '#ffb7c9'], shape: 'star', spin: 6 });
+    R.hanko = {
+      x: R.L.bx + R.L.bw * 0.76,
+      y: R.L.by + R.L.bh * 0.28,
+      angle: -0.14,
+      kanji: e.flipped ? '極' : '雅',
+      tag: `×${e.mult}`,
+      life: 1.35,
+      max: 1.35,
+    };
+    const title = e.flipped ? 'MASTER CALLIGRAPHER!' : 'HANKO SEAL!';
+    const sub = `+${fmt(e.pts)}${e.inkBonus ? ` · +${e.inkBonus} INK` : ''}${e.lotus ? ' · GOLDEN LOTUS ×2!' : ''}`;
+    R.callouts.show(title, { color: e.lotus ? '#ffe066' : '#ff6b5e', sub, life: 1.25, size: 32, yRatio: 0.22 });
+  },
+  lotus(R, e) {
+    const p = cellCenter(R, e.x, e.y);
+    R.flashFx.trigger('#ffe066', 0.26, 0.2);
+    R.parts.burst({ x: p.x, y: p.y, count: 24, speed: [80, 260], life: [0.4, 0.85], size: [4, 8], colors: ['#ffe066', '#fff8d6', '#ffb7c9'], shape: 'star', spin: 5 });
+    if (e.ignited) {
+      R.callouts.show('GOLDEN LOTUS SURGE!', { color: '#ffe066', sub: '2× FLOURISH POINTS', life: 1.1, size: 30, yRatio: 0.24 });
+    } else if (e.pts > 0) {
+      R.floats.add({ x: p.x, y: p.y - 24, text: `LOTUS +${fmt(e.pts)}`, color: '#ffe066', size: 22, life: 1, rise: 54, font: FONT });
+    }
   },
   eat(R, e) {
     const p = cellCenter(R, e.x, e.y);
@@ -438,7 +578,21 @@ export const fx = {
   },
   update(R, dt) {
     R.parts.update(dt); R.floats.update(dt); R.shake.update(dt);
+    R.flashFx.update(dt); R.callouts.update(dt);
+    R.petals.update(dt, 1);
+    for (let i = R.ripples.length - 1; i >= 0; i--) {
+      R.ripples[i].life -= dt;
+      if (R.ripples[i].life <= 0) R.ripples.splice(i, 1);
+    }
+    if (R.hanko) {
+      R.hanko.life -= dt;
+      if (R.hanko.life <= 0) R.hanko = null;
+    }
     R.flash = Math.max(0, R.flash - dt * 2.2);
   },
-  clear_all(R) { R.parts.clear(); R.floats.clear(); R.flash = 0; R.freeze = 0; },
+  clear_all(R) {
+    R.parts.clear(); R.floats.clear(); R.flashFx.clear(); R.callouts.clear(); R.hitstop.clear();
+    R.ripples.length = 0; R.hanko = null;
+    R.flash = 0; R.freeze = 0;
+  },
 };

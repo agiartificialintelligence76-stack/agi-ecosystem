@@ -1,6 +1,7 @@
 // Airmail Express. Painting observes the run, never its RNG. Everything
 // in the playfield is in simulation units until the last HUD pass.
-import { FEVER_TIME, ROUTES } from './rules.js';
+import { FEVER_TIME, SLIPSTREAM_MAX, BOOST_TIME, ROUTES, airmailGrade } from './rules.js';
+import { Flash, AmbientMotes, drawSpeedLines, drawGlow } from '../../kit/fx.js';
 import { recipientsReady } from './shops.js';
 import { vistaReady } from './vista.js';
 import { courier } from './courier.js';
@@ -84,17 +85,52 @@ function collectable(c,item,t) {
 function wake(c,s,t,fat,reduced) {
   if(reduced)return;
   c.save(); c.translate(s.x,s.y);
-  if(s.fever){
+  const boosting = s.boost > 0;
+  if(s.fever || boosting){
     const tilt=clamp(s.vy/640,-.7,.82);
     c.save();c.translate(0,-60);c.rotate(tilt);
-    const rainbow=['#ff4435','#ff9636','#ffda3b','#fff7ce','#73ebbd','#7cdfff'];
+    const rainbow = boosting
+      ? ['#67fff0','#a4f8ff','#fff8d6','#ffd94a','#ff9ec8']
+      : ['#ff4435','#ff9636','#ffda3b','#fff7ce','#73ebbd','#7cdfff'];
     rainbow.forEach((col,i)=>{
       const y=-37+12*i;
-      const dx=280+Math.cos(t*10+i)*42;
+      const dx=(boosting ? 320 : 280)+Math.cos(t*10+i)*42;
       const g=c.createLinearGradient(-dx,0,-46,0);
       g.addColorStop(0,col+'00'); g.addColorStop(1,col+'ed');
       poly(c,g,[-dx,y+15,0,y,0,y+13,-dx,y+24]);
     });
+    c.restore();
+  }
+  // Shimmering supersonic windstream ribbons & sakura gust trails when chaining dives or in slipstream!
+  if (s.chain >= 2 || s.slipTier >= 1 || boosting) {
+    const strength = clamp((s.chain >= 2 ? .35 + s.chain * .08 : 0) + s.slipTier * .2 + (boosting ? .55 : 0), .25, 1);
+    c.save();
+    for (let r = 0; r < 3; r++) {
+      c.globalAlpha = strength * (.55 - r * .12);
+      c.strokeStyle = r === 0 ? '#74fff0' : r === 1 ? '#ffe678' : '#ffb8d2';
+      c.lineWidth = r === 1 ? 3.2 : 2;
+      c.beginPath();
+      const oy = -48 + r * 26;
+      c.moveTo(-24, oy);
+      for (let seg = 1; seg <= 6; seg++) {
+        const sx = -24 - seg * (34 + strength * 16);
+        const sy = oy + Math.sin(t * 14 + r * 2.1 + seg * .9) * (6 + seg * 1.4);
+        c.lineTo(sx, sy);
+      }
+      c.stroke();
+    }
+    // Trailing cherry-blossom petals whipping in the slipstream
+    for (let p = 0; p < 6; p++) {
+      const phase = ((t * 2.4 + p * .17) % 1);
+      const px = -42 - phase * (190 + strength * 90);
+      const py = -54 + Math.sin(p * 3.1 + t * 6) * 34 + phase * 18;
+      c.save();
+      c.globalAlpha = (1 - phase) * strength * .85;
+      c.translate(px, py);
+      c.rotate(t * 5 + p * 1.7);
+      oval(c, p % 2 ? '#ffb3ca' : '#fff0f5', 0, 0, 6.5, 3.3);
+      c.restore();
+    }
     c.restore();
   }
   c.scale(fat,fat);
@@ -150,6 +186,7 @@ function notes(c,s,fx,left,right,t,reduced) {
     if(!reduced&&age<.64&&['letter','treat','delivery','hurt','bounce'].includes(e.type))blossom(c,e,age,t);
     let text;
     if(e.type==='delivery')text=e.perfect?'PERFECT!':'Delivered!';
+    if(e.type==='boost')text='SKYSTREAM GUST!';
     if(e.type==='hurt')text=e.hazard==='gap'?'Oops!':'Ouch!';
     if(e.type==='miss')text='Missed';
     if(e.type==='treat')text='Heart cookie!';
@@ -165,8 +202,8 @@ function notes(c,s,fx,left,right,t,reduced) {
     if(!reduced)c.rotate(-.095);
     const scale=reduced?1:1+.18*Math.sin(clamp(age*5)*PI);
     c.scale(scale,scale);
-    const color=e.type==='hurt'||e.type==='miss'?'#ffb6aa':e.perfect?'#ffe843':PAPER;
-    label(c,text,0,1,e.perfect?27:23,'center',color,INK,6);
+    const color=e.type==='boost'?'#67fff0':e.type==='hurt'||e.type==='miss'?'#ffb6aa':e.perfect?'#ffe843':PAPER;
+    label(c,text,0,1,e.type==='boost'||e.perfect?27:23,'center',color,INK,6);
     if(e.points)label(c,'+'+e.points,0,31,20,'center',PAPER,INK,5);
     c.restore();
   }
@@ -216,6 +253,20 @@ function meter(c,s,x,y,scale) {
   label(c,hot?'2× RUSH':'RUSH',11,11,12,'left',col,null,0,true);
   if(hot)box(c,SUN,67,6,89*amount,11,5);
   else for(let j=0;j<5;j++)box(c,(j+.5)/5<amount?SUN:'#6f8ba6',61+j*19,6,16,11,4);
+  // Skystream slipstream trick bar beneath Rush
+  const boostOn = s.boost > 0, slipReady = !boostOn && s.slipstream >= SLIPSTREAM_MAX;
+  const slipAmt = boostOn ? s.boost / BOOST_TIME : (s.slipstream || 0) / SLIPSTREAM_MAX;
+  box(c,'#113748e6',0,27,164,20,10,slipReady || boostOn ? '#74fff0' : PAPER,1.4);
+  const sLabel = boostOn ? 'GUST!' : slipReady ? 'GUST · E' : 'STREAM';
+  label(c,sLabel,10,37,10.5,'left',slipReady || boostOn ? '#74fff0' : '#d5f7ff',null,0,true);
+  box(c,'#1f4b63',71,32,85,10,5);
+  if (slipAmt > 0) box(c,boostOn ? '#ffe85c' : slipReady ? '#67fff0' : '#57d8ff',71,32,85*clamp(slipAmt),10,5);
+  // Postage-stamp Rank badge next to meters
+  const rank = airmailGrade(s);
+  const badgeCol = rank === 'S+' ? '#ff78b8' : rank === 'S' ? SUN : rank === 'A' ? '#67f5db' : PAPER;
+  box(c,badgeCol,170,0,35,47,10,NAVY,2.4);
+  label(c,'RANK',187.5,12,8.5,'center',NAVY,null,0,true);
+  label(c,rank,187.5,31,18,'center',INK,null,0,true);
   c.restore();
 }
 function ui(c,s,w,h,t,reduced,readyAt) {
@@ -264,20 +315,29 @@ export function createRenderer({ reduced=false,demo=false }={}) {
   const terrain=skyline(reduced);
   const town=createTown(reduced);
   const rider=courier(load);
+  const flash = new Flash();
+  const petals = new AmbientMotes(22, { style: 'petals', colors: ['#ffd2dc', '#fff6e0', '#ffa4c0', '#ffe48c'], seed: 777 });
   const fx=[];
-  let readyAt=0;
+  let readyAt=0, lastTime=0;
   const ready=Promise.all([...queue, document.fonts.load('400 18px "Mochiy Pop One"'),document.fonts.load('800 16px "M PLUS Rounded 1c"')]);
   function event(e,s) {
-    if(e.type==='fever')readyAt=s.time+1;
+    if(e.type==='fever'){ readyAt=s.time+1; flash.trigger('#ffe658', .36, .24); }
+    else if(e.type==='boost'){ flash.trigger('#67fff0', .38, .22); }
+    else if(e.type==='delivery' && e.perfect){ flash.trigger('#fff3a0', .18, .13); }
+    else if(e.type==='hurt'){ flash.trigger('#ff4d45', .26, .18); }
     if(e.type!=='dive'&&e.type!=='glide')fx.push({...e,at:s.time});
     rider.event(e,s);terrain.event(e,s);town.event(e,s);
   }
   function reset(){
-    fx.length=0;readyAt=0;
+    fx.length=0;readyAt=0;lastTime=0;flash.clear();
     rider.reset(); terrain.reset(); town.reset();
   }
   function draw(c,s,w,h) {
     if(w<=0||h<=0)return;
+    const dt = Math.max(0, Math.min(.1, s.time - lastTime));
+    lastTime = s.time;
+    flash.update(dt);
+    petals.update(dt, s.fever > 0 || s.boost > 0 ? 2.8 : 1 + s.slipTier * .35);
     while(fx.length&&s.time-fx[0].at>1.2)fx.shift();
     const t=reduced?0:s.time;
     const k=Math.min(w/630,h/695);
@@ -289,21 +349,27 @@ export function createRenderer({ reduced=false,demo=false }={}) {
     c.save(); c.scale(k,k);
     c.lineCap='round'; c.lineJoin='round';
     terrain.draw(c,s,t,W,H,shift);
+    petals.draw(c, W, H, s.fever > 0 || s.boost > 0 ? .72 : .42);
     c.save(); c.translate(-left,shift);
     town.draw(c,s,t,left,right);
     if(!demo)routeGuide(c,s,t);
     for(const item of s.items)if(!item.taken&&item.x>left-40&&item.x<right+40)collectable(c,item,t);
     wake(c,s,t,hero,reduced);
+    if (s.fever > 0 || s.boost > 0) drawGlow(c, s.x, s.y - 42, s.boost > 0 ? 118 : 102, s.boost > 0 ? '#67fff0' : '#ffdd44', .45);
     c.save(); c.translate(s.x,s.y);
     rider.draw(c,s,t,hero);
     c.restore();
     notes(c,s,fx,left,right,t,reduced);
     c.restore();
-    if(s.fever>0&&!reduced){
-      const alpha=.5+Math.sin(t*8)*.12;
+    if((s.fever>0 || s.boost>0)&&!reduced){
+      const alpha=.46+Math.sin(t*8)*.12;
+      c.save();
       c.globalAlpha=alpha;
-      box(c,gradient(c,0,H,'#ffbc44bb','#ffe06000','#ffe06000','#ff8e3277'),0,0,W,H);
+      box(c,gradient(c,0,H,s.boost>0?'#67fff099':'#ffbc44bb','#ffe06000','#ffe06000',s.boost>0?'#32c8ff66':'#ff8e3277'),0,0,W,H);
+      c.restore();
+      drawSpeedLines(c, W, H, t * 1.6, s.boost > 0 ? '#74fff0' : '#ffe35c', s.boost > 0 ? .52 : .42);
     }
+    flash.draw(c, W, H);
     c.restore();
     if(!demo){
       c.save(); c.lineCap='round'; c.lineJoin='round';

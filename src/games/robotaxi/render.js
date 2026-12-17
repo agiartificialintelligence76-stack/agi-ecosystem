@@ -9,6 +9,7 @@ import { playerSprite, TAIL_SPOTS } from './sprites.js';
 import { createScenery } from './scenery.js';
 import { zoomView } from './camera.js';
 import { REDUCED } from '../kit/env.js';
+import { drawGlow, rgba } from '../kit/fx.js';
 
 const N = DRAW + 2;
 const LANE_LINE = 0.016, EDGE_IN = 0.962, EDGE_OUT = 0.986, RUMBLE_IN = 0.97;
@@ -203,6 +204,19 @@ export function createRenderer(g, sprites) {
         for (let n = a; n < b; n++) if (P.vis[n] && P.idx[n] % 5 === 0) { band(n, -0.78, -0.62); band(n, 0.18, 0.34); }
         g.fillStyle = C.shine[k]; g.fill();
       }
+      // Wet asphalt neon reflections (magenta/cyan/gold specular bands shimmering down the lanes)
+      if (k < FOG_STEPS - 2) {
+        const refA = (1 - k / FOG_STEPS) * (C.shine ? 0.22 : 0.12);
+        g.save();
+        g.globalCompositeOperation = 'lighter';
+        g.beginPath();
+        for (let n = a; n < b; n++) if (P.vis[n] && P.idx[n] % 4 === 0) { band(n, -0.86, -0.76); band(n, 0.72, 0.84); }
+        g.fillStyle = rgba(PINK, refA); g.fill();
+        g.beginPath();
+        for (let n = a; n < b; n++) if (P.vis[n] && (P.idx[n] + 2) % 4 === 0) { band(n, -0.26, -0.14); band(n, 0.16, 0.28); }
+        g.fillStyle = rgba(MINT, refA * 0.9); g.fill();
+        g.restore();
+      }
       g.beginPath();
       for (let n = a; n < b; n++) if (P.vis[n]) { band(n, EDGE_IN, EDGE_OUT); band(n, -EDGE_OUT, -EDGE_IN); }
       g.fillStyle = C.edge[k]; g.fill();
@@ -278,26 +292,84 @@ export function createRenderer(g, sprites) {
     const sp = painted ? null : playerFrames(dw)[pose + 2];
     // Perspective shortens the car as it drifts. Keep both tires planted.
     const dh = dw * (painted ? .59 - .025 * turn : sp.h / sp.w);
-    // its shadow, and its neon underglow
+    // its shadow, and its neon underglow (gold aura in Slipstream Nitro, cyan while drafting)
+    const nitro = f.nitro || 0;
+    const drafting = Boolean(run.drafting);
     g.globalAlpha = 0.9;
     g.drawImage(sprites.shadow, x - dw * 0.6, y - dw * 0.08, dw * 1.2, dw * 0.3);
-    if (lights > 0.2) {
+    if (lights > 0.2 || nitro > 0.05 || drafting) {
       g.globalCompositeOperation = 'lighter';
-      g.globalAlpha = 0.5 * lights;
-      g.drawImage(sprites.glow.mint, x - dw * 0.62, y - dw * 0.1, dw * 1.24, dw * 0.24);
+      g.globalAlpha = 0.55 * Math.max(lights, nitro, drafting ? 0.7 : 0);
+      g.drawImage(nitro > 0.2 ? sprites.glow.honey : sprites.glow.mint, x - dw * 0.68, y - dw * 0.12, dw * 1.36, dw * 0.28);
       g.globalCompositeOperation = 'source-over';
     }
+    if (nitro > 0.08) {
+      drawGlow(g, x, y - dh * 0.38, dw * (0.85 + nitro * 0.35), HONEY, 0.34 * nitro);
+    }
     g.globalAlpha = 1;
-    // the boost's exhaust: a flickering plasma tail
-    if (f.boost > 0.02) {
+    // Sleek Akira taillight light-ribbons trailing behind your taxi
+    const speedGlow = clamp((run.speed - 5000) / 8000, 0, 1);
+    if ((speedGlow > 0.25 || f.boost > 0.05 || nitro > 0.05 || run.shift?.brake) && !REDUCED) {
+      const ribbonLen = dw * (0.34 + speedGlow * 0.35 + f.boost * 0.45 + nitro * 0.45);
+      const driftShift = -run.lean * dw * 0.28;
+      const tailY = y - dh * 0.32;
+      g.save();
+      g.globalCompositeOperation = 'lighter';
+      for (const side of [-1, 1]) {
+        const tx = x + side * dw * 0.29;
+        const rg = g.createLinearGradient(tx, tailY, tx + driftShift, tailY + ribbonLen);
+        const col = nitro > 0.2 ? HONEY : f.boost > 0.2 ? MINT : PINK;
+        rg.addColorStop(0, rgba(col, 0.78));
+        rg.addColorStop(0.45, rgba(nitro > 0.2 ? PINK : col, 0.32));
+        rg.addColorStop(1, rgba(col, 0));
+        g.strokeStyle = rg;
+        g.lineWidth = Math.max(2, dw * (0.048 + f.boost * 0.025 + nitro * 0.025));
+        g.lineCap = 'round';
+        g.beginPath();
+        g.moveTo(tx, tailY);
+        g.quadraticCurveTo(tx + driftShift * 0.4, tailY + ribbonLen * 0.5, tx + driftShift, tailY + ribbonLen);
+        g.stroke();
+      }
+      g.restore();
+    }
+    // Slipstream wind curls around the flanks while drafting
+    if (drafting && !REDUCED) {
+      g.save();
+      g.globalCompositeOperation = 'lighter';
+      for (const side of [-1, 1]) {
+        const phase = (f.time * 9 + (side > 0 ? 0.5 : 0)) % 1;
+        g.strokeStyle = rgba(MINT, 0.65 * (1 - phase * 0.4));
+        g.lineWidth = Math.max(1.5, dw * 0.022);
+        g.beginPath();
+        g.moveTo(x + side * dw * 0.32, y - dh * (0.95 - phase * 0.25));
+        g.quadraticCurveTo(x + side * dw * 0.66, y - dh * 0.45, x + side * dw * 0.48, y + dw * 0.14);
+        g.stroke();
+      }
+      g.restore();
+    }
+    // the boost & Slipstream Nitro exhaust: fiery cyan->gold turbo flames
+    const flameAmt = Math.max(f.boost, nitro);
+    if (flameAmt > 0.02) {
       g.globalCompositeOperation = 'lighter';
       const flick = 0.75 + 0.25 * Math.sin(f.time * 61) * Math.sin(f.time * 37);
-      const L = dw * (0.32 + 0.18 * flick) * f.boost;
+      const L = dw * (0.36 + 0.24 * flick) * flameAmt;
       for (const side of [-1, 1]) {
-        g.globalAlpha = 0.9 * f.boost;
-        g.drawImage(sprites.glow.pink, x + side * dw * 0.24 - dw * 0.09, y - dh * 0.1, dw * 0.18, L);
-        g.globalAlpha = 0.7 * f.boost;
-        g.drawImage(sprites.glow.mint, x + side * dw * 0.24 - dw * 0.05, y - dh * 0.08, dw * 0.1, L * 0.7);
+        const ex = x + side * dw * 0.24;
+        const ey = y - dh * 0.12;
+        const fg = g.createLinearGradient(ex, ey, ex, ey + L);
+        fg.addColorStop(0, '#fffaf0');
+        fg.addColorStop(0.28, MINT);
+        fg.addColorStop(0.68, HONEY);
+        fg.addColorStop(1, rgba(PINK, 0));
+        g.fillStyle = fg;
+        g.beginPath();
+        g.moveTo(ex - dw * 0.075, ey);
+        g.lineTo(ex + dw * 0.075, ey);
+        g.lineTo(ex - run.lean * dw * 0.06, ey + L);
+        g.closePath();
+        g.fill();
+        g.globalAlpha = 0.8 * flameAmt;
+        g.drawImage(nitro > 0.2 ? sprites.glow.honey : sprites.glow.mint, ex - dw * 0.09, ey, dw * 0.18, L * 0.9);
       }
       g.globalCompositeOperation = 'source-over';
       g.globalAlpha = 1;
@@ -479,11 +551,26 @@ export function createRenderer(g, sprites) {
           drawSprite(sp, x, y, sc, clipY, fa);
           const L = LOOKS[segZone].lights;
           const ts = TAIL_SPOTS[c.type];
-          if (L > 0.2 && y - dh * (1 - ts[2]) < clipY) {
+          if ((L > 0.2 || run.shift) && y - dh * (1 - ts[2]) < clipY) {
             g.globalCompositeOperation = 'lighter';
             const ty = y - dh * (1 - ts[2]), r = dw * 0.2;
-            glowAt(sprites.glow.tail, x - dw / 2 + dw * ts[0], ty, r, 0.75 * L * fa);
-            if (ts[1] !== ts[0]) glowAt(sprites.glow.tail, x - dw / 2 + dw * ts[1], ty, r, 0.75 * L * fa);
+            const lx = x - dw / 2 + dw * ts[0], rx = x - dw / 2 + dw * ts[1];
+            const lit = Math.max(L, 0.55);
+            glowAt(sprites.glow.tail, lx, ty, r, 0.75 * lit * fa);
+            if (ts[1] !== ts[0]) glowAt(sprites.glow.tail, rx, ty, r, 0.75 * lit * fa);
+            // Sleek Akira taillight light-ribbons streaming behind passing traffic
+            if (!REDUCED && dw > 14 && fa > 0.22) {
+              const rLen = Math.min(clipY - ty, dw * (0.28 + clamp((run.speed - c.v) / 14000, 0, 0.55)));
+              if (rLen > 3) {
+                const shift = (c.x - c.prevX) * sc * 1.4;
+                g.strokeStyle = rgba('#ff3b6b', 0.45 * fa);
+                g.lineWidth = Math.max(1.2, dw * 0.032);
+                g.beginPath();
+                g.moveTo(lx, ty); g.lineTo(lx - shift, ty + rLen);
+                if (ts[1] !== ts[0]) { g.moveTo(rx, ty); g.lineTo(rx - shift, ty + rLen); }
+                g.stroke();
+              }
+            }
             g.globalCompositeOperation = 'source-over';
             g.globalAlpha = 1;
           }

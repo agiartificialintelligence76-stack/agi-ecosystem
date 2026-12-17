@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRun, dailySeed, HZ, DAILY_TICKS, FOODS, countMatches, wants, multiplier, plan, serve, tick, tea } from '../src/games/bentoshift/rules.js';
+import { counter, plate, rush, planTrain, GOLDEN_BONUS } from '../src/games/bentoshift/domino.js';
 import { hitTest, plateAt } from '../src/games/bentoshift/render.js';
 import { LINES, say, shareText } from '../src/games/bentoshift/lines.js';
 import { checkLines } from './helpers/agi1-lines.js';
@@ -120,4 +121,55 @@ test('BENTO SHIFT · reverse the bunny’s ticket or slow the diners, not the sh
   assert.equal(s.elapsed,5*HZ);
   tick(s);
   assert.equal(s.guests[2].left,left-1);
+});
+
+test('BENTO SHIFT · Sushi Dominoes 3-guest chain ignites Omakase Rush and Golden Toro Special', () => {
+  const s = counter({ seed: 17 });
+  assert.equal(s.omakase.active, false);
+  assert.equal(s.omakase.mult, 1);
+  // Chain all 3 guests cleanly using planTrain
+  let ev = null;
+  for (let step = 0; step < 4; step++) {
+    const idx = planTrain(s);
+    assert.ok(idx >= 0);
+    ev = plate(s, idx);
+    assert.ok(ev);
+  }
+  assert.equal(ev.combo, 3);
+  assert.equal(ev.omakaseIgnited, true);
+  assert.equal(s.omakase.active, true);
+  assert.equal(s.omakase.mult, 2);
+  assert.equal(s.omakase.rushes, 1);
+  assert.ok(s.steam >= 3 * HZ, 'grants bonus patience freeze cushion');
+  assert.ok(s.omakase.goldenSlot >= 0);
+  // Advance past table arrival so a new table arrives under Omakase Rush
+  for (let i = 0; i < HZ + 2; i++) rush(s);
+  assert.equal(s.omakase.active, true);
+  const gSlot = s.omakase.goldenSlot;
+  assert.ok(gSlot >= 0 && gSlot < s.belt.length);
+  // Find a route through the table that picks up the golden slot (as starter or finisher)
+  const gKind = s.belt[gSlot].kind;
+  const starterGuest = s.guests.find(g => !g.rest && g.order[0] === gKind);
+  const finishGuest = s.guests.find(g => !g.rest && g.order[1] === gKind);
+  const beforeScore = s.score;
+  let goldenHit = null;
+  if (finishGuest) {
+    const startIdx = s.belt.findIndex((p, i) => i !== gSlot && !p.refill && p.kind === finishGuest.order[0]);
+    plate(s, startIdx);
+    goldenHit = plate(s, gSlot);
+    assert.equal(goldenHit.golden, true);
+    assert.ok(goldenHit.points >= GOLDEN_BONUS * 2 + 200);
+  } else {
+    assert.ok(starterGuest);
+    goldenHit = plate(s, gSlot);
+    assert.equal(goldenHit.golden, true);
+    assert.equal(goldenHit.points, GOLDEN_BONUS);
+  }
+  assert.ok(s.score > beforeScore);
+  assert.equal(s.omakase.goldenServed, 1);
+  // Let fever expire cleanly
+  while (s.omakase.active && !s.over) rush(s);
+  assert.equal(s.omakase.active, false);
+  assert.equal(s.omakase.mult, 1);
+  assert.equal(s.omakase.goldenSlot, -1);
 });

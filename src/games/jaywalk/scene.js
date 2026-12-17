@@ -12,6 +12,7 @@ import {
 } from './world.js';
 import { CHARACTER_MODELS } from './models.js';
 import { REWORK } from '../kit/env.js';
+import { backdrop } from '../kit/backdrop.js';
 
 export const TOP = Object.freeze({ park: 0.12, walk: 0.16, road: 0, bike: 0.02, rail: 0.05, river: -0.3 });
 const RIVER_Y = TOP.river;
@@ -191,7 +192,8 @@ export function createView(canvas, { mobile = false, reduced = false, adaptive =
   const pixelRatio = () => Math.min(window.devicePixelRatio || 1, pxCap);
   renderer.setPixelRatio(pixelRatio());
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.setClearColor(BG);
+  const bgHex = REWORK ? '#f4dce7' : BG;
+  renderer.setClearColor(bgHex);
   const shadows = !mobile;
   if (shadows) {
     renderer.shadowMap.enabled = true;
@@ -199,13 +201,37 @@ export function createView(canvas, { mobile = false, reduced = false, adaptive =
   }
   const scene = new THREE.Scene();
   const post = postRoute(scene);
-  scene.background = new THREE.Color(BG);
-  scene.fog = new THREE.Fog(BG, 30, 60);
+  scene.background = new THREE.Color(bgHex);
+  scene.fog = new THREE.Fog(bgHex, REWORK ? 26 : 30, REWORK ? 52 : 60);
   const camera = new THREE.PerspectiveCamera(FOV, 1, 1, 200);
 
-  const hemi = new THREE.HemisphereLight('#ffffff', '#b9a8e6', 1.75);
+  // Sunlit spring Japanese riverside sakura town painted backdrop (REWORK)
+  const bgArt = REWORK ? backdrop('/images/games/scenes/jaywalk.webp') : null;
+  let bgTex = null;
+  function syncBgCover(panX = 0) {
+    if (!bgTex || !bgArt?.image?.naturalWidth) return;
+    const imgA = bgArt.image.naturalWidth / bgArt.image.naturalHeight;
+    const viewA = W / Math.max(1, H);
+    let rx = 1, ry = 1;
+    if (viewA > imgA) ry = imgA / viewA;
+    else rx = viewA / imgA;
+    bgTex.repeat.set(rx, ry);
+    bgTex.offset.set(clamp((1 - rx) * 0.5 + panX, 0, Math.max(0, 1 - rx)), (1 - ry) * 0.82);
+  }
+  if (bgArt) {
+    bgArt.ready.then((ok) => {
+      if (!ok || !bgArt.image) return;
+      bgTex = new THREE.Texture(bgArt.image);
+      bgTex.colorSpace = THREE.SRGBColorSpace;
+      bgTex.needsUpdate = true;
+      syncBgCover(0);
+      scene.background = bgTex;
+    });
+  }
+
+  const hemi = new THREE.HemisphereLight(REWORK ? '#fff7f0' : '#ffffff', REWORK ? '#bfa3dc' : '#b9a8e6', REWORK ? 1.95 : 1.75);
   scene.add(hemi);
-  const sun = new THREE.DirectionalLight('#fff3e3', 1.9);
+  const sun = new THREE.DirectionalLight(REWORK ? '#ffe8c8' : '#fff3e3', REWORK ? 2.25 : 1.9);
   const SUN_DIR = new THREE.Vector3(-0.5, 1, 0.42).normalize();
   sun.position.copy(SUN_DIR).multiplyScalar(30);
   scene.add(sun, sun.target);
@@ -214,7 +240,7 @@ export function createView(canvas, { mobile = false, reduced = false, adaptive =
     sun.shadow.mapSize.set(2048, 2048);
     const s = sun.shadow.camera;
     s.left = -18; s.right = 18; s.top = 20; s.bottom = -20; s.near = 1; s.far = 80;
-    sun.shadow.bias = -0.0006;
+    sun.shadow.bias = REWORK ? -0.0005 : -0.0006;
     sun.shadow.normalBias = 0.02;
   }
 
@@ -247,13 +273,15 @@ export function createView(canvas, { mobile = false, reduced = false, adaptive =
     props[kind] = new Batch(world3, geo(`prop:${kind}`, M.PROP_MODELS[kind]), mats, PROP_CAP[kind] || 160, { cast: shadows && kind !== 'chev' && kind !== 'flowers', hull: kind !== 'chev' && kind !== 'flowers' });
   }
 
-  // the data rivers (one mesh a row, sharing one shader and one clock)
+  // the data rivers / sunlit sakura riverside canals (one mesh a row, sharing one shader and one clock)
   const riverTime = { value: 0 };
   const riverBase = new THREE.ShaderMaterial({
     uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {
       uTime: { value: 0 }, uFlow: { value: 0 }, uSeed: { value: 0 },
-      uDeep: { value: new THREE.Color('#5a33d6') }, uMid: { value: new THREE.Color('#7b58ff') },
-      uGlow: { value: new THREE.Color('#8ff4ff') }, uPink: { value: new THREE.Color('#ff9ad5') },
+      uDeep: { value: new THREE.Color(REWORK ? '#1d7a9e' : '#5a33d6') },
+      uMid: { value: new THREE.Color(REWORK ? '#36b5c9' : '#7b58ff') },
+      uGlow: { value: new THREE.Color(REWORK ? '#dcfff9' : '#8ff4ff') },
+      uPink: { value: new THREE.Color(REWORK ? '#ffbad8' : '#ff9ad5') },
     }]),
     vertexShader: RIVER_VS, fragmentShader: RIVER_FS, fog: true,
   });
@@ -293,6 +321,16 @@ export function createView(canvas, { mobile = false, reduced = false, adaptive =
   const glowMat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: true });
   const glowGeo = { body: new THREE.BoxGeometry(2 * HALF + 1.4, 0.02, 0.92) };
   const warnGlow = new Batch(movers, glowGeo, mats, 16, { hull: false, colors: true, material: glowMat, order: 2 });
+
+  // Animated vehicle headlights & danger-honk telegraph rings
+  const hlShape = new THREE.Shape();
+  hlShape.moveTo(0, -0.18); hlShape.lineTo(1.55, -0.44); hlShape.lineTo(1.55, 0.44); hlShape.lineTo(0, 0.18); hlShape.closePath();
+  const hlGeo = { body: new THREE.ShapeGeometry(hlShape).rotateX(-Math.PI / 2) };
+  const hlMat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.34, blending: THREE.AdditiveBlending, depthWrite: false, fog: true });
+  const headlights = new Batch(movers, hlGeo, mats, 96, { hull: false, colors: true, material: hlMat, order: 2 });
+  const dangerGeo = { body: new THREE.RingGeometry(0.32, 0.54, 22).rotateX(-Math.PI / 2) };
+  const dangerMat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.72, blending: THREE.AdditiveBlending, depthWrite: false, fog: true });
+  const dangerRings = new Batch(movers, dangerGeo, mats, 32, { hull: false, colors: true, material: dangerMat, order: 3 });
 
   // soft round shadows (phones and tablets: no shadow maps)
   let blobs = null;
@@ -439,8 +477,9 @@ export function createView(canvas, { mobile = false, reduced = false, adaptive =
     camera.near = Math.max(1, dist * 0.35);
     camera.far = dist * 2.6 + 30;
     camera.updateProjectionMatrix();
-    scene.fog.near = dist * 1.02 + 2;
-    scene.fog.far = dist * 1.02 + (wide ? 26 : 30);
+    scene.fog.near = REWORK ? dist * 0.96 : dist * 1.02 + 2;
+    scene.fog.far = dist * 1.02 + (REWORK ? (wide ? 20 : 24) : (wide ? 26 : 30));
+    syncBgCover(0);
     // how many rows the camera sees behind and ahead of its target
     const ground = (ndcY) => {
       const v = new THREE.Vector3(0, ndcY, 0.5);
@@ -453,7 +492,8 @@ export function createView(canvas, { mobile = false, reduced = false, adaptive =
       return camera.position.z + v.z * k;
     };
     back = Math.ceil(Math.max(4, ground(-1.05) + 2));
-    front = Math.ceil(Math.min(48, -ground(1.05) + 3));
+    const rawFront = Math.ceil(Math.min(48, -ground(1.05) + 3));
+    front = REWORK ? Math.min(rawFront, wide ? 12 : 13) : rawFront;
     // how far to each side the camera sees (the screen's corners on the ground), so what's further isn't drawn
     let side = 0;
     for (const [nx, ny] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [-1, 0], [1, 0]]) {
@@ -542,6 +582,7 @@ export function createView(canvas, { mobile = false, reduced = false, adaptive =
     for (const b of Object.values(rafts)) b.begin();
     for (const b of Object.values(trains)) b.begin();
     hearts.small.begin(); hearts.big.begin(); lamps.begin(); warnGlow.begin(); strips.begin();
+    headlights.begin(); dangerRings.begin();
     if (blobs) {
       blobs.begin();
       for (let i = lo; i <= hi; i++) {
@@ -557,12 +598,32 @@ export function createView(canvas, { mobile = false, reduced = false, adaptive =
       if (row.type === T.ROAD || row.type === T.BIKE) {
         const top = TOP[row.type];
         const rot = row.dir > 0 ? 0 : Math.PI;
+        const nearLane = Boolean(run && run.alive && Math.abs(i - run.row) <= 2);
         for (const e of row.ents) {
           const x = entX(row, e, t);
           if (Math.abs(x) > sideReach + e.len) continue;
           const bob = Math.abs(Math.sin(t * 14 + e.id * 1.7)) * 0.012;
           vehicles[`${e.kind}${e.v || 0}`]?.put(x, top + bob, z, rot);
           blob(x, top, z, e.len + 0.15, 0.86);
+          // Animated warm headlights & oncoming danger-honk telegraph
+          const nose = x + row.dir * (e.len * 0.48);
+          const beamScale = 0.85 + 0.14 * Math.sin(t * 15 + e.id * 2.1);
+          const hk = headlights.put(nose, top + 0.04, z, rot, beamScale, 1, row.type === T.BIKE ? 0.65 : 1);
+          let danger = 0;
+          if (nearLane) {
+            const distAhead = (run.x - x) * row.dir - e.len * 0.5;
+            const reach = Math.max(2.6, row.speed * 0.95);
+            if (distAhead > 0.12 && distAhead < reach) {
+              danger = 1 - distAhead / reach;
+              const pulse = 0.5 + 0.5 * Math.sin(t * 24 + e.id);
+              const rk = dangerRings.put(run.x, top + 0.045, z, 0, 0.65 + 0.48 * pulse, 1, 0.65 + 0.48 * pulse);
+              dangerRings.tint(rk, 1.0, 0.22 + 0.55 * pulse, 0.18);
+              const nk = dangerRings.put(nose + row.dir * 0.35, top + 0.28, z, 0, 0.4 + 0.32 * pulse, 1, 0.4 + 0.32 * pulse);
+              dangerRings.tint(nk, 1.0, 0.78, 0.2);
+            }
+          }
+          if (danger > 0) headlights.tint(hk, 1.0, 0.48 + 0.35 * (1 - danger), 0.22);
+          else headlights.tint(hk, 1.0, 0.92, 0.68);
         }
       } else if (row.type === T.RIVER) {
         for (const e of row.ents) {
@@ -621,6 +682,7 @@ export function createView(canvas, { mobile = false, reduced = false, adaptive =
     for (const b of Object.values(rafts)) b.end();
     for (const b of Object.values(trains)) b.end();
     hearts.small.end(); hearts.big.end(); lamps.end(); warnGlow.end(); strips.end();
+    headlights.end(); dangerRings.end();
   }
 
   // ---- her pose ----
@@ -889,14 +951,55 @@ export function createView(canvas, { mobile = false, reduced = false, adaptive =
         for (let k=0;k<8;k++) bar(k===7?mint:k%2?ink:gold,side*4.6,.16+k*.25,.27,.25,.25);
         for (let k=0;k<4;k++) bar(k%2?gold:ink,side*(4.42-k*.23),1.47,.23,.62,.14);
       }
+      const goldMat = new THREE.MeshBasicMaterial({ color: 0xffd644 });
+      const jewelMat = new THREE.MeshBasicMaterial({ color: 0xff4da6 });
+      const crown = new THREE.Group();
+      const band = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.1, 0.42), goldMat);
+      crown.add(band);
+      for (const [cx, cz] of [[-0.17, -0.17], [0.17, -0.17], [-0.17, 0.17], [0.17, 0.17], [0, -0.17]]) {
+        const prong = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.14, 0.09), goldMat);
+        prong.position.set(cx, 0.1, cz);
+        crown.add(prong);
+      }
+      const gem = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.11, 0.06), jewelMat);
+      gem.position.set(0, 0.02, -0.22);
+      crown.add(gem);
+      crown.visible = false;
+      wrap.add(crown);
+      const auraGeo = new THREE.RingGeometry(0.46, 0.72, 24).rotateX(-Math.PI / 2);
+      const auraMat = new THREE.MeshBasicMaterial({ color: 0xffd84d, transparent: true, opacity: 0.62, blending: THREE.AdditiveBlending, depthWrite: false });
+      const makeAura = (s) => {
+        const m = new THREE.Mesh(auraGeo, auraMat);
+        m.scale.setScalar(s);
+        m.visible = false;
+        wrap.add(m);
+        return m;
+      };
+      const chickAuras = chicks.map(() => makeAura(0.72));
       wrap.add(gate);
-      escort={wrap,chicks,gate,halo:makeShield(1.72)};
+      escort={wrap,chicks,gate,halo:makeShield(1.72),crown,paradeAura:makeAura(1.32),chickAuras};
     }
     const f=run.flock;
     escort.wrap.visible=!title;
     if (title) return;
+    const crowned = (f.crownStreak || 0) >= 1 || Boolean(run.parade?.active);
+    const fever = Boolean(run.parade?.active);
     escort.halo.visible=f.shield>0;
     escort.halo.position.set(pose.x,pose.y+.68,pose.z);
+    escort.crown.visible = crowned;
+    if (crowned) {
+      const pulse = fever ? 1.16 + 0.1 * Math.sin(t * 10) : 1.0 + 0.05 * Math.sin(t * 5);
+      escort.crown.position.set(pose.x, pose.y + 1.18 + Math.sin(t * 4.5) * 0.06, pose.z);
+      escort.crown.rotation.y = t * (fever ? 3.2 : 1.6);
+      escort.crown.scale.setScalar(pulse);
+    }
+    escort.paradeAura.visible = crowned;
+    if (crowned) {
+      const s = (fever ? 1.48 : 1.18) + Math.sin(t * 7) * 0.12;
+      escort.paradeAura.position.set(pose.x, pose.y + 0.04, pose.z);
+      escort.paradeAura.scale.set(s, 1, s);
+      escort.paradeAura.rotation.y = -t * 1.8;
+    }
     escort.gate.position.set(0,TOP[run.world.row(f.gate).type]+.03,-f.gate);
     escort.chicks.forEach(({group,wings,shield},i)=>{
       const d=f.ducks[i], kind=run.world.row(Math.round(d.row)).type;
@@ -910,6 +1013,13 @@ export function createView(canvas, { mobile = false, reduced = false, adaptive =
       group.visible=d.alive;
       shield.position.set(d.x,y+.43,-d.row);
       shield.visible=d.alive && f.shield>0;
+      const ca = escort.chickAuras[i];
+      ca.visible = d.alive && crowned;
+      if (ca.visible) {
+        const cs = (fever ? 0.86 : 0.68) + Math.sin(t * 8 + i) * 0.08;
+        ca.position.set(d.x, y - d.hop * 0.32 + 0.035, -d.row);
+        ca.scale.set(cs, 1, cs);
+      }
       if (d.alive && blobs) blob(d.x,y-d.hop*.32,-d.row,.49,.42);
     });
   }
@@ -927,6 +1037,7 @@ export function createView(canvas, { mobile = false, reduced = false, adaptive =
     const focusZ = run && !run.alive && run.death.kind === 'train' ? -run.death.row : pose.z;
     const focusX = run && !run.alive && run.death.kind === 'train' ? run.death.x : pose.x;
     updateCamera(focusX, focusZ, dt, state.snap, state.title);
+    if (bgTex) syncBgCover(clamp(cam.x * 0.008, -0.04, 0.04));
     const from = Math.floor(cam.row) - back, to = Math.ceil(cam.row) + front;
     if (world !== curWorld || from !== lo || to !== hi || state.relayout) layout(world, from, to);
     drawMovers(world, t, run);

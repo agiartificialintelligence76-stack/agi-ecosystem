@@ -147,7 +147,8 @@ export function createRun({ mode = 'run', seed = 1 } = {}) {
   const run = {
     mode, seed, rnd: rng(seed * 747796405 + 1), nextId: 1, floor: 1, uptime: TUNE.uptime, max: TUNE.uptime,
     patches: {}, bugs: [], target: 0, score: 0, damage: 0, turns: 0, bestCombo: 0, over: false, cause: null,
-    circuits: 0, offer: null, slow: 0, duck: false, seen: new Set(), lab: mode === 'lab' ? 10 : 0, moves: 0,
+    circuits: 0, overclock: 0, overclocks: 0, crossAxis: 0,
+    offer: null, slow: 0, duck: false, seen: new Set(), lab: mode === 'lab' ? 10 : 0, moves: 0,
   };
   run.cells = fillBoard(run);
   if (mode !== 'lab') enterFloor(run);
@@ -211,9 +212,20 @@ export function turn(run, path, tape = null) {
   // the board clears and cascades
   const combos = [];
   let junk = 0;
+  let hasHoriz = false, hasVert = false;
   for (let wave = 0; wave < 30; wave++) {
     const groups = findGroups(run.cells);
     if (!groups.length) break;
+    for (const g of groups) {
+      const byRow = new Map(), byCol = new Map();
+      for (const i of g.cells) {
+        const p = xy(i);
+        byRow.set(p.y, (byRow.get(p.y) || 0) + 1);
+        byCol.set(p.x, (byCol.get(p.x) || 0) + 1);
+      }
+      for (const cnt of byRow.values()) if (cnt >= 3) hasHoriz = true;
+      for (const cnt of byCol.values()) if (cnt >= 3) hasVert = true;
+    }
     const cleared = new Set();
     for (const g of groups) for (const i of g.cells) cleared.add(i);
     const junkHit = [];
@@ -251,6 +263,31 @@ export function turn(run, path, tape = null) {
   const n = combos.length;
   const active = n > 0 && wiring.mode;
   if (active) run.circuits++;
+  const crossAxis = n > 0 && (Boolean(wiring.crossAxis) || (hasHoriz && hasVert));
+  if (crossAxis) run.crossAxis++;
+  // Zero-Day Overclock & Gold Patch Surge: cross-axis compile or 3+ chain amplifies damage (1.5×–2×),
+  // sparks golden chain lightning across all active bugs, and recovers bonus uptime.
+  let overclockMult = 1, surgeHeal = 0, surgeTier = 0;
+  if (n > 0) {
+    const gain = n * 0.15 + (crossAxis ? 0.45 : 0) + (n >= 3 ? 0.35 : 0);
+    const nextClock = run.overclock + gain;
+    if (nextClock >= 1) {
+      overclockMult = 2;
+      surgeTier = 2;
+      run.overclock = 0;
+      run.overclocks++;
+      if (run.mode !== 'lab') surgeHeal = 12;
+    } else if (crossAxis || n >= 3) {
+      overclockMult = 1.5;
+      surgeTier = 1;
+      run.overclock = Math.min(0.99, nextClock);
+      run.overclocks++;
+      if (run.mode !== 'lab') surgeHeal = 8;
+    } else {
+      run.overclock = Math.min(0.99, nextClock);
+    }
+  }
+  heal += surgeHeal;
   if (active === 'patch') {
     if (run.mode === 'lab') {
       run.damage += 50;
@@ -258,9 +295,9 @@ export function turn(run, path, tape = null) {
     } else heal += 15;
   }
   for (const c of combos) {
-    const power = groupPower(run, c, n) * (active === 'power' ? 2 : 1);
+    const power = groupPower(run, c, n) * (active === 'power' ? 2 : 1) * overclockMult;
     if (c.t === DEBUG) { heal += TUNE.heal * (1 + TUNE.sizeStep * (c.n - 3)) * (1 + 0.6 * (run.patches.debug || 0)) * (1 + 0.15 * (n - 1)); continue; }
-    if (run.mode === 'lab') { run.damage += power; hits.push({ t: c.t, amount: Math.round(power), uid: null }); continue; }
+    if (run.mode === 'lab') { run.damage += power; hits.push({ t: c.t, amount: Math.round(power), uid: null, overclock: overclockMult > 1 }); continue; }
     let left = power;
     for (let guard = 0; guard < 4 && left > 0.5; guard++) {
       const live = alive(run);
@@ -273,10 +310,33 @@ export function turn(run, path, tape = null) {
       const done = Math.min(b.hp, dmg);
       b.hp -= done;
       run.damage += done;
-      hits.push({ t: c.t, amount: Math.round(done), uid: b.uid, weak: b.def.weak === kind, resist: b.def.resist === kind, killed: b.hp <= 0 });
+      hits.push({ t: c.t, amount: Math.round(done), uid: b.uid, weak: b.def.weak === kind, resist: b.def.resist === kind, killed: b.hp <= 0, overclock: overclockMult > 1 });
       // what's left over carries on to the next bug (scaled back to its own kind's terms)
       left = b.hp <= 0 && dmg > 0 ? left * ((dmg - done) / dmg) : 0;
       if (b.hp <= 0) { b.hp = 0; run.score += Math.round(b.max * 0.5); }
+    }
+  }
+  // Golden Chain Lightning arcs across every remaining active bug on Overclock Surge!
+  const lightning = [];
+  if (surgeTier > 0) {
+    if (run.mode === 'lab') {
+      const arc = surgeTier === 2 ? 60 : 30;
+      run.damage += arc;
+      hits.push({ t: 0, amount: arc, uid: null, lightning: true });
+      lightning.push({ uid: null, amount: arc });
+    } else {
+      const arcBase = Math.round((surgeTier === 2 ? 24 : 14) * (1 + run.floor * 0.1));
+      for (const b of alive(run)) {
+        let dmg = arcBase;
+        if (b.shield > 0) { const s = Math.min(b.shield, dmg); b.shield -= s; dmg -= s; }
+        const done = Math.min(b.hp, dmg);
+        b.hp -= done;
+        run.damage += done;
+        if (b.hp <= 0) { b.hp = 0; run.score += Math.round(b.max * 0.5); }
+        const rec = { t: 0, amount: Math.round(done), uid: b.uid, lightning: true, killed: b.hp <= 0 };
+        hits.push(rec);
+        lightning.push(rec);
+      }
     }
   }
   if (junk && run.patches.gc) {
@@ -285,8 +345,8 @@ export function turn(run, path, tape = null) {
   }
   heal = Math.round(heal);
   if (heal) run.uptime = Math.min(run.max, run.uptime + heal);
-  run.score += Math.round(hits.reduce((s, h) => s + h.amount, 0)) + n * n * 5;
-  T.push({ kind: 'hits', hits, heal, combos: n, junk, circuit: active || null });
+  run.score += Math.round(hits.reduce((s, h) => s + h.amount, 0)) + n * n * 5 + (crossAxis ? 40 : 0);
+  T.push({ kind: 'hits', hits, heal, surgeHeal, combos: n, junk, circuit: active || null, crossAxis, overclock: overclockMult, surgeTier, lightning });
   run.slow = 0;
   for (const b of run.bugs) b.dodged = false;
   for (const c of run.cells) if (c.lock) c.lock--;

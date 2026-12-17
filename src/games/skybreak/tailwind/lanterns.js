@@ -8,11 +8,11 @@ function paperLight() {
   const tile=document.createElement('canvas');
   tile.width=tile.height=256;
   const ctx=tile.getContext('2d');
-  const glow=ctx.createRadialGradient(128,128,10,128,128,124);
-  glow.addColorStop(0,'#fff899');
-  glow.addColorStop(.33,'#ffb71ce0');
-  glow.addColorStop(.4,'#ff972d6b');
-  glow.addColorStop(.54,'#ff71152e');
+  const glow=ctx.createRadialGradient(128,128,8,128,128,128);
+  glow.addColorStop(0,'#ffffc4');
+  glow.addColorStop(.28,'#ffcf33f0');
+  glow.addColorStop(.45,'#ff9a2e92');
+  glow.addColorStop(.65,'#ff711540');
   glow.addColorStop(1,'#ff4c1600');
   ctx.fillStyle=glow;ctx.fillRect(0,0,256,256);
   ctx.save();
@@ -52,7 +52,7 @@ function paperLight() {
 
 export function lanterns(scene) {
   const rng=random(763),n=110;
-  const material=new T.MeshBasicMaterial({map:paperLight(),transparent:true,depthWrite:false});
+  const material=new T.MeshBasicMaterial({map:paperLight(),transparent:true,depthWrite:false,blending:T.AdditiveBlending});
   const lights=new T.InstancedMesh(new T.PlaneGeometry(),material,n);
   lights.frustumCulled=false;
   scene.add(lights);
@@ -60,15 +60,16 @@ export function lanterns(scene) {
   const rows=Array.from({length:n},(_,i)=>({
     side:i%2?1:-1,x:13+rng()**2*47,y:2+38*rng(),z:202*rng(),size:2+rng()*3.8,phase:rng()*50
   }));
-  return (phase,t,d)=>{
-    lights.visible=phase>1.12;
+  return (phase,t,d,surge=0)=>{
+    lights.visible=phase>1.12 || surge>0;
     if(!lights.visible) return;
-    material.opacity=clamp((phase-1.12)*1.4,0,1);
+    material.opacity=clamp(Math.max((phase-1.12)*1.4, surge*.75),0,1);
     let count=0;
     for(const r of rows){
       const a=t*.74+r.phase;
       const z=(r.z+d)%202-190;
-      const size=clamp((z+190)/40,0,1)*r.size;
+      const twinkle = .86 + .24 * Math.sin(t * 5.2 + r.phase * 3);
+      const size=clamp((z+190)/40,0,1)*r.size*twinkle*(1+surge*.28);
       flame.position.set(r.side*(r.x+2*Math.sin(a*.53)),r.y+Math.cos(a)*1.95,z);
       flame.rotation.z=.17*Math.sin(a);
       flame.scale.setScalar(size);flame.updateMatrix();

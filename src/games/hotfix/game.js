@@ -11,7 +11,7 @@ import { createShell, el } from '../kit/shell.js';
 import { createLoop } from '../kit/loop.js';
 import { pointer, keyboard } from '../kit/input.js';
 import { DEMO, SEED, QUERY } from '../kit/env.js';
-import { fmt, clamp } from '../kit/fx.js';
+import { fmt, clamp, gradeOf } from '../kit/fx.js';
 import { createHer } from '../kit/her.js';
 import { createRun, turn, choose, setTarget, startAt, dragTime, adjacent, findGroups, circuit, xy, dailySeed, PATCHES, ALL_BUGS, KINDS, W, H } from './rules.js';
 import { createBot, plan, pickPatch } from './ai.js';
@@ -28,6 +28,7 @@ const shell = createShell({
       ['Shift twice', 'Slide any row or column as far as you like. Chips loop around. Locked chips stay put.'],
       ['Press play', 'The second slide fires every line of 3+. Tap after one slide to fire early. Rings preview the matches.'],
       ['Light the reels', 'Match over a gold reel for 15 uptime (+50 in lab). Cover both on the same turn for double damage instead.'],
+      ['Zero-Day Overclock', 'Slide both a row and a column (cross-axis) or chain 3+ matches to ignite Overclock Surge: 1.5×–2× compile damage, golden chain lightning across all bugs, and bonus uptime recovery!'],
       ['Patch and climb', 'Tap a bug to aim. Its countdown ends in a bite. Green chips heal you. Clear the floor for an upgrade, then survive each fifth-floor boss.'],
     ],
     touch: [['Slide', 'Rotate tape'], ['Tap board', 'Fire early'], ['Tap bug', 'Aim']],
@@ -66,6 +67,7 @@ engineer.ready.then(loaded => {
 });
 const snd = createSound(shell.audio);
 const scoreChip = shell.chip('', 0, { accent: true });
+const clockMeter = shell.meter('Clock', { tone: 'gold' });
 const floorChip = shell.chip('Floor', 1);
 try { document.fonts?.load("900 20px 'AK Display'"); } catch { /* fallback font meanwhile */ }
 
@@ -232,6 +234,13 @@ function next() {
     for (const sp of step.spawns) { const p = cellCenter(R, sp.to); R.vis.set(sp.id, { x: p.x, y: R.L.by - sp.drop * R.L.cell + R.L.cell * 0.5, s: 1 }); }
   }
   if (step.kind === 'hits' && step.combos >= 4 && !attract && !bot) award('hotfix');
+  if (step.kind === 'hits' && step.surgeTier > 0 && !attract) {
+    fx.overclock(R, { crossAxis: step.crossAxis, surgeTier: step.surgeTier });
+    if (!DEMO) {
+      snd.overclock(step.surgeTier);
+      shell.haptic([18, 22, 34]);
+    }
+  }
   if (step.kind === 'hits' && step.circuit && !attract && !DEMO) {
     shell.toast(step.circuit==='power' ? 'Overdrive ×2' : run.mode==='lab' ? '+50 damage' : '+15 uptime');
     shell.haptic([8,20,12]);
@@ -265,7 +274,11 @@ function tick(dt) {
       shownHp.set(h.uid, Math.max(0, (shownHp.get(h.uid) ?? 0) - h.amount));
       R.hurt.set(h.uid, 0.5);
       fx.hit(R, slots[k], h);
-      if (loud) { snd.hit(h.weak); if (h.weak && Math.random() < 0.3) speak('weak'); }
+      if (loud) {
+        if (h.lightning) snd.lightning();
+        else snd.hit(h.weak);
+        if (h.weak && Math.random() < 0.3) speak('weak');
+      }
       if (h.killed) { shownHp.set(h.uid, 0); fx.kill(R, slots[k]); if (loud) { snd.kill(); speak('kill'); shell.haptic([10, 30, 20]); } }
     }
   } else if (step.kind === 'bites') {
@@ -358,6 +371,8 @@ function begin(mode) {
   reset();
   her.hide(false);
   scoreChip.set(0); floorChip.set(run.mode === 'lab' ? '–' : run.floor); floorChip.hide(run.mode === 'lab');
+  clockMeter.set(0, { hot: false, text: 'Clock' });
+  clockMeter.hide(DEMO);
   shell.started({ count: !DEMO && !QA });
   if (!DEMO) {
     snd.start(); snd.music();
@@ -376,14 +391,17 @@ function ending() {
   her.mood('sad', 2000);
   const lab = run.mode === 'lab';
   const taken = Object.entries(run.patches).map(([id, n]) => `${PATCHES.find((p) => p.id === id)?.name}${n > 1 ? ` ×${n}` : ''}`);
+  const finalScore = lab ? Math.round(run.damage) : run.score;
+  const rank = gradeOf(finalScore, lab ? [400, 900, 1600, 2600] : [500, 1500, 3500, 7000]);
+  if (rank === 'S+' || rank === 'S' || rank === 'A') shell.audio.fanfare(rank);
   shell.over({
-    score: lab ? Math.round(run.damage) : run.score, label: lab ? 'damage in 10 moves' : 'points',
+    score: finalScore, rank, label: lab ? 'damage in 10 moves' : 'points',
     bestKey: lab ? 'lab' : run.daily ? `daily:${run.daily.key}` : 'best',
     title: lab ? 'Lab results' : `Crashed on floor ${run.floor}`,
-    stats: lab ? [['Best combo', String(run.bestCombo)], ['Moves', String(run.moves)]]
-      : [['Floor', String(run.floor)], ['Best combo', String(run.bestCombo)], ['Circuits', String(run.circuits)], ['Damage', fmt(Math.round(run.damage))], ['Turns', String(run.turns)]],
+    stats: lab ? [['Best combo', String(run.bestCombo)], ['Overclocks', String(run.overclocks || 0)], ['Moves', String(run.moves)]]
+      : [['Floor', String(run.floor)], ['Best combo', String(run.bestCombo)], ['Overclocks', String(run.overclocks || 0)], ['Damage', fmt(Math.round(run.damage))], ['Turns', String(run.turns)]],
     line: say(lab ? 'combo5' : 'crash'),
-    share: shareText({ mode: run.mode, floor: run.floor, combo: run.bestCombo, score: lab ? Math.round(run.damage) : run.score }),
+    share: shareText({ mode: run.mode, floor: run.floor, combo: run.bestCombo, score: finalScore }),
     extra: taken.length ? el('p', 'hf-taken', el('b', null, 'Patches: '), taken.join(' · ')) : null,
     onAgain: () => begin(run.daily ? 'daily' : run.mode), onMenu: () => toTitle(),
   });
@@ -444,7 +462,13 @@ createLoop({
       if (drag.started && !REWORK) drag.left -= dt;
       if (drag.left <= 0) drop();
     }
-    if (phase === 'resolve') tick(dt);
+    if (phase === 'resolve' && !R.hitstop.step(dt)) tick(dt);
+    if (!attract && !DEMO && run) {
+      const oc = run.overclock || 0;
+      const hot = oc >= 0.7 || combo >= 3;
+      clockMeter.set(hot && oc < 0.1 ? 1 : oc, { hot, text: oc >= 0.7 ? 'SURGE' : 'Clock' });
+      snd.setIntensity(oc);
+    }
     // the bot: plans a drag, then pulls the chip along it, a cell at a time
     if (bot && phase === 'idle' && !run.over) {
       thinkT -= dt;

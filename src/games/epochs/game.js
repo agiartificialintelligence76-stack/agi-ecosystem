@@ -13,9 +13,9 @@ import { RELICS, recovered } from './relics.js';
 import { clocktower } from './tower.js';
 import { pointer } from '../kit/input.js';
 import { DEMO, TOUCH, REDUCED, QUERY, SEED } from '../kit/env.js';
-import { clamp, rng } from '../kit/fx.js';
+import { clamp, rng, Hitstop, Flash, Callouts, AmbientMotes, drawSpeedLines } from '../kit/fx.js';
 import { shareUrl } from '../kit/share.js';
-import { partner, parseLevel, Run, codeOf, PLATE, DOOR } from './engine.js';
+import { partner, parseLevel, Run, codeOf, PLATE, DOOR, chronoScore } from './engine.js';
 import { LEVELS as BASE, WORLDS } from './levels.js';
 import { REWORK } from '../kit/env.js';
 import { paradox } from './forks.js';
@@ -64,6 +64,12 @@ const music = createMusic();
 const chipLevel = shell.chip('Level', '1-1');
 const chipEpoch = shell.chip('Epoch', '1/2');
 const chipTicks = shell.chip('Ticks', '0/12');
+const chronoMeter = shell.meter('Chrono', { tone: 'gold' });
+const hitstop = new Hitstop();
+const flash = new Flash();
+const callouts = new Callouts();
+const motes = new AmbientMotes(32, { style: 'dust', colors: ['#ffe79b', '#ffc933', '#73ffe9', '#fffaf0'], seed: 1201 });
+let chronoStreak = Number(shell.store.read().chronoStreak) || 0;
 
 const store = shell.store;
 const save = () => store.read();
@@ -198,6 +204,11 @@ function syncHud() {
   chipLevel.set(def.id);
   chipEpoch.set(`${run.epoch}/${L.K}`);
   chipTicks.set(`${run.t}/${L.T}`);
+  const syncs = run.world.chronoSync || 0;
+  const meterRatio = Math.min(1, chronoStreak * 0.25 + syncs * 0.4 + (scene.found?.length || 0) * 0.15);
+  const hot = syncs > 0 || chronoStreak >= 2;
+  chronoMeter.set(meterRatio, { hot, text: hot ? `Chrono ×${(1 + Math.min(2, chronoStreak * 0.25 + (syncs > 0 ? 0.4 : 0))).toFixed(1)}` : 'Chrono' });
+  music.setIntensity(hot ? 0.8 : meterRatio * 0.45);
   con.state({ epoch: run.epoch, K: L.K, t: run.t, T: L.T, status: st, rewinding: scene.rewind > 0,
     next: run.nextInputs(), bodies: run.world.bs });
   // the first world: when she stands on a plate with an epoch to spare, the big button says what's next
@@ -233,12 +244,26 @@ function step(ch) {
   if (!ev) return;
   scene.sync(run.world);
   scene.react(ev);
-  if (REWORK && ev.some(e => e.type === 'rift')) {
+  const riftEv = REWORK ? ev.find((e) => e.type === 'rift') : null;
+  if (riftEv) {
     for (const p of def.rift) {
       const c = scene.center(p % L.w, Math.floor(p / L.w));
-      scene.parts.burst({ ...c, count: REDUCED ? 5 : 36, speed: [25, 185], life: [.3, .66], size: [3, 7], colors: ['#ffe771', C.mint, C.paper], gravity: 65 });
+      scene.ripples.push({ x: c.x, y: c.y, t: 0, dur: 0.7, scale: riftEv.chronoSync ? 2.4 : 1.75, color: riftEv.chronoSync ? '#ffc933' : '#73ffe9' });
+      scene.parts.burst({ ...c, count: REDUCED ? 6 : 42, speed: [30, 210], life: [.35, .75], size: [3, 8], colors: ['#ffe771', C.mint, C.paper, '#73ffe9'], shape: 'star', spin: 6, gravity: 45 });
     }
-    if (mode === 'play') { sfx.rewind(); shell.toast('Spliced • Exit unlocked', '', 1300); }
+    if (mode === 'play') {
+      hitstop.hit(riftEv.chronoSync ? 0.075 : 0.048);
+      flash.trigger(riftEv.chronoSync ? '#ffc933' : '#73ffe9', riftEv.chronoSync ? 0.38 : 0.25, 0.26);
+      scene.shake.kick(riftEv.chronoSync ? 0.36 : 0.22);
+      if (riftEv.chronoSync) {
+        sfx.chronoSync(chronoStreak + 1);
+        callouts.show('CHRONO-SYNC!', { color: '#ffc933', sub: riftEv.beamSync ? 'ZERO-SECOND PARADOX BLINK · +250' : 'PARADOX SWAP BONUS · +250', life: 1.45, size: 32 });
+      } else {
+        sfx.splice();
+        callouts.show('TIME SPLICED!', { color: '#73ffe9', sub: 'EXIT UNLOCKED', life: 1.15, size: 28 });
+      }
+      shell.toast(riftEv.chronoSync ? 'Chrono-Sync! +250 Hourglass Bonus' : 'Spliced • Exit unlocked', riftEv.chronoSync ? 'good' : '', 1500);
+    }
   } else if (REWORK && mode === 'play' && partner(L, W) >= 0) {
     shell.toast(TOUCH ? 'Tap a spiral to swap' : 'F • Swap now', '', 1600);
   }
@@ -367,6 +392,10 @@ function win() {
   if (run.epoch > 1) award('epochs');
   const diamond = recovered(run, def.id).length === 2;
   const stars = run.stars(def.par);
+  const chrono = chronoScore({
+    stars, chronoSync: run.world.chronoSync || 0, diamond, streak: chronoStreak, ticks: run.ticks, parTicks: def.par.ticks,
+  });
+  chronoStreak = chrono.nextStreak;
   const prev = progress()[def.id] || null;
   const isBetter = !prev || stars > (prev.stars || 0) || run.ticks < (prev.ticks ?? Infinity);
   store.update((s) => {
@@ -378,11 +407,16 @@ function win() {
       epochs: Math.min(o.epochs ?? Infinity, run.epoch),
       ticks: Math.min(o.ticks ?? Infinity, run.ticks),
     };
+    s.chronoStreak = chronoStreak;
   });
+  chronoMeter.set(chrono.chronoMeter, { hot: chronoStreak >= 2 || chrono.syncBonus > 0, text: chronoStreak >= 2 ? `Chrono ×${chrono.mult}` : 'Chrono' });
+  hitstop.hit(0.055);
+  flash.trigger('#ffc933', 0.28, 0.24);
+  if (stars >= 2) sfx.fanfare(chrono.rank);
   const worldLevels = LEVELS.filter((l) => l.world === def.world);
   const worldDone = worldLevels.every((l) => progress()[l.id]?.stars > 0) && !(prev?.stars > 0) && def.id === worldLevels[worldLevels.length - 1].id;
   const allDone = LEVELS.every((l) => progress()[l.id]?.stars > 0) && !(prev?.stars > 0);
-  const info = { diamond, stars, epochs: run.epoch, ticks: run.ticks, best: prev && isBetter && prev.stars > 0 ? (stars > prev.stars ? 'More stars!' : 'New best!') : null, worldDone, allDone };
+  const info = { diamond, stars, epochs: run.epoch, ticks: run.ticks, best: prev && isBetter && prev.stars > 0 ? (stars > prev.stars ? 'More stars!' : 'New best!') : null, worldDone, allDone, rank: chrono.rank, chrono };
   announce(`Solved in ${run.epoch} epochs and ${run.ticks} moves. ${stars} of 3 stars.`);
   setTimeout(() => { if (mode === 'play' && run && run.status === 'won') showSolved(info); }, REDUCED ? 450 : 1150);
 }
@@ -605,12 +639,21 @@ const loop = createLoop({
   },
   render(alpha, frameDt) {
     const g = view.begin();
-    // the room around the board: deep navy, a big faint blueprint grid, a vignette
+    const dt = Math.min(frameDt, 0.05);
+    motes.update(dt, (run?.world?.chronoSync || chronoStreak >= 2) ? 1.8 : 1);
+    flash.update(dt);
+    callouts.update(dt);
+    // the room around the board: Escher golden chronometer temple + astrolabe dial + hourglass sand motes
     g.fillStyle = C.bg; g.fillRect(0, 0, view.w, view.h);
     drawBackdrop(g);
     clocktower(g, view, scene.geo, def?.world || 1, REDUCED ? 0 : scene.time, run?.t || 0);
+    motes.draw(g, view.w, view.h, mode === 'title' ? 0.45 : 0.68);
     if (!L) return;
     if (!scene.geo) relayout();
+    if (mode === 'play' && (run?.world?.chronoSync || chronoStreak >= 2) && !REDUCED) {
+      drawSpeedLines(g, view.w, view.h, scene.time, '#ffc933', 0.34);
+    }
+    const frozen = mode === 'play' && hitstop.step(dt);
     if (mode === 'title' || mode === 'demo') {
       auto?.update(frameDt);
       if (auto?.done) {
@@ -621,14 +664,19 @@ const loop = createLoop({
         }
       }
     }
-    if (mode !== 'play' || shell.state === 'play') scene.update(Math.min(frameDt, 0.05));
+    if (!frozen && (mode !== 'play' || shell.state === 'play')) scene.update(dt);
     if (mode === 'play' && wasRewinding && scene.rewind <= 0) syncHud();
     wasRewinding = scene.rewind > 0;
     scene.draw(g, view, {
       dim: mode === 'title' ? 0.5 : 0,
       quiet: mode === 'title',
+      tracks: run?.recs?.map((r) => r.track) || null,
       hud: mode === 'demo' ? { id: def.id, name: def.name, K: L.K, epoch: run.epoch, T: L.T, t: run.t } : null,
     });
+    if (mode === 'play') {
+      flash.draw(g, view.w, view.h);
+      callouts.draw(g, view.w, view.h);
+    }
   },
   paused: () => false,
 });

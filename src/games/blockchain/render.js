@@ -9,7 +9,7 @@ import {
   HEX, INK, INK_DEEP, PAPER, LAV2, CORAL, DISPLAY, MONO, SERIF, blockSprites, boardSprite, backgroundSprite, link, font,
   sticker,
 } from './art.js';
-import { roundRect, ease, clamp, lerp, fmt } from '../kit/fx.js';
+import { roundRect, ease, clamp, lerp, fmt, AmbientMotes, drawRimPanel, drawGlow, drawSpeedLines, drawVignette } from '../kit/fx.js';
 import { REDUCED } from '../kit/env.js';
 import { crystal, quarry, shaftArt } from './mine.js';
 import { backplane, sockets } from './circuit.js';
@@ -19,6 +19,7 @@ import { backdrop } from '../kit/backdrop.js';
 
 const miner = cast('blockchain');
 const cave = backdrop('/images/games/scenes/blockchain-stage.webp');
+const cavern = backdrop('/images/games/scenes/blockchain.webp');
 
 // sizes in cells (C, the board's cell pitch)
 const PAD = 0.24, PAD_TOP = 0.4, SHADOW = 0.17, TAG = 0.64;
@@ -89,6 +90,19 @@ export function computeLayout(W, H, ins, { cmax = Math.max(76, Math.min(104, Mat
   L.ts = Math.floor(Math.min(0.56 * C, (sw - 0.2 * C) / 5, (sh - 0.24 * C) / 5) * 2) / 2;
   L.tss = L.ts - Math.max(1, Math.round(L.ts * 0.08));
   L.center = { x: frame.x + frame.w / 2, y: frame.y + frame.h / 2 };
+  // Tactical Hold/Swap piece box (positioned cleanly in every layout without overlapping board or tray)
+  if (mode === 'S') {
+    const hw = Math.min(L.panel.w * 0.78, C * 2.5), hh = C * 2.3;
+    L.hold = { x: L.panel.x + L.panel.w - hw, y: frame.y + C * 2.45, w: hw, h: hh };
+  } else if (mode === 'P') {
+    const hw = C * 1.95, hh = C * 1.6;
+    L.hold = { x: frame.x + frame.w - hw, y: frame.y - hh - C * 0.45, w: hw, h: hh };
+  } else {
+    const hw = C * 1.85, hh = C * 1.45;
+    L.hold = { x: frame.x + frame.w - hw, y: frame.y - hh - C * 0.35, w: hw, h: hh };
+  }
+  L.hold.cx = L.hold.x + L.hold.w / 2;
+  L.hold.cy = L.hold.y + L.hold.h / 2;
   return L;
 }
 function colSlots(x, y, h, C) {
@@ -102,6 +116,8 @@ export function createRenderer() {
   const face = new Image();
   face.decoding = 'async';
   face.src = '/images/landing/agi1-face.webp';
+  const oreMotes = new AmbientMotes(30, { style: 'embers', colors: ['#ffc933', '#ffe48c', '#c77dff', '#3ff0c3'], seed: 8821 });
+  let lastMoteT = 0;
   // counts of each row and column (to find lines one block short of full)
   const rowN = new Uint8Array(N), colN = new Uint8Array(N);
 
@@ -142,9 +158,16 @@ export function createRenderer() {
 
   function draw(g, se, { title = false, bot = null, keys = false, hover = -1 } = {}) {
     const W = L.W, H = L.H, now = se.time;
-    if (se.s.mine && cave.draw(g, 0, 0, W, H, W < H ? .1 : .5)) {
-      g.fillStyle = '#11092356'; g.fillRect(0, 0, W, H);
-      if (!title && se.ghost && L.face) {
+    const mdt = clamp(now - lastMoteT, 0, 0.05);
+    lastMoteT = now;
+    const veinOn = (se.s.veinMoves || 0) > 0;
+    oreMotes.update(mdt, veinOn ? 2.4 : 1);
+    const painted = cave.draw(g, 0, 0, W, H, W < H ? 0.18 : 0.5) || cavern.draw(g, 0, 0, W, H, 0.5);
+    if (painted) {
+      g.fillStyle = se.s.mine ? 'rgba(17, 9, 35, 0.34)' : 'rgba(12, 10, 32, 0.48)';
+      g.fillRect(0, 0, W, H);
+      drawVignette(g, W, H, '#080418', veinOn ? 0.34 : 0.52);
+      if (!title && se.s.mine && se.ghost && L.face) {
         // The hardhat light follows the landing site without tinting the blocks.
         const x = L.gx + (se.ghost.x + .5) * L.C;
         const y = L.gy + (se.ghost.y + .5) * L.C;
@@ -157,6 +180,8 @@ export function createRenderer() {
       }
     } else if (se.s.mine) quarry(g, L, REDUCED ? 0 : now, se.s.mine.depth);
     else backplane(g, L, REDUCED ? 0 : now);
+    if (veinOn) drawSpeedLines(g, W, H, now, HEX[0], 0.42);
+    oreMotes.draw(g, W, H, veinOn ? 0.85 : 0.55);
     g.save();
     if (title) {
       // the title screen: the little board plays behind the logo, tilted (and veiled below), the board and its tray
@@ -174,6 +199,7 @@ export function createRenderer() {
     drawBoard(g, se, now);
     if (se.s.mine) shaftArt(g, L, se.s.mine);
     drawTray(g, se, now, keys, hover);
+    if (!title && L.hold) drawHold(g, se, now, keys);
     drawTag(g, se, now);
     drawParts(g, se.parts.items);
     drawLabels(g, se, now);
@@ -181,6 +207,8 @@ export function createRenderer() {
     if (!title) drawHead(g, se, now);
     drawDrag(g, se, now, bot);
     g.restore();
+    if (!title && se.hitFlash) se.hitFlash.draw(g, W, H);
+    if (!title && se.callouts) se.callouts.draw(g, W, H);
     g.globalAlpha = 1;
     if (title) {
       // a veil of the background over it, and a calmer middle still for the title's words
@@ -252,6 +280,10 @@ export function createRenderer() {
       g.globalAlpha = 1;
     };
     if (se.danger) edge(CORAL, 0.45 + 0.35 * Math.sin((now - se.dangerT) * 5.5), Math.max(3, C * 0.09));
+    if (se.s.veinMoves > 0) {
+      const vp = 0.55 + 0.45 * Math.sin(now * 6.5);
+      edge(HEX[0], 0.45 + 0.38 * vp, Math.max(3.5, C * 0.11));
+    }
     const ga = now - se.disp.glow;
     if (ga >= 0 && ga < 0.45) edge(se.disp.glowColor, 1 - ga / 0.45, Math.max(3, C * 0.1));
     // lines one block short of full: their empty well glows softly (a hint, never a tell)
@@ -503,6 +535,41 @@ export function createRenderer() {
     g.lineCap = 'round';
     g.lineWidth = Math.max(1.6, r * 0.26);
     g.beginPath(); g.moveTo(x - r * 0.42, y - r * 0.42); g.lineTo(x + r * 0.42, y + r * 0.42); g.stroke();
+  }
+
+  // ---------- the Hold/Swap tactical reserve box ----------
+  function drawHold(g, se, now, keys) {
+    const h = L.hold, s = se.s, C = L.C;
+    const locked = s.holdUsed;
+    const veinOn = (s.veinMoves || 0) > 0;
+    drawRimPanel(g, h.x, h.y, h.w, h.h, Math.max(10, C * 0.28), {
+      fill: locked ? 'rgba(16, 12, 34, 0.55)' : 'rgba(18, 12, 42, 0.84)',
+      border: veinOn ? HEX[0] : locked ? 'rgba(205,184,255,0.28)' : '#e7b854',
+      glow: veinOn ? HEX[0] : locked ? null : '#8b4dff',
+      bevel: true,
+    });
+    const lblSize = Math.max(9, Math.round(C * 0.22));
+    font(g, 900, lblSize, DISPLAY);
+    g.textAlign = 'center'; g.textBaseline = 'top';
+    g.fillStyle = locked ? 'rgba(205,184,255,0.45)' : HEX[0];
+    g.fillText(keys ? 'HOLD [C]' : 'HOLD', h.cx, h.y + Math.max(4, h.h * 0.08));
+    if (s.hold >= 0) {
+      const p = PIECES[s.hold];
+      const fitPitch = Math.min(L.ts * 0.86, (h.w * 0.72) / p.w, (h.h * 0.58) / p.h);
+      const scale = fitPitch / L.ts;
+      g.save();
+      g.globalAlpha = locked ? 0.45 : 1;
+      drawPiece(g, p, h.cx, h.cy + h.h * 0.11, fitPitch, tspr, locked ? tspr.grey : tspr.normal[p.color], scale);
+      g.restore();
+    } else {
+      font(g, 700, Math.max(9, Math.round(C * 0.2)), MONO);
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillStyle = 'rgba(228,217,255,0.35)';
+      g.fillText('TAP / C', h.cx, h.cy + h.h * 0.1);
+    }
+    if (veinOn) {
+      drawGlow(g, h.cx, h.cy, h.w * 0.65, HEX[0], 0.18 + 0.1 * Math.sin(now * 6));
+    }
   }
 
   // ---------- the chain tag, clipped on the board's top edge ----------

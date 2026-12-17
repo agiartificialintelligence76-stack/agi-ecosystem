@@ -3,7 +3,7 @@
 // human-check://gate-07, a burning fuse for the time left); the command slamming in; the VERIFIED / ROBOTIC stamp; the
 // suspicion lights, the score and the tempo; AGI-1 watching from her corner in a cardboard mustache, saying things.
 // Everything is drawn on one canvas from the run's state (run.js) and a few moments of its own (when a stamp landed…).
-import { ease, clamp, lerp, TAU } from '../kit/fx.js';
+import { ease, clamp, lerp, TAU, drawGlow, drawStarburst, drawVignette, drawSpeedLines } from '../kit/fx.js';
 import { backdrop } from '../kit/backdrop.js';
 import { cast } from '../kit/cast.js';
 import { REDUCED } from '../kit/env.js';
@@ -110,10 +110,14 @@ export function createRenderer() {
   function background(g, L, dpr, t, speed) {
     g.fillStyle = C.desk;
     g.fillRect(0, 0, L.w, L.h);
-    g.globalAlpha = .68;
     const painted = factory.draw(g, 0, 0, L.w, L.h);
-    g.globalAlpha = 1;
-    if (painted) return;
+    if (painted) {
+      // Showcase the retro-pop pastel verification control booth cleanly with atmospheric depth
+      g.fillStyle = 'rgba(14, 18, 42, 0.24)';
+      g.fillRect(0, 0, L.w, L.h);
+      drawVignette(g, L.w, L.h, '#0d142c', 0.42);
+      return;
+    }
     if (!tile || tileDpr !== dpr) { tile = doodleTile(dpr); tileDpr = dpr; }
     R.scroll += speed;
     const S = tile.S, off = R.scroll % S;
@@ -215,19 +219,27 @@ export function createRenderer() {
     g.save();
     g.globalAlpha = a;
     g.translate(W / 2, H / 2 + CHROME - 4);
+    if (pass && !REDUCED && (t - R.moments.stampAt) < 0.55) {
+      const bk = clamp(1 - (t - R.moments.stampAt) / 0.55, 0, 1);
+      g.save();
+      g.globalAlpha = bk * 0.9;
+      drawStarburst(g, 0, 0, 195 + (1 - bk) * 45, 14, last.synced || last.bypassed ? '#ffc933' : '#3ff0c3', INK, t * 2.2);
+      drawGlow(g, 0, 0, 180, last.synced || last.bypassed ? '#ffc933' : '#3ff0c3', 0.45 * bk);
+      g.restore();
+    }
     g.rotate(pass ? -0.12 : 0.09);
     g.scale(sc, sc);
     const bw = 316, bh = last.boss && pass ? 128 : 112;
     rr(g, -bw / 2 + 4, -bh / 2 + 7, bw, bh, 18); g.fillStyle = INK; g.fill();
-    rr(g, -bw / 2, -bh / 2, bw, bh, 18); inked(g, pass ? C.mint : C.pink, LW * 1.5);
+    rr(g, -bw / 2, -bh / 2, bw, bh, 18); inked(g, pass ? (last.bypassed || last.synced ? C.honey : C.mint) : C.pink, LW * 1.5);
     rr(g, -bw / 2 + 8, -bh / 2 + 8, bw - 16, bh - 16, 12); g.lineWidth = LW * 0.8; g.strokeStyle = INK; g.stroke();
     if (pass) {
       circle(g, -bw / 2 + 44, -6, 24); inked(g, C.white, LW);
       check(g, -bw / 2 + 45, -5, 32, C.mint);
-      sticker(g, last.boss ? 'HUMAN' : 'VERIFIED', 30, -24, 34, C.white, { shadow: 0.06, maxW: bw - 110 });
-      sticker(g, last.boss ? 'CONFIRMED' : 'HUMAN', 30, 12, 34, C.white, { shadow: 0.06, maxW: bw - 110 });
+      sticker(g, last.bypassed ? 'AUTO' : last.boss ? 'HUMAN' : 'VERIFIED', 30, -24, 34, C.white, { shadow: 0.06, maxW: bw - 110 });
+      sticker(g, last.bypassed ? 'VERIFIED!' : last.boss ? 'CONFIRMED' : 'HUMAN', 30, 12, 34, C.white, { shadow: 0.06, maxW: bw - 110 });
       font(g, 400, 19, SERIF); g.font = `italic 400 19px ${SERIF}`;
-      g.textAlign = 'center'; g.fillStyle = INK; g.fillText(last.boss ? '(definitely… probably)' : '(probably)', 30, 40);
+      g.textAlign = 'center'; g.fillStyle = INK; g.fillText(last.synced ? '(synced shift!)' : last.bypassed ? '(bypass stamp!)' : last.boss ? '(definitely… probably)' : '(probably)', 30, 40);
     } else {
       circle(g, -bw / 2 + 44, -4, 24); inked(g, C.white, LW);
       cross(g, -bw / 2 + 44, -4, 30, C.pink);
@@ -264,6 +276,13 @@ export function createRenderer() {
   function windowBody(g, run, v, t) {
     const c = run.cur;
     const boss = Boolean(run.boss) || (c && c.boss);
+    // Glossy glowing CRT arcade monitor outer bloom
+    const crtGlow = c?.turbo ? '#ff8b42' : run.shiftCharge >= 1 ? '#ffc933' : boss ? '#ff4da6' : '#3ff0c3';
+    g.save();
+    g.shadowColor = crtGlow;
+    g.shadowBlur = c?.turbo || run.shiftCharge >= 1 ? 26 : 14;
+    rr(g, 0, 0, WIN_W, WIN_H, 18); g.fillStyle = C.paper; g.fill();
+    g.restore();
     rr(g, 7, 10, WIN_W, WIN_H, 18); g.fillStyle = INK; g.fill();
     rr(g, 0, 0, WIN_W, WIN_H, 18); g.fillStyle = C.paper; g.fill();
     if (c) {
@@ -272,15 +291,22 @@ export function createRenderer() {
       g.translate(0, CHROME);
       g.fillStyle = c.def.bg || C.paper; g.fillRect(0, 0, W, H);
       c.def.draw(g, c.st, v);
-      // CRT phosphor lines and a moving verification head, below the stamp.
-      g.fillStyle = c.turbo ? '#ff47230d' : '#0e125908';
-      for (let y = 0; y < H; y += 4) g.fillRect(0, y, W, 1);
+      // Crisp CRT phosphor scanlines + glossy curved arcade monitor glass reflection sheen
+      g.fillStyle = c.turbo ? 'rgba(255, 71, 35, 0.06)' : 'rgba(14, 18, 89, 0.045)';
+      for (let y = 0; y < H; y += 3) g.fillRect(0, y, W, 1);
+      if (!REDUCED) {
+        const gloss = g.createLinearGradient(0, 0, W * 0.55, H * 0.45);
+        gloss.addColorStop(0, 'rgba(255, 255, 255, 0.14)');
+        gloss.addColorStop(0.35, 'rgba(255, 255, 255, 0.03)');
+        gloss.addColorStop(1, 'rgba(255, 255, 255, 0)');
+        g.fillStyle = gloss; g.fillRect(0, 0, W, H * 0.5);
+      }
       if (!REDUCED && run.phase === 'play') {
         const scanY = (c.el * (c.turbo ? 165 : 98)) % (H + 45);
         const scan = g.createLinearGradient(0, scanY - 45, 0, scanY);
-        scan.addColorStop(0, '#00edfb00'); scan.addColorStop(1, c.turbo ? '#ff85551f' : '#28deb91a');
+        scan.addColorStop(0, '#00edfb00'); scan.addColorStop(1, c.turbo ? '#ff855528' : '#28deb922');
         g.fillStyle = scan; g.fillRect(0, scanY - 45, W, 45);
-        g.fillStyle = c.turbo ? '#ff774540' : '#19cbab30'; g.fillRect(0, scanY - 2, W, 2);
+        g.fillStyle = c.turbo ? '#ff774555' : '#19cbab40'; g.fillRect(0, scanY - 2, W, 2);
       }
       // the bumper's dim, so the command reads
       if (v.dim > 0) { g.fillStyle = `rgba(15,29,58,${0.5 * v.dim})`; g.fillRect(0, 0, W, H); }
@@ -648,14 +674,25 @@ export function createRenderer() {
     background(g, L, dpr, t, speed);
     if (title) return;
     if (!run) return;
-    // The scanner room closes in as suspicion grows.
-    const boosted = run.cur?.turbo, hot = boosted || run.sus >= 3;
+    // The scanner room reacts to Turbo Shift Overdrive, Sync Flow, and urgent amber danger beacons!
+    const boosted = Boolean(run.cur?.turbo || run.syncStreak >= 2), danger = run.sus >= 3 || (run.phase === 'play' && (run.left < 0.28 || run.cur?.lineup?.waiting));
     const floor = g.createLinearGradient(0, 0, 0, L.h);
-    floor.addColorStop(0, hot ? '#fd5a2355' : '#0debcc44');
+    floor.addColorStop(0, boosted ? '#fd5a2338' : '#0debcc28');
     floor.addColorStop(.52, '#070c2900');
-    floor.addColorStop(1, hot ? '#dd064071' : '#640fe08c');
+    floor.addColorStop(1, danger ? '#dd064055' : '#640fe058');
     g.fillStyle = floor; g.fillRect(0, 0, L.w, L.h);
-    g.save(); g.lineWidth = 1.5; g.strokeStyle = hot ? '#ff986584' : '#49fcd755';
+    if (danger) {
+      // Urgent pulsing amber danger beacons framing the control booth
+      const beacon = REDUCED ? 0.55 : 0.45 + 0.55 * Math.sin(t * 11);
+      drawGlow(g, L.w * 0.08, L.h * 0.22, Math.min(L.w, L.h) * 0.36, '#ff9d2e', 0.26 * beacon);
+      drawGlow(g, L.w * 0.92, L.h * 0.22, Math.min(L.w, L.h) * 0.36, '#ff9d2e', 0.26 * beacon);
+      drawVignette(g, L.w, L.h, '#9c3210', 0.22 * beacon);
+    }
+    if (boosted && run.phase === 'play') {
+      drawSpeedLines(g, L.w, L.h, t, run.cur?.turbo ? '#ff9442' : '#ffc933', 0.65);
+    }
+    o.sparks?.draw(g, L.w, L.h, boosted ? 0.72 : 0.42);
+    g.save(); g.lineWidth = 1.5; g.strokeStyle = boosted ? '#ff986572' : '#49fcd740';
     g.beginPath();
     for (let i = -12; i <= 12; i++) {
       g.moveTo(L.w / 2 + i * 16, L.h * .56); g.lineTo(L.w / 2 + i * L.w / 6, L.h);
@@ -667,7 +704,7 @@ export function createRenderer() {
     }
     g.stroke();
     if (boosted) {
-      g.strokeStyle = '#ff7246'; g.lineWidth = 6;
+      g.strokeStyle = run.cur?.turbo ? '#ff7246' : '#ffc933'; g.lineWidth = 6;
       rr(g, L.win.x - 5, L.win.y - 5, L.win.w + 10, L.win.h + 10, 18); g.stroke();
     }
     g.restore();

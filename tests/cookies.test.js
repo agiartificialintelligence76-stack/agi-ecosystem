@@ -8,6 +8,7 @@ import {
   World, Chain, simulate, crosses, pingPong, HZ, PAGE_W, PAGE_H, COOKIE_R, CAT_R, POP_R, TAB_R, FAN_RANGE, SEG,
 } from '../src/games/cookies/physics.js';
 import { LEVELS, SITES, levelById, levelsOf } from '../src/games/cookies/levels.js';
+import { frosted, trickScore, patisserieRank } from '../src/games/cookies/icing.js';
 import * as P from '../src/games/cookies/progress.js';
 import * as LINES from '../src/games/cookies/lines.js';
 
@@ -401,4 +402,43 @@ test('a sugar rush gives one controlled throw per level, ignoring taps and inval
   if (w.apply(['flick', 0, 1]) || w.apply(['flick', NaN, 120])) throw Error('tap');
   if (!w.apply(['flick', 250, 0]) || w.apply(['flick', 90, 0])) throw Error('limit');
   if (Math.abs((w.c.x - w.c.px) * HZ - 760) > 1e-6) throw Error('velocity');
+});
+
+test('caramel trick-shot chain multiplies across 2+ bounces, activates golden star-cookie and scores patisserie ranks', () => {
+  // Drop a frosted cookie onto a piped icing ribbon, then pipe a second ribbon to trigger a 2x Trick-Shot chain
+  const def = { ...lvl({ cookie: [300, 180], pins: [[300, 100]], banners: [[180, 620, 420, 620]] }), frost: [200, 460, 400, 460] };
+  const w = new World(def);
+  assert.equal(w.trickBounces, 0);
+  assert.equal(w.trickMult, 1);
+  assert.equal(w.starCookie, false);
+  assert.equal(w.apply(['pipe', 200, 460, 400, 460]), true);
+  w.apply(['cut', 0]);
+  let sugarEv1 = null;
+  for (let i = 0; i < 240 && !sugarEv1; i++) {
+    w.step();
+    sugarEv1 = w.drain().find((e) => e.type === 'sugar');
+  }
+  assert.ok(sugarEv1, 'first piped icing bounce glazes the cookie');
+  assert.equal(w.icingBounces, 1);
+  assert.equal(w.trickBounces, 1);
+  assert.equal(w.trickMult, 1);
+  // Pipe a second icing ribbon right under the falling arc for a Caramel Trick-Shot 2x chain!
+  steps(w, 25);
+  assert.equal(w.apply(['pipe', 180, 520, 420, 520]), true);
+  let sugarEv2 = null;
+  for (let i = 0; i < 360 && !sugarEv2; i++) {
+    w.step();
+    sugarEv2 = w.drain().find((e) => e.type === 'sugar');
+  }
+  assert.ok(sugarEv2, 'second piped icing bounce triggers Caramel Trick-Shot chain');
+  assert.equal(w.icingBounces, 2);
+  assert.ok(w.trickBounces >= 2);
+  assert.equal(w.trickMult, 2);
+  assert.equal(w.starCookie, true);
+  assert.equal(sugarEv2.mult, 2);
+  assert.equal(sugarEv2.starCookie, true);
+  const plainPts = trickScore({ pixels: 3, bounces: 1, trickMult: 1, starCookie: false }, false);
+  const trickPts = trickScore({ pixels: 3, bounces: 2, trickMult: 2, starCookie: true }, true);
+  assert.ok(trickPts >= plainPts * 4, `trick+star score (${trickPts}) massively beats plain (${plainPts})`);
+  assert.equal(patisserieRank(trickPts), 'S+');
 });

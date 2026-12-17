@@ -5,7 +5,7 @@ import { pointer } from '../kit/input.js';
 import { nova, project, fuse, undo } from './nova.js';
 import { REWORK, DEMO, SEED, REDUCED } from '../kit/env.js';
 import { cast } from '../kit/cast.js';
-import { fmt } from '../kit/fx.js';
+import { fmt, gradeOf } from '../kit/fx.js';
 import { createRun, dailySeed, makeSky, fold, preview, forecast, neighbor, arm, liftsWing, x, y, SIZE, DAILY_SKIES } from './rules.js';
 import { createRenderer } from './render.js';
 import { say, shareText } from './lines.js';
@@ -46,6 +46,7 @@ const shell = createShell({
 });
 const sound = createSound(shell.audio);
 const score = shell.chip('Score', 0, { accent: true });
+const solarMeter = shell.meter('Solar', { tone: 'gold' });
 const canvas = el('canvas', { class: 'sf-canvas', tabindex: -1, 'aria-label': 'Star chart. Drag one star onto its twin or use the arrows and Space.' });
 const art = createRenderer(canvas);
 const skyLabel = el('b');
@@ -131,6 +132,9 @@ function hud() {
     double.removeAttribute('aria-pressed');
   }
   score.set(run.score, { pop: run.score > 0 && !REDUCED && !DEMO });
+  const streak = run.solarStreak || 0;
+  solarMeter.hide(DEMO || !REWORK);
+  solarMeter.set(Math.min(1, streak / 4), { hot: streak >= 2, text: streak >= 2 ? `SOLAR ×${streak}` : 'Solar' });
   canvas.setAttribute('aria-label', skyLabel.textContent + ', ' + folds.textContent + (REWORK ? '. Keep the crown still' : ' left') + '. Use arrows to pick a star and Space to select it.');
 }
 
@@ -154,6 +158,7 @@ function start(mode) {
   run = (REWORK ? nova : createRun)({ mode, ...options });
   cursor = -1;
   turn = null;
+  art.clearFx();
   cancel();
   entering = 0;
   panel.hidden = false;
@@ -172,11 +177,13 @@ function start(mode) {
 
 function end() {
   sound.end(run.won);
+  const rank = gradeOf(run.score, [1200, 3200, 6200, 9800]);
+  if (rank === 'S+' || rank === 'S' || rank === 'A') shell.audio.fanfare(rank);
   shell.over({
     title: run.won ? 'All eight skies!' : 'Out of folds',
-    score: run.score, bestKey: run.mode === 'daily' ? 'daily:' + run.day : 'best',
+    score: run.score, rank, bestKey: run.mode === 'daily' ? 'daily:' + run.day : 'best',
     label: run.mode === 'daily' ? 'Daily Run · ' + run.day : 'Endless points',
-    stats: [['Skies cleared', run.cleared], REWORK ? ['Rewinds',run.rewinds] : ['Cranes freed', run.rescued], ['Perfect skies', run.perfect], ['Pairs', run.pairs], ['Best fold', run.bestFold + (run.bestFold === 1 ? ' pair' : ' pairs')]],
+    stats: [['Skies cleared', run.cleared], REWORK ? ['Solar streak', '×' + (run.bestSolarStreak || 0)] : ['Cranes freed', run.rescued], ['Perfect skies', run.perfect], REWORK ? ['Golden folds', run.goldenFolds || 0] : ['Pairs', run.pairs], ['Best fold', run.bestFold + (run.bestFold === 1 ? ' pair' : ' pairs')]],
     line: say(run.won ? 'won' : 'over', run.pairs),
     share: REWORK ? 'STARFOLD · Supernova ' + run.day + '\n' + run.score + ' points · ' + run.cleared + ' suns · ' + run.perfect + ' perfect' : shareText(run), onAgain: () => start(run.mode), onMenu: title,
   });
@@ -240,10 +247,15 @@ function drop(i) {
   elapsed = 0;
   const n = event.pairs.length;
   result.hidden = true;
-  result.textContent = (event.perfect ? 'Perfect' : n > 1 ? n + ' pairs' : 'Pair') + '  +' + fmt(event.points);
+  result.textContent = (event.perfect ? 'Solar Crown' : event.goldenFold ? 'Golden Fold' : n > 1 ? n + ' pairs' : 'Pair') + '  +' + fmt(event.points);
   if (!DEMO) {
     if (event.perfect && run.perfect === 3) award('starfold');
     sound.release(n);
+    if (event.goldenFold && !event.clear) {
+      sound.constellation(event.solarStreak || n);
+      art.flash('#ffd76b', 0.22, 0.16);
+      art.callout('GOLDEN FOLD!', { color: '#ffc933', sub: `+${event.goldenBonus} CONSTELLATION RESONANCE`, size: 28, yRatio: 0.22 });
+    }
     shell.haptic(n > 1 ? [12, 28, 16] : 9);
     if (REWORK) {
       hint.textContent=event.clear?'one small sun. a whole new sky.':'fold the twins into one. undo to try another angle.';
@@ -258,7 +270,14 @@ function resolveTurn(dt) {
   elapsed += dt;
   if (before < .22 && elapsed >= .22) {
     result.hidden = false;
-    if (turn.clear && !DEMO && !run.over) sound.clear(turn.sky);
+    if (turn.clear && !DEMO && !run.over) {
+      sound.clear(turn.sky, turn.solarStreak || 0);
+      art.flash('#ffc933', 0.4, 0.28);
+      if (turn.perfect) {
+        const st = turn.solarStreak || 1;
+        art.callout(st >= 2 ? `SOLAR STREAK ×${st}!` : 'SOLAR CROWN!', { color: '#ffc933', sub: st >= 2 ? `PAR PERFECT · +${turn.streakBonus} BONUS` : 'PAR PERFECT CLEAR', size: 30, yRatio: 0.22 });
+      }
+    }
   }
   if (elapsed < (turn.clear || run.over ? .94 : .63)) return;
   entering = turn.clear ? 0 : 1;

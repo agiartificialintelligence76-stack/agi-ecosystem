@@ -6,9 +6,9 @@ import { award } from '../trophies.js';
 import { createShell, el } from '../kit/shell.js';
 import { createLoop } from '../kit/loop.js';
 import { pointer, keyboard } from '../kit/input.js';
-import { shift, pilot } from './titan.js';
+import { shift, pilot, shockslam } from './titan.js';
 import { REWORK, DEMO, SEED, QUERY } from '../kit/env.js';
-import { fmt, clamp } from '../kit/fx.js';
+import { fmt, clamp, gradeOf } from '../kit/fx.js';
 import { createHer } from '../kit/her.js';
 import { createRun, update, drain, dailySeed, params, UPGRADES, DAILY_LEVEL, MULTS, TUNE } from './rules.js';
 import { createBot, steer } from './ai.js';
@@ -24,11 +24,11 @@ const shell = createShell({
     steps: [
       ['Combine', 'Tap or press Space to form a titan. Run through traps, punch out red sentries and flatten rival crowds.'],
       ['Split', 'Tap again before a gate! Only the crowd can grow. Drag toward the better side as your cell refills.'],
-      ['Counter', 'Combine in the final third of a second before impact for a full battery, +25% size and bonus compute.'],
-      ['Benchmark', 'Keep your crowd big for the staircase. Spend crystals on upgrades between runs.'],
+      ['Perfect Resonance', 'Combine in the final split-second as the sentry ring flashes gold for +40% crowd surge and massive Titan Overdrive charge.'],
+      ['Titan Shockslam', 'At full Titan Overdrive, press E / Shift (or tap the Titan bar) to unleash a seismic wave that shatters obstacles ahead and doubles score gain!'],
     ],
-    touch: [['Drag','Steer'],['Tap','Combine / split']],
-    keys: [['Arrows / A D','Steer'],['Space','Combine / split'],['Esc / P','Pause']],
+    touch: [['Drag','Steer'],['Tap','Combine / split'],['Tap Titan bar','Shockslam']],
+    keys: [['Arrows / A D','Steer'],['Space','Combine / split'],['E / Shift','Titan Shockslam'],['Esc / P','Pause']],
   } : {
     intro: 'AGI-1’s model is a crowd of little parameters. Grow it all the way down the track.',
     steps: [
@@ -59,6 +59,13 @@ const snd = createSound(shell.audio);
 const nChip = shell.chip('', '10B', { accent: true });
 const levelChip = shell.chip('Lv', 1);
 const gemChip = shell.chip('◆', 0);
+const titanMeter = REWORK ? shell.meter('Titan', { tone: 'gold' }) : null;
+if (titanMeter) {
+  titanMeter.node.setAttribute('role', 'button');
+  titanMeter.node.setAttribute('tabindex', '0');
+  titanMeter.node.setAttribute('title', 'Unleash Titan Shockslam when full (E / Shift)');
+  titanMeter.node.addEventListener('click', () => { if (playing() && S?.titan?.overdrive?.ready) shockslam(S); });
+}
 try { document.fonts?.load("900 20px 'AK Display'"); } catch { /* fallback font meanwhile */ }
 
 const QA = QUERY.has('qa');
@@ -100,8 +107,12 @@ pointer(canvas, {
   },
   up(p) { if (drag?.id === p.id) drag = null; },
 });
-const keys = keyboard({ ArrowLeft: 'left', a: 'left', ArrowRight: 'right', d: 'right', ...(REWORK ? {Space:'shift'} : {}) }, {
-  down(key) { if (playing() && key === 'shift') shift(S); }, blocked: () => shell.state !== 'play' });
+const keys = keyboard({ ArrowLeft: 'left', a: 'left', ArrowRight: 'right', d: 'right', ...(REWORK ? { Space: 'shift', e: 'slam', E: 'slam', Shift: 'slam' } : {}) }, {
+  down(key) {
+    if (!playing()) return;
+    if (key === 'shift') shift(S);
+    else if (key === 'slam') shockslam(S);
+  }, blocked: () => shell.state !== 'play' });
 
 // ---------- tips and her words ----------
 function coach(id) {
@@ -126,11 +137,34 @@ function handle(e) {
       if (!quiet) { if (e.on) snd.clash(); else snd.gem(); shell.haptic(10); }
       break;
     case 'smash':
-      fx.beat(R);
+      fx.smash(R, S, e);
       if (!quiet) {
         if (S.titan.broken >= 3) award('scalinglaws');
-        snd.beat(); gemChip.set(S.gems, {pop:true}); shell.haptic([20,25,35]);
-        her.say(S.titan.perfect ? 'that was frame delicious.' : 'split before the next gate!', 1200, {force:true});
+        if (e.resonance) { snd.resonance(); shell.haptic([24, 18, 45]); }
+        else if (e.perfect) { snd.counter(); shell.haptic([20, 22, 35]); }
+        else { snd.beat(); shell.haptic(18); }
+        nChip.set(params(S.n), { pop: true });
+        gemChip.set(S.gems, { pop: true });
+        her.mood(e.resonance ? 'wow' : 'happy');
+        her.say(e.resonance ? 'PERFECT RESONANCE! feel that shockwave!' : e.perfect ? 'that was frame delicious.' : 'split before the next gate!', 1400, { force: true });
+      }
+      break;
+    case 'shockslam':
+      fx.shockslam(R, S, e);
+      if (!quiet) {
+        snd.shockslam();
+        nChip.set(params(S.n), { pop: true });
+        gemChip.set(S.gems, { pop: true });
+        shell.haptic([35, 25, 55]);
+        her.mood('wow');
+        her.say(e.cleared ? `TITAN SHOCKSLAM! ${e.cleared} hazards vaporized!` : 'TITAN OVERDRIVE! double output!', 1600, { force: true });
+      }
+      break;
+    case 'overdrive-ready':
+      fx.overdriveReady(R);
+      if (!quiet) {
+        snd.overdriveReady();
+        shell.haptic([12, 18, 12]);
       }
       break;
     case 'fork':
@@ -163,7 +197,10 @@ function handle(e) {
     case 'step': fx.step(R, S, e); if (!quiet) { snd.step(e.step); nChip.set(params(S.n)); shell.haptic(8); } break;
     case 'won':
       fx.won(R);
-      if (!quiet) { snd.won(); her.mood('love', 2000); speak(S.step >= TUNE.steps ? 'top' : 'won', { force: true }); }
+      if (!quiet) {
+        const rank = gradeOf(S.score, [1200, 3200, 6800, 12500]);
+        snd.won(rank); her.mood('love', 2000); speak(S.step >= TUNE.steps ? 'top' : 'won', { force: true });
+      }
       endAt = clock + 1.3;
       break;
     case 'lost-run':
@@ -187,6 +224,7 @@ function begin(mode, level = save.level) {
   tx = 0; endAt = 0; drag = null;
   her.hide(DEMO);
   nChip.set(params(S.n)); levelChip.set(mode === 'endless' ? '∞' : mode === 'daily' ? 'Daily' : lv); gemChip.set(0);
+  if (titanMeter) { titanMeter.hide(!S.titan); titanMeter.set(0, { hot: false, text: 'Titan' }); }
   shell.started({ count: !DEMO && !QA });
   if (!DEMO) {
     snd.go(); snd.music();
@@ -224,20 +262,30 @@ function ending() {
   const lv = run.level;
   const progress = Math.min(99, Math.round((S.z / (S.length || 1)) * 100));
   const statsBase = [['Rivals beaten', String(S.stats.rivals)], ['Compute', `◆ +${S.gems}`]];
-  if (S.titan) statsBase[0] = ['Sentries crushed', String(S.titan.broken)];
+  if (S.titan) {
+    statsBase[0] = ['Sentries crushed', String(S.titan.broken)];
+    if (S.titan.resonances || S.titan.shockslams) {
+      statsBase.push(['Resonance / Slam', `${S.titan.resonances} / ${S.titan.shockslams}`]);
+    }
+  }
+  const rank = run.mode === 'endless'
+    ? gradeOf(S.score, [600, 1800, 4200, 8500])
+    : S.won
+      ? gradeOf(S.score, [1200, 3200, 6800, 12500])
+      : gradeOf(progress, [25, 50, 75, 95]);
   let o;
   if (run.mode === 'endless') {
-    o = { score: S.score, label: 'points', bestKey: 'endless', title: 'Model collapsed',
+    o = { score: S.score, label: 'points', bestKey: 'endless', title: 'Model collapsed', rank,
       stats: [['Distance', `${fmt(Math.round(S.z))} m`], ['Peak', params(S.peak)], ...statsBase], line: say('lost'),
       share: shareText({ mode: 'endless', score: S.score, params: params(S.peak) }), onAgain: () => begin('endless') };
   } else if (S.won) {
     if (run.mode === 'campaign') save.level = Math.max(save.level, lv + 1);
-    o = { score: S.score, label: 'points', bestKey: run.mode === 'daily' ? `daily:${run.daily.key}` : `lv${lv}`, title: run.mode === 'daily' ? 'Daily benchmark passed' : `Level ${lv} passed`,
+    o = { score: S.score, label: 'points', bestKey: run.mode === 'daily' ? `daily:${run.daily.key}` : `lv${lv}`, title: run.mode === 'daily' ? 'Daily benchmark passed' : `Level ${lv} passed`, rank,
       stats: [['At the finish', params(S.atFinale)], ['Benchmark', S.step ? `×${MULTS[S.step - 1]}` : '×1'], ...statsBase], line: say(S.step >= TUNE.steps ? 'top' : 'won'),
       share: shareText({ mode: run.mode, day: run.daily?.key, level: lv, params: params(S.atFinale), step: S.step }),
       again: run.mode === 'daily' ? 'Run it again' : `Level ${lv + 1}`, onAgain: () => (run.mode === 'daily' ? begin('daily') : begin('campaign', lv + 1)) };
   } else {
-    o = { score: progress, label: 'of the track', best: null, format: (v) => `${v}%`, title: 'Model collapsed',
+    o = { score: progress, label: 'of the track', best: null, format: (v) => `${v}%`, title: 'Model collapsed', rank,
       stats: [['Peak', params(S.peak)], ['Level', run.mode === 'daily' ? 'Daily' : String(lv)], ...statsBase], line: say('lost'),
       share: shareText({ mode: run.mode, day: run.daily?.key, level: lv, params: params(S.peak), progress }), again: 'Try again', onAgain: () => begin(run.mode, lv) };
   }
@@ -281,6 +329,7 @@ createLoop({
     if (!live) return;
     clock += dt;
     if (!S.over) {
+      if (!run.attract && R.hitstop.step(dt)) return;
       if (bot) { tx = steer(bot, S, dt); if (S.titan) pilot(S); }
       else {
         const k = (keys.held('right') ? 1 : 0) - (keys.held('left') ? 1 : 0);
@@ -289,7 +338,18 @@ createLoop({
       update(S, dt, tx);
       for (const e of drain(S)) handle(e);
       if (!run.attract && nChip.value !== params(S.n)) nChip.set(params(S.n));
-      if (!run.attract && !DEMO) her.status(S.phase === 'fight' ? 'fighting a rival!' : S.phase === 'finale' ? `benchmark step ${S.step}` : `${params(S.n)} params`);
+      if (titanMeter && S.titan) {
+        const od = S.titan.overdrive;
+        titanMeter.set(od.ratio, {
+          hot: od.active || od.ready,
+          text: od.active ? 'OVERDRIVE ×2' : od.ready ? 'SLAM [E]!' : 'Titan',
+        });
+      }
+      if (!run.attract && !DEMO) {
+        const intens = S.titan?.overdrive?.active ? 1 : S.phase === 'fight' || S.phase === 'finale' ? 0.72 : S.titan?.fused ? 0.48 : 0.15;
+        snd.setIntensity(intens);
+        her.status(S.titan?.overdrive?.active ? 'TITAN OVERDRIVE ×2!' : S.phase === 'fight' ? 'fighting a rival!' : S.phase === 'finale' ? `benchmark step ${S.step}` : `${params(S.n)} params`);
+      }
     } else if (endAt && clock >= endAt) {
       endAt = 0;
       if (run.attract) { S = createRun({ titans: REWORK, level: 3 + (Math.random() * 6 | 0), seed: (Math.random() * 1e9) >>> 0, upgrades: { pretrain: 4 } }); bot = createBot('expert', 5); fx.reset(R); }
@@ -300,7 +360,8 @@ createLoop({
   render(alpha, frameDt) {
     if (!S || !R.L) return;
     const dt = Math.min(0.05, frameDt);
-    if (shell.state !== 'pause') fx.update(R, dt);
+    const boost = S.titan?.overdrive?.active ? 2.4 : S.titan?.fused ? 1.5 : 1;
+    if (shell.state !== 'pause') fx.update(R, dt, boost);
     draw(R, S, shell.state === 'pause' ? 0 : dt, { time: S.time, attract: run?.attract });
   },
   paused: () => shell.state === 'pause',

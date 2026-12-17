@@ -11,7 +11,7 @@ import {
 } from '../src/games/singularity/data.js';
 import { chart, objective, observe, readAtlas, resumeLights, saveAtlas } from '../src/games/singularity/atlas.js';
 import { SIGNS } from '../src/games/singularity/signs.js';
-import { ARC, crystal, drift, launch, orbit } from '../src/games/singularity/orbit.js';
+import { ARC, crystal, drift, launch, orbit, syzygyRatio, celestialRank, SYZYGY_DURATION } from '../src/games/singularity/orbit.js';
 import * as E from '../src/games/singularity/econ.js';
 import { COMET, logLine, LOG, FIRST, STAGE_LINES, FRENZY_LINES, LUMP_LINES, ASCEND_LINES, AWAY_LINES, WELCOME, HELLO, READY_LINE, PERK_LINE, shareText } from '../src/games/singularity/lines.js';
 import { toSave, fromSave, migrate, SAVE_VERSION } from '../src/games/singularity/save.js';
@@ -880,4 +880,40 @@ test('all optional gold challenges can be completed, and failing one never block
   for(let i=0;i<5;i++)observe(b,o,strike(o,crystal(o,i)));
   assert.equal(b.sets,2n);
   assert.equal(b.gold,0n);
+});
+
+test('syzygy alignment charges overdrive on consecutive curved crystal catches, summons radiant star-comets and doubles yield', () => {
+  const o = orbit();
+  let triggered = false, starCaught = false;
+  for (let i = 0; i < 6; i++) {
+    const a = crystal(o, i % 5);
+    // Offset paddle slightly to execute a curved magnetic pass
+    const hit = strike(o, a, a - 0.25);
+    assert.ok(hit.caught);
+    assert.equal(hit.curved, true);
+    if (hit.syzygyTriggered) {
+      triggered = true;
+      assert.equal(o.syzygyTimer, SYZYGY_DURATION);
+      assert.equal(o.syzygyCount, 1);
+      assert.equal(o.starComet, true);
+      assert.equal(hit.syzygyMult, 2);
+      assert.equal(hit.effectivePower, hit.power * 2);
+    } else if (hit.starComet) {
+      starCaught = true;
+      assert.equal(hit.syzygyMult, 4);
+      assert.equal(hit.effectivePower, hit.power * 4);
+    }
+  }
+  assert.ok(triggered, 'consecutive curved crystal catches ignite Syzygy Overdrive');
+  assert.ok(starCaught, 'Radiant Star-Comet is spawned and caught for 4x during Syzygy');
+  assert.ok(o.starCatches >= 1);
+  assert.ok(syzygyRatio(o) > 0 && syzygyRatio(o) <= 1);
+  assert.ok(['B', 'A', 'S', 'S+'].includes(celestialRank(o, 2)));
+  // A miss clears Syzygy Overdrive and Star-Comet state cleanly
+  const miss = strike(o, 0, Math.PI);
+  assert.equal(miss.caught, false);
+  assert.equal(o.syzygy, 0);
+  assert.equal(o.syzygyTimer, 0);
+  assert.equal(o.starComet, false);
+  assert.equal(miss.syzygyMult, 1);
 });

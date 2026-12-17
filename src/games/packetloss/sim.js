@@ -3,7 +3,7 @@
 // packet loss instead of a death, the repeater, the read receipt, firewall gates, network calm, scoring, a maze
 // delivered and the run's end. The same seed and the same inputs give the same run (tests/packetloss.test.js).
 // The game (game.js) steps it at a fixed 120 Hz, reads `S`, and drains `S.events` for its sounds and effects.
-import { stationSet, railStep } from './express.js';
+import { stationSet, railStep, STEAM } from './express.js';
 import { rng as makeRng } from '../kit/fx.js';
 import { PARSED, W, H, PATH, GATE, DX, DY, OPP } from './mazes.js';
 
@@ -396,7 +396,8 @@ function movePlayer(S, dt) {
   const th = S.gremlins[2];
   p.slowed = Boolean(th && active(th) && !th.scrambled && p.inv <= 0 && distTo(th, p) <= TUNE.aura);
   p.speed = S.spd.player * (p.slowed ? 1 - TUNE.auraSlow : 1);
-  if (S.express?.rush) p.speed = S.spd.player * 1.58;
+  if (S.express?.bullet > 0) p.speed = S.spd.player * 1.72;
+  else if (S.express?.rush) p.speed = S.spd.player * 1.58;
   const w = p.want;
   if (w >= 0) {
     if (w === OPP[p.dir] && p.moving) { p.dir = w; p.turned++; S.events.push({ type: 'turn', dir: w, reverse: true }); }
@@ -435,6 +436,11 @@ function collect(S) {
     if (S.express && S.express.cars < 6 && ++S.express.units === 4) {
       S.express.units = 0; S.express.cars++;
       S.events.push({type:'wagon',x:tx,y:ty});
+    }
+    if (S.express && S.express.bullet <= 0) {
+      const was = S.express.steam >= 1;
+      S.express.steam = Math.min(1, S.express.steam + STEAM.perBit);
+      if (!was && S.express.steam >= 1) S.events.push({ type: 'steamReady', x: tx, y: ty });
     }
     S.events.push({ type: 'bit', x: tx, y: ty, n: S.collectedHere });
     if (S.collectedHere === TUNE.echoAt) joinEcho(S);
@@ -543,6 +549,7 @@ function gremlinSpeed(S, g) {
   }
   if (g.kind === 'throttle') v *= 0.93;
   if (S.calm > 0) v *= 0.85;
+  if (g.wakeSlowed) v *= 0.65;
   if (g.scrambled) v *= TUNE.scrambledSpeed;
   return v;
 }

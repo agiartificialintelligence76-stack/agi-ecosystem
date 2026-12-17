@@ -18,7 +18,7 @@ export const STEP = 1 / 120;
 export const EV = {
   HIT: 1, KILL: 2, XP: 3, LEVEL: 4, HURT: 5, FIRE: 6, BLAST: 7, STRIKE: 8, NOVA: 9, BOSS: 10, BOSSDOWN: 11, PICK: 12,
   CACHE: 13, WIN: 14, DEATH: 15, ELITE: 16, RING: 17, FLOCK: 18, SHOOT: 19, DASH: 20, CRATE: 21, PURGE: 22, WALL: 23,
-  SUMMON: 24, CHARGE: 25, HEAL: 26, RELAY: 27, SHIFT: 28,
+  SUMMON: 24, CHARGE: 25, HEAL: 26, RELAY: 27, SHIFT: 28, REFLEX: 29, REQUIEM: 30,
 };
 export const CRATE = 9;                       // a breakable server crate (an "enemy" that never moves or bites)
 const W_INDEX = Object.fromEntries(WEAPONS.map((w, i) => [w.id, i]));
@@ -998,7 +998,11 @@ export function createSim({ choir = false, seed = 1, meta = {}, start = null, vi
       crates();
     }
     if (sim.chorus && !P.dead) {
-      conduct(sim, dt, hurt, kill, (id,mask) => emit(EV.SHIFT,P.x,P.y,id,mask));
+      conduct(
+        sim, dt, hurt, kill,
+        (id, mask) => emit(EV.SHIFT, P.x, P.y, id, mask),
+        (kind, x, y, a, b) => emit(kind === 'requiem' ? EV.REQUIEM : EV.REFLEX, x, y, a, b),
+      );
     }
     // the floor's map of bots, then everything that needs it
     hash.clear(E);

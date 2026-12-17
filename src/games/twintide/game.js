@@ -2,8 +2,9 @@ import { award } from '../trophies.js';
 import { createShell, el } from '../kit/shell.js';
 import { createLoop } from '../kit/loop.js';
 import { pointer } from '../kit/input.js';
-import { duet, swim } from './duet.js';
+import { duet, swim, swapKoi, eclipseRatio, waltzRank } from './duet.js';
 import { REWORK, DEMO, REDUCED, SEED, TOUCH } from '../kit/env.js';
+import { Hitstop, gradeOf } from '../kit/fx.js';
 import { DAILY, createRun, dailySeed, pilot, step } from './rules.js';
 import { createRenderer } from './render.js';
 import { createSound } from './sound.js';
@@ -20,6 +21,7 @@ const shell = createShell({
       ['Turn the pair', 'Point anywhere around the pond to set the red nose. Bring both colours together when the ripple meets the white circle.'],
       ['Read the current', 'Watch for drifting pearls. Touch the moon in the middle to trade places.'],
       ['Perfect catch', 'Hit the tiny centre of the arc to earn a lantern. It protects your next miss. Gold pairs heal a heart.'],
+      ['Eclipse Harmony', 'Catching Sun and Moon pairs in unbroken rhythm charges Eclipse Grace. Full Eclipse triggers a Golden Lotus Wave that clears dark eddies and activates ×2 Waltz Harmony!'],
       ['Daily Run', 'Swim all 40 pairs before your three hearts run out.'],
     ],
     touch: [['Drag or tap', 'Aim red'], ['Tap moon', 'Swap']],
@@ -51,6 +53,8 @@ shell.stage.append(canvas, progress, coach, hint);
 const score = shell.chip('Score', 0, { accent: true });
 const hearts = shell.chip('', '');
 hearts.node.classList.add('tt-hearts');
+const meterEclipse = REWORK ? shell.meter('Eclipse', { tone: 'gold' }) : null;
+const hitstop = new Hitstop();
 const art = createRenderer(canvas);
 const sound = createSound(shell.audio);
 let hideAt = 0;
@@ -73,6 +77,8 @@ function hud() {
   if (REWORK) {
     progress.textContent = (run.mode === 'daily' ? 'Daily  ' + run.gates + '/40' : 'Pairs  ' + run.pairs)
       + (run.ward ? '   •   Shield' : '') + (run.streak > 1 ? '   •   ' + run.streak + ' in a row' : '');
+    const hot = run.eclipsePairs > 0;
+    meterEclipse?.set(eclipseRatio(run), { hot, text: hot ? 'Eclipse ×2' : 'Eclipse' });
     return;
   }
   progress.textContent = (run.mode === 'daily' ? 'Daily Run  ' + run.gates + '/' + DAILY : 'Gates  ' + run.gates)
@@ -131,7 +137,7 @@ function point(p, first) {
   const x = p.x - canvas.clientWidth / 2, y = p.y - canvas.clientHeight / 2;
   const r = Math.min(canvas.clientWidth, canvas.clientHeight) / 468;
   if (Math.hypot(x,y) > 42*r) run.aim = Math.atan2(y,x);
-  else if (first) run.aim += Math.PI;
+  else if (first) swapKoi(run);
 }
 pointer(canvas, {
   move: p => point(p, false),
@@ -148,7 +154,7 @@ window.addEventListener('keydown', e => {
       e.preventDefault();
       if (!e.repeat) {
         control(e.code,true);
-        if (e.code === 'Space') run.aim += Math.PI;
+        if (e.code === 'Space') swapKoi(run);
       }
     }
     return;
@@ -161,18 +167,26 @@ window.addEventListener('keyup', e => { if (REWORK) control(e.code, false); else
 window.addEventListener('blur', () => { held.clear(); if (!DEMO && shell.state === 'play') shell.pause(); });
 
 function finish() {
+  const rank = run.duet
+    ? waltzRank(run)
+    : gradeOf(run.score, run.mode === 'daily' ? [4000, 7500, 10500, 12000] : [2000, 5000, 9000, 14000]);
+  if (!DEMO && (run.won || rank === 'S' || rank === 'S+')) shell.audio.fanfare(rank);
+  const stats = [['Gates', run.gates], ['Pearl pairs', run.pairs], ['Best streak', run.best], ['Sun pairs', run.suns], ['Lanterns', run.lanterns]];
+  if (run.duet) stats.push(['Eclipses', run.eclipses || 0]);
   shell.over({
     title: run.won ? 'Headwaters!' : 'Tide out',
+    rank,
     label: run.mode === 'daily' ? 'Daily Run · ' + run.day : 'Endless points',
     score: run.score, bestKey: run.mode === 'daily' ? 'daily:' + run.day : 'best',
-    stats: [['Gates', run.gates], ['Pearl pairs', run.pairs], ['Best streak', run.best], ['Sun pairs', run.suns], ['Lanterns', run.lanterns]],
+    stats,
     line: REWORK ? (run.won ? 'you made a river feel like a duet.' : 'sun and moon are asking for an encore.') : say(run.won ? 'won' : 'over', run.score + run.seed),
     share: shareText(run), onAgain: () => start(run.mode), onMenu: title,
   });
 }
 
-function update() {
+function update(dt) {
   if (shell.state !== 'play' || ready) return;
+  if (hitstop.step(dt)) return;
   const event = REWORK ? swim(run, Number(held.has('ArrowRight')) - Number(held.has('ArrowLeft')), DEMO) : step(run, DEMO ? pilot(run) : held.size > 0);
   if (!REWORK && run.tick === run.lit && !DEMO) {
     shell.haptic(16);
@@ -183,15 +197,16 @@ function update() {
   }
   if (run.tick === hideAt) coach.hidden = true;
   if (!event) return;
-  if (!REWORK) art.event(event, run);
+  art.event(event, run);
   hud();
   if (DEMO) {
     if (run.over) start('endless');
     return;
   }
+  if (event.eclipseTriggered || (event.caught && event.row.gold && event.perfect)) hitstop.hit(.045);
   if (run.streak === 10 && (REWORK || !event.row.gold)) award('twintide');
   sound.event(event, run);
-  if (event.hit || event.caught) shell.haptic(event.hit ? [35, 30, 25] : event.row.gold ? 15 : 7);
+  if (event.hit || event.caught) shell.haptic(event.hit ? [35, 30, 25] : event.eclipseTriggered ? [16, 28, 16] : event.row.gold ? 15 : 7);
   tip();
   if (run.over) { finish(); return; }
 

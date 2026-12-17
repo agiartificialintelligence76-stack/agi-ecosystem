@@ -22,15 +22,31 @@ export function createSfx(audio) {
       a.tone({ freq: midi(note), slide: midi(note + 7), type: 'sine', dur: 0.08, vol: 0.2, attack: 0.002 });
       a.tone({ freq: midi(note + 12), type: 'triangle', dur: 0.04, vol: 0.05 });
     },
+    harp(step = 1) {
+      a.comboChime(step, { base: 523.3, vol: 0.15 });
+    },
+    bank() {
+      a.sfx('parry', { pitch: 1.15 });
+      a.comboChime(3, { base: 587.3, vol: 0.14 });
+    },
+    tsunami() {
+      a.fever(true);
+      [0, 1, 2, 3, 4, 5, 6].forEach((i) => setTimeout(() => a.comboChime(i + 2, { base: 523.3, vol: 0.13 }), i * 48));
+    },
+    rescue() {
+      a.sfx('shimmer', { pitch: 1.1 });
+      a.comboChime(5, { base: 587.3, vol: 0.15 });
+    },
     plink(p = 1) { a.tone({ freq: 760 * p, type: 'triangle', dur: 0.06, vol: 0.07, slide: 820 * p }); },
     drop(n) { a.tone({ freq: 300, slide: 140, type: 'sine', dur: 0.14, vol: 0.18 }); },
-    bigdrop(n) { a.chord([midi(67), midi(71), midi(74)], { dur: 0.22, type: 'triangle', vol: 0.1, strum: 0.04 }); a.noise({ dur: 0.3, vol: 0.12, filter: 500, type: 'lowpass', slideFilter: 120 }); },
+    bigdrop(n) { a.chord([midi(67), midi(71), midi(74)], { dur: 0.22, type: 'triangle', vol: 0.1, strum: 0.04 }); a.noise({ dur: 0.3, vol: 0.12, filter: 500, type: 'lowpass', slideFilter: 120 }); a.comboChime(Math.min(8, 3 + Math.floor(n / 3)), { base: 440, vol: 0.15 }); },
     mega(n) {
       a.tone({ freq: 110, slide: 45, type: 'sine', dur: 0.5, vol: 0.35 });
       a.noise({ dur: 0.45, vol: 0.16, filter: 800, type: 'lowpass', slideFilter: 90 });
       [67, 71, 74, 79, 83].forEach((m, i) => a.tone({ freq: midi(m), type: 'triangle', dur: 0.16, vol: 0.09, at: 0.08 + i * 0.06 }));
+      a.comboChime(9, { base: 523.3, vol: 0.18 });
     },
-    combo(streak) { const base = 67 + Math.min(12, streak * 2); [0, 4, 7].forEach((d, i) => a.tone({ freq: midi(base + d), type: 'square', dur: 0.07, vol: 0.06, at: i * 0.05 })); },
+    combo(streak) { const base = 67 + Math.min(12, streak * 2); [0, 4, 7].forEach((d, i) => a.tone({ freq: midi(base + d), type: 'square', dur: 0.07, vol: 0.06, at: i * 0.05 })); a.comboChime(streak, { base: 440, vol: 0.13 }); },
     sortStart() { a.tone({ freq: 330, slide: 990, type: 'sawtooth', dur: 0.28, vol: 0.07, filter: 2600 }); a.noise({ dur: 0.25, vol: 0.06, filter: 1200, type: 'bandpass', slideFilter: 5200 }); },
     // the sort's comparisons: a tick-tock, higher as it speeds up
     swap(i = 0) { const up = Math.min(14, i * 0.5); a.tone({ freq: midi((i % 2 ? 84 : 79) + up), type: 'square', dur: 0.025, vol: 0.045 }); },

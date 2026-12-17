@@ -8,7 +8,7 @@ import { createShell, el } from '../kit/shell.js';
 import { fitCanvas } from '../kit/canvas.js';
 import { createLoop } from '../kit/loop.js';
 import { keyboard } from '../kit/input.js';
-import { Particles, Shake, FloatText, rng, fmt, fmtTime, clamp, approach, ease } from '../kit/fx.js';
+import { Particles, Shake, FloatText, rng, fmt, fmtTime, clamp, approach, ease, Hitstop, Flash, Callouts, AmbientMotes, drawSpeedLines, drawVignette, gradeOf } from '../kit/fx.js';
 import { DEMO, SEED, TOUCH, REDUCED } from '../kit/env.js';
 import { createSim, stepSim, waiting, laneAtPull, hurryBonus } from './sim.js';
 import { createAI, think } from './ai.js';
@@ -32,7 +32,7 @@ const HOWTO = REWORK ? {
   steps: [
     ['Launch','Hold the plunger and release. Hit the moving bug with the ball.'],
     ['Pulse','Press both flippers with a ball in the lower playfield. A pulse fires it back at the boss for double damage. Recharge takes four seconds.'],
-    ['Parry','Flip as a falling spark crosses a striped pad to send it back. A missed spark slows your recharge.'],
+    ['Parry & Surge', 'Flip as a spark crosses a pad to parry. Chain 3 parries or bumper/rail combos to unleash Overclock Multiball: a golden Phantom Ball, 2× boss damage, and boss stagger!'],
     ['Run hot','Every hit warms the board. Full heat doubles points. Lock two balls at the socket to start multiball.'],
   ],
   touch:[['Hold then release','Plunge'],['Left or right','Flip'],['Both halves','Pulse'],['Swipe up with two fingers','Nudge']],
@@ -65,6 +65,7 @@ const snd = createSound(shell.audio);
 const narrow = () => view.w < 400;
 const scoreChip = shell.chip('Score', 0, { accent: true, fmtFn: (v) => (narrow() && v >= 100000 ? fmt(v, { compact: true, digits: v >= 1e6 ? 2 : 0 }) : fmt(v)) });
 const ballChip = shell.chip('Ball', '1/3');
+const surgeMeter = REWORK ? shell.meter('Surge', { tone: 'gold' }) : null;
 
 // her 8-bit figure (printed on the board)
 {
@@ -84,10 +85,12 @@ setTimeout(() => { if (!fontsReady) { fontsReady = true; R.scale = 0; } }, 2500)
 // ---------- the run ----------
 let S = null, ai = null, mode = 'attract', runSeed = 1, overAt = 0, dmd = D.createDMD();
 D.calm(REDUCED);
-const parts = new Particles(500), floats = new FloatText(), shake = new Shake({ max: 10, decay: 2.2 });
+const parts = new Particles(560), floats = new FloatText(), shake = new Shake({ max: 11, decay: 2.2 });
+const hitstopFx = new Hitstop(), screenFlash = new Flash(), callouts = new Callouts();
+const embers = new AmbientMotes(26, { style: 'embers', colors: ['#ffc933', '#ff4da6', '#ff8a3d', '#3ff0c3'], seed: 707 });
 const fx = { flash: 0, flashCol: '#fff', heat: 0, hitstop: 0, bubble: null, cam: 0, camV: 0, missionShow: 0, scoreShown: 0, endT: 0, lastBall: 1 };
 const fxr = rng(17);
-let musicKind = '';
+let musicKind = '', musicLoop = null;
 
 function newSeed() { return SEED || ((Math.random() * 2 ** 31) | 0) || 1; }
 function begin(kind) {
@@ -97,8 +100,9 @@ function begin(kind) {
   if (REWORK && kind!=='attract') invade(S);
   ai = kind === 'play' ? null : createAI(runSeed, { skill: 0.94 });
   D.reset(dmd);
-  parts.clear(); floats.clear();
+  parts.clear(); floats.clear(); hitstopFx.clear(); screenFlash.clear(); callouts.clear();
   fx.bubble = null; fx.endT = 0; fx.scoreShown = 0; fx.lastBall = 1; fx.missionShow = 3;
+  surgeMeter?.set(0, { hot: false, text: 'Surge' });
   releaseAll();
   if (kind === 'demo' || kind === 'attract') demoOpening(S);
 }
@@ -149,7 +153,8 @@ function setMusic(kind) {
   if (DEMO) return;
   if (kind === musicKind) return;
   musicKind = kind;
-  if (!kind) shell.audio.stopMusic(); else shell.audio.music(music(kind));
+  if (!kind) { musicLoop = null; shell.audio.stopMusic(); }
+  else { musicLoop = music(kind); shell.audio.music(musicLoop); }
 }
 
 // ---------- input: flippers by halves of the screen, the plunger, the nudge ----------
@@ -289,27 +294,58 @@ function events() {
     switch (e.type) {
       case 'surge':
         if (sound) { snd.kick(); shell.haptic(17); }
-        burst(e.x,e.y,[C.mint,'#fff'],17,'spark');
+        burst(e.x, e.y, [C.mint, '#fff'], 17, 'spark');
+        break;
+      case 'overclockSurge':
+        if (sound) { snd.surgeMode(); shell.haptic([24, 30, 42]); }
+        hitstopFx.hit(0.065);
+        screenFlash.trigger('#ffc933', 0.42, 0.28);
+        callouts.show('OVERCLOCK MULTIBALL!', { color: '#ffc933', sub: 'PHANTOM BALL · 2× BOSS DAMAGE · STAGGER', life: 1.4, size: 32 });
+        shake.kick(0.45);
+        fx.chase = 1.6;
+        burst(e.x, e.y, [C.honey, C.pink, C.mint, '#fff'], 42, 'star', 520);
+        D.show(dmd, 'multiball');
+        setMusic('multiball');
+        break;
+      case 'surgeEnd':
+        if (sound) snd.surgeEnd();
+        setMusic(Rs.overclock > 0 ? 'overclock' : 'normal');
+        break;
+      case 'railChain':
+        if (sound) { snd.railChain(e.chain); shell.haptic(14); }
+        floats.add({ x: e.x, y: e.y - 24, text: `RAIL CHAIN ×${e.chain}!`, color: C.honey, size: 24, life: 1.0, rise: 54, font: "900 1em 'AK Display', sans-serif" });
+        burst(e.x, e.y, [C.honey, C.mint, '#fff'], 16, 'star', 340);
         break;
       case 'short':
         if (sound) snd.sling();
-        burst(e.x,e.y,[C.orange,C.pink],8,'square');
+        burst(e.x, e.y, [C.orange, C.pink], 8, 'square');
         break;
       case 'parry':
-        if (sound) snd.lane(2);
-        burst(e.x,e.y,[C.mint,C.honey],18,'spark');
+        if (sound) { snd.parry(e.chain || 1); shell.haptic(15); }
+        hitstopFx.hit(0.032);
+        screenFlash.trigger(C.mint, 0.16, 0.12);
+        burst(e.x, e.y, [C.mint, C.honey, '#fff'], 22, 'spark', 420);
+        floats.add({ x: e.x, y: e.y - 20, text: e.chain >= 2 ? `PARRY ×${e.chain}!` : 'PARRY!', color: C.mint, size: 22, life: 0.85, rise: 44, font: "900 1em 'AK Display', sans-serif" });
         break;
       case 'wound':
       case 'clear': {
-        const down=e.type==='clear';
+        const down = e.type === 'clear';
         if (sound) {
+          snd.bossHit(down);
           if (down) { snd.missionDone(); award('overclock'); }
-          else snd.target();
-          shell.haptic(down?32:12);
+          shell.haptic(down ? 34 : 14);
         }
-        burst(e.x,e.y,[C.orange,C.honey,C.mint,'#fff'],down?46:19,'square',410);
-        shake.kick(down?.33:.12); fx.hitstop=down?.075:.03;
-        if (down) { flash(C.mint,.34); fx.chase=1.24; }
+        burst(e.x, e.y, [C.orange, C.honey, C.mint, '#fff'], down ? 52 : 24, 'square', 450);
+        shake.kick(down ? 0.42 : 0.18);
+        hitstopFx.hit(down ? 0.08 : 0.035);
+        if (down) {
+          screenFlash.trigger(C.mint, 0.36, 0.26);
+          callouts.show('BOSS SHATTERED!', { color: C.mint, sub: 'CORE OVERLOAD BONUS', life: 1.25, size: 34 });
+          fx.chase = 1.4;
+        } else if (e.surge) {
+          screenFlash.trigger(C.honey, 0.18, 0.14);
+          floats.add({ x: e.x, y: e.y - 36, text: 'CRIT ×2!', color: C.honey, size: 26, life: 0.9, rise: 46, font: "900 1em 'AK Display', sans-serif" });
+        }
         break;
       }
       case 'flip': if (sound) snd.flip(); break;
@@ -422,6 +458,7 @@ function flash(col, a) { if (!REDUCED) { fx.flash = Math.max(fx.flash, a); fx.fl
 // ---------- the clock ----------
 function update(dt) {
   if (!S) return;
+  if (hitstopFx.step(dt)) return;
   // hit-stop: a big moment freezes the ball for a blink
   if (fx.hitstop > 0) { fx.hitstop -= dt; return; }
   if (S.demoCatch && S.t + dt >= S.demoCatch) demoCatch(S);
@@ -447,11 +484,14 @@ function endRun() {
   const best = shell.store.best();
   const isBest = best == null ? Rs.score > 0 : Rs.score > best;
   shell.store.update((d) => { d.games = (d.games || 0) + 1; d.jackpots = (d.jackpots || 0) + Rs.jackpots; });
+  const rank = gradeOf(Rs.score, [350000, 900000, 1800000, 3200000]);
+  snd.fanfare(rank);
   shell.over({
     score: Rs.score,
-    ...(S.swarm?.perfect ? {title:'All bugs cleared!'} : {}),
+    rank,
+    ...(S.swarm?.perfect ? { title: 'All bugs cleared!' } : {}),
     label: 'points',
-    stats: [...(S.swarm?[['Bosses',S.swarm.stage+Number(!S.swarm.hp)+'/3'],['Parries',S.swarm.parries]]:[]),['Jackpots', fmt(Rs.jackpots)], ['Missions', fmt(Rs.missionsDone)], ['Longest ball', fmtTime(Rs.longest)], ['Multiplier', `${Math.max(1, S.maxX || 1)}×`]],
+    stats: [...(S.swarm ? [['Bosses', `${S.swarm.stage + Number(!S.swarm.hp)}/3`], ['Parries', String(S.swarm.parries)], ['Surges', String(S.swarm.surges || 0)]] : []), ['Jackpots', fmt(Rs.jackpots)], ['Missions', fmt(Rs.missionsDone)], ['Longest ball', fmtTime(Rs.longest)], ['Multiplier', `${Math.max(1, S.maxX || 1)}×`]],
     line: endLine(Rs.score, { best: isBest }),
     share: `I overclocked AGI-1's motherboard for ${fmt(Rs.score)} points in OVERCLOCK on agi1.app 🔥💜`,
     onAgain: () => newRun(),
@@ -533,26 +573,35 @@ function render(alpha, frameDt) {
   if (S && shell.state !== 'pause') {
     D.update(dmd, dt);
     parts.update(dt); floats.update(dt); shake.update(dt);
+    screenFlash.update(dt); callouts.update(dt);
+    embers.update(dt, S.swarm?.surge?.active || S.R.multiball ? 2.2 : 1);
     trackTrails(S, dt);
     fx.flash = Math.max(0, fx.flash - dt * 2.2);
     fx.bubble && (fx.bubble.t += dt) > fx.bubble.dur && (fx.bubble = null);
     fx.missionShow = Math.max(0, fx.missionShow - dt);
     fx.chase = Math.max(0, (fx.chase || 0) - dt);
-    const targetHeat = S.R.overclock > 0 ? 1 : (S.R.heat / HEAT_MAX) * 0.35;
+    const targetHeat = S.R.overclock > 0 || S.swarm?.surge?.active ? 1 : (S.R.heat / HEAT_MAX) * 0.35;
     fx.heat = approach(fx.heat, targetHeat, 3, dt);
+    if (surgeMeter && S.swarm) {
+      const sg = S.swarm.surge;
+      surgeMeter.set(sg.ratio, { hot: sg.active, text: sg.active ? 'MULTIBALL 2×!' : 'Surge' });
+    }
+    if (musicLoop) {
+      musicLoop.setIntensity(S.swarm?.surge?.active || S.R.multiball ? 1 : clamp(fx.heat + (S.swarm?.surge?.ratio || 0) * 0.4, 0, 0.8));
+    }
     updateCamera(dt);
     S.maxX = Math.max(S.maxX || 1, S.R.bonusX);
   }
-  // the room behind the machine
+  // the room behind the machine: gilded pinball cathedral backdrop + cathedral embers
   ctx.fillStyle = '#0b0414';
   ctx.fillRect(0, 0, view.w, view.h);
   if (!S) return;
-  if (S.swarm) {
-    ctx.save();
-    ctx.globalAlpha = .4;
-    cabinet.draw(ctx, 0, 0, view.w, view.h);
-    ctx.restore();
-  }
+  ctx.save();
+  ctx.globalAlpha = S.swarm ? 0.78 : 0.45;
+  cabinet.draw(ctx, 0, 0, view.w, view.h);
+  ctx.restore();
+  drawVignette(ctx, view.w, view.h, '#090315', 0.48);
+  if (!REDUCED) embers.draw(ctx, view.w, view.h, S.swarm?.surge?.active ? 0.8 : 0.46);
   const s = lay.s;
   R.prepare(s, view.dpr);
   // the cabinet's glow (pink when it runs hot)
@@ -580,11 +629,16 @@ function render(alpha, frameDt) {
   ctx.restore();
   // the title screen: the attract game dimmed behind its words
   if (mode === 'attract' && shell.state === 'title') { ctx.fillStyle = 'rgba(11,4,20,.58)'; ctx.fillRect(0, 0, view.w, view.h); }
+  if ((S.swarm?.surge?.active || S.R.multiball) && !REDUCED) {
+    drawSpeedLines(ctx, view.w, view.h, S.t * 1.4, S.swarm?.surge?.active ? '#ffc933' : '#ff4da6', 0.68);
+  }
   // a quick flash over the table for the big moments
   if (fx.flash > 0.01) {
     ctx.globalAlpha = fx.flash * 0.45; ctx.fillStyle = fx.flashCol;
     ctx.fillRect(lay.tx, lay.ty, TW * s, lay.vh); ctx.globalAlpha = 1;
   }
+  callouts.draw(ctx, view.w, view.h);
+  screenFlash.draw(ctx, view.w, view.h);
   // the display, the panels, her words
   const st = dmdState();
   D.draw(dmd, st);

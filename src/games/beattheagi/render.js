@@ -2,7 +2,7 @@
 // drawn on one canvas each frame from a Match (./match.js) and a layout (./layout.js). The static pictures come from
 // ./art.js, made once per size.
 import { arena } from './arena.js';
-import { roundRect, star, ease } from '../kit/fx.js';
+import { roundRect, star, ease, drawRimPanel, drawGlow, drawStarburst, drawVignette, drawSpeedLines } from '../kit/fx.js';
 import { C as COL, INK, makeStone, makeBack, makeFace, makePortrait, heartPath } from './art.js';
 import { PINK, MINT, landing } from './rules.js';
 import { LEVELS } from './levels.js';
@@ -11,6 +11,7 @@ import { backdrop } from '../kit/backdrop.js';
 
 const champ = cast('beattheagi');
 const circuit = backdrop('/images/games/scenes/beattheagi-stage.webp');
+const parlor = backdrop('/images/games/scenes/beattheagi.webp');
 
 const TAU = Math.PI * 2;
 const DISPLAY = "'AK Display', 'Arial Black', system-ui, sans-serif";
@@ -73,9 +74,17 @@ export function createRenderer({ reduced = false } = {}) {
   }
 
   // ---------- the board ----------
-  function drawBoard(g, L, M, t) {
+  function drawBoard(g, L, M, t, opts = {}) {
     const b = L.board, Cc = L.C;
     const back = cache.back, face = cache.face;
+    const hot = (M.gmFlashT > 0) || Boolean(opts.overdrive);
+    // Sculpted translucent obsidian-and-gold outer luxury frame halo
+    drawRimPanel(g, b.x - Cc * 0.14, b.y - Cc * 0.14, b.w + Cc * 0.28, b.h + Cc * 0.28, Cc * 0.42, {
+      fill: 'rgba(12, 8, 28, 0.46)',
+      border: hot ? '#ffe680' : '#d8a642',
+      glow: hot ? '#ffc933' : '#7b4dff',
+      bevel: true,
+    });
     g.drawImage(back.canvas, b.x + back.dx, b.y + back.dy, back.w, back.h);
     // the stones in their holes
     const win = M.line;
@@ -132,6 +141,29 @@ export function createRenderer({ reduced = false } = {}) {
       }
     }
 
+    // subtle golden tactical threat glints for the active player's winning opportunities
+    if (M.playerThreats?.length && M.phase === 'input' && !opts.demo) {
+      const k = reduced ? 0.55 : 0.45 + 0.35 * Math.sin(t * 5.2);
+      const seen = new Set();
+      for (const th of M.playerThreats) {
+        const key = th.col + ':' + th.row;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const x = L.cx(th.col), y = L.cy(th.row);
+        drawGlow(g, x, y, L.hole * 0.9, '#ffc933', 0.16 + 0.12 * k);
+        g.save();
+        g.globalAlpha = 0.48 + 0.32 * k;
+        g.strokeStyle = '#ffe588';
+        g.lineWidth = Math.max(1.5, Cc * 0.04);
+        const dr = L.hole * 0.26;
+        g.beginPath();
+        g.moveTo(x, y - dr); g.lineTo(x + dr, y); g.lineTo(x, y + dr); g.lineTo(x - dr, y);
+        g.closePath();
+        g.stroke();
+        g.restore();
+      }
+    }
+
     // her threats (the training wheels, 1B to 13B)
     if (M.hint.length && M.phase === 'input') {
       const k = reduced ? .5 : 0.5 + 0.5 * Math.sin(t * 6.5);
@@ -159,27 +191,47 @@ export function createRenderer({ reduced = false } = {}) {
       }
     }
 
-    // four in a row: a beam through them, growing from the first to the last
+    // four in a row: dramatic astral laser beam + starburst flares on winning jewel medallions
     if (M.line && M.phase === 'end') {
       const first = M.line[0], last = M.line[M.line.length - 1];
       const x0 = L.cx(first % 7), y0 = L.cy((first / 7) | 0), x1 = L.cx(last % 7), y1 = L.cy((last / 7) | 0);
-      const k = reduced ? 1 : ease.outCubic(clamp((M.endT - 0.05) / 0.32, 0, 1));
+      const k = reduced ? 1 : ease.outCubic(clamp((M.endT - 0.04) / 0.28, 0, 1));
       const xe = x0 + (x1 - x0) * k, ye = y0 + (y1 - y0) * k;
       const herWin = M.winner === MINT && M.mode !== 'pp';
-      const core = herWin ? COL.mint : M.winner === MINT ? COL.mint : COL.paper;
+      const beamGlow = herWin ? COL.mint : M.cascade ? '#ffc933' : COL.pink;
+      const core = herWin ? '#a6fff0' : '#fff7cf';
+      // Radiant plasma outer bloom
+      g.save();
+      g.globalCompositeOperation = 'lighter';
+      g.lineCap = 'round';
+      g.strokeStyle = beamGlow;
+      g.globalAlpha = 0.48;
+      g.lineWidth = Cc * 0.56;
+      g.beginPath(); g.moveTo(x0, y0); g.lineTo(xe, ye); g.stroke();
+      g.globalAlpha = 0.85;
+      g.lineWidth = Cc * 0.26;
+      g.beginPath(); g.moveTo(x0, y0); g.lineTo(xe, ye); g.stroke();
+      g.restore();
+      // Crisp sculpted laser core
       g.lineCap = 'round';
       g.strokeStyle = INK; g.lineWidth = Cc * 0.3;
       g.beginPath(); g.moveTo(x0, y0); g.lineTo(xe, ye); g.stroke();
-      g.strokeStyle = core; g.lineWidth = Cc * 0.17;
+      g.strokeStyle = core; g.lineWidth = Cc * 0.16;
       g.beginPath(); g.moveTo(x0, y0); g.lineTo(xe, ye); g.stroke();
-      g.strokeStyle = 'rgba(255,255,255,0.85)'; g.lineWidth = Cc * 0.05;
-      g.beginPath(); g.moveTo(x0, y0 - Cc * 0.03); g.lineTo(xe, ye - Cc * 0.03); g.stroke();
-      // a ring on each of the four
-      for (const i of M.line) {
+      g.strokeStyle = '#ffffff'; g.lineWidth = Cc * 0.06;
+      g.beginPath(); g.moveTo(x0, y0); g.lineTo(xe, ye); g.stroke();
+      // Starburst flare and luminous crown halo on each winning jewel
+      for (let idx = 0; idx < M.line.length; idx++) {
+        const i = M.line[idx];
         const x = L.cx(i % 7), y = L.cy((i / 7) | 0);
+        const flare = reduced ? 1 : ease.outBack(clamp((M.endT - idx * 0.045) / 0.24, 0, 1));
+        drawGlow(g, x, y, L.hole * 1.45, beamGlow, 0.52);
+        if (flare > 0.05) {
+          drawStarburst(g, x, y, L.hole * 0.52 * flare, 8, M.winner === PINK ? '#ffe27a' : '#8cfde4', INK, reduced ? 0 : t * 1.8 + idx * 0.5);
+        }
         g.strokeStyle = INK; g.lineWidth = Math.max(3, Cc * 0.09);
         g.beginPath(); g.arc(x, y, L.hole * 0.98, 0, TAU); g.stroke();
-        g.strokeStyle = M.winner === PINK ? COL.honey : COL.mint; g.lineWidth = Math.max(2, Cc * 0.05);
+        g.strokeStyle = M.winner === PINK ? COL.honey : COL.mint; g.lineWidth = Math.max(2, Cc * 0.055);
         g.beginPath(); g.arc(x, y, L.hole * 0.98, 0, TAU); g.stroke();
       }
     }
@@ -612,27 +664,39 @@ export function createRenderer({ reduced = false } = {}) {
   function draw(g, view, L, M, opts = {}) {
     ensure(L, view.dpr);
     const t = opts.t || 0;
-    if (circuit.draw(g, 0, 0, view.w, view.h, view.w < view.h ? .24 : .5)) {
-      g.fillStyle = '#0d092357';
+    const bgScene = opts.title ? parlor : circuit;
+    const drewBg = bgScene.draw(g, 0, 0, view.w, view.h, view.w < view.h ? .28 : .5)
+      || (opts.title ? circuit : parlor).draw(g, 0, 0, view.w, view.h, .5);
+    if (drewBg) {
+      // Gentle atmospheric tint & radial vignette so the gilded astral observatory parlor shines clearly
+      g.fillStyle = 'rgba(13, 9, 32, 0.24)';
       g.fillRect(0, 0, view.w, view.h);
-      // The stadium lights change sides as the next disc drops.
+      drawVignette(g, view.w, view.h, '#090418', 0.44);
+      // Warm astral parlor spotlights shifting subtly with the active player
       const right = M.turn === MINT;
-      const lamp = g.createLinearGradient(0, 0, 0, view.h * .55);
-      lamp.addColorStop(0, right ? '#50ffda54' : '#ff4d8a54');
+      const lamp = g.createLinearGradient(0, 0, 0, view.h * .62);
+      lamp.addColorStop(0, right ? 'rgba(80, 255, 218, 0.24)' : 'rgba(255, 214, 102, 0.26)');
       lamp.addColorStop(1, 'transparent');
       g.fillStyle = lamp;
-      const x = view.w * (right ? .87 : .13);
-      const y = L.board.y + L.board.h * .26;
-      const swing = reduced ? 0 : .12 * Math.sin(t * 1.6);
+      const x = view.w * (right ? .85 : .15);
+      const y = L.board.y + L.board.h * .35;
+      const swing = reduced ? 0 : .10 * Math.sin(t * 1.4);
       g.beginPath(); g.moveTo(x, 0);
-      g.lineTo(view.w * (.31 + swing), y);
-      g.lineTo(view.w * (.69 + swing), y);
+      g.lineTo(view.w * (.28 + swing), y);
+      g.lineTo(view.w * (.72 + swing), y);
       g.fill();
     } else arena(g, view, L, M, reduced ? 0 : t);
+    // Floating gilded dust motes in the observatory parlor
+    opts.motes?.draw(g, view.w, view.h, opts.title ? 0.42 : 0.62);
+    // Speed lines during Grandmaster Flash or 4-in-a-row win climax
+    if ((M.gmFlashT > 0 || (M.phase === 'end' && M.winner === PINK)) && !opts.title && !reduced) {
+      const intensity = M.phase === 'end' ? 0.55 : Math.min(0.65, M.gmFlashT * 0.5);
+      drawSpeedLines(g, view.w, view.h, t, '#ffc933', intensity);
+    }
     g.save();
     opts.shake?.apply(g, view.w / 2, view.h / 2);
     drawDropZone(g, L, M, t);
-    drawBoard(g, L, M, t);
+    drawBoard(g, L, M, t, opts);
     g.restore();
     if (opts.title) return;
     drawHer(g, L, M, t, opts);
@@ -641,6 +705,8 @@ export function createRenderer({ reduced = false } = {}) {
     drawLadder(g, L, opts);
     opts.parts?.draw(g);
     opts.floats?.draw(g);
+    opts.flash?.draw(g, view.w, view.h);
+    opts.callouts?.draw(g, view.w, view.h);
     if (opts.glitch > 0 && !reduced) glitch(g, view, L, opts.glitch, t);
   }
 

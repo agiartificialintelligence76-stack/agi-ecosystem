@@ -2,7 +2,10 @@
 // spiral. A hoot instead reaches ground around a single perch.
 export function watch(S) {
   const [x,y] = S.map.def.paths[0][3];
-  S.owl = { x:x+.5,y:y+.5, flight:null, cd:0, casts:0, caught:0, streak:0, arrivals:0, bright:false };
+  S.owl = {
+    x:x+.5, y:y+.5, flight:null, cd:0, casts:0, caught:0, streak:0, arrivals:0, bright:false,
+    chains:0, overcharge:0, overclockT:0, overclocks:0,
+  };
 }
 
 export function moonlit(S,c) {
@@ -33,6 +36,7 @@ export function predict(o,x,y,c) {
 export function pass(S,dt,hurt) {
   const o=S.owl;
   o.cd=Math.max(0,o.cd-dt);
+  if (o.overclockT > 0) o.overclockT = Math.max(0, o.overclockT - dt);
   const f=o.flight;
   if(!f)return;
   f.t+=dt;
@@ -64,6 +68,25 @@ export function pass(S,dt,hurt) {
       if (o.streak>=5) {
         o.bright=true;o.streak=0;
         S.events.push({type:'moon'});
+      }
+      if (f.hit.size >= 2) {
+        o.chains++;
+        // Talon Chain: hitting 2+ enemies in a single flight cuts cooldown and charges Moonlight Overcharge
+        const cdTrim = Math.min(1.15, 0.35 + (f.hit.size - 2) * 0.22);
+        o.cd = Math.max(0, +(o.cd - cdTrim).toFixed(3));
+        if (o.overclockT > 0) {
+          o.overclockT = Math.min(10, +(o.overclockT + 1.5).toFixed(3));
+        } else {
+          const gain = 0.34 + Math.min(0.32, (f.hit.size - 2) * 0.14);
+          o.overcharge = Math.min(1, +(o.overcharge + gain).toFixed(3));
+        }
+        S.events.push({ type: 'talonchain', count: f.hit.size, x: o.x, y: o.y, charge: o.overcharge });
+        if (o.overcharge >= 1 && o.overclockT <= 0) {
+          o.overcharge = 0;
+          o.overclockT = 8.0;
+          o.overclocks++;
+          S.events.push({ type: 'overclock', x: o.x, y: o.y, dur: 8.0 });
+        }
       }
       f.done=true;
     }

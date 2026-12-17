@@ -8,7 +8,7 @@
 // Hooks: think(req) (asks the brain; req.onDepth / req.onDone feed it back), sfx(name, …args), shake(amount),
 // haptic(ms), line(kind, vars) → text or null (she speaks), ended(result), toast(text, tone), announce(text), confetti(),
 // pick(list) (a die: seeded in the demo).
-import { emptyBoard, landing, lineThrough, isFull, threatsNow, PINK, MINT, other, at } from './rules.js';
+import { emptyBoard, landing, lineThrough, isFull, threatsNow, detectFork, PINK, MINT, other, at } from './rules.js';
 import { LEVELS, attention, verdict } from './levels.js';
 import { MATE, WIN } from './engine.js';
 import { DROP_AT } from './layout.js';
@@ -18,7 +18,7 @@ const GRAVITY = 96;                    // rows per second², so a stone falls th
 const END_DELAY = 1.35;                // from the four to the result card
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
-import { shift } from './belt.js';
+import { shift, isSlipstreamCascade, detectSlipstreamFork } from './belt.js';
 export class Match {
   constructor(o = {}) {
     this.belt = !!o.belt;
@@ -72,6 +72,11 @@ export class Match {
     this.slow = 0;
     this.coach = Boolean(o.coach);                  // a first game ever: show where to tap until the first drop
     this.herThreats = [];                           // her threats as your turn began (did you block one?)
+    this.playerThreats = [];                        // subtle winning-threat indicators for the active player
+    this.forks = 0;                                 // double threats (forks) created by player this match
+    this.cascade = false;                           // won via a Slipstream Gravity Cascade
+    this.gmFlashes = 0;                             // total Grandmaster Flash moments this match
+    this.gmFlashT = 0;                              // visual aura decay timer
   }
 
   get her() { return MINT; }
@@ -92,6 +97,7 @@ export class Match {
       this.phase = 'input';
       this.herThreats = this.mode === 'ladder' ? threatsNow(this.cells, MINT) : threatsNow(this.cells, other(this.turn));
       this.hint = !this.belt && this.mode === 'ladder' && LEVELS[this.level].hints ? this.herThreats : [];
+      this.playerThreats = (this.belt ? detectSlipstreamFork(this.cells, this.turn) : detectFork(this.cells, this.turn)).threats;
       if (this.hint.length && !this.hintToasted) { this.hintToasted = true; this.hooks.toast?.('She has a threat!', 'warn'); this.hooks.sfx?.('threat'); }
       if (this.buffer && this.t - this.buffer.t < 0.35) { const c = this.buffer.col; this.buffer = null; this.tryDrop(c); }
       this.buffer = null;
@@ -167,6 +173,7 @@ export class Match {
     if (this.moodFor && this.moodT > this.moodFor && this.phase !== 'think') { this.mood = 'calm'; this.moodFor = 0; }
     for (let i = 0; i < 42; i++) if (this.pulse[i] > 0) this.pulse[i] = Math.max(0, this.pulse[i] - dt * 2.6);
     if (this.flash.t > 0) this.flash.t = Math.max(0, this.flash.t - dt);
+    if (this.gmFlashT > 0) this.gmFlashT = Math.max(0, this.gmFlashT - dt);
 
     // the ghost: shown on a person's turn (where they point) and while the demo's pink player aims; a first game
     // shows it over the middle column until the first drop
@@ -182,9 +189,21 @@ export class Match {
     if (this.fall?.spin) {
       this.fall.spin.t += dt;
       if (this.fall.spin.t >= .36) {
-        const {winner,line} = this.fall.spin;
-        if (winner || isFull(this.cells)) { this.fall = null; this.finish(winner || 3,line); }
-        else this.afterLanding();
+        const { winner, line } = this.fall.spin;
+        const dropCol = this.fall.col, dropRow = this.fall.row;
+        const cascade = winner ? isSlipstreamCascade(this.fall.spin, dropRow) : false;
+        if (winner || isFull(this.cells)) {
+          if (cascade && winner) {
+            this.cascade = winner === PINK || this.mode === 'pp';
+            if (this.cascade) {
+              this.gmFlashes++;
+              this.gmFlashT = 1.6;
+              this.hooks.grandmaster?.({ kind: 'cascade', who: winner, col: dropCol, row: dropRow, forks: this.forks });
+            }
+          }
+          this.fall = null;
+          this.finish(winner || 3, line);
+        } else this.afterLanding();
       }
     } else if (this.fall && (this.phase === 'fall' || this.phase === 'end')) this.updateFall(dt);
     if (this.phase === 'end') this.updateEnd(dt);
@@ -440,13 +459,31 @@ export class Match {
   }
 
   reactToMove(f) {
-    if (this.belt) return;
     if (this.phase === 'end') return;
+    if (this.belt) {
+      if (f.who === PINK || this.mode === 'pp') {
+        const fork = detectSlipstreamFork(this.cells, f.who);
+        if (fork.isFork) {
+          if (f.who === PINK) this.forks++;
+          this.gmFlashes++;
+          this.gmFlashT = 1.4;
+          this.hooks.float?.('Slipstream Fork!', f.col, f.who, true);
+          this.hooks.grandmaster?.({ kind: 'fork', who: f.who, count: fork.count, col: f.col, row: f.row, forks: this.forks });
+          if (this.mode === 'ladder') { this.feel('shocked', 2); this.speak('lossFound', {}, true); }
+        }
+      }
+      return;
+    }
     // pass & play: she points out a new threat for either side
     if (this.mode === 'pp') {
       const mine = threatsNow(this.cells, f.who);
       if (this.herThreats.some((x) => x.col === f.col && x.row === f.row)) this.hooks.float?.('Nice block', f.col, f.who);
-      if (mine.length >= 2) this.hooks.float?.('Double threat!', f.col, f.who, true);
+      if (mine.length >= 2) {
+        this.gmFlashes++;
+        this.gmFlashT = 1.4;
+        this.hooks.float?.('Double threat!', f.col, f.who, true);
+        this.hooks.grandmaster?.({ kind: 'fork', who: f.who, count: mine.length, col: f.col, row: f.row, forks: this.forks });
+      }
       if (mine.length) { this.feel('worried', 1.4); this.speak('ppThreat', { who: f.who === PINK ? 'pink' : 'mint' }); }
       return;
     }
@@ -454,8 +491,15 @@ export class Match {
     if (f.who !== PINK || this.mode !== 'ladder') return;
     const mine = threatsNow(this.cells, PINK);
     if (this.herThreats.some((x) => x.col === f.col && x.row === f.row)) this.hooks.float?.('Nice block', f.col, PINK);
-    if (mine.length >= 2) { this.hooks.float?.('Double threat!', f.col, PINK, true); this.feel('shocked', 2); this.speak('lossFound', {}, true); }
-    else if (mine.length) { this.feel('worried', 1.8); this.speak('threat'); }
+    if (mine.length >= 2) {
+      this.forks++;
+      this.gmFlashes++;
+      this.gmFlashT = 1.4;
+      this.hooks.float?.('Double threat!', f.col, PINK, true);
+      this.hooks.grandmaster?.({ kind: 'fork', who: PINK, count: mine.length, col: f.col, row: f.row, forks: this.forks });
+      this.feel('shocked', 2);
+      this.speak('lossFound', {}, true);
+    } else if (mine.length) { this.feel('worried', 1.8); this.speak('threat'); }
   }
   nameOf(who) {
     if (this.mode === 'pp') return who === PINK ? 'Pink' : 'Mint';

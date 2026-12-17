@@ -515,3 +515,50 @@ test('the flower sequence banks pairs in order, undo repairs a broken sequence',
   b.restart();
   if (b.bloom !== 0) throw Error('reset');
 });
+
+test('GOTY Clockwork Choir Polyphonic Harmony and Virtuoso Par Streak', async () => {
+  const { Organ, virtuosoBonus } = await import('../src/games/synapse/organ.js');
+  // Find a board with coupled numbered gears whose single turn locks 2+ pairs at once
+  let foundPoly = false;
+  for (let p = 1; p < PACKS.length && !foundPoly; p++) {
+    for (let i = 0; i < 24 && !foundPoly; i++) {
+      const o = new Organ(boardAt(p, i));
+      const linked = o.label.findIndex(Boolean);
+      if (linked < 0) continue;
+      // Put every cell in target except this coupled pair (one twist away from solved)
+      o.mask = o.target.slice();
+      o.twist(linked, -1);
+      o.trace();
+      const beforePairs = o.stats().pairs;
+      if (o.K - beforePairs >= 2) {
+        const res = o.turn(linked);
+        assert.equal(res.polyphonic, true);
+        assert.ok(res.newly.length >= 2);
+        assert.equal(o.polyphonies, 1);
+        assert.equal(o.overdrive, true);
+        // Undo restores polyphony count and resonance cleanly
+        assert.equal(o.undo(), true);
+        assert.equal(o.polyphonies, 0);
+        assert.equal(o.resonance, 0);
+        foundPoly = true;
+      }
+    }
+  }
+  assert.equal(foundPoly, true, 'coupled gears can lock 2+ voices into Polyphonic Harmony');
+
+  // Virtuoso Par Streak scaling & rank calculation
+  const v1 = virtuosoBonus({ moves: 8, par: 8, perfect: true, polyphonies: 1, streak: 0 });
+  assert.equal(v1.underPar, true);
+  assert.equal(v1.resonant, true);
+  assert.equal(v1.nextStreak, 1);
+  assert.ok(v1.mult > 1.5);
+  const v2 = virtuosoBonus({ moves: 6, par: 8, perfect: true, polyphonies: 2, streak: 3 });
+  assert.equal(v2.nextStreak, 4);
+  assert.ok(v2.score > v1.score);
+  assert.equal(v2.choirMeter, 1);
+  assert.equal(v2.rank, 'S+');
+  // Over-par resets Virtuoso streak
+  const vMiss = virtuosoBonus({ moves: 12, par: 8, perfect: false, polyphonies: 0, streak: 3 });
+  assert.equal(vMiss.nextStreak, 0);
+  assert.equal(vMiss.underPar, false);
+});

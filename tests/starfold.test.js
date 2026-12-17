@@ -198,3 +198,39 @@ test('wing direction rescues a crane and two creases can spend just one fold', (
   assert.equal(s.echo,false);
   assert.equal(s.cranes,1);
 });
+
+test('Golden Constellation Fold & Solar Crown Mastery: multi-star folds trigger Constellation Resonance and par-perfect skies build Solar Streak', async () => {
+  const { nova, fuse, undo } = await import('../src/games/starfold/nova.js');
+  const s = nova({ seed: 7, mode: 'run' });
+  // Solve sky 1 at par using its generated moves (sky 1 starts with a 2-pair Golden Constellation Fold!)
+  let sawGolden = false;
+  for (let sky = 1; sky <= 3; sky++) {
+    const moves = s.moves.slice();
+    for (const [a, b] of moves) {
+      const ev = fuse(s, a, b);
+      assert.ok(ev, `sky ${sky} legal fold`);
+      if (ev.pairs.length >= 2) {
+        sawGolden = true;
+        assert.equal(ev.goldenFold, true, 'merging 3+ stars triggers Constellation Resonance');
+        assert.ok(ev.goldenBonus >= 150, 'awards Golden Fold mastery bonus');
+        assert.equal(ev.constellation.length, ev.pairs.length, 'tracks constellation star nodes');
+      }
+      if (ev.clear) {
+        assert.equal(ev.perfect, true, `sky ${sky} par-perfect`);
+        assert.equal(ev.solarStreak, sky, `Solar Streak climbs to ${sky}`);
+        if (sky >= 2) assert.equal(ev.streakBonus, sky * 150, 'awards escalating Solar Streak bonus');
+      }
+    }
+  }
+  assert.ok(sawGolden, 'triggered Golden Constellation Fold');
+  assert.equal(s.solarStreak, 3);
+  assert.equal(s.bestSolarStreak, 3);
+  assert.ok(s.goldenFolds >= 1);
+  // Undo restores goldenFolds snapshot cleanly
+  const beforeFolds = s.goldenFolds;
+  const [fa, fb] = s.moves[0];
+  const e = fuse(s, fa, fb);
+  assert.ok(e);
+  assert.equal(undo(s), true);
+  assert.equal(s.goldenFolds, beforeFolds);
+});

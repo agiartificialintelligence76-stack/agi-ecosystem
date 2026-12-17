@@ -1,9 +1,10 @@
 import { award } from '../trophies.js';
 import { createShell, el } from '../kit/shell.js';
 import { createLoop } from '../kit/loop.js';
-import { back, flight, guide as guideFly, nextBed, uproot, weave } from './firefly.js';
+import { back, flight, guide as guideFly, hintPulse, nextBed, uproot, weave } from './firefly.js';
 import { REWORK, DEMO, SEED, REDUCED } from '../kit/env.js';
 import { LEVELS, createRun, flip, reset, advance, nearest, neighbor, shareText } from './rules.js';
+import { gradeOf } from '../kit/fx.js';
 import { createRenderer } from './render.js';
 import { say } from './lines.js';
 import './style.css';
@@ -16,6 +17,7 @@ const shell = createShell({
       ['Wake the garden','Tap the next bud or drag along a row. Fly up, down, left or right. Leave no bud sleeping and never cross your trail.'],
       ['Moth tunnels','Step on a moth to ride straight to its twin. Look for matching wings.'],
       ['Backtrack','Tap the previous bud to undo, or Reset to clear the thread. Extra steps cost 25 points. A hint returns to a safe route and flies one step for 150.'],
+      ['Full Moon Bloom','Thread every moonflower in one unbroken sweep (no undo/reset) to ignite Full Moon Bloom: golden petal fireworks, escalating Moonbeam Streak Multiplier, and free Firefly Hint Pulses!'],
       ['Daily Run','Finish ten gardens in as few steps as possible. The daily arrangement changes at midnight UTC.'],
     ],
     touch: [['Tap or drag','Guide the firefly'],['Tap previous bud','Undo']],
@@ -37,6 +39,7 @@ const shell = createShell({
   onQuit: () => queueMicrotask(title),
 });
 const score = shell.chip('Score', 0, { accent: true });
+const moonMeter = shell.meter('Moon', { tone: 'gold' });
 const canvas = el('canvas', { tabindex: -1, 'aria-label': 'Moonflower garden' });
 const garden = el('b'), turns = el('span'), par = el('strong');
 const box = el('div', 'nl-box');
@@ -79,6 +82,19 @@ function hud(text) {
   par.textContent = run.earned ? '+' + run.earned : 'Par ' + run.board.par;
   blooms.textContent = run.light.lit.length + '/' + run.board.buds.length + ' awake';
   score.set(run.score, { pop: !!run.earned && !REDUCED && !DEMO });
+  if (REWORK) {
+    const flow = run.board.buds.length ? run.light.lit.length / run.board.buds.length : 0;
+    const hot = Boolean(run.fullMoon || (run.moonStreak || 0) >= 1);
+    moonMeter.hide(DEMO);
+    moonMeter.set(run.fullMoon ? 1 : (run.unbroken ? flow : Math.min(0.4, flow * 0.4)), {
+      hot,
+      text: (run.moonStreak || 0) >= 2 ? `MOON ×${run.moonStreak}` : run.fullMoon ? 'FULL MOON' : 'Moon',
+    });
+    hint.textContent = (run.hintPulses || 0) > 0 ? `Pulse ×${run.hintPulses}` : 'Hint −150';
+  } else {
+    moonMeter.hide(true);
+    hint.textContent = 'Hint −150';
+  }
   speech.textContent = text;
   describeMirror();
 }
@@ -117,6 +133,7 @@ function enter() {
 
 function begin(daily) {
   run = (REWORK ? flight : createRun)({ day: daily ? today() : '', seed: SEED || (DEMO ? 7 : crypto.getRandomValues(new Uint32Array(1))[0]), level: DEMO ? 4 : 0 });
+  art.clearFx();
   panel.hidden = false;
   shell.started();
   enter();
@@ -125,11 +142,15 @@ function begin(daily) {
 }
 
 function end() {
+  const rank = gradeOf(run.score, REWORK ? [8500, 13000, 18500, 24000] : [7500, 9500, 11200, 12600]);
+  if (rank === 'S+' || rank === 'S' || rank === 'A') shell.audio.fanfare(rank);
   shell.over({
     title: 'All in bloom!',
-    score: run.score, bestKey: run.day ? 'daily:' + run.day : 'best',
+    score: run.score, rank, bestKey: run.day ? 'daily:' + run.day : 'best',
     label: run.day ? 'Daily Run · ' + run.day : 'Garden points',
-    stats: [['Gardens', LEVELS], ['Perfect gardens', run.perfect], ['Turns', run.total]],
+    stats: REWORK
+      ? [['Gardens', LEVELS], ['Full Moons', run.fullMoons || 0], ['Moon streak', '×' + (run.bestMoonStreak || 0)], ['Turns', run.total]]
+      : [['Gardens', LEVELS], ['Perfect gardens', run.perfect], ['Turns', run.total]],
     line: say('finish', run.seed + run.total),
     share: REWORK ? 'NIGHTLIGHT · Firefly Thread ' + run.day + '\n' + run.score + ' points · ' + run.perfect + ' perfect gardens' : shareText(run), onAgain: () => begin(Boolean(run.day)), onMenu: title,
   });
@@ -154,10 +175,18 @@ function turn(index, assist = false) {
   cursor = index;
   timer = 0;
   if (run.earned && run.perfect === 3) award('nightlight');
+  if (REWORK && run.fullMoon) {
+    art.triggerFullMoon(run);
+    if (!DEMO && shell.audio.settings.sound) {
+      shell.audio.fever(true);
+      shell.audio.comboChime(Math.min(12, 4 + (run.moonStreak || 1) * 2), { base: 523.25, vol: 0.16 });
+    }
+  }
   const opened = run.light.lit.some(cell => !previous.includes(cell));
   if (!DEMO) shell.haptic(run.earned ? [12, 25, 14] : 8);
   if (!DEMO && shell.audio.settings.sound) {
     shell.audio.tone({ type: 'triangle', freq: 840, slide: 520, dur: .085, vol: .19 });
+    if (opened && REWORK && run.unbroken) shell.audio.comboChime(Math.min(12, run.light.lit.length), { base: 440, vol: 0.12 });
     const notes = run.earned ? [523, 659, 784, 988, 1175] : opened ? [659, 988] : [];
     notes.forEach((freq, i) => shell.audio.tone({ freq, dur: .48, vol: .15, at: .04 + i * .075 }));
   }
@@ -176,6 +205,15 @@ function turn(index, assist = false) {
 function help() {
   if (!ready()) return;
   hover = -1;
+  if (REWORK && (run.hintPulses || 0) > 0) {
+    const cell = hintPulse(run);
+    if (cell >= 0) {
+      if (!DEMO) shell.audio.sfx('shimmer');
+      hud('firefly pulse lit the next flower — no penalty!');
+      canvas.focus({ preventScroll: true });
+      return;
+    }
+  }
   turn(REWORK ? guideFly(run) : nearest(run.board, run.mask).flip, true);
   canvas.focus({ preventScroll: true });
 }

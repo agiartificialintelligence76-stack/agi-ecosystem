@@ -1,6 +1,7 @@
 import { project, depthOf, laneX } from './layout.js';
 import { LANE_COLORS } from './sprites.js';
 import { REDUCED } from '../kit/env.js';
+import { drawGlow } from '../kit/fx.js';
 const ink='#160c30', gold='#ffd348', white='#fff4da';
 function disc(c,x,y,r,fill,line=0,edge=ink) {
   c.beginPath();c.arc(x,y,r,0,Math.PI*2); c.fillStyle=fill;c.fill();
@@ -17,19 +18,23 @@ function record(c,color,spin) {
     c.rotate(Math.PI);
     for(let j=0;j<3;j++) {
       c.beginPath();c.arc(0,0,20+j*3,-.52+j*.03,.23);
-      c.lineWidth=1.3;c.strokeStyle='#ebd7ff90';c.stroke();
+      c.lineWidth=1.5;c.strokeStyle='#fff4dacc';c.stroke();
     }
   }
   disc(c,0,0,13,color);disc(c,0,0,4,ink);disc(c,0,0,1.8,white);
   c.restore();
 }
 export function decks(c,L,v) {
+  const star = v.starlight || 0;
   for(let l=0;l<4;l++) {
     const x=laneX(L,l,1), on=v.down[l]||v.holding[l], color=LANE_COLORS[l];
-    c.save();c.translate(x,L.hitY-2);
     const k=Math.min(L.note/56,L.laneW/85);
+    if (on || v.flash[l] > 0.1 || star > 0.2) {
+      drawGlow(c, x, L.hitY - 2, 46 * k, on || star > 0.35 ? gold : color, (on ? 0.42 : 0.18 + v.flash[l] * 0.28 + star * 0.14));
+    }
+    c.save();c.translate(x,L.hitY-2);
     c.scale(k,k);
-    disc(c,0,3,37,ink,2);disc(c,0,0,36,on?gold:color,3);
+    disc(c,0,3,37,ink,2);disc(c,0,0,36,on?gold:star>0.35?gold:color,3);
     record(c,color,v.beat*2+l);
     c.rotate(on?.5:0);
     c.beginPath();c.moveTo(29,-26);c.lineTo(28,6);c.lineTo(19,14);

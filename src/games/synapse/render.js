@@ -6,7 +6,7 @@ import { DEAD, BRIDGE, GATE, DX, DY, dirOf } from './puzzle.js';
 import {
   COLORS, CORE, INK, MUTED, DISPLAY, MONO, colorOf, glyph, neuronSprite, glowSprite, deckSprite, boardSprite, backdropSprite,
 } from './art.js';
-import { clamp, ease, rgba, roundRect } from '../kit/fx.js';
+import { clamp, ease, rgba, roundRect, drawRimPanel, drawGlow, drawStarburst, drawVignette, drawSpeedLines } from '../kit/fx.js';
 import { keys, bevels } from './organ.js';
 import { pond, ripples, petals } from './pond.js';
 import { REDUCED } from '../kit/env.js';
@@ -15,6 +15,7 @@ import { backdrop } from '../kit/backdrop.js';
 
 const choir = cast('synapse');
 const concert = backdrop('/images/games/scenes/synapse-stage.webp');
+const cathedral = backdrop('/images/games/scenes/synapse.webp');
 
 const FRAME = 0.34;   // the board's frame around its grid, in cells (each side)
 // a well's tint where a path runs (half for a bridge with one lane taken)
@@ -154,21 +155,33 @@ export function createRenderer() {
     g.moveTo(pts[0], pts[1]);
     for (let k = 1; k < m; k++) g.lineTo(pts[k * 2], pts[k * 2 + 1]);
   }
-  // a tube along the points; `flow` (gate boards): little sparks running along it, +1 the way it was drawn, −1 back
-  function tube(g, m, c, { width = 0.42, alpha = 1, flow = 0, t = 0 } = {}) {
+  // a tube along the points; connected pipes pulse with luminous neon-cyan/gold travelling light pulses
+  function tube(g, m, c, { width = 0.42, alpha = 1, flow = 0, t = 0, connected = false, overdrive = false } = {}) {
     if (m < 2) return;
     const C = L.C, tw = C * width, ow = Math.max(1.8, C * 0.05), off = C * 0.055;
     if (alpha < 1) g.globalAlpha = alpha;
+    if (connected) {
+      g.save();
+      g.globalCompositeOperation = 'lighter';
+      trace(g, m);
+      g.strokeStyle = overdrive ? rgba('#ffc933', 0.34) : rgba('#3ff0c3', 0.24);
+      g.lineWidth = tw * 1.55;
+      g.stroke();
+      g.restore();
+    }
     trace(g, m);
     g.lineWidth = tw + ow * 2; g.strokeStyle = INK; g.stroke();
-    g.lineWidth = tw; g.strokeStyle = colorOf(c).hex; g.stroke();
+    g.lineWidth = tw; g.strokeStyle = overdrive && connected ? '#ffd257' : colorOf(c).hex; g.stroke();
     g.translate(-off, -off);
-    g.lineWidth = tw * 0.3; g.strokeStyle = CORE[c]; g.stroke();
+    g.lineWidth = tw * 0.32; g.strokeStyle = overdrive && connected ? '#fff8d4' : CORE[c]; g.stroke();
     g.translate(off, off);
-    if (flow) {
-      g.setLineDash([C * 0.04, C * 0.46]);
-      g.lineDashOffset = REDUCED ? 0 : -flow * ((t * C * 0.9) % (C * 0.5));
-      g.lineWidth = tw * 0.34; g.strokeStyle = 'rgba(255,255,255,0.85)'; g.stroke();
+    const pulseDir = flow || (connected ? 1 : 0);
+    if (pulseDir) {
+      g.setLineDash([C * (connected ? 0.08 : 0.04), C * (connected ? 0.36 : 0.46)]);
+      g.lineDashOffset = REDUCED ? 0 : -pulseDir * ((t * C * (overdrive ? 1.4 : 1.0)) % (C * 0.44));
+      g.lineWidth = tw * (overdrive ? 0.44 : 0.34);
+      g.strokeStyle = overdrive ? 'rgba(255,244,180,0.95)' : connected ? 'rgba(180,255,245,0.92)' : 'rgba(255,255,255,0.85)';
+      g.stroke();
       g.setLineDash([]);
       g.lineDashOffset = 0;
     }
@@ -239,12 +252,21 @@ export function createRenderer() {
   //      finger: { x, y, down } (the demo's or the lesson's), ghost: { c, cells, len } }
   function draw(g, o) {
     const { board } = o;
-    if (board?.mask && concert.draw(g, 0, 0, L.W, L.H, L.W < L.H ? .06 : .5)) {
-      g.fillStyle = '#140e2659';
+    const bgMain = o.title ? cathedral : concert;
+    const bgAlt = o.title ? concert : cathedral;
+    const drewScene = bgMain.draw(g, 0, 0, L.W, L.H, L.W < L.H ? .16 : .5)
+      || bgAlt.draw(g, 0, 0, L.W, L.H, .5);
+    if (drewScene) {
+      g.fillStyle = 'rgba(10, 20, 26, 0.24)';
       g.fillRect(0, 0, L.W, L.H);
+      drawVignette(g, L.W, L.H, '#071418', 0.48);
     } else {
       if (backdrop) g.drawImage(backdrop, 0, 0, L.W, L.H);
       if (board && bsprite) ripples(g, L, REDUCED ? 0 : o.t);
+    }
+    o.motes?.draw(g, L.W, L.H, o.title ? 0.45 : 0.65);
+    if (o.overdrive && !o.title && !REDUCED) {
+      drawSpeedLines(g, L.W, L.H, o.t, '#ffc933', 0.38);
     }
     if (!board || !bsprite) return;
     const pz = board.pz, n = L.n, C = L.C, N2 = n * n;
@@ -256,8 +278,15 @@ export function createRenderer() {
       g.translate(L.cx, L.cy); g.scale(s, s); g.translate(-L.cx, -L.cy);
     }
     if (o.shake) o.shake.apply(g, L.cx, L.cy);
+    // Emerald-and-brass cathedral pipe-organ rim frame around the board
+    drawRimPanel(g, bsprite.x - C * 0.08, bsprite.y - C * 0.08, bsprite.w + C * 0.16, bsprite.h + C * 0.16, C * 0.36, {
+      fill: 'rgba(10, 28, 30, 0.56)',
+      border: o.overdrive ? '#ffe588' : '#d6a44b',
+      glow: o.overdrive ? '#ffc933' : '#25c99e',
+      bevel: true,
+    });
     g.drawImage(bsprite.canvas, bsprite.x, bsprite.y, bsprite.w, bsprite.h);
-    if (board.mask) keys(g,L,board,o.t);
+    if (board.mask) keys(g, L, board, REDUCED ? 0 : o.t, Boolean(o.overdrive));
     // wells tinted where a path runs (lanes of a bridge: half each)
     const inset = C * 0.075, ws = C - inset * 2;
     for (let i = 0; i < N2; i++) {
@@ -311,7 +340,7 @@ export function createRenderer() {
     const flowOf = (c) => (o.sources && disp[c] && disp[c].path.length ? (disp[c].path[0] === pz.pairs[c].s ? 1 : -1) : 0);
     for (let c = 0; c < board.K; c++) {
       const m = points(c, c === dc ? lead : null);
-      tube(g, m, c, { width: c === dc ? 0.46 : 0.42, flow: flowOf(c), t: o.t });
+      tube(g, m, c, { width: c === dc ? 0.46 : 0.42, flow: flowOf(c), t: o.t, connected: board.connected(c), overdrive: Boolean(o.overdrive) });
     }
     // bridges: the deck over the lane that goes under, then the lane that goes over, on top of it
     for (let i = 0; i < N2; i++) {
@@ -321,7 +350,7 @@ export function createRenderer() {
       if (v >= 0) {
         g.save();
         g.beginPath(); g.rect(L.x + (i % n) * C + C * 0.15, L.y + ((i / n) | 0) * C - 1, C * 0.7, C + 2); g.clip();
-        tube(g, points(v), v, { width: v === dc ? 0.46 : 0.42, flow: flowOf(v), t: o.t });
+        tube(g, points(v), v, { width: v === dc ? 0.46 : 0.42, flow: flowOf(v), t: o.t, connected: board.connected(v), overdrive: Boolean(o.overdrive) });
         g.restore();
       }
     }
@@ -391,9 +420,23 @@ export function createRenderer() {
       g.lineWidth = Math.max(2.5, C * 0.06); g.strokeStyle = '#ffc933';
       roundRect(g, x + C * 0.04, y + C * 0.04, C * 0.92, C * 0.92, C * 0.24); g.stroke();
     }
+    if (o.chimes?.length) {
+      for (const ch of o.chimes) {
+        const k = clamp(ch.t / ch.dur, 0, 1);
+        if (k >= 1) continue;
+        const sc = ease.outBack(Math.min(1, k * 2.4)) * (1 - k * 0.35);
+        g.save();
+        g.globalAlpha = 1 - k;
+        drawGlow(g, ch.x, ch.y, C * (0.85 + k * 0.7), ch.color, (1 - k) * 0.65);
+        drawStarburst(g, ch.x, ch.y, C * 0.44 * sc, 8, ch.color, INK, REDUCED ? 0 : o.t * 3 + ch.rot);
+        g.restore();
+      }
+    }
     g.restore();
     // the finger (the demo's player, the first board's lesson)
     if (o.finger) drawFinger(g, o.finger);
+    o.flash?.draw(g, L.W, L.H);
+    o.callouts?.draw(g, L.W, L.H);
   }
 
   // which color's path takes a bridge's vertical lane (as shown now)

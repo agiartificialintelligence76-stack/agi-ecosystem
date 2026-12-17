@@ -42,11 +42,26 @@ export function createFallback(canvas) {
     return { x: ox + x*unit, y: oy + (z*depth - y*.88)*unit };
   }
 
-  function venue(beat) {
-    const kick = REDUCED ? 0 : Math.exp(-7*(beat-floor(beat)));
+  function venue(beat, encore = false) {
+    const frac = beat - floor(beat);
+    const kick = REDUCED ? 0 : Math.exp(-7*frac);
     c.save();
     c.translate(ox,oy);
     c.scale(unit,unit);
+    // Sweeping spotlights across the night sky
+    c.save();
+    c.globalCompositeOperation = 'lighter';
+    for (const [idx, side] of [-1, 1].entries()) {
+      const sweep = REDUCED ? 0 : sin(beat * .65 + idx * 1.9) * 2.4;
+      c.fillStyle = encore ? (idx ? 'rgba(255,206,38,0.16)' : 'rgba(255,44,124,0.14)') : (idx ? 'rgba(255,44,124,0.11)' : 'rgba(47,250,250,0.11)');
+      c.beginPath();
+      c.moveTo(side * 6.8, -8.5);
+      c.lineTo(sweep - 1.6, 1.5);
+      c.lineTo(sweep + 1.6, 1.5);
+      c.closePath();
+      c.fill();
+    }
+    c.restore();
     const edge = -5.64*depth, width = w/unit + 1;
     c.fillStyle = '#160d31';
     c.fillRect(-width/2,edge,width,h/unit);
@@ -110,11 +125,19 @@ export function createFallback(canvas) {
     c.clip();
     c.drawImage(deck,-5.48,-5.48,10.96,10.96);
     c.globalAlpha=.55+.45*kick;
-    c.strokeStyle='#57ffff';
-    c.lineWidth=.036+.036*kick;
+    c.strokeStyle=encore ? '#ffce26' : '#57ffff';
+    c.lineWidth=.036+.046*kick;
     c.beginPath();
     c.arc(0,0,4.94,0,TAU);
     c.stroke();
+    if (!REDUCED) {
+      c.globalAlpha = (1 - frac) * (encore ? .55 : .32);
+      c.strokeStyle = encore ? '#ff2c7c' : '#57ffff';
+      c.lineWidth = .09;
+      c.beginPath();
+      c.arc(0,0,3.2 + frac * 2.25,0,TAU);
+      c.stroke();
+    }
     c.restore();
   }
 
@@ -163,7 +186,8 @@ export function createFallback(canvas) {
     oy = h*(portrait ? .536 : .576) + shake*cos(beat*79)*unit;
     shake *= Math.exp(-15*dt);
     c.clearRect(0,0,w,h);
-    venue(REDUCED ? 0 : beat);
+    const encore = state.overdriveUntil > 0 && state.beat < state.overdriveUntil;
+    venue(REDUCED ? 0 : beat, encore);
     if (!sheet.naturalWidth) return;
     const cast = [...state.enemies,state.hero].sort((a,b) => a.z-b.z);
     for (const f of cast) draw(f,beat);

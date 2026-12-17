@@ -8,8 +8,10 @@
 // Every board is made by playing it backwards: a random order in which the tabs could come off the pile is drawn first,
 // and the kinds are dealt along that order in small shuffled windows (at most three kinds at a time), so there is always
 // a way through that never holds more than six tabs in the taskbar. The tests replay that order on every level.
-import { dispatch, pigeonholes } from './manifest.js';
+import { dispatch, pigeonholes, breakExpress, EXPRESS_STREAK_NEED } from './manifest.js';
 import { rng } from '../kit/fx.js';
+
+export { breakExpress as registerMisclick };
 
 export const KINDS = Object.freeze([
   { id: 'cat', name: 'cat videos', color: '#ff7ab8' },
@@ -180,6 +182,11 @@ export function fetchThird(S, id) {
 function collect(S,t) {
   const id = t.id;
   const from = t.where;
+  if (S.mail) {
+    const { order, slots } = pigeonholes(S);
+    const fitsCurrent = order.some((k, i) => k === t.kind && !slots[i]);
+    if (!fitsCurrent) breakExpress(S);
+  }
   if (from === 'shelf') S.shelf.splice(S.shelf.indexOf(id), 1);
   t.where = 'tray';
   const slot = insertTray(S, t);
@@ -205,17 +212,45 @@ export function settle(S) {
     S.combo = S.comboT > 0 ? Math.min(TUNE.comboMax, S.combo + 1) : 1;
     S.comboT = TUNE.comboWindow;
     const express = S.mail && !S.tray.length;
-    if (express) S.mail.perfect++;
-    const pts = (TUNE.triple + (express ? 15 : 0)) * S.combo;
+    let expressIgnited = false;
+    if (S.mail) {
+      if (express) S.mail.perfect++;
+      if (express && S.mail.cleanPick) {
+        S.mail.expressStreak++;
+        S.mail.bestExpress = Math.max(S.mail.bestExpress, S.mail.expressStreak);
+        if (!S.mail.fever && S.mail.expressStreak >= EXPRESS_STREAK_NEED) {
+          S.mail.fever = true;
+          S.mail.feverCount++;
+          expressIgnited = true;
+        }
+      } else {
+        S.mail.expressStreak = 0;
+        S.mail.fever = false;
+      }
+    }
+    const expressMult = S.mail?.fever ? 2 : 1;
+    const pts = (TUNE.triple + (express ? 15 : 0)) * S.combo * expressMult;
     S.score += pts;
     S.closed++;
+    if (S.mail) S.mail.cleanPick = pigeonholes(S).overflow.length === 0;
     // Fetched triples score normally but cannot recharge themselves.
+    // Express Dispatch Fever grants faster puppy treat refill (+2 on clean deliveries).
     const fetched = three.includes(S.fetchId);
     if (fetched) S.fetchId = null;
-    else S.treats = Math.min(2,S.treats+1);
+    else S.treats = Math.min(2, S.treats + (S.mail?.fever ? 2 : 1));
     // an undo can't bring back a tab that closed
     S.history = S.history.filter((h) => !three.includes(h.id));
-    emit(S, 'triple', { kind: kind ?? tile(S,three[0]).kind, ...(S.mail ? { kinds: three.map(id=>tile(S,id).kind), express } : {}), fetched, ids: three, slots, pts, combo: S.combo });
+    emit(S, 'triple', {
+      kind: kind ?? tile(S,three[0]).kind,
+      ...(S.mail ? {
+        kinds: three.map(id=>tile(S,id).kind),
+        express,
+        expressFever: S.mail.fever,
+        expressIgnited,
+        expressStreak: S.mail.expressStreak,
+      } : {}),
+      fetched, ids: three, slots, pts, combo: S.combo,
+    });
   }
   if (!S.tiles.some((t) => t.where === 'board' || t.where === 'tray' || t.where === 'shelf')) {
     S.won = true; S.over = true;

@@ -6,7 +6,7 @@
 //
 // Keys are drawn once per size into small canvases (sprites) and stamped each frame; nothing is allocated per frame in
 // the hot paths but what a path needs.
-import { roundRect, star, clamp, ease, TAU } from '../kit/fx.js';
+import { roundRect, star, clamp, ease, TAU, drawRimPanel, drawGlow, drawVignette, drawSpeedLines } from '../kit/fx.js';
 import { COLS, ROWS, SIZE } from './solver.js';
 import { cellCenter } from './layout.js';
 
@@ -17,6 +17,7 @@ import { backdrop } from '../kit/backdrop.js';
 
 const writer = cast('autocomplete');
 const study = backdrop('/images/games/scenes/autocomplete-stage.webp');
+const studio = backdrop('/images/games/scenes/autocomplete.webp');
 export const COLOR = Object.freeze({
   night: '#15102c', deck: '#10343b', deckRim: '#efbd77', deckEdge: '#071c28', dots: 'rgba(205,184,255,0.07)',
   ink: '#170a36', ink2: '#4a3d6e', cream: '#fff7e3', creamTop: '#fffcf3', creamSide: '#d6c08e',
@@ -47,6 +48,7 @@ export function createRenderer() {
   const sprites = new Map();
   let bg = null, bgKey = '';
   study.ready.then(loaded => { if (loaded) bgKey = ''; });
+  studio.ready.then(loaded => { if (loaded) bgKey = ''; });
   let face = null;
   if (typeof Image === 'function') {
     face = new Image();
@@ -73,20 +75,42 @@ export function createRenderer() {
     g.translate(pad, pad);
     const lw = Math.max(2 * dpr, s * 0.045);
     const rad = s * .14;
-    const pal = variant === 's' ? [COLOR.honey, COLOR.honeyTop] : variant === 'x' ? ['#cfc7de', '#ddd6ea'] : variant === 'g' ? ['#ffe3e0', '#fff0ee'] : [COLOR.cream, COLOR.creamTop];
+    const pal = variant === 's' ? ['#ffd866', '#fff2b0'] : variant === 'x' ? ['#cfc7de', '#ddd6ea'] : variant === 'g' ? ['#ffe3e0', '#fff0ee'] : ['#fff8e8', '#fffdf6'];
     if (!variant.startsWith('L')) {
+      // Sculpted ivory-and-gold lacquer domino face
       roundRect(g, lw / 2, lw / 2, s - lw, s - lw, rad);
-      g.fillStyle = pal[0]; g.fill();
-      // a soft light from above: the top third a little brighter
+      const faceGrad = g.createLinearGradient(0, 0, 0, s);
+      faceGrad.addColorStop(0, pal[1]);
+      faceGrad.addColorStop(0.55, pal[0]);
+      faceGrad.addColorStop(1, variant === 's' ? '#f0a626' : variant === 'x' ? '#b7adc8' : '#ebd7ad');
+      g.fillStyle = faceGrad; g.fill();
+      // Lacquer top specular glaze
       g.save(); g.clip();
-      g.fillStyle = pal[1];
-      roundRect(g, lw, lw, s - lw * 2, s * 0.42, rad * 0.8); g.fill();
+      g.fillStyle = 'rgba(255,255,255,0.44)';
+      roundRect(g, lw, lw, s - lw * 2, s * 0.36, rad * 0.8); g.fill();
+      // Delicate lower gold lacquer reflection
+      g.fillStyle = variant === 's' ? 'rgba(255,250,210,0.34)' : 'rgba(214,162,72,0.16)';
+      g.fillRect(0, s * 0.84, s, s * 0.16);
       g.restore();
+      // Deep ink outer lacquer rim
       roundRect(g, lw / 2, lw / 2, s - lw, s - lw, rad);
-      g.lineWidth = lw; g.strokeStyle = '#122235'; g.stroke();
-      g.save();g.strokeStyle='#aa764963';g.lineWidth=s*.015;
-      g.setLineDash([s*.035,s*.045]);
-      roundRect(g, s*.08,s*.08,s*.84,s*.84,s*.08);g.stroke();g.restore();
+      g.lineWidth = lw; g.strokeStyle = '#15102c'; g.stroke();
+      // Gilded gold inlay inner border
+      const goldBorder = g.createLinearGradient(0, 0, s, s);
+      goldBorder.addColorStop(0, '#fff0b2');
+      goldBorder.addColorStop(0.5, variant === 's' ? '#b8680a' : '#d8a243');
+      goldBorder.addColorStop(1, '#fff3c4');
+      g.save();
+      g.strokeStyle = variant === 'x' ? 'rgba(125,115,150,0.4)' : goldBorder;
+      g.lineWidth = Math.max(1.2 * dpr, s * 0.022);
+      roundRect(g, s * 0.085, s * 0.085, s * 0.83, s * 0.83, s * 0.085);
+      g.stroke();
+      // Tiny gilded corner lacquer dots
+      g.fillStyle = variant === 'x' ? 'rgba(125,115,150,0.35)' : '#d9a441';
+      for (const [cx, cy] of [[0.14, 0.14], [0.86, 0.14], [0.14, 0.86]]) {
+        g.beginPath(); g.arc(s * cx, s * cy, Math.max(1, s * 0.022), 0, TAU); g.fill();
+      }
+      g.restore();
     }
     drawLabel(g, tile, s, variant);
     // its points, small in a corner (not over the pink path)
@@ -129,33 +153,34 @@ export function createRenderer() {
     g.fillText(text, s / 2, s * 0.47 + size * 0.04);
   }
 
-  // ---------- the background: the night, a faint dot grid, the keyboard deck ----------
-  function background(g, w, h) {
-    const key = `${w}x${h}@${dpr}|${L.board.x},${L.board.y},${L.pitch}`;
+  // ---------- the background: twilight Japanese calligraphy studio & gilded lacquer tray ----------
+  function background(g, w, h, titleMode = false) {
+    const key = `${w}x${h}@${dpr}|${L.board.x},${L.board.y},${L.pitch}|${titleMode ? 1 : 0}`;
     if (!bg || bgKey !== key) {
       bgKey = key;
       bg = offscreen(Math.max(1, Math.round(w * dpr)), Math.max(1, Math.round(h * dpr)));
       const b = bg.getContext('2d');
       b.scale(dpr, dpr);
       b.fillStyle = COLOR.night; b.fillRect(0, 0, w, h);
-      // a soft glow behind the board, then the dots
       const gr = b.createRadialGradient(L.board.x + L.board.w / 2, L.board.y + L.board.h * 0.45, L.pitch, L.board.x + L.board.w / 2, L.board.y + L.board.h * 0.45, Math.max(w, h) * 0.7);
       gr.addColorStop(0, '#221a4a'); gr.addColorStop(1, COLOR.night);
       b.fillStyle = gr; b.fillRect(0, 0, w, h);
-      const step = Math.max(18, L.pitch * 0.34);
-      b.fillStyle = COLOR.dots;
-      for (let y = step / 2; y < h; y += step) for (let x = step / 2; x < w; x += step) b.fillRect(x - 1, y - 1, 2, 2);
-      if (study.draw(b, 0, 0, w, h, w < h ? .968 : .5)) {
-        b.fillStyle = '#0b142536'; b.fillRect(0, 0, w, h);
-      } else desk(b,L,w,h);
-      // the deck: a tray the keys sit in
-      const m = L.pitch * 0.12;
+      const primary = titleMode ? studio : study;
+      const fallback = titleMode ? study : studio;
+      if (primary.draw(b, 0, 0, w, h, w < h ? .65 : .5) || fallback.draw(b, 0, 0, w, h, .5)) {
+        b.fillStyle = 'rgba(11, 16, 36, 0.22)'; b.fillRect(0, 0, w, h);
+        drawVignette(b, w, h, '#09071a', 0.44);
+      } else desk(b, L, w, h);
+      // Sculpted twilight-indigo and gold lacquer calligraphy board tray
+      const m = L.pitch * 0.14;
       const dx = L.board.x - m, dy = L.board.y - m, dw = L.board.w + m * 2, dh = L.board.h + m * 2 + L.depth;
-      roundRect(b, dx, dy + 6, dw, dh, L.pitch * 0.28); b.fillStyle = 'rgba(5,2,14,0.55)'; b.fill();
-      roundRect(b, dx, dy, dw, dh, L.pitch * 0.28); b.fillStyle = COLOR.deck; b.fill();
-      b.lineWidth = 2; b.strokeStyle = COLOR.deckEdge; b.stroke();
-      roundRect(b, dx + 2, dy + 2, dw - 4, dh - 4, L.pitch * 0.26); b.strokeStyle = COLOR.deckRim; b.lineWidth = 1.5; b.stroke();
-      border(b,dx,dy,dw,dh,L.pitch);
+      drawRimPanel(b, dx, dy, dw, dh, L.pitch * 0.28, {
+        fill: 'rgba(14, 34, 48, 0.84)',
+        border: '#f0c674',
+        glow: '#d89b3c',
+        bevel: true,
+      });
+      border(b, dx, dy, dw, dh, L.pitch);
     }
     g.drawImage(bg, 0, 0, w, h);
   }
@@ -205,11 +230,43 @@ export function createRenderer() {
       g.restore();
     }
     g.restore();
+    if (st.ripples?.length) drawRipples(g, st.ripples);
     if (st.hint) drawHint(g, st);
     if (st.ghost) drawGhost(g, st);
     if (st.fade) drawFaded(g, st, st.fade.path, st.fade.a, st.fade.color);
     if (st.sel.length) drawPath(g, st, st.sel, st.finger && st.finger.down ? st.finger : null, 1, false);
     if (st.finger && st.finger.show) drawFinger(g, st.finger);
+  }
+
+  // Dramatic sumi-e ink-splash wave ripples across newly captured territory
+  function drawRipples(g, ripples) {
+    g.save();
+    for (const rp of ripples) {
+      const k = clamp(rp.t / rp.dur, 0, 1);
+      if (k >= 1) continue;
+      const e = ease.outCubic(k);
+      const rad = L.cap * (0.28 + e * rp.scale);
+      const alpha = (1 - k) * 0.78;
+      drawGlow(g, rp.x, rp.y, rad * 1.15, rp.color, alpha * 0.52);
+      g.globalAlpha = alpha;
+      g.strokeStyle = rp.color;
+      g.lineWidth = Math.max(1.5, L.cap * 0.095 * (1 - k * 0.65));
+      g.beginPath(); g.arc(rp.x, rp.y, rad, 0, TAU); g.stroke();
+      // Inner calligraphic ink brush ring
+      g.strokeStyle = '#fff5cc';
+      g.lineWidth = Math.max(1, L.cap * 0.035 * (1 - k));
+      g.beginPath(); g.arc(rp.x, rp.y, rad * 0.72, 0, TAU); g.stroke();
+      // Sumi-e ink droplets expanding radially
+      g.fillStyle = rp.color;
+      for (let d = 0; d < 6; d++) {
+        const a = rp.rot + (d / 6) * TAU;
+        const dr = rad * (1.06 + (d % 2) * 0.16);
+        g.beginPath();
+        g.arc(rp.x + Math.cos(a) * dr, rp.y + Math.sin(a) * dr, Math.max(1.2, L.cap * 0.055 * (1 - k)), 0, TAU);
+        g.fill();
+      }
+    }
+    g.restore();
   }
 
   function centerOf(st, i) {
@@ -219,7 +276,7 @@ export function createRenderer() {
     return { x: c.x, y: c.y + (v ? v.y * L.pitch : 0) + L.depth * 0.7 };
   }
 
-  // the swipe: a thick pink line with an ink edge through its keys' centres, and their letters drawn again on top
+  // the swipe: glowing golden calligraphy brush swipe ribbon with sumi-e ink edge
   function drawPath(g, st, path, finger, alpha, faded) {
     if (!path.length) return;
     g.save();
@@ -232,15 +289,27 @@ export function createRenderer() {
       for (let k = 1; k < pts.length; k++) g.lineTo(pts[k].x, pts[k].y);
       if (finger) g.lineTo(finger.x, finger.y);
     };
-    const w = L.pitch * 0.17;
+    const quillHot = Boolean(st.quillReady);
+    const w = L.pitch * (quillHot ? 0.2 : 0.175);
+    const ribbonColor = faded ? '#9c8fbf' : quillHot ? '#ffd84d' : '#ffae38';
+    const coreColor = faded ? '#c8bedf' : quillHot ? '#fff8d4' : '#ffe89c';
     if (pts.length > 1 || finger) {
+      if (!faded) {
+        g.save();
+        g.shadowColor = quillHot ? '#ffc933' : '#ff9933';
+        g.shadowBlur = L.pitch * (quillHot ? 0.42 : 0.26);
+        trace(); g.strokeStyle = ribbonColor; g.lineWidth = w * 1.15; g.stroke();
+        g.restore();
+      }
       trace(); g.strokeStyle = COLOR.ink; g.lineWidth = w + Math.max(5, L.pitch * 0.08); g.stroke();
-      trace(); g.strokeStyle = faded ? '#9c8fbf' : COLOR.pink; g.lineWidth = w; g.stroke();
+      trace(); g.strokeStyle = ribbonColor; g.lineWidth = w; g.stroke();
+      trace(); g.strokeStyle = coreColor; g.lineWidth = w * 0.36; g.stroke();
     }
-    // a dot on each key the path goes through
+    // Luminous golden calligraphy nodes on each tile
     for (const p of pts) {
-      g.beginPath(); g.arc(p.x, p.y, w * 0.95, 0, TAU);
-      g.fillStyle = faded ? '#9c8fbf' : COLOR.pink; g.fill();
+      if (!faded) drawGlow(g, p.x, p.y, w * 1.9, quillHot ? '#ffc933' : '#ff9b3d', quillHot ? 0.55 : 0.34);
+      g.beginPath(); g.arc(p.x, p.y, w * 0.92, 0, TAU);
+      g.fillStyle = ribbonColor; g.fill();
       g.lineWidth = Math.max(2.5, L.pitch * 0.04); g.strokeStyle = COLOR.ink; g.stroke();
     }
     // the letters over the path

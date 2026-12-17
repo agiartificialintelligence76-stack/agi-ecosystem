@@ -2,7 +2,7 @@
 // round eyes that follow the cookie, ears that twitch, a tail that swishes, a mouth that opens wider as the cookie comes
 // closer; a CHOMP, a happy wiggle and a purr when it's fed; droopy ears when the cookie is lost; an impatient paw tap
 // when you keep it waiting. Never named. Everything here is in page units around the cat's mouth (mx, my).
-import { clamp, ease, lerp } from '../kit/fx.js';
+import { clamp, ease, lerp, star } from '../kit/fx.js';
 
 import { cast } from '../kit/cast.js';
 const chef = cast('cookies');
@@ -27,6 +27,7 @@ export class Cat {
     this.sad = -1;                      // seconds since the cookie was lost
     this.wait = 0;                      // seconds of nothing happening (the impatient paw)
     this.hop = 0;                       // a little hop (a pixel, a near miss)
+    this.perkT = 0;                     // joyful ear-perk reaction on icing/trick bounces
     this.purr = 0;
   }
   // tx, ty: the cookie (or null); dt: seconds; near: 0…1 how close the cookie is to the mouth
@@ -47,11 +48,13 @@ export class Cat {
     if (this.sad >= 0) this.sad += dt;
     this.wait = idle ? this.wait + dt : 0;
     if (this.hop > 0) this.hop = Math.max(0, this.hop - dt);
+    if (this.perkT > 0) this.perkT = Math.max(0, this.perkT - dt);
     if (this.purr > 0) this.purr = Math.max(0, this.purr - dt);
   }
-  eat() { this.chomp = 0; this.purr = 2.4; this.sad = -1; }
+  eat() { this.chomp = 0; this.purr = 2.4; this.sad = -1; this.perkT = 0.7; }
   lose() { this.sad = 0; this.chomp = -1; }
-  cheer() { this.hop = 0.35; }
+  cheer() { this.hop = 0.35; this.perkT = 0.55; }
+  perk() { this.ear = 0.42; this.hop = Math.max(this.hop, 0.28); this.perkT = 0.65; }
 }
 
 // the cushion (and a little shelf under it when the cat sits up the page)
@@ -108,13 +111,28 @@ export function drawCat(g, cat, mx, my, { reduced = false } = {}) {
   g.translate(mx, baseY);
   if (!reduced) {
     const eager = cat.wait > 2 && cat.open < .45 ? Math.sin(t * 6) * .045 : 0;
+    const perkStretch = cat.perkT > 0 ? Math.sin((cat.perkT / .65) * Math.PI) * .1 : 0;
     g.rotate(cat.lookX * (1 - cat.open) * .13 + eager);
-    g.scale(1, 1 + .018 * Math.sin(t * 4));
+    g.scale(1 - perkStretch * .35, 1 + .018 * Math.sin(t * 4) + perkStretch);
   }
   const pose = cat.sad >= 0 ? 3 : cat.chomp >= 0 ? 2 : cat.open > .42 ? 1 : 0;
   const drawn = chef.draw(g, pose, -9, -81, 166);
   g.restore();
   if (drawn) {
+    if (cat.perkT > 0 && !reduced) {
+      const k = Math.sin((cat.perkT / .65) * Math.PI);
+      g.save();
+      g.globalAlpha = Math.min(1, k * 1.3);
+      for (const s of [-1, 1]) {
+        // Joyful ear-perk sparkle & twin excitement rays
+        const ex = mx + s * (56 + k * 8), ey = my - 98 - k * 12;
+        star(g, ex, ey, 8 + k * 5, 3.5, 4, t * 5 * s);
+        g.fillStyle = s < 0 ? '#ffc933' : '#ff7ab8';
+        g.fill();
+        g.strokeStyle = ink; g.lineWidth = 1.8; g.stroke();
+      }
+      g.restore();
+    }
     g.restore();
     purr(g, cat, mx, my, reduced);
     return;
@@ -170,9 +188,10 @@ export function drawCat(g, cat, mx, my, { reduced = false } = {}) {
   }
   // ---- the head
   const earDroop = droop * 0.6;
-  const twitch = cat.ear > 0 && !reduced ? Math.sin((0.3 - cat.ear) * 40) * 0.12 : 0;
+  const perkLift = cat.perkT > 0 && !reduced ? Math.sin((cat.perkT / .65) * Math.PI) * .24 : 0;
+  const twitch = cat.ear > 0 && !reduced ? Math.sin((0.3 - cat.ear) * 40) * 0.14 : 0;
   for (const s of [-1, 1]) {
-    const a = s * (0.55 + earDroop) + (s > 0 ? twitch : 0);
+    const a = s * (0.55 + earDroop - perkLift) + (s > 0 ? twitch : -twitch * .5);
     const bx = H.x + s * 40, by = H.y - 36;
     const ex = bx + Math.sin(a) * 58, ey = by - Math.cos(a) * 58 + earDroop * 30;
     const w = 24;

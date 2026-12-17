@@ -5,7 +5,7 @@ import { COLS, ROWS, TOWERS, CREATURES } from './data.js';
 import { buildArt, COLORS, rr, TOWER_SCALE } from './art.js';
 import { TILE } from './sim.js';
 import { REDUCED } from '../kit/env.js';
-import { Particles, ease, clamp } from '../kit/fx.js';
+import { Particles, ease, clamp, drawGlow, drawStarburst, drawVignette, drawRimPanel, drawSpeedLines } from '../kit/fx.js';
 
 const INK = COLORS.ink, PAPER = COLORS.paper;
 const FACE_SRC = '/images/landing/agi1-face.webp';
@@ -24,7 +24,7 @@ export function createRenderer() {
   let art = null, layer = null, layerKey = '', dotPat = null, dotKey = '';
   const V = { S: 40, ox: 0, oy: 0, tr: false, dpr: 1, w: 0, h: 0 };
   const parts = new Particles(420);
-  const fx = { splats: [], rings: [], beams: [], letters: [], stamps: [], floats: [], blinks: [] };
+  const fx = { splats: [], rings: [], beams: [], letters: [], stamps: [], floats: [], blinks: [], stars: [] };
   const coreFx = { hit: 0, wince: 0, glow: 0, pulse: 0 };
   let time = 0;
 
@@ -197,9 +197,29 @@ export function createRenderer() {
         fx.floats.push({ x: bx(e.x, e.y), y: by(e.x, e.y) - S * .4, text: e.size >= 3 ? 'LINK +16%' : 'LINK +8%', color: COLORS.mint, size: S * .35, life: 1, t: 0 });
         break;
       case 'arc':
-        fx.rings.push({ x: bx(e.x, e.y), y: by(e.x, e.y), r0: S * .08, r1: S * .78, t: 0, life: .35, color: COLORS.mint, fill: true, w: S * .12 });
-        parts.burst({ x: bx(e.x, e.y), y: by(e.x, e.y), count: 9, speed: [S * 2, S * 4], life: [.18, .35], size: [2, 4], colors: [COLORS.mint, PAPER], shape: 'spark' });
+        fx.rings.push({ x: bx(e.x, e.y), y: by(e.x, e.y), r0: S * .08, r1: S * (e.overclock ? 1.15 : .78), t: 0, life: .38, color: e.overclock ? COLORS.honey : COLORS.mint, fill: true, w: S * (e.overclock ? .16 : .12) });
+        parts.burst({ x: bx(e.x, e.y), y: by(e.x, e.y), count: e.overclock ? 16 : 9, speed: [S * 2, S * 4.5], life: [.2, .4], size: [2, 5], colors: e.overclock ? [COLORS.honey, '#fff8c8', COLORS.mint] : [COLORS.mint, PAPER], shape: 'spark' });
         break;
+      case 'unveil': {
+        const X = bx(e.x, e.y), Y = by(e.x, e.y);
+        fx.stars.push({ x: X, y: Y, t: 0, life: 0.48, r: S * 0.72, color: '#ffe27a' });
+        fx.rings.push({ x: X, y: Y, r0: S * 0.12, r1: S * 0.95, t: 0, life: 0.4, color: '#eab3ff', w: S * 0.1 });
+        parts.burst({ x: X, y: Y, count: 18, speed: [S * 1.6, S * 4.2], life: [0.25, 0.6], size: [S * 0.06, S * 0.15], colors: ['#eab3ff', COLORS.honey, '#66ffe1', PAPER], shape: 'star', spin: 7, drag: 3 });
+        break;
+      }
+      case 'talonchain': {
+        const X = bx(e.x, e.y), Y = by(e.x, e.y);
+        fx.stars.push({ x: X, y: Y, t: 0, life: 0.55, r: S * 0.85, color: '#66ffe1' });
+        fx.floats.push({ x: X, y: Y - S * 0.5, text: `CHAIN ×${e.count}`, t: 0, life: 1.0, color: '#66ffe1', size: S * 0.34 });
+        break;
+      }
+      case 'overclock': {
+        const X = bx(e.x, e.y), Y = by(e.x, e.y);
+        fx.stars.push({ x: X, y: Y, t: 0, life: 0.75, r: S * 1.4, color: '#ffc933' });
+        fx.rings.push({ x: X, y: Y, r0: S * 0.2, r1: S * 2.8, t: 0, life: 0.65, color: '#ffc933', fill: true, w: S * 0.18 });
+        parts.burst({ x: X, y: Y, count: 32, speed: [S * 2, S * 6], life: [0.4, 0.9], size: [S * 0.08, S * 0.18], colors: ['#ffc933', '#fff8c8', '#66ffe1'], shape: 'star', spin: 8, drag: 2.5 });
+        break;
+      }
       case 'kill': {
         const X = bx(e.x, e.y), Y = by(e.x, e.y), n = e.boss ? 26 : Math.round(4 + e.r * 14);
         for (let i = 0; i < n; i++) {
@@ -288,7 +308,7 @@ export function createRenderer() {
   function update(dt) {
     time += dt;
     parts.update(dt);
-    for (const k of ['splats', 'rings', 'beams', 'stamps', 'floats', 'blinks']) {
+    for (const k of ['splats', 'rings', 'beams', 'stamps', 'floats', 'blinks', 'stars']) {
       const list = fx[k];
       let n = 0;
       for (const f of list) { f.t += dt; if (f.t < f.life) list[n++] = f; }
@@ -318,12 +338,26 @@ export function createRenderer() {
     background(ctx);
     if (sim.owl) {
       ctx.save();
-      ctx.globalAlpha = .65;
+      ctx.globalAlpha = .9;
       canopy.draw(ctx, 0, 0, V.w, V.h);
       ctx.restore();
+      drawVignette(ctx, V.w, V.h, '#09081b', 0.44);
+    }
+    ui.motes?.draw(ctx, V.w, V.h, ui.dim ? 0.4 : 0.7);
+    if (sim.owl?.overclockT > 0 && !ui.dim && !REDUCED) {
+      drawSpeedLines(ctx, V.w, V.h, time, '#ffc933', 0.38);
     }
     ctx.save();
     if (ui.shake) ui.shake.apply(ctx, V.w / 2, V.h / 2);
+    if (sim.owl) {
+      const oc = sim.owl.overclockT > 0;
+      drawRimPanel(ctx, V.ox - S * 0.22, V.oy - S * 0.22, boardW() + S * 0.44, boardH() + S * 0.44, S * 0.42, {
+        fill: 'rgba(8, 22, 34, 0.28)',
+        border: oc ? '#ffe27a' : '#66d8c0',
+        glow: oc ? '#ffc933' : '#2fb8a6',
+        bevel: false,
+      });
+    }
     ctx.drawImage(layer.c, V.ox - layer.pad, V.oy - layer.pad, layer.c.width / V.dpr, layer.c.height / V.dpr);
     ctx.translate(V.ox, V.oy);
     if (sim.owl) moonlight(ctx,sim,V,bx,by,time);
@@ -348,22 +382,46 @@ export function createRenderer() {
     if (ui.mutter) mutter(ctx, ui.mutter, sim);
     ctx.restore();
     if (ui.dim) { ctx.fillStyle = `rgba(12,22,32,${ui.dim})`; ctx.fillRect(0, 0, V.w, V.h); }
+    if (!ui.dim) {
+      ui.flash?.draw(ctx, V.w, V.h);
+      ui.callouts?.draw(ctx, V.w, V.h);
+    }
     if (ui.say && !ui.dim) say(ctx, ui.say, sim);
     if (ui.banner && !ui.dim) banner(ctx, ui.banner);
   }
 
   function circuits(ctx, sim, ghost) {
     const S = V.S;
+    const oc = Boolean(sim.owl && sim.owl.overclockT > 0);
     ctx.save();
     function wire(a, b, preview) {
       const x = bx(a.x, a.y), y = by(a.x, a.y), X = bx(b.x, b.y), Y = by(b.x, b.y);
+      const beamCol = preview ? '#ffffff' : oc ? '#ffc933' : a.network >= 3 ? '#3ff0c3' : '#ffd257';
+      const coreCol = preview ? '#ffffff' : oc ? '#fff9d6' : '#d2fff5';
+      if (!preview) {
+        // Glowing arcane turquoise-and-gold ley-line bloom between linked towers
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.strokeStyle = beamCol;
+        ctx.globalAlpha = oc ? 0.55 : 0.32;
+        ctx.lineWidth = S * (oc ? 0.36 : 0.28);
+        ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(X, Y); ctx.stroke();
+        drawGlow(ctx, x, y, S * 0.42, beamCol, oc ? 0.55 : 0.28);
+        drawGlow(ctx, X, Y, S * 0.42, beamCol, oc ? 0.55 : 0.28);
+        ctx.restore();
+      }
+      ctx.lineCap = 'round';
       ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(X, Y);
-      ctx.strokeStyle = INK; ctx.lineWidth = S * .22; ctx.stroke();
-      ctx.strokeStyle = preview ? '#fff' : a.network >= 3 ? COLORS.mint : COLORS.honey;
-      ctx.lineWidth = S * .115; ctx.stroke();
-      const u = REDUCED ? .5 : time * 1.65 % 1;
-      ctx.fillStyle = PAPER;
-      ctx.beginPath(); ctx.arc(x + (X - x) * u, y + (Y - y) * u, S * .075, 0, TAU); ctx.fill();
+      ctx.strokeStyle = INK; ctx.lineWidth = S * (oc ? .26 : .22); ctx.stroke();
+      ctx.strokeStyle = beamCol; ctx.lineWidth = S * (oc ? .15 : .115); ctx.stroke();
+      ctx.strokeStyle = coreCol; ctx.lineWidth = S * .045; ctx.stroke();
+      const speed = oc ? 2.6 : 1.65;
+      const u = REDUCED ? .5 : (time * speed) % 1;
+      const px = x + (X - x) * u, py = y + (Y - y) * u;
+      if (!preview) drawGlow(ctx, px, py, S * 0.22, oc ? '#ffc933' : '#66ffe1', 0.75);
+      ctx.fillStyle = oc ? '#fff7cc' : PAPER;
+      ctx.beginPath(); ctx.arc(px, py, S * (oc ? .09 : .075), 0, TAU); ctx.fill();
     }
     for (const { a, b } of sim.links) wire(a, b, false);
     if (ghost?.ok && ghost.tx != null) {
@@ -716,6 +774,15 @@ export function createRenderer() {
       ctx.setLineDash([S * 0.1, S * 0.12]);
       ctx.lineWidth = Math.max(2, S * 0.08); ctx.strokeStyle = '#b79cff';
       ctx.beginPath(); ctx.moveTo(b.x0, b.y0); ctx.lineTo(b.x1, b.y1); ctx.stroke(); ctx.setLineDash([]);
+    }
+    for (const st of fx.stars) {
+      const k = st.t / st.life;
+      const sc = ease.outBack(Math.min(1, k * 2.6)) * (1 - k * 0.3);
+      ctx.save();
+      ctx.globalAlpha = 1 - k;
+      drawGlow(ctx, st.x, st.y, st.r * (0.9 + k * 0.6), st.color, (1 - k) * 0.7);
+      drawStarburst(ctx, st.x, st.y, st.r * 0.65 * sc, 10, st.color, INK, REDUCED ? 0 : time * 3.5);
+      ctx.restore();
     }
     ctx.globalAlpha = 1;
   }

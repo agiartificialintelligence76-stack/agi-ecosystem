@@ -11,7 +11,10 @@ import { drawFlick } from './bakery.js';
 import { fitCanvas } from '../kit/canvas.js';
 import { createLoop } from '../kit/loop.js';
 import { pointer } from '../kit/input.js';
-import { Particles, Shake, FloatText, clamp, ease } from '../kit/fx.js';
+import {
+  AmbientMotes, Callouts, FeverMeter, Flash, FloatText, Hitstop, Particles, Shake,
+  clamp, drawGlow, drawStarburst, drawVignette, ease, star,
+} from '../kit/fx.js';
 import { DEMO, SEED, TOUCH, REDUCED, QUERY } from '../kit/env.js';
 import { shareUrl } from '../kit/share.js';
 import { World, HZ, DT, POP_R, closestT } from './physics.js';
@@ -29,10 +32,9 @@ import * as P from './progress.js';
 import host from './host.webp';
 const FACE = REWORK ? host : '/images/landing/agi1-face.webp';
 import { REWORK } from '../kit/env.js';
-import { frosted, pastryLine, glaze } from './icing.js';
+import { frosted, pastryLine, glaze, trickScore, patisserieRank } from './icing.js';
 import { backdrop } from '../kit/backdrop.js';
-import kitchenUrl from './kitchen.webp';
-const kitchen = backdrop(kitchenUrl);
+const patisserie = backdrop('/images/games/scenes/cookies.webp');
 let draft = null, misses = 0;
 const TAGLINE = REWORK ? 'Draw icing. Bounce the cookie into her mouth.' : 'Cut the ropes. Feed her cat. Accept all cookies.';
 const root = document.getElementById('ak-root');
@@ -42,6 +44,7 @@ const shell = createShell({
     intro: 'Get the cookie into the cat’s mouth. Find the three tracker pixels on the way for all the stars.',
     steps: [
       ...(REWORK ? [['Pipe a spring', 'Drag from blank space to draw icing, then cut a rope. Bounce on icing at least once to glaze the cookie for her. Redraw until it hits. You have two bounces.'],
+        ['Trick-Shot Chain', 'Bounce across 2+ piped icing ribbons or bank off walls for 2×–4× multipliers and Patisserie Fever golden star-cookies!'],
         ['Adjust', 'Time pauses while piping. Tap the icing meter for a guide. I starts keyboard icing, arrows move it, Q and E tilt it, Space sets it.']] : []),
       REWORK ? ['Cut', 'Tap the rope or start a swipe on it. Swipes from empty space make icing.'] : ['Cut', 'Tap a rope for a precise single cut. Swipe through several to cut them together.'],
       ['Sugar rush', 'Once per try, drag directly from the cookie. Time pauses while you aim. Release to throw it in that direction, further to throw harder. A tether still holds. W A S D gives a quick throw.'],
@@ -68,6 +71,7 @@ const sfx = createSfx(shell.audio);
 const music = createMusic();
 const chipLevel = shell.chip('Level', '1-1');
 const chipPx = shell.chip('Pixels', '0/3');
+const meterSugar = REWORK ? shell.meter('Sugar', { tone: 'gold' }) : null;
 const dock = createDock(shell.stage, { onRetry: () => retry(), onLevels: () => openSelect(), face: FACE });
 const store = shell.store;
 const prog = () => store.read().levels || {};
@@ -84,6 +88,12 @@ const cat = new Cat();
 const parts = new Particles(520);
 const floats = new FloatText();
 const shake = new Shake({ max: 9, decay: 2.4 });
+const hitstop = new Hitstop();
+const flash = new Flash();
+const callouts = new Callouts();
+const sugarFever = new FeverMeter({ duration: 14, mult: 2, drain: 0.008 });
+const bakeryDust = new AmbientMotes(30, { style: 'dust', colors: ['#fff6d6', '#ffc933', '#ffb3d9', '#ffe8a8'], seed: 515 });
+let dunkBurst = null;
 let flick = null;
 const swipes = new Map();          // pointer id → its last point (page units)
 const dragging = new Map();        // pointer id → sliding pin index
@@ -195,10 +205,13 @@ function ensureLayers() {
 // ---------- a level ----------
 function loadLevel(def) {
   draft = null;
-  L = def = REWORK ? frosted(def) : def;
-  site = SITES.find((s) => s.id === def.site);
-  world = new World(def);
+  const base = REWORK ? frosted(def) : def;
+  const feverOn = REWORK && sugarFever.active;
+  L = feverOn ? { ...base, starCookie: true, feverSpring: true } : base;
+  site = SITES.find((s) => s.id === L.site);
+  world = new World(L);
   phase = 'play'; phaseT = 0; lastAct = 0; playT = 0;
+  dunkBurst = null;
   cat.reset();
   parts.clear(); floats.clear();
   flick = null;
@@ -243,10 +256,31 @@ function retry() {
 function handle(events, { quiet = false } = {}) {
   for (const e of events) {
     switch (e.type) {
-      case 'sugar':
-        floats.add({ x: e.x, y: e.y-24, text: 'GLAZED!', color: C.pink, size: 28, rise: 70, life: .88 });
-        if (!quiet) sfx.pixel(2);
+      case 'sugar': {
+        const mult = e.mult || 1;
+        const label = mult >= 2 ? `CARAMEL TRICK ×${mult}!` : 'GLAZED!';
+        floats.add({ x: e.x, y: e.y - 24, text: label, color: mult >= 2 ? C.honey : C.pink, size: mult >= 2 ? 32 : 28, rise: 74, life: .95 });
+        cat.perk();
+        // Sparkling sugar-dust cloud explosion on icing bounce
+        parts.burst({ x: e.x, y: e.y, count: mult >= 2 ? 34 : 22, speed: [70, 340], life: [.35, .85], size: [3, 9], colors: ['#fffaf0', '#ffc933', '#ff7ab8', '#7df7e0'], shape: 'star', gravity: 240, spin: 9 });
+        parts.burst({ x: e.x, y: e.y, count: 16, speed: [40, 210], life: [.3, .7], size: [3, 7], colors: ['#fffaf0', '#ffe3a8', '#ffb3d9'], shape: 'circle', gravity: 150 });
+        parts.burst({ x: e.x, y: e.y, count: 1, speed: [0, 0], life: [.42, .42], size: [26, 26], colors: [mult >= 2 ? C.honey : C.pink], shape: 'ring', grow: 90 });
+        if (REWORK && sugarFever.charge(mult >= 2 ? .52 : .34)) {
+          world.starCookie = true;
+          flash.trigger('#ffc933', .36, .24);
+          callouts.show('PATISSERIE FEVER!', { color: '#ffc933', sub: 'GOLDEN STAR-COOKIE ×2', life: 1.3, size: 28, yRatio: .2 });
+          if (!quiet) { shell.audio.fever(true); shell.audio.sfx('shimmer', { pitch: 1.18 }); }
+        } else if (mult >= 2) {
+          flash.trigger('#ffe08a', .24, .16);
+          callouts.show(`TRICK-SHOT ×${mult}!`, { color: '#ffc933', sub: 'CARAMEL BOUNCE CHAIN', life: .95, size: 26, yRatio: .21 });
+        }
+        if (!quiet) {
+          sfx.pixel(Math.min(3, Math.max(1, e.chain || 2)));
+          shell.audio.comboChime(Math.max(1, e.chain || 1), { base: 523.25, vol: .13 });
+          shell.audio.sfx('parry', { pitch: 1 + (e.chain || 1) * .08 });
+        }
         // Fall through for a shower of sugar stars.
+      }
       case 'flick':
         if (!quiet) { sfx.swish(); shell.haptic(16); }
         parts.burst({ x:e.x, y:e.y, count:26, speed:[80,380], life:[.4,.8], size:[4,10], colors:[C.honey,C.pink,C.mint], shape:'star', gravity:320, spin:8 });
@@ -294,7 +328,15 @@ function handle(events, { quiet = false } = {}) {
         if (e.pad) { fx.pads[e.wall] = 1; if (!quiet) { sfx.bounce(e.v, true); shell.haptic(10); } }
         else if (e.v > 160 && !quiet) sfx.bounce(e.v, false);
         if (e.v > 160 || e.pad) { const c = world.c; const d = Math.hypot(c.x - e.x, c.y - e.y) || 1; squash = { k: Math.min(1, e.v / 700), nx: (c.x - e.x) / d, ny: (c.y - e.y) / d }; }
-        if (e.pad) parts.burst({ x: e.x, y: e.y, count: 8, speed: [60, 180], life: [0.2, 0.4], size: [3, 6], colors: [C.pink, C.paper], drag: 3, shape: 'spark' });
+        if (!e.sugar && e.chain >= 2) {
+          cat.perk();
+          parts.burst({ x: e.x, y: e.y, count: 16, speed: [60, 220], life: [.28, .55], size: [3, 7], colors: [C.honey, C.pink, C.paper], shape: 'star', gravity: 220 });
+          if (REWORK) sugarFever.charge(.24);
+          if (!quiet) shell.audio.comboChime(e.chain, { base: 493.88, vol: .11 });
+          floats.add({ x: e.x, y: e.y - 20, text: `BANK ×${e.mult}!`, color: C.honey, size: 24, life: .8, rise: 44 });
+        } else if (e.pad) {
+          parts.burst({ x: e.x, y: e.y, count: 10, speed: [60, 180], life: [0.2, 0.45], size: [3, 6], colors: [C.pink, C.paper, C.honey], drag: 3, shape: 'spark' });
+        }
         break;
       case 'tab':
         if (!quiet) sfx.tab();
@@ -312,11 +354,31 @@ function handle(events, { quiet = false } = {}) {
 function win(e, quiet) {
   phase = 'won'; phaseT = 0;
   cat.eat();
-  shake.kick(0.18);
-  parts.burst({ x: e.x, y: e.y, count: 26, speed: [120, 380], angle: [-Math.PI * 0.95, -Math.PI * 0.05], life: [0.5, 1.1], size: [4, 8], colors: ['#f2c780', '#de9f55', C.pink, C.pink2], gravity: 900, drag: 1.2, shape: 'square', spin: 10 });
-  floats.add({ x: world.cat.x, y: world.cat.y - 120, text: 'CHOMP!', color: C.honey, size: 40, life: 1.1, rise: 40 });
+  const isTrick = (e.trickMult || 1) >= 2;
+  const pts = trickScore(e, sugarFever.active);
+  const rank = patisserieRank(pts);
+  dunkBurst = { x: world.cat.x, y: world.cat.y - 24, age: 0, max: .9, color: isTrick || e.starCookie ? C.honey : C.pink };
+  shake.kick(isTrick ? 0.3 : 0.18);
+  flash.trigger(isTrick || e.starCookie ? '#ffc933' : '#ff9bcb', isTrick ? .36 : .22, .24);
+  if (REWORK) {
+    sugarFever.charge(isTrick ? .5 : .25);
+    callouts.show(isTrick ? 'STARLIGHT DUNK!' : 'SWEET DELIVERY!', {
+      color: isTrick || e.starCookie ? '#ffc933' : '#ff9bcb',
+      sub: `${isTrick ? `TRICK ×${e.trickMult} · ` : ''}${e.starCookie ? 'STAR COOKIE · ' : ''}+${pts} PTS`,
+      life: 1.3, size: 28, yRatio: .2,
+    });
+  }
+  // Confetti + sugar star burst on dunk!
+  parts.burst({ x: e.x, y: e.y, count: isTrick ? 48 : 30, speed: [120, 440], angle: [-Math.PI * 0.98, -Math.PI * 0.02], life: [0.55, 1.25], size: [5, 10], colors: ['#f2c780', '#ffc933', C.pink, C.mint, C.violet2, C.paper], gravity: 840, drag: 1.15, shape: 'square', spin: 12 });
+  parts.burst({ x: e.x, y: e.y, count: isTrick ? 24 : 12, speed: [80, 320], life: [.45, .95], size: [4, 9], colors: [C.honey, C.paper, C.pink2], gravity: 320, shape: 'star', spin: 9 });
+  floats.add({ x: world.cat.x, y: world.cat.y - 120, text: isTrick ? `STARLIGHT ×${e.trickMult}!` : 'CHOMP!', color: C.honey, size: 40, life: 1.1, rise: 44 });
   if (quiet) return;
+  if (mode === 'play') hitstop.hit(isTrick ? .065 : .04);
   sfx.chomp(); sfx.purr(1.6);
+  if (isTrick || rank === 'S' || rank === 'S+') {
+    shell.audio.sfx('crit', { pitch: 1.1 });
+    shell.audio.fanfare(rank);
+  }
   shell.haptic([18, 40, 18]);
   if (mode !== 'play') return;
   const stars = e.pixels;
@@ -326,7 +388,8 @@ function win(e, quiet) {
   store.update((s) => { s.levels = next; });
   const siteLv = LEVELS.filter((l) => l.site === L.site);
   const siteDone = first && siteLv.every((l) => next[l.id]);
-  const info = { stars, best: !first && better ? 'More pixels!' : null, siteDone, opened };
+  const trickNote = REWORK ? `${isTrick ? `Trick ×${e.trickMult} · ` : ''}${e.starCookie ? 'Star-Cookie ×2 · ' : ''}${pts.toLocaleString('en-US')} pts` : null;
+  const info = { stars, best: !first && better ? 'More pixels!' : null, siteDone, opened, rank, trickNote };
   announce(`Fed! ${stars} of 3 pixels.`);
   setTimeout(() => { if (mode === 'play' && phase === 'won' && world && world.status === 'won') showDone(info); }, REDUCED ? 500 : 1250);
 }
@@ -354,6 +417,7 @@ function showDone(info) {
   const make = () => doneCard({
     L, stars: info.stars, best: info.best, line, face: FACE, next: next && nextOpen ? next : null,
     kicker: info.siteDone ? `${site.name} · all fed` : null,
+    rank: info.rank, trickNote: info.trickNote,
     share: shareUrl({ text, path: '/games/cookies' }),
     onNext: goNext, onReplay: () => startLevel(L, { retry: true }), onLevels: () => openSelect(),
   });
@@ -666,6 +730,8 @@ const loop = createLoop({
     now += dt;
     if (mode === 'play') {
       if (shell.state !== 'play' || openCard || flick || draft || (world.icing && !world.icing.bites && !world.icing.rail && phase === 'play')) return;
+      if (hitstop.step(dt)) return;
+      if (REWORK) sugarFever.step(dt);
       phaseT += dt;
       if (phase === 'play') {
         world.step();
@@ -703,14 +769,30 @@ const loop = createLoop({
     const g = view.begin();
     ensureLayers();
     g.drawImage(deskLayer, 0, 0, view.w, view.h);
-    g.globalAlpha = .8;
-    kitchen.draw(g, 0, 0, view.w, view.h);
+    g.globalAlpha = REWORK ? .9 : .78;
+    patisserie.draw(g, 0, 0, view.w, view.h, .5, .5);
     g.globalAlpha = 1;
-    if (!world) return;
     const fdt = Math.min(frameDt, 0.05);
+    bakeryDust.update(fdt, sugarFever.active ? 2 : 1);
+    flash.update(fdt);
+    callouts.update(fdt);
+    if (dunkBurst) {
+      dunkBurst.age += fdt;
+      if (dunkBurst.age >= dunkBurst.max) dunkBurst = null;
+    }
+    if (meterSugar) {
+      const hot = sugarFever.active;
+      meterSugar.set(sugarFever.ratio, { hot, text: hot ? 'Fever ×2' : 'Sugar' });
+      music.setIntensity(hot ? .85 : sugarFever.ratio * .45);
+    }
+    bakeryDust.draw(g, view.w, view.h, sugarFever.active ? .78 : .52);
+    if (!world) return;
     tick(fdt);
     drawScene(g, alpha);
     drawTrail(g);
+    drawVignette(g, view.w, view.h, '#1a0a24', .26);
+    flash.draw(g, view.w, view.h);
+    callouts.draw(g, view.w, view.h);
   },
   paused: () => false,
 });
@@ -762,6 +844,13 @@ function drawScene(g, alpha) {
   world.pixels.forEach((p, i) => { if (!p.got) drawPixel(g, p, t, i); });
   world.bugs.forEach((b, i) => drawBug(g, b, t, i));
   // the cat
+  if (dunkBurst && !REDUCED) {
+    const p = dunkBurst.age / dunkBurst.max;
+    g.save();
+    g.globalAlpha = Math.max(0, 1 - p);
+    drawStarburst(g, dunkBurst.x, dunkBurst.y, 44 + p * 110, 12, dunkBurst.color, C.ink, p * 2.1);
+    g.restore();
+  }
   drawCat(g, cat, world.cat.x, world.cat.y, { reduced: REDUCED });
   // ropes (the cut halves fade)
   for (const pc of world.pieces) strokeRope(g, pc.chain.p, pc.chain.n, Math.min(1, pc.life / pc.max * 1.6));
@@ -776,12 +865,12 @@ function drawScene(g, alpha) {
   // pop-ups that float the cookie, and the cookie
   world.popups.forEach((u, i) => { if (u.state === 'idle') drawPopup(g, u, t, false); });
   if (mode === 'play' && world.flickReady && !c.gone && c.wrap < 0) drawFlick(g, cx, cy, flick, REDUCED ? 0 : t);
-  if (!c.gone) drawCookie(g, cx, cy, c.angle);
+  if (!c.gone) drawCookie(g, cx, cy, c.angle, Boolean(world.starCookie || sugarFever.active));
   world.popups.forEach((u, i) => {
     if (u.state === 'holding') drawPopup(g, u, t, true);
     else if (u.state === 'closed' && fx.pops[i] && fx.pops[i].close >= 0 && fx.pops[i].close < 1) drawPopup(g, u, t, false, fx.pops[i].close);
   });
-  if (world.icing) glaze(g,world,draft?.line,mode === 'play' && guided(),REDUCED ? 0 : t);
+  if (world.icing) glaze(g,world,draft?.line,mode === 'play' && guided(),REDUCED ? 0 : t, sugarFever.active);
   parts.draw(g);
   floats.draw(g);
   if (tabHeld && mode === 'play') drawNumbers(g);
@@ -789,11 +878,19 @@ function drawScene(g, alpha) {
   g.restore();
 }
 
-function drawCookie(g, x, y, angle) {
+function drawCookie(g, x, y, angle, starCookie = false) {
   const sp = sprite;
   const sz = sp.size / view.dpr / lay.s;           // its size in page units
   g.save();
   g.translate(x, y);
+  if (starCookie && !REDUCED) {
+    drawGlow(g, 0, 0, 48, '#ffc933', .55);
+    for (let i = 0; i < 4; i++) {
+      const a = now * 3.8 + i * Math.PI * .5;
+      star(g, Math.cos(a) * 32, Math.sin(a) * 32, 6, 2.5, 4, a);
+      g.fillStyle = '#fff5b8'; g.fill();
+    }
+  }
   if (squash.k > 0.01 && !REDUCED) {
     const a = Math.atan2(squash.ny, squash.nx);
     g.rotate(a); g.scale(1 - squash.k * 0.22, 1 + squash.k * 0.14); g.rotate(-a);

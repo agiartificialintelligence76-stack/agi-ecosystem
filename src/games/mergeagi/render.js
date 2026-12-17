@@ -9,7 +9,7 @@ import { buildSprites, familiars, icon, heart, sparkle, circle, roundRect, portr
 import { computeLayout } from './layout.js';
 import { backdrop } from '../kit/backdrop.js';
 import { canvasLine } from './lines.js';
-import { ease, mix, clamp } from '../kit/fx.js';
+import { ease, mix, clamp, AmbientMotes, drawGlow, drawStarburst, drawSpeedLines, drawVignette } from '../kit/fx.js';
 
 import { lunar } from './lunar.js';
 const factory = backdrop('/images/games/scenes/mergeagi.webp');
@@ -26,6 +26,8 @@ export function createRenderer(view) {
   let icons = null, iconKey = '';
   const faces = new Map();
   const dust = makeDust(22);
+  const motes = new AmbientMotes(34, { style: 'dust', colors: ['#fffaf0', '#ffc933', '#3ff0c3', '#cdb8ff'], seed: 4201 });
+  let lastMoteT = 0;
   let dimGrad = null;
 
   function layout(opts) {
@@ -80,7 +82,11 @@ export function createRenderer(view) {
     const ctx = view.begin();
     if (!L || !ctx) return;
     ensureSprites(sc.time);
-    drawDust(ctx, sc);
+    const mdt = clamp(sc.time - lastMoteT, 0, 0.05);
+    lastMoteT = sc.time;
+    const novaOn = (sc.game?.novaTicks || 0) > 0;
+    motes.update(mdt, novaOn ? 2.4 : 1);
+    drawDust(ctx, sc, novaOn);
     ctx.save();
     ctx.translate(L.ox, L.oy);
     ctx.scale(L.s, L.s);
@@ -106,6 +112,7 @@ export function createRenderer(view) {
     if (sc.game) drawOrbs(ctx, sc);
     drawGhosts(ctx, sc, true);
     drawRings(ctx, sc);
+    drawBursts(ctx, sc);
     sc.fx.parts.draw(ctx);
     drawHearts(ctx, sc);
     drawWalls(ctx, sc);
@@ -127,6 +134,8 @@ export function createRenderer(view) {
       }
       ctx.globalAlpha = sc.dim; ctx.fillStyle = dimGrad.g; ctx.fillRect(0, 0, view.w, view.h); ctx.globalAlpha = 1;
     }
+    if (sc.fx.callouts) sc.fx.callouts.draw(ctx, view.w, view.h);
+    if (sc.fx.hitFlash) sc.fx.hitFlash.draw(ctx, view.w, view.h);
     const fl = sc.fx.flash;
     if (fl && fl.t < fl.dur) {
       ctx.globalAlpha = (1 - fl.t / fl.dur) * fl.a;
@@ -136,16 +145,23 @@ export function createRenderer(view) {
     }
   }
 
-  // ---------- the night: a few slow sparks drifting up ----------
-  function drawDust(ctx, sc) {
-    ctx.globalAlpha = .38;
+  // ---------- the celestial alchemy observatory & stardust ----------
+  function drawDust(ctx, sc, novaOn = false) {
+    ctx.save();
+    ctx.globalAlpha = sc.mode === 'title' ? 0.55 : 0.78;
     factory.draw(ctx, 0, 0, view.w, view.h);
+    ctx.restore();
+    drawVignette(ctx, view.w, view.h, '#090418', novaOn ? 0.32 : 0.5);
+    if (novaOn) {
+      drawSpeedLines(ctx, view.w, view.h, sc.time, HONEY, 0.45);
+    }
+    motes.draw(ctx, view.w, view.h, novaOn ? 0.8 : 0.55);
     const t = sc.reduced ? 0 : sc.time;
     for (const d of dust) {
       const y = (((d.y - t * d.v) % 1) + 1) % 1, x = d.x + Math.sin(t * d.w + d.p) * 0.012;
       const a = d.a * (0.55 + 0.45 * Math.sin(t * d.tw + d.p));
       ctx.globalAlpha = a;
-      ctx.fillStyle = d.c;
+      ctx.fillStyle = novaOn ? HONEY : d.c;
       const px = x * view.w, py = y * view.h, s = d.s;
       if (d.star) sparkle(ctx, px, py, s * 0.9);
       else { ctx.beginPath(); ctx.arc(px, py, s, 0, TAU); ctx.fill(); }
@@ -185,13 +201,27 @@ export function createRenderer(view) {
     ctx.beginPath(); ctx.moveTo(x + 22, y + 7); ctx.lineTo(x + w - 22, y + 7); ctx.stroke();
     if (sc.mode === 'play') {
       const n = sc.game.charge;
-      label(ctx, '◀  TIDE  Q', 84, y + 25, 15, INK, 'center');
-      label(ctx, 'E  TIDE  ▶', 316, y + 25, 15, INK, 'center');
+      const nc = sc.game.nudgeCharge || 0;
+      const pulse = sc.reduced ? 0.5 : 0.5 + 0.5 * Math.sin(sc.time * 7);
+      label(ctx, '◀ TIDE', 38, y + 25, 13.5, n >= 4 ? INK : 'rgba(23,10,54,0.52)', 'center');
+      label(ctx, 'TIDE ▶', 362, y + 25, 13.5, n >= 4 ? INK : 'rgba(23,10,54,0.52)', 'center');
+      // Tide pips flanking the Quantum Nudge button
       for (let i = 0; i < 4; i++) {
-        roundRect(ctx, 162 + i * 20, y + 12, 16, 16, 4);
+        const px = i < 2 ? 95 + i * 16 : 276 + (i - 2) * 16;
+        roundRect(ctx, px, y + 12, 13, 14, 3.5);
         ctx.fillStyle = i < n ? '#44fbde' : '#ce8428'; ctx.fill();
         ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.stroke();
       }
+      // Central Quantum Nudge button
+      const nx = 138, nw = 124;
+      roundRect(ctx, nx, y + 5, nw, h - 10, 12);
+      ctx.fillStyle = nc > 0 ? (pulse > 0.5 ? '#20104a' : '#2d1666') : 'rgba(23, 10, 54, 0.22)';
+      ctx.fill();
+      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = nc > 0 ? '#3ff0c3' : 'rgba(23, 10, 54, 0.45)';
+      ctx.stroke();
+      if (nc > 0) drawGlow(ctx, JAR.W / 2, y + h / 2, 48 + pulse * 10, '#3ff0c3', 0.28);
+      label(ctx, nc > 0 ? `NUDGE ×${nc} [Q]` : 'NUDGE [Q]', JAR.W / 2, y + 23.5, 11.5, nc > 0 ? '#3ff0c3' : 'rgba(23,10,54,0.58)', 'center', 0.06);
     } else if (sc.plateBest) {
       const v = `BEST ${Math.round(sc.best || 0).toLocaleString('en-US')}`, sz = u(12, 10);
       label(ctx, v, JAR.W / 2, y + h / 2 + sz * 0.36, sz, sc.score >= sc.best && sc.best > 0 ? INK : 'rgba(23, 10, 54, 0.72)', 'center', 0.14);
@@ -229,19 +259,45 @@ export function createRenderer(view) {
       }
       ctx.restore();
     }
-    ctx.fillStyle = 'rgba(255, 250, 240, 0.028)';
-    roundRect(ctx, 16, 6, 26, JAR.H * 0.62, 13); ctx.fill();
+    // Alchemy interior glow & specular reflection bands
+    const novaOn = (sc.game?.novaTicks || 0) > 0;
+    const alch = ctx.createLinearGradient(0, 0, JAR.W, JAR.H);
+    alch.addColorStop(0, novaOn ? 'rgba(255, 201, 51, 0.16)' : 'rgba(139, 102, 255, 0.08)');
+    alch.addColorStop(0.5, 'rgba(63, 240, 195, 0.04)');
+    alch.addColorStop(1, novaOn ? 'rgba(255, 77, 166, 0.14)' : 'rgba(23, 10, 54, 0.12)');
+    ctx.fillStyle = alch;
+    ctx.fillRect(0, -RIM, JAR.W, JAR.H + RIM);
+    if (novaOn) {
+      drawGlow(ctx, JAR.W / 2, JAR.H * 0.55, 240, HONEY, 0.18 + 0.08 * Math.sin(sc.time * 6));
+    }
+    const specL = ctx.createLinearGradient(10, 0, 48, 0);
+    specL.addColorStop(0, 'rgba(255, 255, 255, 0.16)');
+    specL.addColorStop(0.5, 'rgba(255, 250, 240, 0.04)');
+    specL.addColorStop(1, 'rgba(255, 250, 240, 0)');
+    ctx.fillStyle = specL;
+    roundRect(ctx, 12, 4, 34, JAR.H * 0.72, 16); ctx.fill();
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
+    roundRect(ctx, JAR.W - 26, 22, 12, JAR.H * 0.45, 6); ctx.fill();
     ctx.restore();
     // a beaker's marks on the right
-    ctx.strokeStyle = 'rgba(228, 217, 255, 0.2)'; ctx.lineWidth = 2;
+    ctx.strokeStyle = 'rgba(228, 217, 255, 0.24)'; ctx.lineWidth = 2;
     ctx.beginPath();
     for (let y = 100; y <= 500; y += 40) { const long = y % 80 === 20; ctx.moveTo(JAR.W - (long ? 20 : 11), y); ctx.lineTo(JAR.W - 3, y); }
     ctx.stroke();
   }
   function drawWalls(ctx, sc) {
     const d = sc.warn || 0;
+    const novaOn = (sc.game?.novaTicks || 0) > 0;
+    const novaPulse = novaOn ? 0.5 + 0.5 * Math.sin(sc.time * 7) : 0;
     const breath = d > 0 ? 0.5 + 0.5 * Math.sin(sc.time * (5 + d * 9)) : 0;
-    const glass = d > 0 ? mix(LAV2, RED, Math.min(1, d * (0.55 + 0.45 * breath))) : LAV2;
+    const baseGlass = novaOn ? mix(HONEY, '#fff7cc', 0.25 + 0.25 * novaPulse) : LAV2;
+    const glass = d > 0 ? mix(baseGlass, RED, Math.min(1, d * (0.55 + 0.45 * breath))) : baseGlass;
+    if (novaOn) {
+      jarPath(ctx, WALL / 2 + INKW, true);
+      ctx.strokeStyle = `rgba(255, 201, 51, ${0.22 + 0.18 * novaPulse})`;
+      ctx.lineWidth = WALL + INKW * 2 + 18 + 8 * novaPulse;
+      ctx.stroke();
+    }
     if (d > 0) {
       jarPath(ctx, WALL / 2 + INKW, true);
       ctx.strokeStyle = `rgba(255, 90, 95, ${0.16 + 0.28 * d * breath})`;
@@ -258,11 +314,17 @@ export function createRenderer(view) {
       ctx.beginPath(); ctx.moveTo(x0, -RIM + 1); ctx.quadraticCurveTo(x0, -RIM - 5, x0 + side * 12, -RIM - 7);
       ctx.strokeStyle = INK; ctx.lineWidth = WALL + INKW * 2; ctx.stroke();
       ctx.strokeStyle = glass; ctx.lineWidth = WALL; ctx.stroke();
+      // glossy rim glint
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.82)'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(x0, -RIM); ctx.quadraticCurveTo(x0, -RIM - 4, x0 + side * 9, -RIM - 6); ctx.stroke();
     }
-    // the glass's shine: a long stroke down the left wall and a short one on the right
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)'; ctx.lineWidth = 2.4;
-    ctx.beginPath(); ctx.moveTo(-WALL / 2 - INKW, 14); ctx.lineTo(-WALL / 2 - INKW, 300); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(JAR.W + WALL / 2 + INKW, 30); ctx.lineTo(JAR.W + WALL / 2 + INKW, 70); ctx.stroke();
+    // the glass's specular shine: crisp highlights down both walls and bottom curve
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)'; ctx.lineWidth = 2.6;
+    ctx.beginPath(); ctx.moveTo(-WALL / 2 - INKW, 10); ctx.lineTo(-WALL / 2 - INKW, 320); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)'; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.moveTo(-WALL / 2 - INKW, 345); ctx.lineTo(-WALL / 2 - INKW, 420); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)'; ctx.lineWidth = 2.2;
+    ctx.beginPath(); ctx.moveTo(JAR.W + WALL / 2 + INKW, 22); ctx.lineTo(JAR.W + WALL / 2 + INKW, 105); ctx.stroke();
   }
   function drawMaxLine(ctx, sc) {
     const d = sc.warn || 0;
@@ -421,6 +483,19 @@ export function createRenderer(view) {
     }
     ctx.globalAlpha = 1;
   }
+  function drawBursts(ctx, sc) {
+    if (!sc.fx.bursts?.length) return;
+    for (const b of sc.fx.bursts) {
+      if (b.t < 0) continue;
+      const k = clamp(b.t / b.dur, 0, 1), e = ease.outQuart(k);
+      const rad = b.r0 + (b.r1 - b.r0) * e;
+      ctx.save();
+      ctx.globalAlpha = (1 - k) * 0.78;
+      drawGlow(ctx, b.x, b.y, rad * 1.4, b.color, (1 - k) * 0.45);
+      drawStarburst(ctx, b.x, b.y, rad, b.rays || 10, b.color, INK, b.rot + k * 0.9);
+      ctx.restore();
+    }
+  }
 
   function drawHearts(ctx, sc) {
     for (const h of sc.fx.hearts) {
@@ -432,18 +507,42 @@ export function createRenderer(view) {
     ctx.globalAlpha = 1;
   }
 
-  // ---------- the dropper ----------
-  function link(c,x,y,tx,ty,sc) {
+  // ---------- the dropper & crackling plasma energy tethers ----------
+  function link(c, x, y, tx, ty, sc) {
     c.save();
-    const h=Math.min(54,Math.abs(x-tx)*.3);
-    for(const [w,color] of [[8,'#4d2458'],[5,HONEY],[2,'#fffbd8']]){
-      c.strokeStyle=color;c.lineWidth=w;
-      c.beginPath(); c.moveTo(x,y); c.quadraticCurveTo((tx+x)/2,(ty+y)/2+h,tx,ty);c.stroke();
+    const t = sc.reduced ? 0 : sc.time;
+    const dx = tx - x, dy = ty - y, len = Math.hypot(dx, dy) || 1;
+    const nx = -dy / len, ny = dx / len;
+    const sag = Math.min(48, Math.abs(dx) * 0.28);
+    // Soft additive plasma aura under the tether
+    c.globalCompositeOperation = 'lighter';
+    c.strokeStyle = 'rgba(63, 240, 195, 0.35)';
+    c.lineWidth = 11;
+    c.beginPath(); c.moveTo(x, y); c.quadraticCurveTo((tx + x) / 2, (ty + y) / 2 + sag, tx, ty); c.stroke();
+    // Crackling plasma lightning bolts (two intertwined electric strands)
+    const segs = 10;
+    for (const [w, color, amp, phase] of [[4.2, '#3ff0c3', 7.5, 0], [2.4, HONEY, 5.2, 2.3], [1.6, '#ffffff', 3.0, 4.7]]) {
+      c.strokeStyle = color;
+      c.lineWidth = w;
+      c.beginPath();
+      for (let i = 0; i <= segs; i++) {
+        const f = i / segs;
+        const bx = x + dx * f;
+        const by = y + dy * f + 2 * sag * f * (1 - f);
+        const env = Math.sin(f * Math.PI);
+        const jitter = sc.reduced ? 0 : Math.sin(t * 28 + i * 2.7 + phase) * amp * env + Math.cos(t * 43 - i * 1.9 + phase) * (amp * 0.45) * env;
+        const px = bx + nx * jitter, py = by + ny * jitter;
+        if (i === 0) c.moveTo(px, py); else c.lineTo(px, py);
+      }
+      c.stroke();
     }
-    c.fillStyle=PAPER;
-    for(let i=0;i<3;i++){
-      const f=((sc.reduced?0:sc.time*.6)+i/3)%1;
-      circle(c,x+(tx-x)*f,y+(ty-y)*f+2*h*f*(1-f),3.2);c.fill();
+    // Travelling plasma beads along the tether
+    c.fillStyle = PAPER;
+    for (let i = 0; i < 4; i++) {
+      const f = ((t * 0.85) + i / 4) % 1;
+      const px = x + dx * f, py = y + dy * f + 2 * sag * f * (1 - f);
+      drawGlow(c, px, py, 10, '#3ff0c3', 0.55);
+      circle(c, px, py, 3.2); c.fill();
     }
     c.restore();
   }

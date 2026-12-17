@@ -52,6 +52,9 @@ uniform vec3 uWinA;
 uniform vec3 uWinB;
 uniform vec3 uWinC;
 uniform vec3 uPark;
+uniform float uTime;
+uniform float uArtDeco;
+uniform float uPerfect;
 varying vec3 vLocal;
 varying vec3 vObjN;
 varying vec3 vNormalW;
@@ -90,8 +93,21 @@ void main() {
     vec3 lc = pick < 0.62 ? uWinA : (pick < 0.84 ? uWinB : uWinC);
     float gy = clamp((y - y0) / (y1 - y0), 0.0, 1.0);
     vec3 glass = uGlass * (0.8 + 0.55 * diff) + vec3(0.05) * gy;
-    vec3 warm = lc * (0.8 + 0.28 * gy);
+    if (uArtDeco > 0.5) {
+      // Glossy sunlit Art Deco architectural glass reflection & warm interior glow
+      float sheen = smoothstep(0.35, 0.92, sin(along * 2.1 + y * 3.4 + uSeed * 0.5) * 0.5 + 0.5);
+      glass = mix(glass, vec3(0.68, 0.86, 0.98) * (0.65 + 0.45 * diff), 0.34 + 0.28 * sheen);
+      glass += vec3(0.24, 0.2, 0.12) * pow(sheen, 3.0);
+    }
+    vec3 warm = lc * (0.8 + 0.28 * gy + 0.16 * uArtDeco);
     col = mix(col, mix(glass, warm, lit), win);
+    if (uArtDeco > 0.5 && lobby < 0.5) {
+      // Brushed Art Deco gold cornice bands & vertical mullions
+      vec3 decoGold = mix(vec3(0.96, 0.78, 0.34), vec3(1.0, 0.94, 0.68), 0.35 + 0.45 * diff);
+      float cornice = (smoothstep(0.84, 0.9, y) + (1.0 - smoothstep(0.08, 0.15, y))) * 0.58;
+      float mullion = (1.0 - band(cx, cell * 0.12, cell * 0.88, aw * 0.7)) * band(y, y0, y1, fw.y / fs.y) * 0.45 * uDetail;
+      col = mix(col, decoGold, clamp(cornice + mullion, 0.0, 0.85));
+    }
     // the lobby's doors, in the middle of its two front faces
     if (lobby > 0.5) {
       float mid = abs(along) / 0.42;
@@ -118,7 +134,24 @@ void main() {
   vec2 dd = min(uv, fs - uv) / fw;
   if (side > 0.5 && uv.y < 0.5 * fs.y) dd.y *= 1.8;       // shared with the floor below: a thinner line
   float e = min(dd.x, dd.y);
-  if (top && uKind < 2.5) col = mix(col, col * 1.1 + 0.045, (1.0 - smoothstep(uLinePx + 0.6, uLinePx + 2.6, e)) * 0.8);
+  if (top && uKind < 2.5) {
+    col = mix(col, col * 1.1 + 0.045, (1.0 - smoothstep(uLinePx + 0.6, uLinePx + 2.6, e)) * 0.8);
+    if (uArtDeco > 0.5) {
+      float inlay = 1.0 - smoothstep(uLinePx + 3.0, uLinePx + 6.5, abs(e - (uLinePx + 6.0)));
+      col = mix(col, vec3(1.0, 0.86, 0.46), inlay * 0.32);
+    }
+  }
+  if (uPerfect > 0.5 && uKind < 2.5) {
+    // Golden beacon trims on perfect stacks (intensified for Golden Cantilever decks)
+    float pulse = 0.72 + 0.28 * sin(uTime * 3.8 + uSeed * 2.0);
+    float rim = (1.0 - smoothstep(uLinePx + 0.4, uLinePx + 4.4, e)) * (top ? 0.92 : 0.72);
+    vec3 beacon = mix(vec3(1.0, 0.82, 0.32), vec3(1.0, 0.98, 0.78), clamp(uPerfect - 1.0, 0.0, 1.0) * 0.65 + pulse * 0.25);
+    col = mix(col, beacon, rim * (uPerfect > 1.5 ? 0.95 : 0.75));
+    if (uPerfect > 1.5 && side > 0.5) {
+      float filigree = band(uv.y / fs.y, 0.82, 0.96, 0.03) * (0.75 + 0.25 * pulse);
+      col = mix(col, vec3(1.0, 0.92, 0.58), filigree * 0.82);
+    }
+  }
   col = mix(col, vec3(1.0, 0.98, 0.93), uFlash);
   col = mix(col, uInk, 1.0 - smoothstep(uLinePx - 0.7, uLinePx + 0.7, e));
 
@@ -328,12 +361,51 @@ void main() {
     sky = mix(sky, we, uEarth);
   }
 
-  float yards = uPaint * (1.0 - smoothstep(.0, 18., uAlt));
-  if (yards > .001) {
-    vec2 crop = min(vec2(aspect, 1./aspect),vec2(1.));
-    vec2 frame = (vUv-.5)*crop + vec2(.29,.56)*(1.-crop) + crop*.5;
-    vec3 docks = texture2D(uHarbor,frame).rgb;
-    sky = mix(sky, docks*vec3(.93,.86,.98), .88*yards);
+  if (uPaint > 0.001) {
+    // Sunlit Ghibli floating cloud-metropolis: Golden Hour -> Sunset -> Stratosphere with drifting cloud parallax
+    float climb = clamp(uAlt / 54.0, 0.0, 1.0);
+    float toSunset = smoothstep(0.08, 0.52, climb);
+    float toStrato = smoothstep(0.48, 0.94, climb);
+    vec3 ghTop = vec3(0.32, 0.62, 0.94), ghMid = vec3(0.95, 0.83, 0.62), ghBot = vec3(1.0, 0.9, 0.68);
+    vec3 ssTop = vec3(0.24, 0.22, 0.54), ssMid = vec3(0.94, 0.5, 0.48), ssBot = vec3(1.0, 0.76, 0.54);
+    vec3 stTop = vec3(0.04, 0.08, 0.24), stMid = vec3(0.14, 0.34, 0.68), stBot = vec3(0.46, 0.72, 0.94);
+    vec3 gTop = mix(mix(ghTop, ssTop, toSunset), stTop, toStrato);
+    vec3 gMid = mix(mix(ghMid, ssMid, toSunset), stMid, toStrato);
+    vec3 gBot = mix(mix(ghBot, ssBot, toSunset), stBot, toStrato);
+    vec3 gSky = vUv.y < 0.48
+      ? mix(gBot, gMid, smoothstep(0.0, 0.48, vUv.y))
+      : mix(gMid, gTop, smoothstep(0.48, 1.0, vUv.y));
+    // Warm sunlit horizon bloom
+    vec2 sunP = vec2(-min(0.22, aspect * 0.36), 0.14 - climb * 0.18);
+    float sunGlow = exp(-length(p - sunP) * 4.2) * (1.0 - toStrato * 0.72);
+    gSky += mix(vec3(1.0, 0.9, 0.62), vec3(1.0, 0.56, 0.42), toSunset) * sunGlow * 0.46;
+
+    // Showcase scenes/stacked.webp floating cloud-metropolis with gentle vertical climb parallax
+    float yards = uPaint * (1.0 - smoothstep(16.0, 56.0, uAlt));
+    if (yards > 0.001) {
+      vec2 crop = min(vec2(aspect, 1.0 / aspect), vec2(1.0));
+      vec2 frame = (vUv - 0.5) * crop + vec2(0.5, 0.52) * (1.0 - crop) + crop * 0.5;
+      frame.y = clamp(frame.y - clamp(uAlt * 0.0022, 0.0, 0.14), 0.01, 0.99);
+      vec3 worldArt = texture2D(uHarbor, frame).rgb;
+      vec3 artTint = mix(vec3(1.03, 0.99, 0.95), vec3(1.05, 0.84, 0.78), toSunset);
+      gSky = mix(gSky, worldArt * artTint, 0.86 * yards);
+    }
+
+    // Three drifting Ghibli cumulus cloud parallax layers shifting Golden Hour -> Sunset -> Stratosphere
+    vec3 cHi = mix(mix(vec3(1.0, 0.97, 0.88), vec3(1.0, 0.78, 0.68), toSunset), vec3(0.84, 0.93, 1.0), toStrato);
+    vec3 cLo = mix(mix(vec3(0.95, 0.78, 0.64), vec3(0.76, 0.42, 0.58), toSunset), vec3(0.38, 0.58, 0.88), toStrato);
+    for (int i = 0; i < 3; i++) {
+      float fi = float(i);
+      float drift = uTime * (0.018 + fi * 0.012);
+      float baseH = -0.34 + fi * 0.16 - fract(uAlt * (0.004 + fi * 0.0025)) * 0.22;
+      float fx = p.x * (3.2 + fi * 1.6) + fi * 3.7 + drift;
+      float ridge = baseH + 0.042 * abs(sin(fx)) + 0.024 * abs(sin(fx * 2.1 + 1.1)) + 0.014 * sin(fx * 4.3);
+      float bandH = 0.085 + fi * 0.032;
+      float inCloud = (1.0 - smoothstep(ridge - px, ridge + px * 2.0, p.y)) * smoothstep(ridge - bandH, ridge - bandH * 0.35, p.y);
+      vec3 cc = mix(cLo, cHi, smoothstep(ridge - bandH * 0.8, ridge, p.y));
+      gSky = mix(gSky, cc, inCloud * (0.42 - fi * 0.07) * (1.0 - toStrato * 0.45));
+    }
+    sky = mix(sky, gSky, uPaint * (1.0 - smoothstep(46.0, 74.0, uAlt)));
   }
   // the end of a run: the whole climb behind the whole tower
   if (uJourney > 0.002) {

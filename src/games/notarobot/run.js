@@ -24,6 +24,12 @@ export class Run {
     this.sus = suspicion;
     this.turboChain = 0;
     this.turboWins = 0;
+    this.syncWindow = 1.1;
+    this.syncStreak = 0;
+    this.bestSync = 0;
+    this.syncCount = 0;
+    this.shiftCharge = 0;
+    this.bypasses = 0;
     this.bosses = 0;
     this.fastest = Infinity;
     this.streak = 0;
@@ -58,6 +64,26 @@ export class Run {
     if (!this.canTurbo) return false;
     this.cur.turbo = true;
     this.cur.T *= .75;
+    return true;
+  }
+  get canBypass() {
+    return Boolean(this.playing && !this.demo && this.shiftCharge >= 1);
+  }
+  bypass() {
+    if (!this.canBypass) return false;
+    const c = this.cur;
+    this.shiftCharge = 0;
+    this.bypasses++;
+    c.bypassed = true;
+    c.st.done = 'pass';
+    if (c.lineup && c.lineup.selected < 0) {
+      c.lineup.selected = c.lineup.target;
+      c.lineup.waiting = false;
+      c.lineup.clearedAt = c.el;
+    }
+    c.mainClearedAt = c.el;
+    this.emit('bypass', { id: c.def.id });
+    this.stepPassed();
     return true;
   }
   get T() { return this.boss ? this.boss.T : this.cur ? this.cur.T : 1; }
@@ -105,11 +131,14 @@ export class Run {
     if(!task||this.phase!=='play'||task.selected>=0||!Number.isInteger(i)||i<0||i>2)return false;
     task.selected=i;
     if(task.target!==i){this.resolve(false,'wrong');return false}
-    this.emit('inspection');
+    task.clearedAt = this.cur.el;
+    const synced = Boolean(task.waiting && (1.9 - task.grace) <= this.syncWindow);
+    this.emit('inspection', { synced });
     if(task.waiting)this.stepPassed();
     return true;
   }
   clearMain() {
+    this.cur.mainClearedAt = this.cur.el;
     const a=this.cur.lineup;
     if(a && a.selected<0){a.waiting=true;return}
     this.stepPassed();
@@ -216,18 +245,38 @@ export class Run {
           else bonus += TP.PASS_POINTS;
         }
       }
+      let synced = false;
+      if (c.lineup && c.lineup.selected === c.lineup.target && !c.bypassed) {
+        const gap = c.lineup.waiting
+          ? Math.max(0, 1.9 - c.lineup.grace)
+          : Math.abs((c.mainClearedAt ?? c.el) - (c.lineup.clearedAt ?? 0));
+        synced = gap <= this.syncWindow;
+      }
+      if (synced) {
+        this.syncStreak++;
+        this.syncCount++;
+        this.bestSync = Math.max(this.bestSync, this.syncStreak);
+        this.shiftCharge = Math.min(1, this.shiftCharge + 0.5);
+        bonus += 5;
+        if (!label) label = 'SYNC SHIFT';
+      } else {
+        this.syncStreak = 0;
+        if (!c.bypassed) this.shiftCharge = Math.min(1, this.shiftCharge + (c.turbo ? 0.34 : 0.25));
+      }
+      if (c.bypassed && !label) label = 'BYPASS';
       const points = TP.PASS_POINTS + bonus;
       this.score += points;
-      this.last = { pass: true, bonus, label, points, boss, repaired };
-      this.emit('pass', { ...this.last, passed: this.passed });
+      this.last = { pass: true, bonus, label, points, boss, repaired, synced, bypassed: Boolean(c.bypassed), syncStreak: this.syncStreak };
+      this.emit('pass', { ...this.last, passed: this.passed, bypassReady: this.shiftCharge >= 1 });
       if (this.passed % TP.TEMPO_EVERY === 0 && this.tempo < TP.MAX_TEMPO) this.queue.push('tempo');
       if (this.passed % TP.BOSS_EVERY === 0 && !boss) this.queue.push('boss');
     } else {
       this.sus++;
       this.turboChain = 0;
+      this.syncStreak = 0;
       this.fails++;
       this.streak = 0;
-      this.last = { pass: false, why, boss, points: 0, bonus: 0, label: '' };
+      this.last = { pass: false, why, boss, points: 0, bonus: 0, label: '', synced: false, bypassed: false };
       this.emit('fail', { why, sus: this.sus, boss });
       if (this.sus >= TP.LIGHTS) this.caught = true;
     }

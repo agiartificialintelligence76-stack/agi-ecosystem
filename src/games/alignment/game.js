@@ -10,11 +10,11 @@ import { createShell, el } from '../kit/shell.js';
 import { fitCanvas } from '../kit/canvas.js';
 import { createLoop } from '../kit/loop.js';
 import { pointer, keyboard } from '../kit/input.js';
-import { Particles, Shake, rng, clamp, ease, lerp, approach } from '../kit/fx.js';
-import { house,convene,cosign,dais } from './council.js';
+import { Particles, Shake, Hitstop, Flash, Callouts, AmbientMotes, gradeOf, rng, clamp, ease, lerp, approach } from '../kit/fx.js';
+import { house, convene, cosign, dais, vetoDecree, harmonyState } from './council.js';
 import { REWORK, DEMO, SEED, QUERY, TOUCH, REDUCED } from '../kit/env.js';
 import { BY_ID, WHO, METERS, METER_NAMES, ENDINGS, ENDING_BY_ID, HELLOS } from './cards.js';
-import { createRun, bind, draw, choose, dots as dotsOf, versionOf, progressOf, inDanger } from './engine.js';
+import { createRun, bind, draw, choose, veto, inEquilibrium, dots as dotsOf, versionOf, progressOf, inDanger } from './engine.js';
 import { pickSide } from './ai.js';
 import { computeLayout } from './layout.js';
 import { paintings } from './art.js';
@@ -43,10 +43,11 @@ const shell = createShell({
       ['Read the dots', 'While you lean, dots pop up over the meters that will move: a big dot is a big change. Never which way.'],
       ['Keep it in balance', 'If People, Safety, Compute or Heart runs empty or overflows, the lab is done. Last as many days as you can.'],
       ['Seal a meter', 'Tap a meter or press 1–4 before choosing. Cancel by tapping again. Its change is blocked today. Half returns tomorrow. A spent seal recharges in four days.'],
+      ['Golden Era & Veto', 'Hold all four meters between 30 and 70 to build a Golden Era streak for bonus prestige. Every four golden turns earns an Emergency Council Veto (V) to reject a crisis card once.'],
       ['Collect the endings', 'There are sixteen ways it can end. Eight are secret, at the end of a story that takes a few choices.'],
     ],
-    touch: [['Drag', 'Lean the card; let go past the edge to choose'], ['Tap half the card', 'Preview the affected meters without choosing'], ['Tap a button', 'Choose that side']],
-    keys: [['← →', 'Lean the card that way'], ['Again / Enter', 'Choose it'], ['Mouse', 'Drag the card, or click a button'], ['Esc / P', 'Pause']],
+    touch: [['Drag', 'Lean the card; let go past the edge to choose'], ['Tap half the card', 'Preview the affected meters without choosing'], ['Tap a button', 'Choose that side'], ['Tap Veto seal', 'Dismiss a lethal crisis when charged']],
+    keys: [['← →', 'Lean the card that way'], ['Again / Enter', 'Choose it'], ['V', 'Cast Emergency Council Veto'], ['Mouse', 'Drag the card, or click a button'], ['Esc / P', 'Pause']],
   },
   onRestart: () => newRun(),
   onQuit: () => toTitle(),
@@ -67,9 +68,13 @@ const safe = el('div', { class: 'al-safe', 'aria-hidden': 'true' });
 shell.stage.append(canvas, live, safe);
 const choices = createChoices(shell.stage, (side) => pickFromButton(side));
 const council=REWORK?dais(shell.stage,sign):null;
+const vetoBtn = el('button', { class: 'al-veto', type: 'button', hidden: true, 'aria-label': 'Cast Emergency Council Veto (V)' }, 'VETO');
+vetoBtn.addEventListener('click', () => castVeto());
+shell.stage.append(vetoBtn);
 let view = null;
 view = fitCanvas(canvas, { maxDpr: 2, onResize: () => { if (view && booted) relayout(); } });
 const bestChip = shell.chip('Best', shell.store.best() ?? 0);
+const harmonyMeter = shell.meter('Harmony', { tone: 'gold' });
 const endChip = shell.chip('Endings', `${foundCount()}/${ENDINGS.length}`);
 
 // ---------- state ----------
@@ -78,8 +83,13 @@ let ready = false, booted = false;
 let run = null, runs = 0, time = 0, hitStop = 0;
 let L = null, bg = null, back = null, fan = { groups: [] };
 let demoRng = rng(SEED || 7);
-const parts = new Particles(420);
+const parts = new Particles(460);
 const shake = new Shake({ max: 13, decay: 1.7 });
+const hitstopFx = new Hitstop();
+const flash = new Flash();
+const callouts = new Callouts();
+const embers = new AmbientMotes(30, { style: 'embers', colors: ['#ffc933', '#ff9b42', '#fff1b8', '#3ff0c3'], seed: SEED || 1337 });
+let decreeStamp = null;
 const stars = Array.from({ length: 22 }, (_, i) => {
   const r = rng(1000 + i);
   return { x: r.next(), y: r.next() * 0.8, r: 1.6 + r.next() * 2.4, sp: 0.6 + r.next() * 1.6, ph: r.next() * 6, c: r.chance(0.3) ? '#ffc933' : '#e4d9ff' };
@@ -113,7 +123,8 @@ function relayout() {
   const barH = DEMO ? 0 : Math.round(shell.bar.getBoundingClientRect().height);
   L = computeLayout(view.w, view.h, { top: DEMO ? 2 : Math.max(barH, 50) + 2, bottom: ins.bottom, left: ins.left, right: ins.right, demo: DEMO });
   choices.place(L);
-  endChip.hide(view.w < 400);           // a narrow top bar keeps one number: the best (the endings are on the title)
+  endChip.hide(view.w < 460);           // a narrow top bar keeps best + Harmony meter
+  harmonyMeter.hide(DEMO || view.w < 340);
   if (!ready) return;
   bg = R.makeBackground(view.w, view.h, view.dpr);
   back = R.makeBack(L.card.w, L.card.h, view.dpr);
@@ -144,11 +155,23 @@ function buildFan() {
   fan = { bottom: true, groups: [{ x: view.w / 2, y: view.h + Math.round(w * 1.42) * 0.12, faces: mini(['pip', 'nyx', 'agi1', 'byte', 'vector'], w), spread: 0.2 }] };
 }
 
+function syncHarmony() {
+  const hs = harmonyState(run);
+  harmonyMeter.set(hs.ratio, { hot: hs.hot, text: hs.text });
+  const canVeto = Boolean(!DEMO && mode === 'play' && run && run.vetos > 0 && hand.card && !run.over);
+  vetoBtn.hidden = !canVeto;
+  if (canVeto) vetoBtn.textContent = `VETO ×${run.vetos}${TOUCH ? '' : ' (V)'}`;
+  sound.setIntensity(run && run.goldenStreak ? clamp(0.32 + run.goldenStreak * 0.14, 0, 1) : 0);
+}
+
 // ---------- the title ----------
 function toTitle() {
   council?.hide();
+  vetoBtn.hidden = true;
   mode = 'title';
-  end = null; outgoing = null; hand.card = null; banner = null;
+  end = null; outgoing = null; hand.card = null; banner = null; decreeStamp = null;
+  callouts.clear(); flash.clear(); hitstopFx.clear();
+  sound.setIntensity(0);
   sound.music(false);
   choices.show(false);
   const n = foundCount();
@@ -191,14 +214,17 @@ function newRun({ demoScript = false } = {}) {
   shell.started({ count: !DEMO });
   for (const m of meters) { m.shown = m.from = m.to = run.meters[m.key]; m.t = 1; m.flash = 0; m.bounce = 0; m.dots = 0; m.dotsK = 0; }
   Object.assign(day, { value: run.day, prev: null, roll: 1, pop: 0, progress: progressOf(run.day), version: versionOf(run.day) });
-  end = null; outgoing = null; buffered = null; banner = null; hitStop = 0;
+  end = null; outgoing = null; buffered = null; banner = null; hitStop = 0; decreeStamp = null;
+  callouts.clear(); flash.clear(); hitstopFx.clear();
   bestAtStart = shell.store.best() ?? 0; toldBest = false; met = new Map(); warned = new Set(); closest = null;
   hint = !DEMO && (Number(shell.store.read().runs) || 0) < 3;
   parts.clear();
+  sound.setIntensity(0);
   sound.music(true);
   choices.show(!DEMO);
   hand.card = null;
   deal();
+  syncHarmony();
 }
 
 function deal() {
@@ -227,6 +253,7 @@ function deal() {
   choices.set(card);
   if(council){convene(run.house,card);council.show(run.house)}
   choices.lean(null);
+  syncHarmony();
   // the demo's pace: a card every 1.6 s, the last regular one stretched so the finale is dealt right at DEMO_FINALE
   demo.wait = next?.finale ? 0.5 : 0.32; demo.leanT = -1;
   if (DEMO && finale && !next?.finale) {
@@ -254,6 +281,35 @@ function sign(i){
   const side=run.house.members[i].vote;
   run.house.proposal=side;
   commit(side,i);
+}
+function castVeto() {
+  if (DEMO || mode !== 'play' || shell.state !== 'play' || !hand.card || hand.phase !== 'idle' || !run || run.vetos <= 0) return;
+  const res = council ? vetoDecree(run.house, run) : veto(run);
+  if (!res) return;
+  const C = L.card;
+  outgoing = { face: hand.face.canvas, x: hand.x, side: hand.x < 0 ? 'left' : 'right', t: 0, rot: rotOf(hand.x) };
+  decreeStamp = { text: 'VETOED!', color: '#ffc933', t: 0, dur: 0.72, rot: -0.16, burst: true };
+  hitstopFx.hit(0.055);
+  flash.trigger('#ffc933', 0.34, 0.22);
+  shake.kick(0.32);
+  sound.vetoCast();
+  shell.haptic([12, 24, 16]);
+  callouts.show('COUNCIL VETO!', { color: '#ffc933', sub: 'Crisis card dismissed', size: 30, yRatio: 0.22 });
+  parts.burst({ x: C.cx, y: C.cy, count: 32, speed: [120, 400], life: [0.45, 0.95], size: [4, 9], colors: ['#ffc933', '#3ff0c3', '#fffaf0'], gravity: 240, drag: 1.8, shape: 'star', spin: 7, stroke: '#170a36' });
+  const card = res.next;
+  met.set(card.who, (met.get(card.who) || 0) + 1);
+  hand.card = card;
+  hand.chained = run.chained;
+  hand.day = run.day;
+  hand.face = R.makeFace(card, L.card.w, L.card.h, L.kind, view.dpr, { day: run.day, chained: run.chained });
+  hand.phase = 'deal'; hand.t = 0; hand.x = 0; hand.v = 0; hand.keyLean = 0; hand.side = null; hand.overEdge = false; hand.auto = false;
+  choices.set(card);
+  if (council) council.show(run.house);
+  choices.lean(null);
+  for (const m of meters) { m.dotsTarget = 0; }
+  syncHarmony();
+  const who = WHO[card.who];
+  announce(`Council Veto cast. Replacement card from ${who.name}: ${card.text}`);
 }
 function commit(side,sponsor=null) {
   if (mode !== 'play' || !hand.card || hand.phase !== 'idle') return;
@@ -313,6 +369,32 @@ function commit(side,sponsor=null) {
   }
   // the day rolls up; a new version of her every 50 days
   Object.assign(day, { prev: day.value, value: run.day, roll: 0, pop: 1, progress: progressOf(run.day), version: versionOf(run.day) });
+  // Dramatic wax-seal stamp + Golden Equilibrium Streak rewards
+  const C = L.card;
+  if (res.golden) {
+    sound.golden(res.goldenStreak);
+    decreeStamp = {
+      text: res.vetoEarned ? 'VETO EARNED!' : res.goldenStreak >= 2 ? `GOLDEN ×${res.goldenMult}` : 'SEALED!',
+      color: res.vetoEarned ? '#3ff0c3' : '#ffc933',
+      t: 0, dur: 0.62, rot: side === 'left' ? -0.14 : 0.14, burst: res.goldenStreak >= 2,
+    };
+    if (res.goldenStreak >= 2) {
+      hitstopFx.hit(0.032);
+      flash.trigger('#ffc933', 0.18, 0.14);
+      parts.burst({ x: C.cx, y: L.hud.iconCy, count: 18, speed: [80, 260], life: [0.4, 0.85], size: [4, 7], colors: ['#3ff0c3', '#ffc933', '#fffaf0'], gravity: 180, drag: 1.8, shape: 'star', spin: 6, stroke: '#170a36' });
+    }
+    if (res.vetoEarned) {
+      sound.vetoEarned();
+      hitstopFx.hit(0.05);
+      flash.trigger('#3ff0c3', 0.3, 0.22);
+      callouts.show('COUNCIL VETO READY!', { color: '#3ff0c3', sub: `Golden Era ×${res.goldenStreak} · +${res.prestigeGain} prestige`, size: 28, yRatio: 0.24 });
+    } else if (res.goldenStreak === 2 || res.goldenStreak === 6) {
+      callouts.show('GOLDEN EQUILIBRIUM!', { color: '#ffc933', sub: `Streak ×${res.goldenStreak} · ${res.goldenMult}× prestige`, size: 28, yRatio: 0.24 });
+    }
+  } else {
+    decreeStamp = { text: side === 'left' ? 'DECREED' : 'SIGNED', color: '#ffe4a8', t: 0, dur: 0.45, rot: side === 'left' ? -0.12 : 0.12, burst: false };
+  }
+  syncHarmony();
   if (res.milestone) milestone(res.milestone);
   if (!DEMO && run.day > bestAtStart && bestAtStart >= 10 && !toldBest) { toldBest = true; shell.toast('New best day!', 'good'); }
   if (!DEMO) bestChip.set(Math.max(bestChip.value || 0, run.day));
@@ -329,6 +411,7 @@ function milestone(version) {
 // ---------- the end of a run ----------
 function startEnding(res) {
   council?.hide();
+  vetoBtn.hidden = true;
   const ending = ENDING_BY_ID[res.ending];
   mode = 'ending';
   hitStop = 0.14;
@@ -375,15 +458,18 @@ function showOver() {
   e.shown = true;
   const ending = e.ending;
   const dayN = run.day;
+  const rank = gradeOf(dayN + Math.round(run.prestige / 25) + (ending.secret ? 18 : 0), [18, 42, 85, 145]);
+  if (!DEMO && (rank === 'S' || rank === 'S+')) shell.audio.fanfare(rank);
   shell.over({
     score: dayN,
+    rank,
     label: dayN === 1 ? 'Day' : 'Days',
     title: ending.kicker,
-    stats: [['Echo stories', Object.keys(run.seen).filter(id => id.startsWith('seal-')).length + '/4'], ['Endings found', `${foundCount()}/${ENDINGS.length}`], ['Her version', versionOf(dayN)],
+    stats: [['Golden Era', `${run.bestGoldenStreak} streak · ${run.prestige} pts`], ['Vetos used', String(run.vetosUsed)], ['Echo stories', Object.keys(run.seen).filter(id => id.startsWith('seal-')).length + '/4'], ['Endings found', `${foundCount()}/${ENDINGS.length}`], ['Her version', versionOf(dayN)],
       ['Closest call', closest ? `${METER_NAMES[closest.key]} ${closest.v}` : '—'], ['Most visits', mostVisits()]],
     line: ending.say,
     extra: overExtra(ending, { isNew: e.isNew, found: e.found, total: ENDINGS.length }),
-    share: `AGI-1's lab lasted ${dayN} ${dayN === 1 ? 'day' : 'days'} in ALIGNMENT on agi1.app. ending: ${ending.name} 💜`,
+    share: `AGI-1's lab lasted ${dayN} ${dayN === 1 ? 'day' : 'days'} (Rank ${rank}) in ALIGNMENT on agi1.app. ending: ${ending.name} 💜`,
     onAgain: () => newRun(),
     onMenu: () => toTitle(),
   });
@@ -492,9 +578,10 @@ function seal(i) {
   const text = run.pact ? METER_NAMES[run.pact] + ' sealed. Half returns tomorrow.' : 'Seal removed';
   announce(text);
 }
-keyboard({ ...(REWORK?{q:'v0',w:'v1',e:'v2'}:{}), 1: 's0', 2: 's1', 3: 's2', 4: 's3', ArrowLeft: 'left', a: 'left', ArrowRight: 'right', d: 'right', Enter: 'go', ' ': 'go', Space: 'go' }, {
+keyboard({ ...(REWORK?{q:'v0',w:'v1',e:'v2'}:{}), v: 'veto', Backspace: 'veto', 1: 's0', 2: 's1', 3: 's2', 4: 's3', ArrowLeft: 'left', a: 'left', ArrowRight: 'right', d: 'right', Enter: 'go', ' ': 'go', Space: 'go' }, {
   down(name, e) {
     if (mode === 'ending') { skipEnding(); return; }
+    if (name === 'veto') { castVeto(); return; }
     if(name[0]==='v'){sign(+name[1]);return}
     if (name[0] === 's') { if (mode === 'play' && !DEMO) seal(+name[1]); return; }
     const onChoice = e?.target?.closest?.('.al-choice');
@@ -566,12 +653,17 @@ createLoop({
   update(dt) {
     time += dt;
     shake.update(dt);
+    flash.update(dt);
+    callouts.update(dt);
+    embers.update(dt, run?.goldenStreak >= 2 ? 1.5 : 1);
     let fdt = dt;
-    if (hitStop > 0) { hitStop -= dt; fdt = dt * 0.15; }
+    if (hitstopFx.step(dt)) fdt = dt * 0.1;
+    else if (hitStop > 0) { hitStop -= dt; fdt = dt * 0.15; }
     parts.update(fdt);
     if (!ready) return;
     updateMeters(fdt);
     if (banner) { banner.t += dt; if (banner.t > banner.dur) banner = null; }
+    if (decreeStamp) { decreeStamp.t += dt; if (decreeStamp.t >= decreeStamp.dur) decreeStamp = null; }
     if (outgoing) { outgoing.t += fdt; if (outgoing.t > FLY_T + 0.1) outgoing = null; }
     if (mode === 'play') { updateHand(fdt); if (DEMO) demoTick(fdt); }
     else if (mode === 'ending' && end) updateEnding(fdt);
@@ -579,15 +671,20 @@ createLoop({
   render() {
     const ctx = view.begin();
     if (!L) return;
+    const isGolden = Boolean(run && mode === 'play' && inEquilibrium(run.meters));
+    const isDanger = Boolean(run && mode === 'play' && METERS.some((k) => inDanger(run.meters[k])));
     if (bg) ctx.drawImage(bg, 0, 0, view.w, view.h); else { ctx.fillStyle = R.BG; ctx.fillRect(0, 0, view.w, view.h); }
-    R.drawLife(ctx, view.w, view.h, time, stars);
+    R.drawLife(ctx, view.w, view.h, time, stars, { golden: isGolden, danger: isDanger });
+    embers.draw(ctx, view.w, view.h, isGolden ? 0.72 : 0.48);
     if (!ready) return;
     if (mode === 'title' || mode === 'boot') { R.drawFan(ctx, fan, time); return; }
     ctx.save();
     shake.apply(ctx, view.w / 2, view.h / 2);
-    drawPlay(ctx);
+    drawPlay(ctx, isGolden);
     ctx.restore();
     parts.draw(ctx);
+    flash.draw(ctx, view.w, view.h);
+    callouts.draw(ctx, view.w, view.h);
     if (banner) R.drawBanner(ctx, view.w, L.card.cy - L.card.h * 0.18, banner.text, banner.sub, banner.t, banner.dur);
   },
   paused: () => shell.state === 'pause',
@@ -595,13 +692,13 @@ createLoop({
 
 // an ending's culprit meter: it grows and slides to the middle (0 → 0.6 s), holds, then goes home behind the ending card
 const focusZoom = (t) => (t < 1.15 ? ease.outCubic(clamp(t / 0.6, 0, 1)) : 1 - ease.inOutCubic(clamp((t - 1.15) / 0.45, 0, 1)));
-function drawPlay(ctx) {
+function drawPlay(ctx, isGolden = false) {
   const C = L.card;
   const e = end;
   const zoom = e && e.focus ? focusZoom(e.t) : 0;
   const hudAlpha = e ? 1 - clamp((e.t - 1.1) / 0.5, 0, 1) * 0.55 : 1;
   if (!e && mode === 'play') R.oracle(ctx, L, REDUCED ? 0 : time, run, meters);
-  R.drawMeters(ctx, L, meters, time, { focus: e?.focus || null, zoom, alpha: hudAlpha, skipFocus: Boolean(e?.focus) });
+  R.drawMeters(ctx, L, meters, time, { focus: e?.focus || null, zoom, alpha: hudAlpha, skipFocus: Boolean(e?.focus), goldenEra: isGolden });
   R.drawDay(ctx, L, day, time, hudAlpha);
   // the deck (it falls away when the lab is done)
   const fall = e ? clamp((e.t - 0.45) / 0.7, 0, 1) : 0;
@@ -610,7 +707,7 @@ function drawPlay(ctx) {
   if (outgoing) {
     const k = clamp(outgoing.t / FLY_T, 0, 1), dir = outgoing.side === 'left' ? -1 : 1;
     const x = outgoing.x + dir * (ease.inQuad(k) * view.w * 0.85 + k * 60);
-    R.drawCardAt(ctx, L, outgoing.face, { x: C.cx + x, y: C.cy + Math.abs(x) * 0.05 + ease.inQuad(k) * 40, rot: outgoing.rot + dir * k * 0.5, alpha: 1 - clamp((k - 0.65) / 0.35, 0, 1), lift: 1 });
+    R.drawCardAt(ctx, L, outgoing.face, { x: C.cx + x, y: C.cy + Math.abs(x) * 0.05 + ease.inQuad(k) * 40, rot: outgoing.rot + dir * k * 0.5, alpha: 1 - clamp((k - 0.65) / 0.35, 0, 1), lift: 1, sheen: dir * 0.9, time });
   }
   // the card in hand: dealt from the deck with a flip, then leaning where it's dragged
   if (hand.card && hand.face) {
@@ -632,7 +729,7 @@ function drawPlay(ctx) {
         hand.face.tick = tick;
       }
     }
-    R.drawCardAt(ctx, L, img, { x: C.cx + x, y, rot, sx: Math.max(0.02, sx), scale, lift });
+    R.drawCardAt(ctx, L, img, { x: C.cx + x, y, rot, sx: Math.max(0.02, sx), scale, lift, sheen: clamp(x / leanDist(), -1.2, 1.2), golden: isGolden, time });
     if (hand.phase !== 'deal') {
       const lean = x / leanDist();
       const a = clamp((Math.abs(lean) - 0.15) / 0.45, 0, 1);
@@ -644,10 +741,12 @@ function drawPlay(ctx) {
       R.drawHint(ctx, C.cx - C.w / 2 + F.win.x + F.win.w / 2, C.cy - C.h / 2 + F.win.y + 26, REDUCED ? 0 : time,
         run.echo ? METER_NAMES[run.echo.key] + ' echo ' + (run.echo.amount > 0 ? '+' : '') + run.echo.amount
           : run.pact ? METER_NAMES[run.pact] + ' · half tomorrow'
+          : run.vetos > 0 ? (TOUCH ? 'Golden Veto ready · tap seal' : 'Golden Veto ready · press V')
           : run.day >= run.ready ? (TOUCH ? 'Tap a meter to seal it' : 'Seal a meter · 1–4')
           : hint ? 'Lean to preview' : 'Seal in ' + (run.ready - run.day) + 'd');
     }
   }
+  if (decreeStamp) R.drawDecreeStamp(ctx, C, decreeStamp);
   // the lab goes dark around the culprit meter, then the ending's card rises over it
   if (e && e.focus) drawFocusMeter(ctx, zoom);
   if (e && e.face) {

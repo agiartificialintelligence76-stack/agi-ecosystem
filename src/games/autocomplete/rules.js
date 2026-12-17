@@ -113,6 +113,42 @@ export function daySeed(key) {
   return h || 1;
 }
 
+// ---------- Poet's Ink-Wave & Golden Quill Wild ----------
+export const newQuill = () => ({ charge: 0, ready: false, surges: 0, masterpieces: 0, streak: 0 });
+export function applyQuill(quill, { wordLen = 0, flippedRed = 0, points = 0, hinted = false } = {}) {
+  const surge = !hinted && (wordLen >= 5 || flippedRed > 0);
+  if (quill.ready && !hinted && points > 0) {
+    quill.ready = false;
+    quill.charge = 0;
+    quill.masterpieces++;
+    quill.streak++;
+    if (surge) quill.surges++;
+    const boosted = Math.max(5, Math.round((points * 2) / 5) * 5);
+    return { points: boosted, bonus: boosted - points, surge, masterpiece: true, becameReady: false, ready: false, charge: 0, streak: quill.streak };
+  }
+  let boosted = points;
+  let becameReady = false;
+  if (surge) {
+    quill.surges++;
+    quill.streak++;
+    const surgeMult = 1 + Math.min(0.5, quill.streak * 0.1);
+    boosted = Math.max(5, Math.round((points * surgeMult) / 5) * 5);
+    const gain = (wordLen >= 5 ? 0.36 + Math.min(0.28, (wordLen - 5) * 0.12) : 0) + flippedRed * 0.28;
+    quill.charge = Math.min(1, +(quill.charge + gain).toFixed(3));
+    if (quill.charge >= 1 && !quill.ready) {
+      quill.ready = true;
+      becameReady = true;
+    }
+  } else {
+    quill.streak = 0;
+    if (!hinted && wordLen >= 4) {
+      quill.charge = Math.min(1, +(quill.charge + 0.12).toFixed(3));
+      if (quill.charge >= 1 && !quill.ready) { quill.ready = true; becameReady = true; }
+    }
+  }
+  return { points: boosted, bonus: boosted - points, surge, masterpiece: false, becameReady, ready: quill.ready, charge: quill.charge, streak: quill.streak };
+}
+
 // ---------- a run's record ----------
 export const newTally = () => ({ score: 0, words: 0, surprises: 0, longer: 0, longest: '', top: [] });
 export function tallyWord(t, { word, points, kind }) {

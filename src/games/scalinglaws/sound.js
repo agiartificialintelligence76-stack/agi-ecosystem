@@ -31,12 +31,17 @@ export function createSound(audio) {
       a.tone({ freq: 180 + Math.random() * 80, type: 'square', dur: 0.04, vol: 0.05, filter: 900 });
     },
     beat() { a.sfx('combo'); },
-    gem() { a.sfx('coin', { pitch: 1.1 }); },
+    counter() { a.sfx('parry'); a.comboChime(2, { base: 440 }); a.impact(0.75); },
+    resonance() { a.sfx('parry'); a.sfx('crit'); a.comboChime(5, { base: 494 }); a.impact(1.0); },
+    shockslam() { a.sfx('slam'); a.fever(true); a.impact(1.35); },
+    overdriveReady() { a.sfx('shimmer'); },
+    gem() { a.sfx('shimmer', { pitch: 1.15 }); },
     step(i) { a.tone({ freq: 392 * 2 ** (i * 2 / 12), type: 'triangle', dur: 0.14, vol: 0.13 }); a.tone({ freq: 784 * 2 ** (i * 2 / 12), type: 'sine', dur: 0.1, vol: 0.05, at: 0.02 }); },
-    won() { a.sfx('win'); setTimeout(() => a.sfx('levelup'), 380); },
+    won(rank = 'S') { a.sfx('win'); setTimeout(() => a.fanfare(rank), 260); },
     lose() { a.sfx('lose'); a.noise({ dur: 0.5, vol: 0.12, filter: 600, slideFilter: 120 }); },
     go() { a.sfx('power'); },
     upgrade() { a.sfx('levelup', { pitch: 1.2 }); },
+    setIntensity(v) { loop?.setIntensity?.(v); },
     music() {
       if (loop) return;
       loop = createLoopMusic({

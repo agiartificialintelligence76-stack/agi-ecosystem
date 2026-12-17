@@ -4,11 +4,12 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { QUESTIONS, CATEGORIES } from '../src/games/finalanswer/questions.js';
 import {
-  LADDER, LETTERS, MODES, BASE_SAFE_INDEX, CUSTOM_FLOOR_MIN, CUSTOM_FLOOR_MAX,
+  LADDER, LETTERS, MODES, BASE_SAFE_INDEX, CUSTOM_FLOOR_MIN, CUSTOM_FLOOR_MAX, HEAT_STREAK,
   buildDeck, createRun, currentQuestion, currentRung, guaranteedValue, walkValue,
   canWalkAway, canSetCustomFloor, setCustomFloor, armOption, lockAnswer, advanceRung,
   useLifeline, walkAway, timeoutQuestion, summary, shareGrid, shareText,
   cleanStats, recordRunStats, dailySeed, blitzMultiplier,
+  heatMultiplier, heatRatio, heatBonusFor, canDoubleDown, enterDoubleDown, rankOf,
 } from '../src/games/finalanswer/rules.js';
 import { LINES, endLineFor } from '../src/games/finalanswer/lines.js';
 import { createDemoBot } from '../src/games/finalanswer/ai.js';
@@ -282,4 +283,77 @@ test('Spotlight locks help, times out classic shows and pays only wins', async (
   assert.equal(r.enterSpotlight(a, 2), true);
   assert.equal(r.canWalkAway(a), false);
   assert.equal(r.lockAnswer(a, r.currentQuestion(a).correct, 8).result, 'timeout');
+});
+
+test('GOTY Prime-Time Heat: exposing 2+ liars consecutively ignites Heat with escalating deterministic bonus and rank', () => {
+  assert.equal(HEAT_STREAK, 2);
+  assert.equal(heatMultiplier(0), 1);
+  assert.equal(heatMultiplier(1), 1);
+  assert.equal(heatMultiplier(2), 1.25);
+  assert.equal(heatMultiplier(3), 1.5);
+  assert.equal(heatMultiplier(5), 2);
+  assert.equal(heatMultiplier(6), 2.5);
+  assert.equal(heatMultiplier(9), 3);
+  assert.equal(heatRatio(0), 0);
+  assert.equal(heatRatio(6), 1);
+  assert.equal(heatBonusFor(1000, 1), 0);
+  assert.ok(heatBonusFor(1000, 3) > heatBonusFor(1000, 2));
+
+  const run = createRun({ mode: 'classic', seed: 101 });
+  // Rung 1: streak 1 -> Heat not ignited yet, Double-Down locked
+  const r1 = lockAnswer(run, currentQuestion(run).correct, 5);
+  assert.equal(r1.heat, false);
+  assert.equal(r1.ignitedHeat, false);
+  assert.equal(r1.heatBonus, 0);
+  advanceRung(run);
+  assert.equal(canDoubleDown(run, 1), false, 'Double-Down requires 2+ streak');
+
+  // Rung 2: streak 2 -> Prime-Time Heat ignites!
+  const r2 = lockAnswer(run, currentQuestion(run).correct, 5);
+  assert.equal(r2.heat, true);
+  assert.equal(r2.ignitedHeat, true);
+  assert.equal(r2.heatMult, 1.25);
+  assert.ok(r2.heatBonus > 0);
+  assert.equal(run.heatPot, r2.heatBonus);
+  advanceRung(run);
+  assert.equal(canDoubleDown(run, 1), true, 'Double-Down unlocks once Heat is ignited');
+  assert.ok(['C', 'B', 'A', 'S', 'S+'].includes(rankOf(run)));
+});
+
+test('GOTY Spotlight Double-Down: high-risk 2x call banks +100% rung value on win, halves bonus pot on miss/timeout', () => {
+  // Win path: compare identical seeded runs with and without Double-Down on Rung 3 (value 300)
+  const a = createRun({ mode: 'classic', seed: 202 });
+  const b = createRun({ mode: 'classic', seed: 202 });
+  for (const run of [a, b]) {
+    for (let i = 0; i < 2; i++) {
+      lockAnswer(run, currentQuestion(run).correct, 4);
+      advanceRung(run);
+    }
+  }
+  assert.equal(enterDoubleDown(a, 2), true);
+  assert.equal(a.doubleDown, true);
+  assert.equal(a.spotlight, true);
+  assert.equal(useLifeline(a, 'split').ok, false, 'Double-Down locks lifelines');
+  assert.equal(canWalkAway(a), false, 'Double-Down blocks Walk Away');
+
+  const resA = lockAnswer(a, currentQuestion(a).correct, 5);
+  const resB = lockAnswer(b, currentQuestion(b).correct, 5);
+  assert.equal(resA.doubleDown, true);
+  assert.equal(resA.roundMultiplier, 2);
+  assert.equal(resA.doubleDownBonus, LADDER[2].value);
+  assert.equal(a.speedPot - b.speedPot, LADDER[2].value, 'Double-Down win adds +100% rung value (2x round points)');
+  assert.equal(a.doubleDownWins, 1);
+  assert.equal(summary(a).doubleDownWins, 1);
+
+  // Risk path: missing during Double-Down burns half the bonus pot and resets Heat
+  advanceRung(a);
+  const potBefore = a.speedPot;
+  assert.equal(enterDoubleDown(a, 1), true);
+  const wrongIdx = (currentQuestion(a).correct + 1) % 4;
+  const miss = lockAnswer(a, wrongIdx, 3);
+  assert.equal(miss.result, 'wrong');
+  assert.equal(miss.doubleDownBurned, true);
+  assert.equal(a.heat, false);
+  assert.equal(a.speedPot, Math.floor(potBefore / 2), 'Double-Down miss forfeits half the bonus pot');
+  assert.equal(a.over, true);
 });

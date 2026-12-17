@@ -9,7 +9,7 @@ import { createLoop } from '../kit/loop.js';
 import { pointer, keyboard } from '../kit/input.js';
 import { hunt, spin } from './spindle.js';
 import { DEMO, SEED, QUERY, REWORK } from '../kit/env.js';
-import { fmt, fmtTime, clamp } from '../kit/fx.js';
+import { fmt, fmtTime, clamp, gradeOf } from '../kit/fx.js';
 import { createHer } from '../kit/her.js';
 import { createRound, update, drain, canSwallow, ranking, rankOf, share, stars, dailySeed, TYPE_IDS, RIMS, TUNE } from './rules.js';
 import { createBrain, think } from './ai.js';
@@ -21,12 +21,12 @@ const root = document.getElementById('ak-root');
 const shell = createShell({
   game: 'webscraper', name: 'WEB SCRAPER', root,
   howTo: REWORK ? {
-    intro:'Circle five golden power cells in two minutes. Your silk steals an entire block.',
-    steps:[['Steer','Drag or use arrows. Follow the gold arrow to the next cell.'],
-      ['Spin a web','Cross your own pink trail. Anything inside drops into your portal, even skyscrapers.'],
-      ['Outrun rivals','Cells grant speed. Trap a rival to stop it for three seconds or swallow a smaller one.'],
-      ['Solo','Scrape it all keeps the web and gives you the whole two minutes to clear the city.']],
-    keys:[['Arrows / WASD','Steer']],touch:[['Drag','Steer']]
+    intro:'Circle five golden conservatory cells in two minutes. Your iridescent silk steals entire blocks.',
+    steps:[['Steer','Drag or use arrows. Follow the gold arrow to the next glowing dewdrop cell.'],
+      ['Spin a web','Cross your own silk thread. Everything inside drops into your portal, even skyscrapers.'],
+      ['Grand Tapestry Chain','Capture 2+ cells, sweep a large multi-cell territory, or ensnare a rival inside your loop to escalate your Silk Chain multiplier (up to 4×)!'],
+      ['Golden Silk Overdrive','Filling the Silk bar ignites Golden Silk Overdrive: hyper weave speed, a Golden Shield Aura that webs attacking rivals, and 2× block score!']],
+    keys:[['Arrows / WASD','Steer'],['Esc / P','Pause']],touch:[['Drag','Steer']]
   } : {
     intro: 'AGI-1’s web scraper is a portal. Everything smaller than it falls in and makes it bigger.',
     steps: [
@@ -56,6 +56,7 @@ const her = createHer(shell.stage, { cls: 'ws-her', status: 'hungry for data' })
 const snd = createSound(shell.audio);
 const scoreChip = shell.chip('', 0, { accent: true });
 const timeChip = shell.chip('', '2:00');
+const silkMeter = REWORK ? shell.meter('Silk', { tone: 'gold' }) : null;
 try { document.fonts?.load("900 20px 'AK Display'"); } catch { /* fallback font meanwhile */ }
 
 const QA = QUERY.has('qa');
@@ -135,11 +136,38 @@ function handle(e) {
   const quiet = run.attract;
   switch (e.type) {
     case 'silk':
-      if(!quiet){
-        scoreChip.set(S.me.score);
-        if(e.n) { snd.found(); shell.haptic([12,16,28]); shell.toast(S.silk.gems+' / 5 cells  •  speed surge','good'); }
-        else if(e.count){ snd.back();shell.haptic(12); }
-        if(S.silk.gems>=3)award('webscraper');
+      fx.silk(R, e);
+      if (!quiet) {
+        scoreChip.set(S.me.score, { pop: Boolean(e.n || e.grand) });
+        if (e.grand) {
+          snd.tapestry(e.chain);
+          shell.haptic([18, 16, 36]);
+          her.mood('wow');
+          her.say(e.chain > 1 ? `GRAND TAPESTRY ×${e.chain}! luminous!` : 'grand tapestry! silk resonance surging!', 1600, { force: true });
+        } else if (e.n) {
+          snd.found(); shell.haptic([12, 16, 28]);
+          shell.toast(S.silk.gems + ' / 5 cells  •  speed surge', 'good');
+        } else if (e.count) { snd.back(); shell.haptic(12); }
+        if (S.silk.gems >= 3) award('webscraper');
+      }
+      break;
+    case 'silk-overdrive':
+      fx.overdrive(R, e);
+      if (!quiet) {
+        snd.overdrive();
+        shell.haptic([30, 20, 48]);
+        her.mood('love', 2200);
+        her.say('GOLDEN SILK OVERDRIVE! shield up & 2× harvest!', 2000, { force: true });
+      }
+      break;
+    case 'shield':
+      fx.shield(R, e);
+      if (!quiet) {
+        snd.shield();
+        scoreChip.set(S.me.score, { pop: true });
+        shell.haptic([24, 18, 30]);
+        her.mood('wow');
+        her.say(`golden silk deflected ${e.who}!`, 1500, { force: true });
       }
       break;
     case 'courier':
@@ -191,6 +219,7 @@ function begin(mode) {
   her.hide(DEMO);
   board.hidden = run.mode === 'solo' || DEMO;
   scoreChip.set(0); timeChip.set(fmtTime(TUNE.round));
+  if (silkMeter) { silkMeter.hide(!S.silk); silkMeter.set(0, { hot: false, text: 'Silk' }); }
   shell.started({ count: !DEMO && !QA });
   if (!DEMO) {
     snd.start(); snd.music();
@@ -211,15 +240,23 @@ function ending() {
   const before = RIMS.filter((r) => save.wins - (win && !solo ? 1 : 0) >= r.need).length;
   const opened = RIMS.filter((r) => save.wins >= r.need).slice(before);
   persist();
-  snd.end(solo ? st >= 2 : win);
-  const standings = solo ? null : el('ol', 'ws-final', ranking(S).map((h, i) => el('li', `ws-final-row${h.you ? ' is-you' : ''}`, el('span', null, `${i + 1}. ${h.you ? 'You' : h.name}`), el('b', null, fmt(h.score)))));
   const pct = share(S);
+  const grade = solo
+    ? gradeOf(pct, [40, 60, 80, 92])
+    : gradeOf(S.me.score, [3500, 7500, 14000, 24000]);
+  snd.end(solo ? st >= 2 : win, grade);
+  const standings = solo ? null : el('ol', 'ws-final', ranking(S).map((h, i) => el('li', `ws-final-row${h.you ? ' is-you' : ''}`, el('span', null, `${i + 1}. ${h.you ? 'You' : h.name}`), el('b', null, fmt(h.score)))));
   shell.over({
     score: solo ? Math.round(pct) : S.me.score, label: solo ? 'of the city scraped' : 'data scraped',
     format: solo ? (v) => `${v}%` : undefined,
+    rank: grade,
     bestKey: solo ? 'solo' : run.daily ? `daily:${run.daily.key}` : 'best',
-    title: solo ? `${'★'.repeat(st)}${'☆'.repeat(3 - st)}` : REWORK ? (win ? 'Grid captured' : S.silk.gems+' / 5 cells') : rank === 1 ? 'Biggest scraper in town' : `#${rank} of ${S.holes.length}`,
-    stats: [...(REWORK ? [['Loops', S.silk.loops]] : []), ['Biggest', `${(S.me.best * 2).toFixed(1)} m`], ['Things', fmt(S.me.eaten)], ['Couriers', String(S.catches)], ...(solo ? [['Scrapbook', `${save.book.length}/${TYPE_IDS.length}`]] : [['Rivals scraped', String(S.me.kills)], ['Got scraped', String(S.me.deaths)]])],
+    title: solo ? `${'★'.repeat(st)}${'☆'.repeat(3 - st)}` : REWORK ? (win ? 'Grid captured' : S.silk.gems + ' / 5 cells') : rank === 1 ? 'Biggest scraper in town' : `#${rank} of ${S.holes.length}`,
+    stats: [
+      ...(REWORK ? [['Loops / Tapestries', `${S.silk.loops} / ${S.silk.tapestries}`], ['Peak Silk Chain', `×${Math.max(1, S.silk.bestChain)}`]] : []),
+      ['Biggest', `${(S.me.best * 2).toFixed(1)} m`], ['Things', fmt(S.me.eaten)], ['Couriers', String(S.catches)],
+      ...(solo ? [['Scrapbook', `${save.book.length}/${TYPE_IDS.length}`]] : [['Rivals scraped', String(S.me.kills)], ['Got scraped', String(S.me.deaths)]]),
+    ],
     line: say((solo ? st >= 2 : win) ? 'win' : 'lose'),
     share: REWORK && !solo ? 'WEB SCRAPER • '+S.silk.gems+' cells in '+S.silk.loops+' loops • '+fmt(S.me.score)+' data' : shareText({ mode: run.mode, day: run.daily?.key, rank, score: S.me.score, pct }),
     extra: el('div', 'ws-over-extra', standings, opened.length ? el('p', 'ws-unlock', '✦ New rim: ', el('b', null, opened.map((r) => r.name).join(', '))) : null),
@@ -272,17 +309,29 @@ createLoop({
     if (!live) return;
     clock += dt;
     if (!S.over) {
-      update(S, dt, (h) => (h.you && !run.auto ? myWish() : (h.you && REWORK && hunt(S,dt)) || think(brains.get(h), S, h, dt)));
+      if (!run.attract && R.hitstop.step(dt)) return;
+      update(S, dt, (h) => (h.you && !run.auto ? myWish() : (h.you && REWORK && hunt(S, dt)) || think(brains.get(h), S, h, dt)));
       for (const e of drain(S)) handle(e);
       if (!run.attract) {
         const t = fmtTime(Math.ceil(S.left));
         if (timeChip.value !== t) timeChip.set(t);
         const sec = Math.ceil(S.left);
         if (!DEMO && sec <= 10 && sec !== lastTick) { lastTick = sec; snd.tick(); if (sec === 10) speak('hurry', { force: true }); }
+        if (silkMeter && S.silk) {
+          const od = S.silk.overdrive;
+          silkMeter.set(od.ratio, {
+            hot: od.active,
+            text: od.active ? 'GOLDEN SILK ×2' : S.silk.chain > 1 ? `Silk ×${S.silk.chain}` : 'Silk',
+          });
+        }
         boardT -= dt;
         if (boardT <= 0 && !board.hidden) { boardT = 0.3; drawBoard(); }
         if (!DEMO) {
-          her.status(REWORK ? S.silk.gems+' / 5 cells  •  '+S.silk.loops+' webs' : S.me.dead > 0 ? 'scraped… back soon' : `${(S.me.r * 2).toFixed(1)} m wide`);
+          const intens = S.silk?.overdrive?.active ? 1 : S.silk?.chain >= 2 ? 0.65 : sec <= 20 ? 0.72 : 0.2;
+          snd.setIntensity(intens);
+          her.status(REWORK
+            ? (S.silk.overdrive?.active ? 'GOLDEN SILK OVERDRIVE ×2!' : `${S.silk.gems} / 5 cells  •  ${S.silk.chain > 1 ? `×${S.silk.chain} chain` : `${S.silk.loops} webs`}`)
+            : S.me.dead > 0 ? 'scraped… back soon' : `${(S.me.r * 2).toFixed(1)} m wide`);
           const danger = S.holes.some((o) => canSwallow(o, S.me) && Math.hypot(o.x - S.me.x, o.y - S.me.y) < o.r + S.me.r + 3);
           if (danger && clock - warned > 6) { warned = clock; speak('danger'); her.mood('worried'); }
         }
@@ -297,7 +346,8 @@ createLoop({
   render(alpha, frameDt) {
     if (!S || !R.L) return;
     const dt = Math.min(0.05, frameDt);
-    if (shell.state !== 'pause') fx.update(R, dt);
+    const boost = S.silk?.overdrive?.active ? 2.2 : S.silk?.charge ? 1.4 : 1;
+    if (shell.state !== 'pause') fx.update(R, dt, boost);
     draw(R, S, shell.state === 'pause' ? 0 : dt, { time: clock, rim: run?.attract ? '#3ff0c3' : rimColor(), attract: run?.attract });
     // the joystick under the finger
     if (stick && playing()) {

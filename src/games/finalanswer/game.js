@@ -10,7 +10,8 @@ import { hands, seat } from './panel.js';
 import { REWORK, DEMO, SEED, REDUCED } from '../kit/env.js';
 import { fmt, rng } from '../kit/fx.js';
 import {
-  LADDER, LETTERS, SPOT_CLOCK, enterSpotlight,
+  LADDER, LETTERS, SPOT_CLOCK, HEAT_STREAK, enterSpotlight, enterDoubleDown,
+  heatMultiplier, heatRatio,
   createRun, currentQuestion, currentRung, armOption, lockAnswer, advanceRung,
   useLifeline, setCustomFloor, walkAway, timeoutQuestion,
   summary, shareText, shareGrid, cleanStats, recordRunStats, dateKey, shortDate,
@@ -32,12 +33,13 @@ const shell = createShell({
       REWORK ? ['Call the bluff', 'Tap the guest whose pair is wrong. The other two guests agree on your Final Answer. Check it, then tap again to commit. Dimmed options have no witnesses.'] : ['Lock your Final Answer', 'Tap an option once to highlight it, then tap it again (or press Final Answer) to lock it in.'],
       ['Plant your 2nd Safety Net', 'Rung 5 (1,000) is your built-in floor. From Rung 7 to 14, plant your custom shield anywhere on the ladder — clear that rung to lock it forever.'],
       ['Use 4+ Lifelines', '50:50 slices two decoys, Ask Chat polls AGI-1’s live audience, Ask AGI-1 gives her personal clue, and Double Dip gives you two shots. Clear Rung 10 to unlock Switch!'],
+      ['Prime-Time Heat & Double-Down', 'Expose 2+ liars in a row to ignite Prime-Time Heat (escalating streak bonus) and unlock the 2× Spotlight Double-Down call (press X). Win for double round points; miss and half your bonus pot burns!'],
       ['Take the Spotlight', 'Press S or tap Spotlight within the first 4 seconds. Lock in by 8 seconds from the start, without lifelines or walking away. A win banks an extra quarter of the rung. Time out and the show ends.'],
       ['Beat the Clock for Stage Fever', 'Quick answers fill your Speed Bonus Pot (kept even if you walk away). Nail 3 in a row to ignite Stage Fever (×1.5 speed bonus).'],
       ['Walk Away or Go All-In', 'Press Walk to compare your bank with a miss. Press it again to leave. Unavailable in Double Dip or High Voltage.'],
     ],
     touch: [['Tap once', REWORK ? 'Accuse a guest' : 'Highlight option'], ['Tap again', 'Lock Final Answer'], ['Ladder button', 'Peek ladder & plant floor']],
-    keys: [[REWORK ? '1-3' : 'A–D or 1–4', REWORK ? 'Accuse / lock' : 'Highlight / lock option'], ['Enter · Space', 'Lock in / Next rung'], ['5 · 6 · 7 · 8 · 9', 'Use lifelines'], ['F · W · L', 'Set floor · Walk · Ladder'], ['Esc · P', 'Pause']],
+    keys: [[REWORK ? '1-3' : 'A–D or 1–4', REWORK ? 'Accuse / lock' : 'Highlight / lock option'], ['Enter · Space', 'Lock in / Next rung'], ['5 · 6 · 7 · 8 · 9', 'Use lifelines'], ['S · X · F · W · L', 'Spotlight · Double-Down · Floor · Walk · Ladder'], ['Esc · P', 'Pause']],
   },
   onPause: () => { sound.stopMusic(); },
   onResume: () => { if (phase === 'ask' || phase === 'lock') sound.startMusic(currentRung(run)?.tier || 1); },
@@ -54,6 +56,7 @@ const sound = createSound(shell.audio);
 const rungChip = shell.chip('Rung', '1/15');
 const haulChip = shell.chip('Haul', 0, { accent: true });
 const streakChip = shell.chip('Streak', 0);
+const heatMeter = shell.meter('Heat', { tone: 'gold' });
 
 let stats = cleanStats(shell.store.read().stats);
 let mode = 'classic';
@@ -75,6 +78,7 @@ const say = (list) => pickLine(list, lineDice);
 
 const ui = createUI(shell.stage, {
   onSpotlight: spotlight,
+  onDoubleDown: handleDoubleDown,
   onOption: (idx) => handleOptionTap(idx),
   onConfirm: () => handleConfirmLock(),
   onLifeline: (id) => handleLifeline(id),
@@ -103,6 +107,12 @@ function syncChips() {
   haulChip.set(banked);
   streakChip.set(run.streak);
   streakChip.hide(run.streak <= 0 && !run.fever);
+  const hMult = heatMultiplier(run.streak);
+  heatMeter.hide(false);
+  heatMeter.set(run.doubleDown ? 1 : heatRatio(run.streak), {
+    hot: run.doubleDown || hMult > 1,
+    text: run.doubleDown ? '2× LIVE' : hMult > 1 ? `×${hMult}` : `${run.streak}/${HEAT_STREAK}`,
+  });
 }
 
 // ---------- TITLE SCREEN ----------
@@ -115,6 +125,9 @@ function toTitle() {
   studio.setMood('idle');
   studio.setTier(2);
   studio.setFever(false);
+  studio.setHeat(false);
+  studio.setDoubleDown(false);
+  heatMeter.hide(true);
   ui.show(false);
 
   stats = cleanStats(shell.store.read().stats);
@@ -165,6 +178,7 @@ function startShow(nextMode = 'classic') {
   if (DEMO) {
     run.streak = 2;
     run.bestStreak = 2;
+    run.heat = true;
     run.speedPot = 840;
     run.baseSafeReached = true;
     demoBot = createDemoBot((SEED || 7) + demoRuns * 17);
@@ -189,6 +203,8 @@ function beginQuestion({ intro = false } = {}) {
   studio.setTier(rung.tier);
   studio.setMood('play');
   studio.setFever(run.fever);
+  studio.setHeat(run.heat || run.streak >= HEAT_STREAK);
+  studio.setDoubleDown(false);
   sound.setTier(rung.tier);
   sound.setFever(run.fever);
   sound.setSuspense(false);
@@ -229,6 +245,18 @@ function spotlight() {
   ui.setHost('spotlight! lock it before zero. no help, just you.', 'suspense');
   ui.renderRun(run, phase);
 }
+function handleDoubleDown() {
+  if (phase !== 'ask' || DEMO || !enterDoubleDown(run, elapsed)) return;
+  studio.setDoubleDown(true);
+  studio.pulseRing('#ffd85e');
+  studio.callout('DOUBLE DOWN 2×!', { color: '#ffe066', size: 26, yFrac: 0.24 });
+  sound.doubleDown();
+  shell.haptic([14, 24, 18]);
+  shell.toast('SPOTLIGHT DOUBLE-DOWN · 2× ROUND POINTS!', 'good', 2000);
+  ui.setHost('DOUBLE-DOWN SPOTLIGHT!! 8 seconds for 2× round points — no lifelines, pure nerve!', 'suspense');
+  ui.renderRun(run, phase);
+  syncChips();
+}
 function handleOptionTap(idx) {
   if (phase !== 'ask' || !run || run.eliminated.includes(idx)) return;
   if (run.armed === idx) {
@@ -268,9 +296,11 @@ function resolveLock() {
   const idx = pendingPick;
   pendingPick = null;
   const res = lockAnswer(run, idx, elapsed);
-  if (run.spotlight && (res.result === 'correct' || res.result === 'million')) {
+  if (run.spotlight && !run.doubleDown && (res.result === 'correct' || res.result === 'million')) {
     award('finalanswer');
     shell.toast('Spotlight · +' + fmt(Math.round(res.rung.value / 4)) + ' banked', 'good');
+  } else if (res.doubleDown && (res.result === 'correct' || res.result === 'million')) {
+    award('finalanswer');
   }
   sound.setSuspense(false);
 
@@ -295,21 +325,42 @@ function resolveLock() {
   revealTimer = 0;
 
   if (res.result === 'million') {
-    studio.burstCorrect(true);
+    studio.burstCorrect(true, { doubleDown: res.doubleDown, label: res.doubleDown ? '2× MILLION CROWN!!' : '1,000,000 CROWN!!' });
     sound.stopMusic();
     sound.million();
+    sound.fanfare('S+');
     shell.haptic([24, 40, 24, 40, 40]);
-    shell.toast('1,000,000 CROWN!! 👑', 'good', 2600);
+    shell.toast(res.doubleDown ? '2× DOUBLE-DOWN MILLION CROWN!! 👑' : '1,000,000 CROWN!! 👑', 'good', 2600);
     ui.setHost(say(LINES.millionWin), 'million');
   } else if (res.result === 'correct') {
     const isMilestone = Boolean(res.milestone || res.unlockedSwap);
-    studio.burstCorrect(isMilestone);
+    const calloutLabel = res.doubleDown
+      ? `2× DOUBLE-DOWN +${fmt(res.doubleDownBonus)}!`
+      : res.ignitedHeat
+        ? `PRIME-TIME HEAT ×${res.heatMult}!`
+        : res.heat
+          ? (REWORK ? `LIAR EXPOSED · ×${res.heatMult}!` : `HEAT ×${res.heatMult}!`)
+          : (REWORK ? 'LIAR EXPOSED!' : '');
+    studio.burstCorrect(isMilestone || res.doubleDown || res.ignitedHeat, { doubleDown: res.doubleDown, label: calloutLabel });
     studio.setFever(run.fever);
+    studio.setHeat(run.heat);
     sound.setFever(run.fever);
-    if (isMilestone) sound.milestone(); else sound.correct(res.rung.tier);
-    shell.haptic(isMilestone ? [14, 28, 16] : 12);
+    if (res.doubleDown) {
+      sound.fanfare('S+');
+      sound.comboChime(res.streak);
+    } else if (isMilestone) {
+      sound.milestone();
+      sound.fanfare('S');
+    } else {
+      sound.correct(res.rung.tier);
+      if (res.heat) sound.comboChime(res.streak);
+    }
+    shell.haptic(isMilestone || res.doubleDown ? [14, 28, 16] : 12);
 
-    if (res.milestone === 'custom_safe') {
+    if (res.doubleDown) {
+      shell.toast(`DOUBLE-DOWN 2× · +${fmt(res.doubleDownBonus)} BANKED! ★`, 'good', 2200);
+      ui.setHost(`SPOTLIGHT DOUBLE-DOWN NAILED!! +${fmt(res.doubleDownBonus)} extra on the board!! 🔥`, 'good');
+    } else if (res.milestone === 'custom_safe') {
       shell.toast(`CUSTOM FLOOR LOCKED: ${fmt(res.rung.value)} 🛡️`, 'good', 2200);
       ui.setHost(say(LINES.customSafe), 'good');
     } else if (res.milestone === 'base_safe') {
@@ -318,6 +369,9 @@ function resolveLock() {
     } else if (res.unlockedSwap) {
       shell.toast('SWITCH LIFELINE UNLOCKED ⚡', 'good', 2200);
       ui.setHost(say(LINES.swapUnlocked), 'good');
+    } else if (res.ignitedHeat) {
+      shell.toast(`PRIME-TIME HEAT ×${res.heatMult} · DOUBLE-DOWN UNLOCKED 🔥`, 'good', 2100);
+      ui.setHost('PRIME-TIME HEAT IGNITED!! 2× Spotlight Double-Down is live — push your luck! ✨', 'good');
     } else if (res.ignitedFever) {
       sound.fever();
       shell.toast('STAGE FEVER ×1.5 🔥', 'good', 1800);
@@ -327,11 +381,13 @@ function resolveLock() {
       ui.setHost(say(bank), 'good');
     }
   } else {
-    studio.burstWrong();
+    studio.setHeat(false);
+    studio.setDoubleDown(false);
+    studio.burstWrong(res.doubleDownBurned ? 'DOUBLE-DOWN BURNED!' : '');
     sound.stopMusic();
     sound.wrong();
     shell.haptic([30, 40, 30]);
-    ui.setHost(say(LINES.wrong), 'bad');
+    ui.setHost(res.doubleDownBurned ? 'ouch — the Spotlight Double-Down burned half the bonus pot!!' : say(LINES.wrong), 'bad');
   }
 
   ui.renderRun(run, phase, revealData);
@@ -412,9 +468,11 @@ function handleTimeout() {
   revealTimer = 0;
   sound.stopMusic();
   sound.wrong();
-  studio.burstWrong();
+  studio.setHeat(false);
+  studio.setDoubleDown(false);
+  studio.burstWrong(res.doubleDownBurned ? 'DOUBLE-DOWN TIMED OUT!' : '');
   shell.haptic([30, 40, 30]);
-  ui.setHost(say(LINES.timeout), 'bad');
+  ui.setHost(res.doubleDownBurned ? 'clock hit zero on Double-Down — half the bonus pot burned!!' : say(LINES.timeout), 'bad');
   ui.renderRun(run, phase, revealData);
   syncChips();
 }
@@ -455,14 +513,15 @@ function finishShow() {
 
   shell.over({
     score: sum.score,
+    rank: sum.rank,
     label: run.mode === 'daily' ? `Daily (${shortDate(run.date)})` : run.mode === 'blitz' ? 'High Voltage Score' : 'Final Haul',
     bestKey: run.mode === 'blitz' ? 'blitzBest' : 'best',
     title,
     stats: [
       ['Rung Reached', `${sum.cleared} / 15`],
       ['Ladder Haul', fmt(sum.ladder)],
-      ['Speed Bonus', `+${fmt(sum.speedPot)}`],
-      ['Best Streak', String(sum.bestStreak)],
+      ['Heat & Bonus', `+${fmt(sum.speedPot)}`],
+      ['Best Streak', sum.doubleDownWins > 0 ? `${sum.bestStreak} · ${sum.doubleDownWins}× DD` : String(sum.bestStreak)],
     ],
     line: endLineFor(sum, lineDice),
     extra: ladderEl,
@@ -481,13 +540,14 @@ keyboard({
   d: 'o3', '4': 'o3',
   Enter: 'go', ' ': 'go',
   '5': 'll_split', '6': 'll_chat', '7': 'll_agi', '8': 'll_double', '9': 'll_swap',
-  s: 'spot', f: 'floor', w: 'walk', l: 'ladder',
+  s: 'spot', x: 'dd', f: 'floor', w: 'walk', l: 'ladder',
 }, {
   blocked: () => shell.state !== 'play' || DEMO,
   down(act) {
     if (act === 'ladder') { ui.toggleDrawer(!ui.isDrawerOpen()); return; }
     if (ui.isDrawerOpen()) return;
     if (act === 'spot') { spotlight(); return; }
+    if (act === 'dd') { handleDoubleDown(); return; }
     if (act.startsWith('o')) { if(REWORK)accuse(Number(act[1]));else handleOptionTap(Number(act[1])); return; }
     if (act === 'go') {
       if (phase === 'ask' && run?.armed != null) handleConfirmLock();
@@ -536,7 +596,7 @@ const loop = createLoop({
       elapsed += dt;
       const clock = run.spotlight ? SPOT_CLOCK : run.cfg.clock;
       const hard = run.cfg.hardClock || run.spotlight;
-      ui.spotWindow(elapsed < SPOT_CLOCK / 2);
+      ui.spotWindow(elapsed < SPOT_CLOCK / 2, elapsed < SPOT_CLOCK);
       const left = Math.max(0, clock - elapsed);
       const sec = Math.ceil(left);
       const urgent = hard && sec <= 5;

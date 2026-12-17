@@ -94,6 +94,8 @@ function pennants(c, w, h, t) {
 }
 
 const keys = new Set(), pointers = new Set();
+let wantBoost = false, gustBtn = null;
+const boostKeys = ['KeyE', 'KeyW', 'ArrowUp', 'ShiftLeft', 'ShiftRight'];
 const controls = {
   bind(canvas, pad, playing) {
     canvas.addEventListener('pointerdown', e => {
@@ -106,16 +108,51 @@ const controls = {
       canvas.addEventListener(name, e => pointers.delete(e.pointerId));
     }
     addEventListener('keyup', e => keys.delete(e.code));
+    gustBtn = el('button', {
+      type: 'button', class: 'am-gust',
+      onpointerdown(e) {
+        if (e.button !== 0 || !playing()) return;
+        e.preventDefault();
+        e.stopPropagation();
+        wantBoost = true;
+      },
+      onclick(e) { if (e.detail === 0 && playing()) wantBoost = true; },
+    }, el('span', null, 'Gust'), !TOUCH && el('kbd', null, 'E'));
+    pad.append(gustBtn);
   },
   key(code, repeat) {
+    if (boostKeys.includes(code)) {
+      if (!repeat) wantBoost = true;
+      return true;
+    }
     if (!['Space', 'ArrowDown', 'KeyS'].includes(code)) return false;
     if (!repeat) keys.add(code);
     return true;
   },
-  read: () => !!(keys.size || pointers.size),
-  reset() { keys.clear(); pointers.clear(); },
+  read() {
+    const held = !!(keys.size || pointers.size);
+    if (wantBoost) {
+      wantBoost = false;
+      return { held, boost: true };
+    }
+    return held;
+  },
+  paint(s) {
+    if (!gustBtn) return;
+    const ready = s.slipstream >= rules.SLIPSTREAM_MAX && s.boost <= 0;
+    const live = s.boost > 0;
+    const pct = live ? Math.round((s.boost / rules.BOOST_TIME) * 100) : Math.round(s.slipstream || 0);
+    const key = (live ? 'L' : ready ? 'R' : 'C') + pct;
+    if (gustBtn.dataset.state === key) return;
+    gustBtn.dataset.state = key;
+    gustBtn.dataset.ready = ready ? '1' : '0';
+    gustBtn.dataset.live = live ? '1' : '0';
+    gustBtn.setAttribute('aria-disabled', String(!ready));
+    gustBtn.firstChild.textContent = live ? 'Skystream!' : ready ? 'Gust ready!' : 'Stream ' + pct + '%';
+  },
+  reset() { keys.clear(); pointers.clear(); wantBoost = false; },
 };
-const hint = (TOUCH ? 'Hold' : 'Hold Space or click and hold') + ' when the pin turns gold. Release on the bounce to glide.';
+const hint = (TOUCH ? 'Hold' : 'Hold Space or click and hold') + ' when the pin turns gold. Release to glide; tap Gust (or E) when Skystream fills!';
 const stamp = () => el('div', 'am-postage', postmark(),
   el('b', null, 'SUNBELL', el('br'), 'POST'));
 launch({
@@ -132,10 +169,11 @@ launch({
     ['Dive.', hint],
     ['Hit the stripes.', 'Land on a red awning to deliver a letter. Aim for its center to charge twice as fast.'],
     ['Catch a rush.', 'Five stamps give six seconds of double points and protection. Heart treats restore a life. Watch out for chimneys and gaps!'],
+    ['Skystream Gust.', 'Glide high and chain clean dives to fill the Skystream gauge, then press E (or tap Gust) for an updraft lift, bonus points and a wide letter magnet sweep!'],
     ['Fly farther.', 'Story takes you across three towns. Endless and Daily Run keep going. The shared route changes at midnight UTC.'],
   ],
   previous: ['koi', 'Koi'], location: s => rules.ROUTES[s.route],
-  stats: s => [s.deliveries + ' delivered', s.perfects + ' perfect', s.bestChain + ' chain'],
+  stats: s => ['Rank ' + rules.airmailGrade(s), s.deliveries + ' delivered', s.perfects + ' perfect', s.bestChain + ' chain'],
   star: (e, s) => e.type === 'delivery' && s.chain === 3,
   line: s => s.status === 'won' ? 'the paw print matched my pilot. happy birthday, fluffball.'
     : s.bestChain > 7 ? 'eight lives left and a spotless attendance record.' : s.deliveries ? 'the cat has requested a softer landing. in writing.' : 'wait for the gold pin. trust the paws.',

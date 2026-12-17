@@ -1,5 +1,6 @@
 import { REDUCED, DEMO } from '../kit/env.js';
-import { target, PERFECT, PARRY } from './rules.js';
+import { Hitstop, Flash, AmbientMotes, drawSpeedLines, drawGlow, drawStarburst } from '../kit/fx.js';
+import { target, isOverdrive, PERFECT, PARRY } from './rules.js';
 
 const { PI, sin, cos, max, min, abs } = Math;
 const tau = PI*2, cyan='#2ffafa', yellow='#ffce26', red='#ff3559', paper='#fffbe9', ink='#110823';
@@ -111,10 +112,16 @@ export async function createRenderer(canvas, overlay, controls) {
   const c=overlay.getContext('2d');
   let w=0,h=0,u=1;
   const effects=[];
-  let call=null, counter=null;
+  const hitstop = new Hitstop();
+  const flash = new Flash();
+  const motes = new AmbientMotes(26, { style: 'embers', colors: ['#ffce26', '#2ffafa', '#ff2c7c', '#fffbe9'], seed: 2049 });
+  let call=null, counter=null, visualBeat=null;
   function reset() {
     call=counter=null;
+    visualBeat=null;
     effects.length=0;
+    hitstop.clear();
+    flash.clear();
     scene.reset?.();
   }
   function event(e) {
@@ -122,16 +129,38 @@ export async function createRenderer(canvas, overlay, controls) {
     if(e.type==='wave') {
       if(e.wave>1) call=line(e.boss?'HEADLINER':'WAVE '+e.wave,e.boss?yellow:paper,1.55);
     } else if(e.type==='ready') call=line('SPIN READY',cyan,1.44);
-    else if(e.type==='spin') call=line('BASS DROP!',yellow,1);
-    else if(e.type==='parry') call=line('COUNTER!',cyan,.88);
-    else if(e.type==='evade') counter=e.perfect ? line('MOONWALK!',yellow,.93) : line('SLIPPED',cyan,.76);
+    else if(e.type==='overdriveReady') call=line('BASS DROP READY!',yellow,1.55);
+    else if(e.type==='drop') {
+      call=line('ENCORE OVERDRIVE · 2×',yellow,1.65);
+      hitstop.hit(.072);
+      flash.trigger('#ffce26', .42, .24);
+    } else if(e.type==='rankUp') {
+      call=line('STYLE ' + e.rank + '!', e.rank==='SSS'||e.rank==='S' ? yellow : cyan, 1.15);
+      if (e.rank==='S'||e.rank==='SSS') flash.trigger('#ffce26', .2, .15);
+    } else if(e.type==='spin') {
+      call=line('BASS DROP!',yellow,1);
+      hitstop.hit(.062);
+      flash.trigger('#2ffafa', .3, .18);
+    } else if(e.type==='parry') {
+      call=line('COUNTER!',cyan,.88);
+      hitstop.hit(.052);
+      flash.trigger('#2ffafa', .26, .16);
+    } else if(e.type==='evade') counter=e.perfect ? line('MOONWALK!',yellow,.93) : line('SLIPPED',cyan,.76);
     else if(e.type==='miss') counter=line(e.action==='parry'?'EARLY':'MISS',red,.69);
-    else if(e.type==='hit' && e.action!=='spin') counter=line(e.perfect?'PERFECT!':'HIT',e.perfect?yellow:paper,.82);
-    else if(e.type==='hurt') counter=line('OUCH!',red,.92);
-    if(e.type==='hurt'||e.type==='ko'||e.type==='spin'||e.type==='hit') {
-      scene.impact?.(e.type==='spin' ? 2 : e.type==='hit' ? .6 : 1);
+    else if(e.type==='hit' && e.action!=='spin') {
+      counter=line(e.perfect?(e.encore?'ENCORE PERFECT!':'PERFECT!'):'HIT',e.perfect?yellow:paper,.82);
+      if (e.perfect) hitstop.hit(.038);
+    } else if(e.type==='hurt') {
+      counter=line('OUCH!',red,.92);
+      flash.trigger('#ff3559', .26, .18);
+    } else if(e.type==='ko') {
+      hitstop.hit(.048);
+      flash.trigger('#ff2c7c', .18, .14);
     }
-    if(['swing','dodge','hurt','hit','ko','spin','parry'].includes(e.type)) effects.push(e);
+    if(e.type==='hurt'||e.type==='ko'||e.type==='spin'||e.type==='hit'||e.type==='drop') {
+      scene.impact?.(e.type==='drop' ? 2.5 : e.type==='spin' ? 2 : e.type==='hit' ? (e.perfect ? .9 : .55) : 1);
+    }
+    if(['swing','dodge','hurt','hit','ko','spin','parry','drop'].includes(e.type)) effects.push(e);
   }
 
   function marker(e,beat,aimed) {
@@ -178,16 +207,30 @@ export async function createRenderer(canvas, overlay, controls) {
       overlay.width=w*ratio; overlay.height=h*ratio;
       c.setTransform(ratio,0,0,ratio,0,0);
     }
-    scene.frame(state,beat,dt);
+    const frozen = hitstop.step(dt);
+    if (!frozen || visualBeat === null) visualBeat = beat;
+    const drawBeat = visualBeat;
+    const encore = isOverdrive(state);
+    flash.update(dt);
+    motes.update(dt, encore ? 2.4 : 1);
+    scene.frame(state,drawBeat,frozen ? 0 : dt);
     c.clearRect(0,0,w,h);
+    motes.draw(c, w, h, encore ? .72 : .42);
+    if (encore && !state.over) {
+      const pulse = .55 + .45 * Math.exp(-6 * (beat - Math.floor(beat)));
+      drawSpeedLines(c, w, h, beat * .5, yellow, .55 * pulse);
+      drawSpeedLines(c, w, h, beat * .5 + .4, '#ff2c7c', .3 * pulse);
+    }
     const hero=state.hero, chosen=target(state,dx,dz);
     const feet=project(hero.x,0,hero.z);
     const pos=project(hero.x,1.12,hero.z);
     const unit=clamp(25,feet.y-pos.y,105);
     if(!state.over) {
+      if (encore) drawGlow(c, pos.x, pos.y, unit * 1.45, yellow, .42);
       c.save(); c.translate(feet.x,feet.y); c.scale(1,.46);
       ring(c,0,0,unit*.67,ink,5*u);
-      ring(c,0,0,unit*.67,cyan,2.8*u);
+      ring(c,0,0,unit*.67,encore ? yellow : cyan,2.8*u);
+      if (encore) ring(c,0,0,unit*(.92 + .18*sin(beat*6)),'#ff2c7c',2.4*u);
       c.restore();
     }
     for(const e of state.enemies) if(e.hp) marker(e,beat,chosen===e);
@@ -216,9 +259,18 @@ export async function createRenderer(canvas, overlay, controls) {
         ring(c,0,0,radius,paper,10*(1-p));
         ring(c,0,0,radius*.87,cyan,24*(1-p));
         ring(c,0,0,radius*.7,yellow,6*(1-p));
+      } else if(e.type==='drop') {
+        if (!REDUCED && p < .45) drawStarburst(c, q.x, q.y, unit * (1.2 + p * 3.4), 14, yellow, ink, p * 2.4);
+        c.translate(q.x,q.y); c.scale(1,.48);
+        const radius = (REDUCED?3.6:1.2+8.2*p)*unit;
+        ring(c,0,0,radius,paper,14*(1-p));
+        ring(c,0,0,radius*.84,yellow,28*(1-p));
+        ring(c,0,0,radius*.64,'#ff2c7c',12*(1-p));
+        ring(c,0,0,radius*.48,cyan,7*(1-p));
       }
       c.restore();
     }
+    flash.draw(c, w, h);
     if(state.over) return;
     const portrait = h>w;
     const railY = DEMO ? h-29 : controls.offsetTop - (h<550 ? 22 : 31);

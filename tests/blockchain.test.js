@@ -419,3 +419,58 @@ test('circuit awards one bonus dot, then rewires on the next tray', async () => 
   place(2, s.board.indexOf(0));
   if (s.sockets.length !== 2 || s.sockets.some(i => s.board[i])) throw Error('reset');
 });
+
+test('Piece Reserve Hold & Core Vein Overload: holdPiece/swapHold once per drop and 2+ lines or sockets trigger 2x vein surge', async () => {
+  const { createGame, play, holdPiece, swapHold, wire, stuck, VEIN_MOVES } = await import('../src/games/blockchain/run.js');
+  // 1. Tactical Hold/Swap once per placement
+  const s = rigged(['........', '........', '........', '........', '........', '........', '........', '........'], ['o3-0', 'dot-0', 'i2-0']);
+  assert.equal(s.hold, -1);
+  const h1 = holdPiece(s, 0);
+  assert.ok(h1 && !h1.swapped);
+  assert.equal(s.hold, PIECE['o3-0']);
+  assert.equal(s.tray[0], -1);
+  assert.equal(s.holdUsed, true);
+  assert.equal(swapHold(s, 1), null, 'cannot hold twice without placing a piece');
+  // Placing a piece unlocks Hold again
+  const p1 = play(s, 1, 0, 0);
+  assert.ok(p1);
+  assert.equal(s.holdUsed, false);
+  const h2 = swapHold(s, 2);
+  assert.ok(h2 && h2.swapped);
+  assert.equal(s.hold, PIECE['i2-0']);
+  assert.equal(s.tray[2], PIECE['o3-0']);
+  // A held dot rescues an otherwise stuck board when holdUsed is false
+  const checker = Array.from({ length: N }, (_, y) => Array.from({ length: N }, (_, x) => ((x + y) % 2 ? '1' : '.')).join(''));
+  const rescue = rigged(checker, ['o3-0', 'o2-0', null]);
+  rescue.hold = PIECE['dot-0'];
+  rescue.holdUsed = false;
+  rescue.over = stuck(rescue);
+  assert.equal(rescue.over, false, 'held fitting piece prevents game over');
+  assert.ok(swapHold(rescue, 0));
+  assert.equal(rescue.tray[0], PIECE['dot-0']);
+
+  // 2. Core Vein Overload: clearing 2+ lines ignites golden surge & doubles clear value on next drops
+  const v = rigged([
+    '1111111.', '2222222.', '3333333.', '........', '........', '........', '........', '1.......',
+  ], ['i2-1', 'dot-0', 'dot-0']);
+  const dbl = play(v, 0, 7, 0);
+  assert.equal(dbl.lines, 2);
+  assert.equal(dbl.veinTriggered, true);
+  assert.equal(v.veinMoves, VEIN_MOVES);
+  assert.equal(v.veinCount, 1);
+  // Next clear during Core Vein Overload gets 2x clear points (160 * 2 = 320 instead of 160)
+  const boosted = play(v, 1, 7, 2);
+  assert.equal(boosted.veinActive, true);
+  assert.equal(boosted.points, 1 + 160 * 2);
+  assert.equal(v.veinMoves, VEIN_MOVES - 1);
+
+  // 3. Completing both power sockets also ignites Core Vein Overload
+  const c = createGame({ seed: 5, tray: [0, 0, 0] });
+  c.sockets = wire(c);
+  const [a, b] = c.sockets;
+  play(c, 0, a % 8, a >> 3);
+  const linked = play(c, 1, b % 8, b >> 3);
+  assert.equal(linked.bonus, true);
+  assert.equal(linked.veinTriggered, true);
+  assert.equal(c.veinMoves, VEIN_MOVES);
+});

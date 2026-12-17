@@ -117,8 +117,10 @@ export function levelSelect({ sites, levels, prog, open, siteOpenFn, starsOf, si
 }
 
 // ---------- a level fed ----------
-export function doneCard({ L, stars, best, line, next, share, onNext, onReplay, onLevels, face, kicker }) {
+export function doneCard({ L, stars, best, line, next, share, onNext, onReplay, onLevels, face, kicker, rank = null, trickNote = null }) {
   const card = el('div', 'ak-card ck-done');
+  const rankTone = rank ? String(rank).toLowerCase().replace('+', 'plus') : '';
+  const rankBadge = rank ? el('p', `ak-rank is-rank-${rankTone}`, el('span', 'ak-rank-kicker', 'RANK'), el('b', null, String(rank))) : null;
   const big = el('div', { class: 'ck-bigpx', 'aria-label': `${stars} of 3 pixels` }, [0, 1, 2].map((i) => {
     const s = el('span', `ck-bigpx-one${i < stars ? ' is-on' : ''}`, ICON.pixel(i < stars));
     s.style.setProperty('--d', `${0.22 + i * 0.24}s`);
@@ -135,8 +137,10 @@ export function doneCard({ L, stars, best, line, next, share, onNext, onReplay, 
   card.append(
     el('div', 'ck-done-main',
       el('p', 'ak-card-kicker', kicker || `Level ${L.id} · cookie accepted`),
+      rankBadge,
       el('h2', 'ak-card-title', L.name),
       big,
+      trickNote ? el('p', 'ak-bestline', trickNote) : null,
       best ? el('p', 'ak-newbest', best) : null),
     el('div', 'ck-done-side', say,
       el('div', 'ak-card-actions', nextB, el('div', 'ak-card-row', replay, next ? levelsB : null, shareA)),

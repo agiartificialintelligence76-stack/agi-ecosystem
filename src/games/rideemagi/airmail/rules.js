@@ -3,6 +3,8 @@
 // A rider's position is the contact point between the cat's forepaws.
 export const ROUTES = ['Sunbell Port', 'Apricot Hills', 'Moonlight Pier'];
 export const FEVER_TIME = 6;
+export const SLIPSTREAM_MAX = 100;
+export const BOOST_TIME = 1.6;
 export const STOPS = 16;
 const DT = 1 / 120;
 const G = 1550, GLIDE_G = 740, CRUISE = 145;
@@ -121,6 +123,22 @@ function guide(s) {
   s.landing = forecast(s);
 }
 
+export function airmailGrade(s) {
+  if (!s) return 'C';
+  if (s.score >= 11000 || (s.deliveries >= 45 && s.perfects >= 38)) return 'S+';
+  if (s.score >= 6500 || s.bestChain >= 14) return 'S';
+  if (s.score >= 3200 || s.bestChain >= 7) return 'A';
+  if (s.score >= 1200 || s.deliveries >= 6) return 'B';
+  return 'C';
+}
+
+function slipTierOf(v) {
+  if (v >= SLIPSTREAM_MAX) return 3;
+  if (v >= 65) return 2;
+  if (v >= 30) return 1;
+  return 0;
+}
+
 export function createRun({ seed = 1, mode = 'story' } = {}) {
   const s = {
     seed, rng: seedNumber(seed), mode, status: 'playing', time: 0, events: [],
@@ -128,6 +146,7 @@ export function createRun({ seed = 1, mode = 'story' } = {}) {
     held: false, glide: 0, squash: 0, invincible: 0, hp: 3, maxHp: 3,
     score: 0, deliveries: 0, perfects: 0, chain: 0, bestChain: 0, letters: 0,
     charge: 0, fever: 0, missed: 0, treats: 0, level: 1, route: 0, progress: 0,
+    slipstream: 0, slipTier: 0, cleanDives: 0, bestCleanDives: 0, boost: 0, boosts: 0, highGlideTime: 0,
     next: { id: 0, route: 0, x: 0, y: 515, w: 176 },
     edge: -520, roofs: [], items: [], finishes: [], startX: 0, phrase: 0, blocked: null
   };
@@ -189,8 +208,11 @@ function bounce(s, lift) {
 function hurt(s, hazard) {
   // The first alley doubles as practice. A player trying the button
   // immediately gets a harmless rescue launch instead of losing a life.
-  if (!s.invincible && !s.fever && s.time >= 2.35) {
+  if (!s.invincible && !s.fever && !s.boost && s.time >= 2.35) {
     s.chain = 0;
+    s.cleanDives = 0;
+    s.slipstream = Math.max(0, s.slipstream - 40);
+    s.slipTier = slipTierOf(s.slipstream);
     s.hp--;
     s.invincible = 1.85;
     emit(s, 'hurt', { hazard });
@@ -215,11 +237,18 @@ function land(s, roof) {
   a.done = true;
   s.deliveries++;
   s.bestChain = Math.max(s.bestChain, ++s.chain);
+  s.bestCleanDives = Math.max(s.bestCleanDives, ++s.cleanDives);
   const perfect = s.diving && error <= a.w * .18;
   if (perfect) s.perfects++;
   const points = (100 + (perfect ? 50 : 0) + 15 * Math.min(s.chain - 1, 12)) * (s.fever ? 2 : 1);
   s.score += points;
   emit(s, 'delivery', { id: roof.id, perfect, points, chain: s.chain });
+  if (!s.boost && s.slipstream < SLIPSTREAM_MAX) {
+    const prev = s.slipstream;
+    s.slipstream = Math.min(SLIPSTREAM_MAX, s.slipstream + (perfect ? 26 : 14));
+    s.slipTier = slipTierOf(s.slipstream);
+    if (prev < SLIPSTREAM_MAX && s.slipstream >= SLIPSTREAM_MAX) emit(s, 'slipReady');
+  }
   if (!s.fever) {
     s.charge = Math.min(1, s.charge + (perfect ? .4 : .2));
     if (s.charge >= 1) {
@@ -231,7 +260,7 @@ function land(s, roof) {
 }
 
 function collect(s) {
-  const magnet = s.fever ? 132 : 52;
+  const magnet = s.boost > 0 ? 195 : s.fever ? 132 : 52;
   for (const item of s.items) {
     if (item.x > s.x + magnet) break;
     if (item.taken || (item.x - s.x) ** 2 + (item.y - s.y + 42) ** 2 > magnet ** 2) continue;
@@ -265,21 +294,46 @@ export function continueEndless(s) {
   return s;
 }
 
-export function step(s, dt, held = false) {
+export function step(s, dt, input = false) {
   s.events.length = 0;
   if (s.status !== 'playing' || !(dt > 0) || !Number.isFinite(dt)) return s.events;
+  const wantBoost = input === 'boost' || Boolean(input && typeof input === 'object' && input.boost);
+  const held = typeof input === 'object' && input !== null ? !!input.held : input === 'boost' ? false : !!input;
   s.time += dt;
-  s.held = !!held;
+  s.held = held;
   s.invincible = Math.max(0, s.invincible - dt);
   s.squash = Math.max(0, s.squash - dt / .18);
   if (s.fever > 0) {
     s.fever = Math.max(0, s.fever - dt);
     if (!s.fever) s.charge = 0;
   }
+  if (s.boost > 0) {
+    s.boost = Math.max(0, s.boost - dt);
+  }
+  if (wantBoost && s.slipstream >= SLIPSTREAM_MAX && s.boost <= 0) {
+    s.slipstream = 0;
+    s.slipTier = 0;
+    s.boost = BOOST_TIME;
+    s.boosts++;
+    s.vy = Math.min(s.vy, -620);
+    s.diving = false;
+    s.lock = Math.max(s.lock, .12);
+    const bonus = (120 + Math.min(180, s.cleanDives * 15)) * (s.fever ? 2 : 1);
+    s.score += bonus;
+    emit(s, 'boost', { points: bonus, cleanDives: s.cleanDives });
+  }
   const wasDiving = s.diving;
+  if (s.boost > 0 && !s.held && s.vy > -180) s.vy -= 260 * dt;
   const contact = advance(s, dt, s.held);
   if (s.diving !== wasDiving) emit(s, s.diving ? 'dive' : 'glide');
   s.glide = clamp(s.glide + (!s.held && s.vy >= -240 ? 6 : -12) * dt, 0, 1);
+  if (!s.diving && s.y < 305 && s.vy >= -240 && !s.boost) {
+    s.highGlideTime += dt;
+    const prev = s.slipstream;
+    s.slipstream = Math.min(SLIPSTREAM_MAX, s.slipstream + 12 * dt);
+    s.slipTier = slipTierOf(s.slipstream);
+    if (prev < SLIPSTREAM_MAX && s.slipstream >= SLIPSTREAM_MAX) emit(s, 'slipReady');
+  }
   stream(s);
   collect(s);
 
@@ -289,6 +343,9 @@ export function step(s, dt, held = false) {
       a.missed = true;
       s.missed++;
       s.chain = 0;
+      s.cleanDives = 0;
+      s.slipstream = Math.max(0, s.slipstream - 20);
+      s.slipTier = slipTierOf(s.slipstream);
       emit(s, 'miss', { x: a.x, y: roof.y, id: roof.id });
     }
   }

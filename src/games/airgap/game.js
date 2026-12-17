@@ -11,7 +11,7 @@ import { createShell, el } from '../kit/shell.js';
 import { fitCanvas } from '../kit/canvas.js';
 import { createLoop } from '../kit/loop.js';
 import { keyboard } from '../kit/input.js';
-import { Particles, Shake, FloatText, rng, clamp } from '../kit/fx.js';
+import { Particles, Shake, FloatText, rng, clamp, Hitstop, Flash, Callouts, gradeOf } from '../kit/fx.js';
 import { siege } from './siege.js';
 import { REWORK, DEMO, SEED, TOUCH, REDUCED, QUERY } from '../kit/env.js';
 import { W, H, MID, MALLET_MAX, FOLLOW, PUCK_MAX } from './physics.js';
@@ -30,7 +30,8 @@ const HOWTO = REWORK ? {
   steps:[
     ['Take a shot','Flick your mallet into the puck. Normal shots chip a block and rebound.'],
     ['Freeze','Hold near the puck to catch it. Slide sideways to line up the dotted shot.'],
-    ['Drill','Wait for gold and release. A charged puck punches through ice. The ring around your mallet refills in three seconds.'],
+    ['Drill & Curve-Slap', 'Wait for gold and release to drill through ice — slide sideways as you release to bend a Magnus Curve-Slap!'],
+    ['Plasma Overdrive', 'Chain 4 fast volleys or 2 wall shatters to ignite Plasma Overdrive: flaming golden puck with 2× ice cleave!'],
     ['Protect the gap','A goal or breaking the third block rebuilds that wall and starts a fresh serve.'],
   ],
   touch:[['Drag','Move and catch'],['Release','Shoot'],['Two players','One finger per side']],
@@ -61,10 +62,12 @@ let needLayout = true;
 const view = fitCanvas(canvas, { maxDpr: 2, alpha: false, onResize: () => { needLayout = true; } });
 const R = createRenderer();
 const snd = createSound(shell.audio);
-const parts = new Particles(420), floats = new FloatText(), shake = new Shake({ max: 12, decay: 2.4 });
+const parts = new Particles(480), floats = new FloatText(), shake = new Shake({ max: 13, decay: 2.4 });
+const hitstopFx = new Hitstop(), screenFlash = new Flash(), callouts = new Callouts();
 const youChip = shell.chip('You', 0);
 const herChip = shell.chip('AGI-1', 0);
 const levelChip = shell.chip('', 'Sleepy');
+const plasmaMeter = REWORK ? shell.meter('Plasma', { tone: 'gold' }) : null;
 youChip.node.classList.add('ag-chip-you');
 herChip.node.classList.add('ag-chip-her');
 levelChip.node.classList.add('ag-chip-level');
@@ -74,6 +77,7 @@ let save = readSave(shell.store.read());
 const persist = () => shell.store.write(JSON.parse(JSON.stringify(save)));
 let mode = 'boot';              // attract (the title) · vs · 2p · demo
 let D = null;                   // { M, brains: [bottom, top], rig }
+let musicLoop = null;
 let level = save.level;
 let L = null, barBottom = 64;
 let fontsReady = false;
@@ -174,14 +178,16 @@ function startCommon(kind) {
   mode = kind;
   if (REWORK) siege(D.M);
   overShown = false;
-  hitstop = 0; flash[0] = flash[1] = 0;
+  hitstop = 0; hitstopFx.clear(); screenFlash.clear(); callouts.clear(); flash[0] = flash[1] = 0;
   parts.clear(); floats.clear(); banners.length = 0; trails.clear();
   R.digits.forEach((d) => { d.v = -1; });
   releaseAll();
   needLayout = true;
   shell.started();
-  shell.audio.music(matchMusic());
+  musicLoop = matchMusic();
+  shell.audio.music(musicLoop);
   youChip.set(0); herChip.set(0);
+  plasmaMeter?.set(0, { hot: false, text: 'Plasma' });
   stats.matchStart = performance.now();
   snd.serve();
 }
@@ -260,17 +266,20 @@ function endMatch() {
   shell.audio.stopMusic(); snd.mute();
   const you = M.score[0], her = M.score[1];
   const kmh = (u) => `${Math.round(u * 0.02)} km/h`;
+  const perfScore = (you > her ? 1000 : 200) + Math.max(0, you - her) * 260 + M.stats.longest * 35 + (M.plasmaCount || 0) * 240 + level * 220;
+  const rank = gradeOf(perfScore, [500, 1200, 1900, 2700]);
   if (mode === '2p') {
     save.pp[M.winner]++; persist();
     ppFirst = 1 - ppFirst;
     const who = M.winner === 0 ? 'P1' : 'P2';
+    snd.fanfare(rank);
     const card = resultCard({
-      mode: '2p', result: M.winner === 0 ? 'win' : 'loss', you, her, level, line: fill(pick(LINES.ppWin), { who }),
-      stats: [['Score', `${you}–${her}`], ['Longest rally', String(M.stats.longest)], ['Fastest shot', kmh(Math.max(...M.stats.fastest))], ['Power-ups', `${M.stats.powerups[0]} · ${M.stats.powerups[1]}`]],
+      mode: '2p', result: M.winner === 0 ? 'win' : 'loss', you, her, level, rank, line: fill(pick(LINES.ppWin), { who }),
+      stats: [['Score', `${you}–${her}`], ['Longest rally', String(M.stats.longest)], ['Fastest shot', kmh(Math.max(...M.stats.fastest))], ...(M.ice ? [['Plasma', String(M.plasmaCount || 0)]] : [['Power-ups', `${M.stats.powerups[0]} · ${M.stats.powerups[1]}`]])],
       share: `${who} won ${Math.max(you, her)}–${Math.min(you, her)} at AIR GAP, two players on one screen, on agi1.app 🏒💜`,
       onRematch: () => newPP(), onMenu: () => toTitle(),
     });
-    shell.over({ score: null, title: 'Match over', onAgain: () => newPP(), onMenu: () => toTitle() });
+    shell.over({ score: null, rank, title: 'Match over', onAgain: () => newPP(), onMenu: () => toTitle() });
     shell.card(lastCard = card, { label: `${who} wins ${you} to ${her}` });
     live.textContent = `${who} wins, ${you} to ${her}.`;
     return;
@@ -290,13 +299,14 @@ function endMatch() {
   const share = win
     ? `I beat AGI-1 on ${S.name} ${you}–${her} in AIR GAP on agi1.app 🏒💜`
     : `AGI-1 beat me ${her}–${you} on ${S.name} in AIR GAP on agi1.app. rematch? 🏒💜`;
+  if (win) snd.fanfare(rank);
   const card = resultCard({
-    mode: 'vs', result: win ? 'win' : 'loss', you, her, level, stars: r.stars, best: r.best, unlocked: r.unlocked, top: r.top, line,
-    stats: [['Score', `${you}–${her}`], ['Longest rally', String(M.stats.longest)], ['Fastest shot', kmh(fastest)], ['Power-ups', String(M.stats.powerups[0])]],
+    mode: 'vs', result: win ? 'win' : 'loss', you, her, level, rank, stars: r.stars, best: r.best, unlocked: r.unlocked, top: r.top, line,
+    stats: [['Score', `${you}–${her}`], ['Longest rally', String(M.stats.longest)], ['Fastest shot', kmh(fastest)], ...(M.ice ? [['Plasma surges', String(M.plasmaCount || 0)]] : [['Power-ups', String(M.stats.powerups[0])]])],
     share,
     onRematch: () => newVs(level), onNext: (n) => newVs(n), onLadder: () => openLadder(), onMenu: () => toTitle(),
   });
-  shell.over({ score: null, title: 'Match over', onAgain: () => newVs(level), onMenu: () => toTitle() });
+  shell.over({ score: null, rank, title: 'Match over', onAgain: () => newVs(level), onMenu: () => toTitle() });
   shell.card(lastCard = card, { label: `${win ? 'You win' : 'AGI-1 wins'}, ${you} to ${her}` });
   live.textContent = `${win ? 'You win' : 'AGI-1 wins'}, ${you} to ${her}.${r.unlocked >= 0 ? ` ${SETTINGS[r.unlocked].name} unlocked.` : ''}`;
 }
@@ -434,22 +444,52 @@ function events() {
         if (loud) snd.hit(e.speed, smash);
         squash[e.side] = Math.min(1, e.speed / 1500);
         if (e.speed > 700) parts.burst({ x: e.x, y: e.y, count: Math.round(4 + e.speed / 220), speed: [120, 260 + e.speed * 0.2], life: [0.18, 0.42], size: [3, 7], colors: [C.honey, C.paper, SIDE_COL[e.side]], drag: 4, shape: 'spark' });
-        if (smash) { shake.kick(0.16); hitstop = Math.max(hitstop, 0.04); }
+        if (smash) { shake.kick(0.16); hitstopFx.hit(0.04); screenFlash.trigger(SIDE_COL[e.side], 0.16, 0.12); }
+        if (loud && M.stats.rally >= 3) snd.volley(M.stats.rally);
         if (loud && human(e.side) && e.speed > 500) shell.haptic(smash ? 16 : 8);
         if (mode === 'vs' && e.side === 0 && !taught) { taught = true; }
         break;
       }
+      case 'curve':
+        if (loud) { snd.curve(); shell.haptic(12); }
+        parts.burst({ x: e.x, y: e.y, count: 16, speed: [120, 360], life: [0.22, 0.48], size: [4, 9], colors: ['#c47bff', '#54f6ff', C.paper], shape: 'spark', drag: 3 });
+        toScreen(L, e.x, e.y, sc);
+        floats.add({ x: sc.x, y: sc.y - 18, text: 'CURVE SLAP!', color: '#d7a8ff', size: 20, life: 0.72, rise: 32 });
+        break;
+      case 'plasma':
+        if (loud) { snd.plasma(true); shell.haptic([18, 25, 34]); }
+        hitstopFx.hit(0.055);
+        screenFlash.trigger('#ffc933', 0.36, 0.24);
+        shake.kick(0.32);
+        callouts.show('PLASMA OVERDRIVE!', { color: '#ffc933', sub: '2× ICE CLEAVE · AURORA SURGE', life: 1.25, size: 32 });
+        parts.burst({ x: e.x, y: e.y, count: 28, speed: [180, 560], life: [0.3, 0.72], size: [5, 11], colors: ['#ffc933', '#ff8b1f', '#fffbe6'], shape: 'star', spin: 8, drag: 2.5 });
+        break;
+      case 'plasmaEnd':
+        if (loud) snd.plasma(false);
+        break;
       case 'freeze':
         if (loud) snd.clink(910);
-        parts.burst({x:e.x,y:e.y,count:6,speed:[50,130],life:[.2,.36],size:[6,11],colors:[C.mint,C.paper],shape:'ring'});
+        parts.burst({ x: e.x, y: e.y, count: 6, speed: [50, 130], life: [0.2, 0.36], size: [6, 11], colors: [C.mint, C.paper], shape: 'ring' });
         break;
-      case 'shatter':
-        if(loud) { snd.block(); shell.haptic(10); }
-        parts.burst({ x:e.x,y:e.y,count:22,speed:[120,430],life:[.21,.64],size:[5,12],colors:[SIDE_COL[1-e.side],C.paper,C.honey2],shape:'square',spin:9 });
-        shake.kick(.14);
-        toScreen(L,e.x,e.y,sc);
-        floats.add({x:sc.x,y:sc.y,text:e.hot?'DRILL +1':'CRACK +1',color:C.honey2,size:18,life:.65,rise:23});
+      case 'shatter': {
+        if (loud) { snd.shatter(Boolean(e.plasma)); shell.haptic(e.plasma ? 18 : 11); }
+        // Directional ice-shard shatter physics cone along impact velocity
+        const impactAng = Math.atan2(e.vy || (e.side ? 1 : -1), e.vx || 0);
+        parts.burst({
+          x: e.x, y: e.y, count: e.plasma ? 30 : 22,
+          angle: [impactAng - 0.85, impactAng + 0.85],
+          speed: [180, e.plasma ? 620 : 480], life: [0.25, 0.72], size: [5, 13],
+          colors: e.plasma ? ['#ffc933', '#ff8b1f', '#ffffff', SIDE_COL[1 - e.side]] : [SIDE_COL[1 - e.side], '#b8fff6', C.paper, C.honey2],
+          shape: 'square', spin: 12, drag: 2.1,
+        });
+        parts.burst({ x: e.x, y: e.y, count: 1, speed: [0, 0], life: [0.36, 0.36], size: [e.plasma ? 110 : 72, e.plasma ? 110 : 72], colors: [e.plasma ? '#ffc933' : C.paper], shape: 'ring', drag: 0 });
+        hitstopFx.hit(e.plasma ? 0.048 : 0.03);
+        screenFlash.trigger(e.plasma ? '#ffc933' : SIDE_COL[e.side], e.plasma ? 0.24 : 0.14, 0.16);
+        shake.kick(e.plasma ? 0.28 : 0.16);
+        toScreen(L, e.x, e.y, sc);
+        floats.add({ x: sc.x, y: sc.y, text: e.cleave ? 'PLASMA CLEAVE!' : e.plasma ? 'PLASMA ×2!' : e.hot ? 'DRILL +1' : 'CRACK +1', color: e.plasma ? '#ffc933' : C.honey2, size: e.plasma ? 21 : 18, life: 0.72, rise: 26 });
         break;
+      }
       case 'bumper':
         if (loud) { snd.block(); shell.haptic(9); }
         parts.burst({ x: e.x, y: e.y, count: 18, speed: [100, 370], life: [.15, .42], size: [3, 8], colors: [C.lav, C.honey2, C.paper], shape: 'spark' });
@@ -514,7 +554,8 @@ function goalFx(e, loud, she) {
   const scorer = e.side, into = 1 - scorer;
   flash[into] = REDUCED ? 0.5 : 1;
   shake.kick(e.split ? 0.25 : 0.45);
-  hitstop = Math.max(hitstop, e.split ? 0.03 : 0.08);
+  hitstopFx.hit(e.split ? 0.03 : 0.075);
+  screenFlash.trigger(SIDE_COL[scorer], e.split ? 0.18 : 0.34, 0.24);
   const gy = into === 0 ? H - 10 : 10;
   parts.burst({ x: W / 2, y: gy, count: e.split ? 16 : 34, speed: [220, 720], angle: into === 0 ? [Math.PI * 1.05, Math.PI * 1.95] : [Math.PI * 0.05, Math.PI * 0.95], life: [0.6, 1.3], size: [5, 10], colors: scorer === 0 ? [C.mint, C.paper, C.honey] : [C.pink, C.paper, C.honey], gravity: 0, drag: 2, shape: 'square', spin: 10 });
   if (loud) snd.goal(mode === '2p' || scorer === 0);
@@ -538,6 +579,7 @@ const DT = 1 / 120;
 function update(dt) {
   if (!D) return;
   t += dt;
+  if (hitstopFx.step(dt)) return;
   if (hitstop > 0) { hitstop -= dt; return; }
   tick(dt);
 }
@@ -593,7 +635,14 @@ function render(alpha, frameDt) {
   const frozen = shell.state === 'pause';
   if (!frozen) {
     parts.update(dt); floats.update(dt); shake.update(dt);
+    screenFlash.update(dt); callouts.update(dt);
     trackTrails();
+    if (plasmaMeter && M.plasma) {
+      plasmaMeter.set(M.plasma.ratio, { hot: M.plasma.active, text: M.plasma.active ? 'PLASMA MAX!' : 'Plasma' });
+    }
+    if (musicLoop) {
+      musicLoop.setIntensity(M.plasma?.active ? 1 : clamp((M.stats.rally || 0) / 8 + (M.plasma?.ratio || 0) * 0.4, 0, 0.75));
+    }
     for (const s of [0, 1]) { flash[s] = Math.max(0, flash[s] - dt * 1.6); squash[s] = Math.max(0, squash[s] - dt * 6); }
     for (let i = banners.length - 1; i >= 0; i--) {
       const b = banners[i];
@@ -644,6 +693,8 @@ function drawOverlay(ctx, upside) {
     else banner(ctx, cx, b.side === 0 && !L.rot ? cy + L.h * 0.22 : cy, b, sz, 0);
   }
   ctx.save(); floats.draw(ctx); ctx.restore();
+  callouts.draw(ctx, view.w, view.h);
+  screenFlash.draw(ctx, view.w, view.h);
   // her face (not in two-player on a touchscreen: the far player would read it upside down) and her words
   if (mode !== '2p' || !upside) {
     const fs = face.size;

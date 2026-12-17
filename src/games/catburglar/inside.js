@@ -40,7 +40,7 @@ export function solve(r, state = {}, rich = false) {
   return null;
 }
 
-function setup(s) {
+function setup(s, keepStreak = false) {
   for (let trial=0; trial<20; trial++) {
     const level = trial === 19 ? 1 : Math.min(s.level, 2+trial%4);
     const r = makeRoom(s.seed+trial,level);
@@ -69,46 +69,125 @@ function setup(s) {
     if (!bonus) continue;
     r.par=path.length;
     r.limit=Math.max(path.length+Math.max(4,10-s.level),bonus.length+3);
-    reset(s,r);
+    reset(s,r,keepStreak);
     return;
   }
   throw new Error('No paired escape');
 }
 
-function reset(s,r) {
-  Object.assign(s,{ room:r,pos:r.start,pal:r.partner,turn:0,fish:false,gem:false,hinted:false,leap:false });
+function reset(s,r, keepStreak = false) {
+  Object.assign(s,{
+    room:r,pos:r.start,pal:r.partner,turn:0,fish:false,gem:false,hinted:false,leap:false,
+    cloaked:false,roomGemCloak:false,
+  });
+  if (!keepStreak) {
+    s.streak = 0;
+    s.flow = s.cloakCharges > 0 ? 1 : 0;
+  }
 }
 
 export function heist(opts) {
   const s=createRun(opts);
   s.duo=true;
+  s.cloakCharges=0;
+  s.cloaked=false;
+  s.cloakDodges=0;
+  s.flow=0;
+  s.streak=0;
+  s.bestStreak=0;
+  s.roomGemCloak=false;
   setup(s);
   return s;
+}
+
+export function activateCloak(s) {
+  if (!s || s.over || !s.duo || s.cloaked || (s.cloakCharges || 0) <= 0) return false;
+  s.cloakCharges--;
+  s.cloaked = true;
+  s.flow = 1;
+  return true;
+}
+
+export function streakMult(streak) {
+  return 1 + Math.min(4, Math.max(0, (streak || 1) - 1)) * 0.25;
 }
 
 export function sneak(s,to) {
   const {room,turn,level,pos,pal,fish,gem}=s;
   const next=mirror(room,pos,pal,to);
   if (s.over || next==null) return null;
-  const e={room,turn,level,from:pos,to,pal,next,fish,gem,type:to===pos?'wait':'step',points:0};
-  const alarm=hot(room,to,turn)||hot(room,next,turn);
+  const wasCloaked = Boolean(s.cloaked);
+  const e={
+    room,turn,level,from:pos,to,pal,next,fish,gem,type:to===pos?'wait':'step',points:0,
+    cloaked:wasCloaked,cloakDodge:false,cloakEarned:false,heistFlow:false,streak:s.streak||0,mult:1,
+  };
+  const rawAlarm=hot(room,to,turn)||hot(room,next,turn);
+  const alarm = rawAlarm && !wasCloaked;
+  s.cloaked = false;
   s.pos=to; s.pal=next; s.turn++;
-  if (!fish && [to,next].includes(room.fish)) { s.fish=true; e.type='fish'; }
-  if (!gem && [to,next].includes(room.gem)) { s.gem=true; e.type='gem'; }
+  if (wasCloaked && rawAlarm) {
+    e.cloakDodge = true;
+    s.cloakDodges = (s.cloakDodges || 0) + 1;
+    e.points += 120;
+    s.score += 120;
+    s.flow = s.cloakCharges > 0 ? 1 : Math.max(0.35, s.flow || 0);
+  } else if (wasCloaked) {
+    s.flow = s.cloakCharges > 0 ? 1 : 0.25;
+  }
+  if (!fish && [to,next].includes(room.fish)) {
+    s.fish=true;
+    e.type='fish';
+    s.flow = Math.min(1, (s.flow || 0) + 0.45);
+    if (s.gem) {
+      s.flow = 1;
+      e.heistFlow = true;
+      if (!s.roomGemCloak && (s.cloakCharges || 0) < 2) {
+        s.cloakCharges = (s.cloakCharges || 0) + 1;
+        s.roomGemCloak = true;
+        e.cloakEarned = true;
+      }
+    }
+  }
+  if (!gem && [to,next].includes(room.gem)) {
+    s.gem=true;
+    e.type='gem';
+    s.flow = Math.min(1, (s.flow || 0) + 0.65);
+    if (!s.roomGemCloak && (s.cloakCharges || 0) < 2) {
+      s.cloakCharges = (s.cloakCharges || 0) + 1;
+      s.roomGemCloak = true;
+      e.cloakEarned = true;
+    }
+    if (s.fish) {
+      s.flow = 1;
+      e.heistFlow = true;
+    }
+  }
   if (!alarm && unlocked(room,to,next,s.fish)) {
     e.type='escape';
     e.gem=s.gem;
+    s.streak = (s.streak || 0) + 1;
+    s.bestStreak = Math.max(s.bestStreak || 0, s.streak);
+    const mult = streakMult(s.streak);
+    e.streak = s.streak;
+    e.mult = mult;
     const perfect=!s.hinted && s.turn<=room.par;
-    e.points=500+(room.limit-s.turn)*25+(s.gem?350:0)+(perfect?150:0);
-    s.score+=e.points; s.cleared++;
+    const basePoints=500+(room.limit-s.turn)*25+(s.gem?350:0)+(perfect?150:0);
+    const escapePoints=Math.round(basePoints * mult);
+    e.points += escapePoints;
+    s.score += escapePoints; s.cleared++;
     if (s.gem) s.gems++;
     if (perfect) s.perfect++;
+    if ((s.cloakCharges || 0) < 2) {
+      s.cloakCharges = (s.cloakCharges || 0) + 1;
+      e.cloakEarned = true;
+    }
+    s.flow = s.cloakCharges > 0 ? 1 : Math.min(1, (s.flow || 0) + 0.4);
     if (s.mode==='daily' && level===DAILY) s.won=s.over=true;
-    else { s.level++; setup(s); }
+    else { s.level++; setup(s, true); }
   } else if (alarm || s.turn>=room.limit) {
     e.type=alarm?'caught':'timeout';
     if (--s.hearts===0) s.over=true;
-    else reset(s,room);
+    else reset(s,room,false);
   }
   return e;
 }

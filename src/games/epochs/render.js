@@ -2,7 +2,7 @@
 // raised walls with lavender tops and ink outlines, mint plates, honey buttons, pink lasers, toy crates, and AGI-1 with
 // her echoes (./sprite.js). A Scene keeps what's on the screen (where everyone is drawn, doors half open, sparks…) and
 // eases it toward the rules' world (./engine.js) after each tick.
-import { Particles, FloatText, Shake, ease, clamp, lerp, roundRect } from '../kit/fx.js';
+import { Particles, FloatText, Shake, ease, clamp, lerp, roundRect, drawGlow, drawRimPanel } from '../kit/fx.js';
 import { paradoxArt } from './rift.js';
 import { REDUCED, REWORK } from '../kit/env.js';
 import { WALL, EXIT, PLATE, TOGGLE, TIMER, DOOR, EMIT, ARROW, VOID, neighbor } from './engine.js';
@@ -71,6 +71,7 @@ export class Scene {
     this.sprites = null; this.spriteKey = '';
     this.layers = null;
     this.beamSparkT = 0;
+    this.ripples = [];
   }
 
   // a new level (or the same one again, from the start)
@@ -81,6 +82,7 @@ export class Scene {
     this.layers = null;
     this.win = -1; this.zapT = -1; this.banner = null; this.rewind = 0;
     this.parts.clear(); this.floats.clear();
+    this.ripples = [];
     this.sync(world, { instant: true });
     this.dpr = dpr;
   }
@@ -190,6 +192,8 @@ export class Scene {
   update(dt) {
     this.time += dt;
     this.parts.update(dt); this.floats.update(dt); this.shake.update(dt);
+    for (const rp of this.ripples) rp.t += dt;
+    this.ripples = this.ripples.filter((rp) => rp.t < rp.dur);
     if (this.flash > 0) this.flash = Math.max(0, this.flash - dt * 1.6);
     if (this.zapT >= 0) this.zapT += dt;
     if (this.win >= 0) this.win += dt;
@@ -265,25 +269,49 @@ export class Scene {
     const mk = (w, hh) => { const c = document.createElement('canvas'); c.width = Math.ceil(w * dpr); c.height = Math.ceil(hh * dpr); const x = c.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0); return [c, x]; };
     const pad = s * 0.5;
     const [floor, f] = mk(g.bw + pad * 2, g.bh + pad * 2);
-    // floor: every cell that isn't void, as one blueprint sheet
+    // floor: luminous gilded temple marble slabs with delicate antique-gold inlay seams
     const ox = pad, oy = pad + h;
     const isFloor = (x, y) => x >= 0 && y >= 0 && x < L.w && y < L.h && L.kind[y * L.w + x] !== VOID;
-    f.fillStyle = C.floor;
-    for (let y = 0; y < L.h; y++) for (let x = 0; x < L.w; x++) if (isFloor(x, y)) f.fillRect(ox + x * s, oy + y * s, s + 0.5, s + 0.5);
-    // the blueprint grid: fine lines, and small crosses at the corners
-    f.strokeStyle = C.grid; f.lineWidth = 1;
+    for (let y = 0; y < L.h; y++) for (let x = 0; x < L.w; x++) {
+      if (!isFloor(x, y)) continue;
+      const X = ox + x * s, Y = oy + y * s;
+      const alt = (x + y) % 2 === 0;
+      const slab = f.createLinearGradient(X, Y, X + s, Y + s);
+      if (alt) {
+        slab.addColorStop(0, '#2a2456');
+        slab.addColorStop(0.55, '#1f1a46');
+        slab.addColorStop(1, '#171336');
+      } else {
+        slab.addColorStop(0, '#231e4d');
+        slab.addColorStop(0.55, '#1a153c');
+        slab.addColorStop(1, '#130f2e');
+      }
+      f.fillStyle = slab;
+      f.fillRect(X, Y, s + 0.5, s + 0.5);
+      // Subtle top-left marble bevel sheen
+      f.fillStyle = 'rgba(255, 236, 185, 0.06)';
+      f.fillRect(X + 1, Y + 1, s - 2, Math.max(1.5, s * 0.08));
+      // Subtle diagonal marble vein
+      f.strokeStyle = 'rgba(216, 186, 255, 0.06)';
+      f.lineWidth = 1;
+      f.beginPath();
+      f.moveTo(X + s * 0.15, Y + s * 0.85);
+      f.lineTo(X + s * 0.85, Y + s * 0.15);
+      f.stroke();
+    }
+    // Gilded temple marble slab seams and golden astrolabe corner crosses
+    f.strokeStyle = 'rgba(245, 204, 118, 0.22)'; f.lineWidth = 1;
     f.beginPath();
     for (let y = 0; y < L.h; y++) for (let x = 0; x < L.w; x++) {
       if (!isFloor(x, y) || L.kind[y * L.w + x] === WALL) continue;
       const X = ox + x * s, Y = oy + y * s;
       f.moveTo(X + 0.5, Y); f.lineTo(X + 0.5, Y + s);
       f.moveTo(X, Y + 0.5); f.lineTo(X + s, Y + 0.5);
-      f.moveTo(X + s / 2, Y + s * 0.25); f.lineTo(X + s / 2, Y + s * 0.75);
     }
     f.stroke();
-    f.strokeStyle = C.mark; f.lineWidth = 1.2;
+    f.strokeStyle = 'rgba(115, 255, 233, 0.36)'; f.lineWidth = 1.25;
     f.beginPath();
-    const m = Math.max(2, s * 0.06);
+    const m = Math.max(2, s * 0.065);
     for (let y = 0; y < L.h; y++) for (let x = 0; x < L.w; x++) {
       if (!isFloor(x, y) || L.kind[y * L.w + x] === WALL) continue;
       const X = ox + x * s, Y = oy + y * s;
@@ -384,7 +412,7 @@ export class Scene {
   }
 
   // ---------- one frame ----------
-  draw(g2, view, { dim = 0, hud = null, quiet = false } = {}) {
+  draw(g2, view, { dim = 0, hud = null, quiet = false, tracks = null } = {}) {
     const L = this.L, geo = this.geo;
     if (!L || !geo) return;
     const dpr = view.dpr;
@@ -398,7 +426,17 @@ export class Scene {
     // the rewind: the board shudders sideways a little, in bands
     const rw = this.rewind > 0 ? this.rewind / this.rewindTotal : 0;
     const lay = this.layers;
+    // Subtle sculpted gilded rim behind the floating temple chamber
+    drawRimPanel(g2, geo.x0 - s * 0.14, geo.y0 - h - s * 0.14, geo.bw + s * 0.28, geo.bh + s * 0.28, s * 0.28, {
+      fill: 'rgba(13, 10, 32, 0.42)',
+      border: W?.linked ? '#73ffe9' : '#e5b864',
+      glow: W?.linked ? '#3ff0c3' : '#ffc933',
+      bevel: false,
+    });
     g2.drawImage(lay.floor, lay.ox, lay.oy, lay.floor.width / dpr, lay.floor.height / dpr);
+
+    // Fluid glowing ribbon trails visualizing each past self's recorded trajectory
+    if (tracks?.length) this.drawEchoTrails(g2, tracks, t);
 
     // floor things: the exit, plates and buttons, open doors' slots, arrows
     for (let p = 0; p < L.n; p++) {
@@ -431,6 +469,7 @@ export class Scene {
     }
 
     if (L.def.rift) paradoxArt(g2, geo, L, W, REDUCED ? 0 : t);
+    if (this.ripples.length) this.drawRipples(g2);
     this.parts.draw(g2);
     if (!quiet) this.floats.draw(g2);
     g2.restore();
@@ -441,6 +480,67 @@ export class Scene {
     if (dim > 0) { g2.fillStyle = `rgba(12,10,28,${dim})`; g2.fillRect(0, 0, view.w, view.h); }
     if (this.banner && !quiet) this.drawBanner(g2, view);
     if (hud) this.drawHud(g2, view, hud);
+  }
+
+  drawEchoTrails(g, tracks, t) {
+    const L = this.L, s = this.geo.s;
+    g.save();
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    for (let e = 0; e < tracks.length; e++) {
+      const tr = tracks[e];
+      if (!tr || tr.length < 2) continue;
+      const color = TINTS[e % TINTS.length];
+      const pts = [];
+      for (let i = 0; i < tr.length; i++) {
+        if (i > 0 && tr[i] === tr[i - 1]) continue;
+        pts.push(this.center(tr[i] % L.w, (tr[i] / L.w) | 0));
+      }
+      if (pts.length < 2) continue;
+      const trace = () => {
+        g.beginPath();
+        g.moveTo(pts[0].x, pts[0].y);
+        for (let k = 1; k < pts.length - 1; k++) {
+          const mx = (pts[k].x + pts[k + 1].x) * 0.5;
+          const my = (pts[k].y + pts[k + 1].y) * 0.5;
+          g.quadraticCurveTo(pts[k].x, pts[k].y, mx, my);
+        }
+        g.lineTo(pts[pts.length - 1].x, pts[pts.length - 1].y);
+      };
+      // Outer soft temporal ribbon glow
+      g.save();
+      g.globalCompositeOperation = 'lighter';
+      g.globalAlpha = 0.22;
+      g.strokeStyle = color; g.lineWidth = s * 0.24;
+      trace(); g.stroke();
+      // Flowing bright filament along the echo's trajectory
+      g.globalAlpha = 0.62;
+      g.strokeStyle = color; g.lineWidth = Math.max(2, s * 0.065);
+      g.setLineDash([s * 0.16, s * 0.22]);
+      g.lineDashOffset = REDUCED ? 0 : -t * s * 0.9;
+      trace(); g.stroke();
+      g.setLineDash([]);
+      g.restore();
+    }
+    g.restore();
+  }
+
+  drawRipples(g) {
+    const s = this.geo.s;
+    g.save();
+    for (const rp of this.ripples) {
+      const k = clamp(rp.t / rp.dur, 0, 1);
+      if (k >= 1) continue;
+      const e = ease.outCubic(k);
+      const rad = s * (0.3 + e * rp.scale);
+      const alpha = (1 - k) * 0.85;
+      drawGlow(g, rp.x, rp.y, rad * 1.1, rp.color, alpha * 0.55);
+      g.globalAlpha = alpha;
+      g.strokeStyle = rp.color; g.lineWidth = Math.max(2, s * 0.1 * (1 - k * 0.6));
+      g.beginPath(); g.arc(rp.x, rp.y, rad, 0, Math.PI * 2); g.stroke();
+      g.strokeStyle = '#fff5cc'; g.lineWidth = Math.max(1.2, s * 0.04 * (1 - k));
+      g.beginPath(); g.arc(rp.x, rp.y, rad * 0.68, 0, Math.PI * 2); g.stroke();
+    }
+    g.restore();
   }
 
   drawExit(g, x, y, s, t) {

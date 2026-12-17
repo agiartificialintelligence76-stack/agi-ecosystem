@@ -2,7 +2,7 @@
 // the shields or the clock, the powers that are on, AGI-1's face and her bubble), the stickers in flight with their hard
 // shadows, the halves, the shards, the blades, the floating words, and over everything the banners, the flashes, the
 // frost of Freeze, the speed lines of Frenzy and the rug's carpet unrolling.
-import { ease, clamp, fmt, fmtTime, roundRect } from '../kit/fx.js';
+import { ease, clamp, fmt, fmtTime, roundRect, drawGlow, drawSpeedLines } from '../kit/fx.js';
 import { DEMO, REDUCED } from '../kit/env.js';
 import { RULES } from './engine.js';
 import { KINDS } from './kinds.js';
@@ -139,6 +139,12 @@ export function createRenderer() {
     for (const o of world.objs) {
       if (o.dead) continue;
       const sp = sprites[o.kind], half = o.r * PAD;
+      const halo = o.kind === 'golden' ? '#ffc933'
+        : o.role === 'power' ? KINDS[o.kind].colors[0]
+        : o.role === 'heart' ? '#b38aff'
+        : o.role === 'rug' ? '#ff4d57'
+        : world.fox?.overdrive?.active ? '#ffae19' : '#ff7b6b';
+      drawGlow(ctx, o.x, o.y, o.r * (o.kind === 'golden' ? 2.1 : 1.55), halo, o.role === 'rug' ? 0.34 : 0.24);
       ctx.save();
       ctx.translate(o.x, o.y);
       if (o.role === 'power') {
@@ -249,8 +255,13 @@ export function createRenderer() {
       ctx.fillStyle = 'rgba(89,200,255,0.07)'; ctx.fillRect(0, 0, w, h);
       ctx.globalAlpha = 1;
     }
-    // Frenzy: speed lines up both edges
+    // Frenzy or Ink-Flash Overdrive: kinetic speed lines
+    const od = Boolean(world?.fox?.overdrive?.active);
+    if (od && !REDUCED) {
+      drawSpeedLines(ctx, w, h, state.t, '#ffc933', 0.78);
+    }
     if (p && p.frenzy > 0 && !REDUCED) {
+      drawSpeedLines(ctx, w, h, state.t * 1.25, '#ff4da6', 0.45);
       const a = Math.min(1, p.frenzy * 2, (4 - p.frenzy) * 4);
       ctx.globalAlpha = 0.55 * a;
       ctx.strokeStyle = '#ffc933'; ctx.lineCap = 'round';
@@ -570,6 +581,8 @@ export function createRenderer() {
     ctx.restore();
     drawOverlays(ctx, world, state);
     drawBanner(ctx, state);
+    fx.callouts.draw(ctx, R.w, R.h);
+    fx.hitFlash.draw(ctx, R.w, R.h);
     if (fx.flash.a > 0.01) {
       ctx.globalAlpha = Math.min(1, fx.flash.a);
       ctx.fillStyle = fx.flash.color; ctx.fillRect(0, 0, R.w, R.h);

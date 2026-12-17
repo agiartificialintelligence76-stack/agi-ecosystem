@@ -7,14 +7,14 @@
 import './style.css';
 import { cast } from '../kit/cast.js';
 import { REWORK } from '../kit/env.js';
-import { pinAt, pinScreen, stick } from './case.js';
+import { pinAt, pinScreen, stick, createEureka, eurekaSnap, eurekaBreak, eurekaState } from './case.js';
 import { award } from '../trophies.js';
 import { createShell, el } from '../kit/shell.js';
 import { fitCanvas } from '../kit/canvas.js';
 import { createLoop } from '../kit/loop.js';
 import { pointer, keyboard } from '../kit/input.js';
 import { DEMO, SEED, TOUCH, QUERY, REDUCED } from '../kit/env.js';
-import { Particles, FloatText, Shake, rng, fmt, clamp, ease } from '../kit/fx.js';
+import { Particles, FloatText, Shake, Hitstop, Flash, Callouts, AmbientMotes, gradeOf, rng, fmt, clamp, ease } from '../kit/fx.js';
 import { makeScene } from './scene.js';
 import { TEMPLATE_IDS } from './templates.js';
 import { renderPicture } from './draw.js';
@@ -42,7 +42,7 @@ function start() {
       steps: [
         ['Select a print','Pick a photo from the corkboard. The gold one is live.'],
         ['Restore the scene', 'Tap its location in the big drawing, or drag the print over to line up the edges. The middle of the print is the anchor. A mistake costs three seconds.'],
-        ['Recover a memory','Three in a row refill a Blink. Blink shows the whole original briefly. Ask her to mark the spot if you get stuck. Later prints show less scenery.'],
+        ['Recover a memory','Three in a row refill a Blink. Snap two or more prints quickly to ignite Eureka Flow (1×→3× bonus + timer grace). Clear a whole case with zero misses for a Front-Page Scoop bonus!'],
       ],
       touch: [['Tap print, then scene','Place'], ['Drag print','Line it up']],
       keys: [['1 through 5','Select print'], ['Arrows + Space','Aim and place'], ['H / B','Hint / Blink']],
@@ -90,6 +90,7 @@ function start() {
   const renderer = createRenderer();
   const scoreChip = shell.chip('Score', 0);
   const sceneChip = shell.chip('Scene', 1);
+  const eurekaMeter = shell.meter('Eureka', { tone: 'gold' });
   const dailyChip = shell.chip('Daily', '');
   dailyChip.hide();
   let view = null, L = null;
@@ -98,9 +99,12 @@ function start() {
   // ---------- the state on the screen ----------
   const G = {
     mode: 'boot', run: null, sc: null, picA: null, picB: null, picKey: '', picDirty: 0,
-    found: [], marks: [], hint: null, say: null, blink: null, missed: null, missSc: [], sweep: 0, clearFade: 1,
+    found: [], marks: [], snaps: [], hint: null, say: null, blink: null, missed: null, missSc: [], sweep: 0, clearFade: 1,
     cardT: [card0(), card0()], phase: { kind: 'idle', t0: 0 }, now: 0,
-    parts: new Particles(240), floats: new FloatText(), shake: new Shake({ max: 7, decay: 2.4 }),
+    parts: new Particles(280), floats: new FloatText(), shake: new Shake({ max: 7, decay: 2.4 }),
+    hitstop: new Hitstop(), flash: new Flash(), callouts: new Callouts(),
+    dust: new AmbientMotes(26, { style: 'dust', colors: ['#ff6a7d', '#ffd878', '#fff4d8', '#ff3b5c'], seed: SEED || 404 }),
+    eureka: createEureka(),
     finger: null, reticle: { x: 200, y: 150, on: false }, blush: 0, capLeft: '', penalty: 0, lastWrong: null,
     plan: [], demoT: 0, order: [], dailyKey: '', dailyLabel: '', lowSec: 99,
   };
@@ -161,6 +165,10 @@ function start() {
     countBlink.textContent = String(G.run.blinks);
     hintBtn.setAttribute('aria-disabled', String(G.run.hints <= 0));
     blinkBtn.setAttribute('aria-disabled', String(G.run.blinks <= 0));
+    const es = eurekaState(G.eureka, G.now);
+    eurekaMeter.hide(DEMO || view.w < 360);
+    eurekaMeter.set(es.ratio, { hot: es.hot, text: es.text });
+    music.setIntensity(es.hot ? Math.min(1, 0.4 + es.ratio * 0.6) : 0);
   }
   const bump = (b) => { b.classList.remove('is-pop'); void b.offsetWidth; b.classList.add('is-pop'); };
 
@@ -169,7 +177,7 @@ function start() {
     G.sc = sc;
     if (REWORK) G.file = { chosen:0, chain:0, drag:null };
     G.trail = { count: 0, target: traceSector(sc, []) };
-    G.found = []; G.marks = []; G.hint = null; G.missed = null; G.sweep = 0; G.clearFade = 1; G.blink = null; G.lastWrong = null;
+    G.found = []; G.marks = []; G.snaps = []; G.hint = null; G.missed = null; G.sweep = 0; G.clearFade = 1; G.blink = null; G.lastWrong = null;
     shell.stage.classList.remove('hl-blinking');
     G.missSc = sc.diffs.map(() => makeScribble());
     G.picKey = '';
@@ -200,7 +208,9 @@ function start() {
     G.order = templateOrder(seed, TEMPLATE_IDS);
     G.mode = 'play';
     scoreChip.hide(false); sceneChip.hide(false); dailyChip.hide();
-    G.parts.clear(); G.floats.clear(); G.say = null;
+    G.parts.clear(); G.floats.clear(); G.say = null; G.flash.clear(); G.callouts.clear(); G.hitstop.clear();
+    G.eureka = createEureka();
+    music.setIntensity(0);
     const firstEver = !Number(shell.store.read().runs);
     shell.started();
     nextScene();
@@ -228,7 +238,9 @@ function start() {
     G.dailyLabel = `TODAY · ${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }).toUpperCase()}`;
     scoreChip.hide(); sceneChip.hide(); dailyChip.hide(false);
     dailyChip.set(d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }));
-    G.parts.clear(); G.floats.clear(); G.say = null;
+    G.parts.clear(); G.floats.clear(); G.say = null; G.flash.clear(); G.callouts.clear(); G.hitstop.clear();
+    G.eureka = createEureka();
+    music.setIntensity(0);
     shell.started();
     audio.music(music);
     startScene(G.run);
@@ -258,7 +270,15 @@ function start() {
   }
   function onFind(res, x, y, pic) {
     const d = G.sc.diffs[res.i];
+    const snappedIdx = res.i;
     const prize = REWORK ? stick(G.file,G.run.sceneFound,3) : G.mode==='play' && advanceTrace(G.trail, G.sc, res.i, G.run.sceneFound);
+    const eu = eurekaSnap(G.eureka, G.run, G.now);
+    // Record a glowing red detective clue-string snapping from the corkboard pin to the restored print!
+    if (REWORK && L) {
+      const [px0, py0] = pinScreen(L.pics[0], snappedIdx);
+      const R1 = ringOf(d.region, L.pics[1], L.k);
+      G.snaps.push({ x0: px0, y0: py0 - L.k * 52, x1: R1.cx, y1: R1.cy, t0: G.now });
+    }
     if (G.mode === 'play' && prize) {
       G.run.blinks++;
       award('hallucination');
@@ -267,15 +287,23 @@ function start() {
     }
     G.found.push({ i: res.i, t0: G.now, sc: makeScribble() });
     if (G.hint && G.hint.i === res.i) G.hint = null;
-    sfx.find(G.found.length - 1, res.combo);
+    sfx.find(G.found.length - 1, res.combo, eu.chain);
+    G.hitstop.hit(eu.active ? 0.038 : 0.02);
+    if (eu.active) {
+      G.flash.trigger('#ffd858', 0.2, 0.14);
+      if (eu.chain === 2 || eu.chain === 4) {
+        G.callouts.show(eu.chain >= 4 ? 'EUREKA ×3!' : 'EUREKA FLOW!', { color: '#ffc933', sub: eu.grace ? `+${eu.bonus} pts · +${eu.grace.toFixed(1)}s grace` : `Snap chain ×${eu.chain}`, size: 28, yRatio: 0.22 });
+      }
+    }
     shell.haptic(14);
     for (let j = 0; j < 2; j++) {
       const R = ringOf(d.region, L.pics[j], L.k);
-      G.parts.burst({ x: R.cx, y: R.cy - R.ry * 0.2, count: 10, speed: [60, 190], life: [0.35, 0.7], size: [3, 6], colors: [C.honey, C.pink, C.paper, C.mint], gravity: 260, drag: 2.4, shape: j ? 'star' : 'circle' });
+      G.parts.burst({ x: R.cx, y: R.cy - R.ry * 0.2, count: eu.active ? 14 : 10, speed: [60, 210], life: [0.35, 0.75], size: [3, 6.5], colors: [C.honey, C.pink, C.paper, C.mint], gravity: 260, drag: 2.4, shape: j ? 'star' : 'circle' });
     }
     const [sx, sy0] = screenOf(pic, x, y), sy = Math.max(sy0, L.block.y + 74);
-    G.floats.add({ x: sx, y: sy - 12, text: `+${res.points}`, color: C.honey, size: 22, rise: 40, life: 0.85 });
-    if (res.combo > 1) G.floats.add({ x: sx, y: sy - 62, text: `COMBO ×${res.combo}`, color: C.pink, size: 16 + res.combo * 2.5, rise: 26, life: 1.05 });
+    G.floats.add({ x: sx, y: sy - 12, text: `+${res.points + eu.bonus}`, color: C.honey, size: 22, rise: 40, life: 0.85 });
+    if (eu.active) G.floats.add({ x: sx, y: sy - 42, text: eu.grace ? `EUREKA ×${eu.mult} · +${eu.grace.toFixed(1)}s` : `EUREKA ×${eu.mult}`, color: C.mint, size: 16, rise: 32, life: 1.0 });
+    if (res.combo > 1) G.floats.add({ x: sx, y: sy - 68, text: `COMBO ×${res.combo}`, color: C.pink, size: 16 + res.combo * 2.5, rise: 26, life: 1.05 });
     updateChips(true);
     announce(`Found it: the ${d.noun}. ${G.run.sceneFound.filter(Boolean).length} of 5.`);
     if (res.cleared) { G.phase = { kind: 'clear', t0: G.now + 0.3, did: {} }; return; }
@@ -286,6 +314,8 @@ function start() {
   function onWrong(x, y, pic) {
     G.trail.count = 0;
     if (REWORK) G.file.chain=0;
+    eurekaBreak(G.eureka);
+    updateChips();
     G.marks.push({ pic: pic === 2 ? 1 : pic, x, y, t0: G.now });
     if (G.marks.length > 6) G.marks.shift();
     G.lastWrong = { t: G.now, x, y };
@@ -350,9 +380,11 @@ function start() {
     const prev = shell.store.best();
     const isBest = run.score > 0 && (prev == null || run.score > prev);
     shell.store.update((d) => { d.found = (Number(d.found) || 0) + run.found; d.bestScenes = Math.max(Number(d.bestScenes) || 0, run.scenes); });
+    const rank = gradeOf(run.score, [1200, 2800, 5200, 8600]);
+    if (!DEMO && (rank === 'S' || rank === 'S+')) audio.fanfare(rank);
     shell.over({
-      score: run.score, label: 'points',
-      stats: [['Scenes', fmt(run.scenes)], ['Found', fmt(run.found)], ['Best combo', `×${Math.max(1, run.bestCombo)}`], ['Hints used', fmt(run.hintsUsed)]],
+      score: run.score, rank, label: 'points',
+      stats: [['Scenes', fmt(run.scenes)], ['Found', fmt(run.found)], ['Best Eureka', `×${Math.max(1, G.eureka?.bestChain || 1)}`], ['Scoops', fmt(run.scoops || 0)], ['Best combo', `×${Math.max(1, run.bestCombo)}`]],
       line: endLine(run.found, isBest, pick, prev, run.score),
       share: shareText(run.found),
       onAgain: () => newRun(), onMenu: () => toTitle(),
@@ -365,11 +397,13 @@ function start() {
     shell.store.update((d) => { for (const k of Object.keys(d).filter((k) => /^d\d{4}-/.test(k)).sort().slice(0, -30)) delete d[k]; });
     const prev = shell.store.best(key);
     const time = Math.round(run.elapsed * 10) / 10;
+    const rank = done ? gradeOf(Math.max(0, 120 - time) + (run.wrongs === 0 ? 25 : 0), [40, 75, 100, 120]) : 'C';
+    if (!DEMO && (rank === 'S' || rank === 'S+')) audio.fanfare(rank);
     shell.over({
       title: done ? 'Today\'s scene' : 'Out of time',
-      score: done ? time : `${run.sceneFound.filter(Boolean).length}/5`, label: done ? 'your time' : 'found',
+      score: done ? time : `${run.sceneFound.filter(Boolean).length}/5`, rank, label: done ? 'your time' : 'found',
       lower: true, bestKey: key, format: (v) => (typeof v === 'number' ? fmtSecs(v) : String(v)),
-      stats: [['Found', `${run.sceneFound.filter(Boolean).length}/5`], ['Wrong taps', fmt(run.wrongs)], ['Hints used', fmt(run.hintsUsed)], ['Blinks', fmt(run.blinksUsed)]],
+      stats: [['Found', `${run.sceneFound.filter(Boolean).length}/5`], ['Wrong taps', fmt(run.wrongs)], ['Best Eureka', `×${Math.max(1, G.eureka?.bestChain || 1)}`], ['Blinks', fmt(run.blinksUsed)]],
       line: done ? (prev == null || time < prev ? pick(prev == null ? DAILY_DONE : DAILY_BEST) : pick(DAILY_DONE)) : 'that one was tricky. tomorrow\'s is new 💜',
       share: done ? dailyShare(fmtSecs(time)) : shareText(run.found),
       again: 'Try again', onAgain: () => startDaily(), onMenu: () => toTitle(),
@@ -638,6 +672,14 @@ function start() {
         did.bonus = true;
         const b = clearScene(G.run);
         sfx.clear();
+        G.hitstop.hit(0.055);
+        G.flash.trigger('#fff0b8', b.scoop ? 0.44 : 0.3, 0.24);
+        if (b.scoop) {
+          sfx.scoop();
+          G.callouts.show('FRONT-PAGE SCOOP!', { color: '#ffc933', sub: b.scoopBonus ? `Zero misses · +${b.scoopBonus} mastery bonus` : 'Flawless zero-miss case!', size: 30, yRatio: 0.24 });
+        } else {
+          G.callouts.show('CASE CLOSED!', { color: '#3ff0c3', sub: b.bonus ? `+${b.bonus} time bonus` : 'All prints restored', size: 28, yRatio: 0.24 });
+        }
         G.blush = G.now;
         G.hint = null;
         if (G.run.mode === 'endless') {
@@ -649,7 +691,7 @@ function start() {
         } else {
           speak(pick(DAILY_DONE), 2.2);
         }
-        if (!REDUCED) for (const P of L.pics) G.parts.burst({ x: P.x + P.w / 2, y: P.y + P.h / 2, count: 26, speed: [120, 380], life: [0.6, 1.1], size: [4, 8], colors: [C.honey, C.pink, C.paper, C.mint, C.violet], gravity: 420, drag: 1.4, shape: 'star', spin: 6 });
+        if (!REDUCED) for (const P of L.pics) G.parts.burst({ x: P.x + P.w / 2, y: P.y + P.h / 2, count: b.scoop ? 36 : 26, speed: [120, 420], life: [0.6, 1.2], size: [4, 9], colors: [C.honey, C.pink, C.paper, C.mint, C.violet], gravity: 420, drag: 1.4, shape: 'star', spin: 6 });
       }
       // "all five!" where the two pictures meet
       if (!did.stamp && t >= 0.55) {
@@ -684,16 +726,22 @@ function start() {
     G.parts.update(dt);
     G.floats.update(dt);
     G.shake.update(dt);
+    G.flash.update(dt);
+    G.callouts.update(dt);
+    G.dust.update(dt, G.eureka?.chain >= 2 ? 1.5 : 1);
+    const fdt = G.hitstop.step(dt) ? dt * 0.12 : dt;
     if (G.blink && G.now - G.blink.t0 > G.blink.dur) { G.blink = null; shell.stage.classList.remove('hl-blinking'); }
     if (!G.run || !L) return;
-    if (G.mode === 'demo') demoUpdate(dt);
-    phaseUpdate(dt);
+    if (G.mode === 'demo') demoUpdate(fdt);
+    phaseUpdate(fdt);
     if (G.phase.kind === 'play' && !G.run.cleared && !G.run.over) {
-      if (tick(G.run, dt)) { if (G.run.mode === 'daily') { G.phase = { kind: 'done', t0: G.now }; endRun(); } else timeUp(); }
+      if (tick(G.run, fdt)) { if (G.run.mode === 'daily') { G.phase = { kind: 'done', t0: G.now }; endRun(); } else timeUp(); }
       else if (G.run.mode === 'endless') {
         const s = Math.ceil(G.run.timeLeft);
         if (s <= 10 && s < G.lowSec) { G.lowSec = s; sfx.tick(s <= 5); if (s === 10) speak(pick(LINES.low), 1.8); }
       }
+      const es = eurekaState(G.eureka, G.now);
+      eurekaMeter.set(es.ratio, { hot: es.hot, text: es.text });
     }
     // the magnifier (keyboard)
     if (G.reticle.on && G.mode === 'play') {

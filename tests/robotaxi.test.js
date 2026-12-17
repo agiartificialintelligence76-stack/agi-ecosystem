@@ -12,7 +12,8 @@ import {
 import { layoutView, zoomView, project } from '../src/games/robotaxi/camera.js';
 import { createTrack, HILL_MAX, SLOPE_MAX, CALM, isGate, CURVE } from '../src/games/robotaxi/track.js';
 import { createTraffic, sweep, TYPES, HIT_W, SPAWN_AHEAD, FOLLOW_GAP, spanL, spanR, predictX } from '../src/games/robotaxi/traffic.js';
-import { createRun, stepRun, summary, scoreOf } from '../src/games/robotaxi/sim.js';
+import { createRun, stepRun, summary, scoreOf, SLIPSTREAM } from '../src/games/robotaxi/sim.js';
+import { dispatch, VIP_SWEET } from '../src/games/robotaxi/dispatch.js';
 import { createAI } from '../src/games/robotaxi/ai.js';
 import { decorAt, decorBuffer, MAX_DECOR } from '../src/games/robotaxi/decor.js';
 import { END, RIDE, ALL_LINES, endLine } from '../src/games/robotaxi/lines.js';
@@ -438,4 +439,53 @@ test('neon gates refill boost or extend an active boost, leaving missed gates ha
   r.boostT = 2; reach(50);
   assert.equal(r.boostT, 2.65);
   assert.equal(r.neonGate.passed, 4);
+});
+
+test('Slipstream Nitro: drafting closely behind a car charges and ignites turbo speed + 2x score multiplier', () => {
+  const run = quietRun({ speed: 8000, x: LANE_X[1] });
+  // Place a steady lead car directly ahead at matching speed so we draft cleanly behind it
+  const lead = carAt(run, { x: run.x, dz: 1800, v: 8200 });
+  const evs = [];
+  for (let i = 0; i < 120; i++) {
+    lead.z = run.z + 1800; // keep steady slipstream gap
+    stepRun(run, DT, hold(run.x));
+    evs.push(...run.events);
+    run.events.length = 0;
+  }
+  const nitro = evs.find((e) => e.type === 'nitro');
+  assert.ok(nitro, 'drafting triggers Slipstream Nitro');
+  assert.equal(run.nitroCount, 1);
+  assert.equal(run.slipMult, SLIPSTREAM.scoreMult);
+  assert.ok(run.nitroT > 0 && run.points >= SLIPSTREAM.bonusPts);
+  assert.ok(run.speed > run.cruise * 1.05, 'Slipstream Nitro surges speed above cruise');
+  // Move lead car away and let Nitro expire cleanly
+  run.traffic.cars.length = 0;
+  const after = steps(run, SLIPSTREAM.duration + 0.5, hold(run.x));
+  assert.ok(typesOf(after).includes('nitroEnd'));
+  assert.equal(run.slipMult, 1);
+});
+
+test('VIP Curb-Snap Combo: braking inside the pickup sweet-spot awards escalating VIP chain, bonus points, and turbo charge', () => {
+  const run = quietRun({ speed: 3000, x: 1500 });
+  dispatch(run);
+  // Position right inside the VIP sweet-spot of the pickup stop
+  run.z = (run.startM + run.shift.stop - 2) / MPU;
+  run.prevZ = run.z;
+  run.dist = run.shift.stop - 2;
+  const evs = [];
+  for (let i = 0; i < 60; i++) {
+    // Keep vehicle braking smoothly inside sweet-spot window
+    const curD = run.shift.stop - run.dist;
+    if (!run.shift.drop && curD < VIP_SWEET.min + 1) run.z = (run.startM + run.shift.stop) / MPU;
+    stepRun(run, DT, { steer: 0, target: 1500, boost: false, brake: true });
+    evs.push(...run.events);
+    run.events.length = 0;
+    if (run.shift.drop) break;
+  }
+  const snap = evs.find((e) => e.type === 'vipSnap');
+  assert.ok(snap, 'braking in sweet-spot triggers VIP Curb-Snap');
+  assert.equal(snap.chain, 1);
+  assert.equal(run.shift.vipSnaps, 1);
+  assert.ok(snap.pts >= VIP_SWEET.basePts + VIP_SWEET.stepPts);
+  assert.ok(run.shift.vipTurbo > 0, 'grants brief turbo launch charge');
 });

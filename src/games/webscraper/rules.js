@@ -172,7 +172,8 @@ export function update(S, dt, steerOf) {
     const want = steerOf(h) || { x: 0, y: 0 };
     const m = Math.min(1, Math.hypot(want.x, want.y));
     if (S.silk) h.webbed = Math.max(0,(h.webbed||0)-dt);
-    const sp = S.silk && h.you ? m*(S.silk.charge?11:8) : speedOf(h)*m*(h.webbed?0:h.you?1:TUNE.rival);
+    const silkSp = S.silk?.overdrive?.active ? 13.5 : S.silk?.charge ? 11 : 8;
+    const sp = S.silk && h.you ? m * silkSp : speedOf(h) * m * (h.webbed ? 0 : h.you ? 1 : TUNE.rival);
     const a = Math.atan2(want.y, want.x);
     const tvx = m > 0.02 ? Math.cos(a) * sp : 0, tvy = m > 0.02 ? Math.sin(a) * sp : 0;
     const k = 1 - Math.exp(-dt * 9);
@@ -189,13 +190,14 @@ export function update(S, dt, steerOf) {
       const reach = h.you && S.magnet > 0 ? 2.4 : 0;
       if (net || d < h.r + reach - it.r * 0.35) {
         it.gone = true;
-        h.score += it.value; h.eaten++;
+        const silkMult = h.you && S.silk?.overdrive?.active ? S.silk.overdrive.mult : 1;
+        h.score += it.value * silkMult; h.eaten++;
         if (h.you) { S.scraped += it.value; }
         grow(h, Math.PI * it.r * it.r);
         S.falling.push({ it, h, t: 0, x: it.x, y: it.y });
         const first = h.you && !S.seen.has(it.type);
         if (h.you) S.seen.add(it.type);
-        emit(S, 'eat', { who: h.name, you: h.you, thing: it.type, value: it.value, x: it.x, y: it.y, r: it.r, first, size: h.r });
+        emit(S, 'eat', { who: h.name, you: h.you, thing: it.type, value: it.value * silkMult, x: it.x, y: it.y, r: it.r, first, size: h.r });
       }
     }
   }
@@ -204,6 +206,18 @@ export function update(S, dt, steerOf) {
     if (!canSwallow(a, b)) continue;
     const d = Math.hypot(a.x - b.x, a.y - b.y);
     if (d < a.r - b.r * 0.45) {
+      if (b.you && S.silk?.overdrive?.active) {
+        // Golden Silk Shield deflects & webs the attacking rival!
+        a.webbed = Math.max(a.webbed || 0, 2.2);
+        const pushA = Math.atan2(a.y - b.y, a.x - b.x);
+        a.x = clamp(a.x + Math.cos(pushA) * 2.4, a.r * 0.5, N - a.r * 0.5);
+        a.y = clamp(a.y + Math.sin(pushA) * 2.4, a.r * 0.5, N - a.r * 0.5);
+        S.silk.shields++;
+        S.silk.ripples.push({ x: b.x, y: b.y, r0: b.r, r1: b.r + 4.5, age: 0, maxAge: 0.55, gold: true });
+        b.score += 300;
+        emit(S, 'shield', { who: a.name, x: b.x, y: b.y });
+        continue;
+      }
       grow(a, b.area * 0.6);
       a.score += Math.round(b.area * 25); a.kills++;
       b.deaths++; b.dead = TUNE.respawn;

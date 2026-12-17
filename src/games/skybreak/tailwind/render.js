@@ -70,13 +70,13 @@ function archipelago(scene) {
   };
 }
 
-// The wake is a strip of previous wing positions in world space. A roll
-// writes two intertwined ribbons. The geometry and its buffers are reused.
+// The wake is a strip of previous wing positions in world space, enhanced
+// into luminous golden/turquoise wind-stream vortex ribbons during Surge & Roll.
 function wake(scene,side,rider) {
-  const N=26;
+  const N=30;
   const geometry=new T.PlaneGeometry(1,1,1,N-1);
   const attr=geometry.attributes.position;
-  const cloth=new T.MeshBasicMaterial({color:0xfff7cc,transparent:true,opacity:.5,depthWrite:false,side:T.DoubleSide});
+  const cloth=new T.MeshBasicMaterial({color:0xfff7cc,transparent:true,opacity:.58,depthWrite:false,side:T.DoubleSide,blending:T.AdditiveBlending});
   const strip=new T.Mesh(geometry,cloth);
   strip.frustumCulled=false;scene.add(strip);
   const past=[], tip=new T.Vector3();
@@ -87,18 +87,49 @@ function wake(scene,side,rider) {
     if(!s) return;
     rider.wingtip(side,tip);
     past.unshift({x:tip.x,y:tip.y,d:s.d-tip.z,tick:s.tick});
-    const boost=s.burst>0;
-    const length=boost ? .38 : .21;
+    const boost=s.burst>0, surge=s.surge>0;
+    const length=surge ? .48 : boost ? .38 : .24;
     while((s.tick-past.at(-1).tick)*STEP>length || past.length>N) past.pop();
-    cloth.color.set(boost?0xffc830:0xfffbd8);
-    cloth.opacity=boost ? .92 : s.skimming ? .8 : .44;
+    cloth.color.set(surge ? (side > 0 ? 0xffd63a : 0x58fff2) : boost ? 0xffc830 : 0xfff8cf);
+    cloth.opacity=surge ? .95 : boost ? .9 : s.skimming ? .82 : .52;
     for(let i=0;i<N;i++){
       const {x,y,d}=past[Math.min(i,past.length-1)];
-      const size=Math.max(0,1-i/past.length)*(boost ? .15 : .048);
-      attr.setXYZ(i*2,x-size,y+size,s.d-d);
-      attr.setXYZ(i*2+1,x+size,y-size,s.d-d);
+      const k = i / Math.max(1, past.length);
+      const spiral = (surge || boost) ? Math.sin(s.t * 18 - i * .55) * (.18 * k) : 0;
+      const size=Math.max(0,1-k)*(surge ? .24 : boost ? .16 : .065);
+      attr.setXYZ(i*2,x-size+spiral,y+size+spiral*.6,s.d-d);
+      attr.setXYZ(i*2+1,x+size+spiral,y-size+spiral*.6,s.d-d);
     }
     attr.needsUpdate=true;
+  };
+}
+
+// Glowing V-formation flock aura chevrons & golden vortex rings trailing the rider & escorts.
+function flockAura(scene) {
+  const mat = new T.MeshBasicMaterial({
+    color: 0xffe25a, transparent: true, opacity: 0, depthWrite: false,
+    side: T.DoubleSide, blending: T.AdditiveBlending,
+  });
+  const rings = Array.from({ length: 4 }, () => {
+    const mesh = new T.Mesh(new T.RingGeometry(.72, .96, 32), mat.clone());
+    mesh.visible = false;
+    scene.add(mesh);
+    return mesh;
+  });
+  return (s, t, reduced) => {
+    const active = Boolean(s && !reduced && (s.surge > 0 || s.burst > 0 || (s.escorts?.length > 0 && s.combo >= 3)));
+    for (let i = 0; i < rings.length; i++) {
+      const m = rings[i];
+      m.visible = active;
+      if (!active) continue;
+      const phase = ((t * (s.surge > 0 ? 2.6 : 1.7) + i / rings.length) % 1);
+      const radius = (.9 + phase * (s.surge > 0 ? 3.4 : 2.2));
+      m.position.set(s.x, s.y, .5 + phase * 5.2);
+      m.scale.setScalar(radius);
+      m.rotation.z = t * 1.4 + i;
+      m.material.color.set(s.surge > 0 ? (i % 2 ? 0x58fff2 : 0xffd842) : 0xffe36e);
+      m.material.opacity = (1 - phase) * (s.surge > 0 ? .58 : .32);
+    }
   };
 }
 
@@ -127,7 +158,9 @@ function sparks(scene) {
       const theta=b*PI*2;
       if(i<52) {
         const z=(s.d+44*a)%44-37, r=4+c*12;
-        dot(s.x+r*cos(theta),s.y+r*sin(theta),z,.015+.018*a,s.burst ? .55 : .09,0xfffdda);
+        const fast = s.surge > 0 || s.burst > 0;
+        dot(s.x+r*cos(theta),s.y+r*sin(theta),z,.015+.018*a,s.surge > 0 ? .88 : fast ? .55 : .09,
+          s.surge > 0 ? (i % 2 ? 0x62fff2 : 0xffdf4a) : 0xfffdda);
       } else if(i<96 && last?.points && age<.6){
         const r=(2+age*5)*(.45+c);
         const size=(.16+.05*a)*(1-age/.6);
@@ -206,6 +239,7 @@ export function createView(canvas,reduced) {
   const rider=createDragon();
   const flight=formation(scene);
   const sparksFly=sparks(scene);
+  const aura=flockAura(scene);
   const left=wake(scene,-1,rider),right=wake(scene,1,rider);
   scene.add(rider.root);
   let width=0,height=0,ratio=1,quality=1,sample=0,frames=0;
@@ -262,25 +296,28 @@ export function createView(canvas,reduced) {
       for(let leg=1;leg<=2;leg++) phase+=smooth(clamp((d-s.course[leg*LEG-1].d+74)/162,0,1));
       const roll=s.burst?smooth(clamp((3.6-s.burst)/.84,0,1)):0;
       const boost=Math.min(1,s.burst*3,(3.6-s.burst)*5);
+      const surgeAmt=s.surge>0 ? Math.min(1, s.surge*2.5, (4.2-s.surge)*4) : 0;
       const bank=s.bank*(reduced ? .48 : 1)+(reduced?0:roll*2*PI);
       root.position.set(s.x,s.y,0);
       root.rotation.set(Math.max(-.175,s.pitch),-s.vx*.009,bank,'YXZ');
-      rider.animate(t,{bank:s.bank,pitch:s.pitch,dive:s.dive,boost,hurt:s.hurt/.58,reduced});
+      rider.animate(t,{bank:s.bank,pitch:s.pitch,dive:s.dive,boost:Math.max(boost,surgeAmt),hurt:s.hurt/.58,reduced});
       const mobile=clamp((1.19-ratio)*1.25,0,1);
-      cam.fov=mix(55,69,mobile)+(reduced?0:boost*5);
+      cam.fov=mix(55,69,mobile)+(reduced?0:boost*5 + surgeAmt*8.5);
       const back=Math.max(9.9+mobile*2.25,6.75/ratio);
       cam.position.set(s.x*(.8+mobile*.1),s.y+back*(.392+mobile*.016)+(8-s.y)*.082,back);
       cam.rotation.set(-.183,0,reduced?0:s.bank*.073);
       cam.updateProjectionMatrix();
     }
     cam.updateMatrixWorld();
+    const surgeAmt = s && !victory && s.surge > 0 ? Math.min(1, s.surge * 2.5, (4.2 - s.surge) * 4) : 0;
     paint(phase,t,d,cam);
-    lights(phase,t,d);
+    lights(phase,t,d,surgeAmt);
     world(t,d,!s,ratio,reduced);
     flight(s,t,reduced,portrait);
     const hint=drawGates(victory?null:s,t,cam);
     const moving=reduced||victory?null:s;
     left(moving);right(moving);
+    aura(moving,t,reduced);
     sparksFly(moving);
     renderer.render(scene,cam);
     return hint;

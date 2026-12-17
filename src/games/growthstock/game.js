@@ -17,7 +17,7 @@ import { createLoop } from '../kit/loop.js';
 import { pointer, keyboard } from '../kit/input.js';
 import { startHive, routeBee, demoRoute, fly, drawHive } from './apiary.js';
 import { REWORK, REDUCED, DEMO, SEED, QUERY } from '../kit/env.js';
-import { fmt, clamp } from '../kit/fx.js';
+import { fmt, clamp, gradeOf } from '../kit/fx.js';
 import { CROPS } from './crops.js';
 import { SEASONS, seasonOf, makeConfig, clockOf, clockLabel, dateKey, dailySeason, dailySeed, DAYS, WEATHER, END_H, HOUR } from './seasons.js';
 import { createSim, step, drain, act, sell, buy, deliver, shoo, select, have, barnCount, barnCap, nextCost, changeOf, fairOf, bearAt, closingBell, dayPlan, STEP, TUNE, COLS, ROWS, plotXY, ripe, growing, thirsty } from './sim.js';
@@ -37,7 +37,7 @@ const shell = createShell({
     steps: [
       ...(REWORK ? [
         ['Draw a route', 'Drag through plots to set a new flight loop. Tap to add a stop with the selected crop. Tap the same flower to remove it. Change crop to switch the seed at the next planting.'],
-        ['Pollen rain', 'Visit three varieties while growing or ripe and water the entire route with a growth burst. Shorter routes harvest sooner.'],
+        ['Royal Jelly Loop', 'Route your bee through 3+ distinct crop varieties to spark a Golden Hybrid Bloom: accelerated growth and a shimmering 1.5×–2× Royal Jelly harvest bonus!'],
       ] : [['Drag across the field', 'Empty soil gets the chosen stock. A drop means dry: drag over it to water. Ripe stocks glow: drag over them to harvest their shares.']]),
       ['Invite the bees', 'Plant three different crops in an L or a row. Harvest the middle crop first for an extra share. Both neighbours must still be growing or ripe. Every third bee harvest adds two compost charges.'],
       ['Never let it go dry', 'A stock that never went dry gives one more share when you harvest it.'],
@@ -65,6 +65,8 @@ shell.stage.append(canvas);
 const R = createRenderer(canvas, topCanvas);
 const { sfx, music } = createSound(shell.audio);
 const goldChip = shell.chip('', 0, { accent: true, fmtFn: (v) => `${fmt(Math.floor(v))} gold` });
+const nectarMeter = shell.meter('Nectar', { tone: 'gold' });
+if (!REWORK) nectarMeter.hide(true);
 const clockChip = shell.chip('', 'Mon 6 AM');
 
 // `?qa` (browser tests only): the game's state readable from the page, `&speed=n`, `&auto=steady` for one of the game's
@@ -371,6 +373,7 @@ function begin(opts, seed, asBot) {
   run = { opts, mode: opts.mode, season: cfg.season.id, key: opts.key || null, ended: false, endT: 0, lastSay: -1e9, sale: 0, keySell: 0, flooded: {}, watched: {}, hintStep: save.tips.plant ? 3 : 0, startDay: 1 };
   stroke = null; confirm = null; keySel = null;
   R.flies.length = 0; R.parts.clear(); R.floats.clear(); R.bull = null; R.flash.clear();
+  R.flashFx.clear(); R.callouts.clear(); R.hitstop.clear();
   ui.setCrops(cfg.seasonAt(1).crops, S.sel);
   ui.show(!asBot || DEMO);
   ui.root.dataset.demo = DEMO ? 'true' : 'false';
@@ -408,17 +411,21 @@ function showOver() {
   const best = run.mode === 'season' ? save.seasons[run.season]?.best : run.mode === 'daily' ? save.daily.best : save.endless.best;
   const next = run.mode === 'season' && res.stars > 0 ? SEASONS[SEASONS.findIndex((x) => x.id === run.season) + 1] : null;
   const again = next && seasonOpen(save, next.id) ? { label: `${next.name} →`, go: () => startRun({ mode: 'season', season: next.id }) } : { label: 'Play again', go: () => startRun(run.opts) };
+  const rank = gradeOf(gold, s ? [Math.round(s.stars[0] * 0.7), s.stars[0], s.stars[1], Math.round(s.stars[2] * 1.15)] : [600, 1400, 2600, 4200]);
+  if (!DEMO && (res.stars >= 2 || gold >= 1400)) shell.audio.fanfare(rank);
+  const stats = [
+    ['Harvested', fmt(st.harvested)],
+    ['Honey harvests', fmt(st.pollinated)],
+    ['Sold', `${fmt(st.sold)}${st.closing ? ` (bell ${fmt(Math.round(st.closing))})` : ''}`],
+    ['Best sale', st.bestSale ? `${CROPS[st.bestSale.crop].tick} ×${st.bestSale.ratio.toFixed(1)}` : '—'],
+    ['Orders', fmt(st.orders)],
+  ];
+  if (hive) stats.push(['Hybrid blooms', fmt(hive.hybridBlooms || 0)], ['Royal bonus', `+${fmt(hive.royalBonusShares || 0)}`]);
   shell.over({
     title: run.mode === 'endless' ? 'Farm closed' : 'Closing bell',
-    score: gold, label: run.mode === 'season' ? `gold · ${s.q} ${s.name}` : run.mode === 'daily' ? `gold · today’s Daily (${s.name})` : `gold · ${days} days`,
+    score: gold, rank, label: run.mode === 'season' ? `gold · ${s.q} ${s.name}` : run.mode === 'daily' ? `gold · today’s Daily (${s.name})` : `gold · ${days} days`,
     best: best || null, isBest: res.isBest,
-    stats: [
-      ['Harvested', fmt(st.harvested)],
-      ['Honey harvests', fmt(st.pollinated)],
-      ['Sold', `${fmt(st.sold)}${st.closing ? ` (bell ${fmt(Math.round(st.closing))})` : ''}`],
-      ['Best sale', st.bestSale ? `${CROPS[st.bestSale.crop].tick} ×${st.bestSale.ratio.toFixed(1)}` : '—'],
-      ['Orders', fmt(st.orders)],
-    ],
+    stats,
     line: endLine(facts), share: shareText(facts),
     extra: overExtra({ stars: run.mode === 'season' ? res.stars : null, newStickers: res.newStickers, season: run.mode === 'season' ? s : null }),
     again: again.label, onAgain: again.go, onMenu: toTitle,
@@ -466,12 +473,26 @@ function toTitle() {
 // ---------- the loop ----------
 function tick(dt) {
   if (!S || !L) return;
+  if (R.hitstop.step(dt)) { updateFx(R, dt); return; }
   if(hive&&!S.over){
     if(bot)demoRoute(hive,S);
     const ev=fly(hive,S,dt);
-    if(!bot && ev?.type==='bloom'){
-      shell.audio.chord([659,830,988],{dur:.22,type:'triangle',vol:.038,strum:.062});
-      if(hive.blooms===1)shell.toast('Pollen rain! The whole loop grew.','good',1550);
+    if (ev?.royalExtra > 0) {
+      fx.royalExtra(R, ev.i, ev.royalExtra, ev.royalMult || hive.royalMult);
+      if (!bot) shell.audio.comboChime(Math.min(7, 3 + ev.royalExtra), { base: 523, vol: 0.14 });
+    }
+    if(ev?.type==='bloom'){
+      if (ev.hybrid) {
+        fx.hybridBloom(R, ev.i, ev.mult, ev.varieties);
+        if (!bot) {
+          sfx.hybrid(ev.mult);
+          shell.haptic([12, 24, 14]);
+          if (hive.hybridBlooms === 1) shell.toast(`Golden Hybrid Bloom! ${ev.mult}× Royal Jelly yield!`, 'good', 1900);
+        }
+      } else if (!bot) {
+        shell.audio.chord([659,830,988],{dur:.22,type:'triangle',vol:.038,strum:.062});
+        if(hive.blooms===1)shell.toast('Pollen rain! The whole loop grew.','good',1550);
+      }
     }
   }
   if (bot && !S.over && !hive) drive(bot, S, dt);
@@ -496,16 +517,23 @@ function frame(alpha, dt) {
   const signs = new Set();
   if (cost != null && !bot) for (const p of S.plots) if (!p.open && S.plots.some((q) => q.open && Math.abs((q.i % COLS) - (p.i % COLS)) + Math.abs(Math.floor(q.i / COLS) - Math.floor(p.i / COLS)) === 1)) signs.add(p.i);
   const hint = hive || bot || !run || run.mode === 'title' ? null : run.hintStep === 0 ? 12 : run.hintStep === 1 ? (S.plots.find((p) => ripe(p))?.i ?? null) : null;
+  const hybridSet = hive?.royalJelly > 0 ? new Set(hive.hybridPlots) : null;
   draw(R, S, {
     hover: playing() ? hover : null, keySel: playing() ? keySel : null, hint,
     cursor: bot && DEMO && !hive ? { ...bot.cur, tap: Boolean(bot.last) } : null,
     signs: S.gold >= (cost ?? Infinity) * 0.85 ? signs : null, plotCost: cost, confirm: confirm ? { i: confirm.i } : null,
     dim: run?.mode === 'title' ? 0.35 : 0,
+    hybridSet, royal: Boolean(hive?.royalJelly > 0),
   });
   if(hive)drawHive(R.c,L,hive,REDUCED);
   drawTop(R);
   if (run.mode !== 'title') {
     goldChip.set(Math.floor(S.gold));
+    if (REWORK && hive) {
+      const royal = hive.royalJelly > 0;
+      const ratio = royal ? hive.royalJelly / hive.royalMax : hive.nectar.length / 3;
+      nectarMeter.set(ratio, { hot: royal, text: royal ? `ROYAL ×${hive.royalMult}` : `Nectar ${hive.nectar.length}/3` });
+    }
     clockChip.set(Number.isFinite(S.cfg.end) && S.h >= S.cfg.end - 0.01 ? 'Closed' : clockLabel(S.h));
     const day = cl.day;
     const view = {

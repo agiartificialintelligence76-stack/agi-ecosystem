@@ -8,6 +8,7 @@ import {
 } from './art.js';
 
 import { backdrop } from '../kit/backdrop.js';
+import { drawGlow, drawStarburst, drawVignette, drawRimPanel } from '../kit/fx.js';
 
 const lab = backdrop('/images/games/scenes/realorai.webp');
 const TAU = Math.PI * 2;
@@ -82,26 +83,73 @@ export function createRenderer({ reduced = false } = {}) {
     const dpr = ctx.getTransform().a;
     if (!bg || bgW !== w || bgH !== h || bgDpr !== dpr || bgStrips !== strips) buildTable(w, h, dpr, { strips });
     ctx.drawImage(bg, 0, 0, w, h);
-    ctx.globalAlpha = .68;
-    lab.draw(ctx,0,0,w,h);
-    ctx.globalAlpha = 1;
-    // Illuminated film sprockets and the cyan safelight of the darkroom.
-    const wash = ctx.createLinearGradient(0, 0, w, h);
-    wash.addColorStop(0, '#00ddb34d'); wash.addColorStop(.48, '#12173500'); wash.addColorStop(1, '#bb29465c');
-    ctx.fillStyle = wash; ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = '#d4fff140';
-    for (let y = -22 + (reduced ? 0 : t * 7 % 22); y < h; y += 22) {
-      ctx.fillRect(4, y, 6, 10); ctx.fillRect(w - 10, y, 6, 10);
+    if (lab.draw(ctx, 0, 0, w, h)) {
+      // Showcase the sunlit vintage darkroom clearly with warm amber sunbeams and deep studio framing.
+      ctx.fillStyle = 'rgba(18, 12, 30, 0.28)';
+      ctx.fillRect(0, 0, w, h);
+      drawGlow(ctx, w * 0.22, h * 0.14, Math.max(w, h) * 0.52, '#ffd88a', 0.22);
+      drawGlow(ctx, w * 0.78, h * 0.85, Math.max(w, h) * 0.44, '#ff7a59', 0.14);
+      drawVignette(ctx, w, h, '#10081e', 0.45);
+    }
+    // Illuminated 35mm perforated film rails along both viewport edges.
+    ctx.fillStyle = 'rgba(14, 8, 22, 0.65)';
+    ctx.fillRect(0, 0, 16, h);
+    ctx.fillRect(w - 16, 0, 16, h);
+    ctx.fillStyle = 'rgba(255, 232, 168, 0.42)';
+    for (let y = -22 + (reduced ? 0 : (t * 10) % 22); y < h; y += 22) {
+      rrect(ctx, 4, y, 8, 11, 2); ctx.fill();
+      rrect(ctx, w - 12, y, 8, 11, 2); ctx.fill();
     }
     patterns(ctx);
     // film grain, its specks moving 12 times a second (still with "reduce motion")
     const step = reduced ? 0 : Math.floor(t * 12);
     const ox = (step * 73) % 192, oy = (step * 131) % 192;
     ctx.save();
-    ctx.globalAlpha = 0.05;
+    ctx.globalAlpha = 0.045;
     ctx.translate(-ox, -oy);
     ctx.fillStyle = grainPat;
     ctx.fillRect(0, 0, w + 192, h + 192);
+    ctx.restore();
+  }
+
+  // Glowing illuminated photographer's lightbox frame behind the active print with 35mm sprocket trim.
+  function drawLightbox(ctx, cx, cy, W, t, { forensic = false } = {}) {
+    const H = W * PRINT.ratio;
+    const padX = Math.max(18, W * 0.085), padY = Math.max(16, W * 0.07);
+    const x = cx - W / 2 - padX, y = cy - H / 2 - padY;
+    const bw = W + padX * 2, bh = H + padY * 2;
+    drawGlow(ctx, cx, cy, Math.max(bw, bh) * 0.72, forensic ? '#ffd858' : '#fff0c2', forensic ? 0.32 : 0.19);
+    drawRimPanel(ctx, x, y, bw, bh, 18, {
+      fill: forensic ? 'rgba(42, 30, 18, 0.76)' : 'rgba(26, 18, 34, 0.68)',
+      border: forensic ? '#ffd858' : 'rgba(255, 238, 198, 0.72)',
+      glow: forensic ? '#ffc933' : '#ffcf70',
+      bevel: true,
+    });
+    // Backlit milky glass inner glow + perforated 35mm side strips inside the lightbox
+    ctx.save();
+    rrect(ctx, x + 6, y + 6, bw - 12, bh - 12, 13);
+    const back = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(bw, bh) * 0.6);
+    back.addColorStop(0, forensic ? 'rgba(255, 240, 180, 0.24)' : 'rgba(255, 246, 224, 0.16)');
+    back.addColorStop(1, 'rgba(255, 226, 168, 0.04)');
+    ctx.fillStyle = back;
+    ctx.fill();
+    ctx.fillStyle = forensic ? 'rgba(255, 216, 88, 0.52)' : 'rgba(255, 242, 210, 0.3)';
+    const holeStep = Math.max(14, bh / 12);
+    for (let yy = y + 14; yy < y + bh - 14; yy += holeStep) {
+      rrect(ctx, x + 8, yy, 6, 8, 1.5); ctx.fill();
+      rrect(ctx, x + bw - 14, yy, 6, 8, 1.5); ctx.fill();
+    }
+    if (forensic && !reduced) {
+      // Subtle gleaming golden light sweep across the lightbox rim
+      const sweep = ((t * 0.45) % 1.6) - 0.3;
+      const gx = x + sweep * bw;
+      const g = ctx.createLinearGradient(gx - 40, y, gx + 40, y + bh);
+      g.addColorStop(0, 'rgba(255,216,88,0)');
+      g.addColorStop(0.5, 'rgba(255,244,180,0.22)');
+      g.addColorStop(1, 'rgba(255,216,88,0)');
+      rrect(ctx, x + 4, y + 4, bw - 8, bh - 8, 14);
+      ctx.fillStyle = g; ctx.fill();
+    }
     ctx.restore();
   }
   function invalidate() { bg = null; }
@@ -213,6 +261,21 @@ export function createRenderer({ reduced = false } = {}) {
       ctx.globalAlpha = 1;
     }
 
+    // Subtle golden edge-inspection cue ring when Forensic Loupe is earned (before reveal)
+    if (card.forensicCue && !card.stamp && ia >= 1) {
+      const cue = card.forensicCue;
+      const cx = px + cue.x * ps, cy = py + cue.y * ps, cr = cue.r * ps;
+      const pulse = reduced ? 0.65 : 0.48 + 0.35 * Math.sin(t * 4.2);
+      ctx.save();
+      ctx.beginPath(); ctx.rect(px, py, ps, ps); ctx.clip();
+      drawGlow(ctx, cx, cy, cr * 1.15, '#ffd858', 0.22 * pulse);
+      ctx.strokeStyle = `rgba(255, 224, 112, ${0.72 * pulse})`;
+      ctx.lineWidth = Math.max(2, W * 0.007);
+      ctx.setLineDash([6, 5]);
+      ctx.beginPath(); ctx.arc(cx, cy, cr * (0.94 + 0.06 * pulse), 0, TAU); ctx.stroke();
+      ctx.restore();
+    }
+
     // the clues, circled in grease pencil, numbered
     if (card.clues?.length && card.clueT > 0) drawClues(ctx, card, g);
 
@@ -248,6 +311,13 @@ export function createRenderer({ reduced = false } = {}) {
     else if (t < FALL + 0.1) { const k = (t - FALL) / 0.1; sx = 1 + 0.06 * Math.sin(k * Math.PI); sy = 1 - 0.07 * Math.sin(k * Math.PI); }
     ctx.save();
     ctx.translate(g.px + st.x * g.ps, g.py + st.y * g.ps);
+    if (t >= FALL && t < FALL + 0.36 && !reduced) {
+      const bk = 1 - (t - FALL) / 0.36;
+      ctx.save();
+      ctx.globalAlpha = bk * 0.85;
+      drawStarburst(ctx, 0, 0, want * (0.62 + (1 - bk) * 0.25), 12, st.kind === 'ai' ? '#ff63b6' : '#3ff0c3', INK, st.rot + bk * 0.4);
+      ctx.restore();
+    }
     ctx.rotate(st.rot);
     ctx.scale(base * s * sx, base * s * sy);
     ctx.globalAlpha = a;
@@ -402,24 +472,37 @@ export function createRenderer({ reduced = false } = {}) {
     ctx.translate(-px, -py);
     drawScene(ctx);
     ctx.restore();
-    // the glass: a soft glint
+    // the glass: a soft glint + gleaming golden forensic highlight sweep
     const gl = ctx.createLinearGradient(lx - r, ly - r, lx + r * 0.2, ly + r * 0.2);
-    gl.addColorStop(0, 'rgba(255,255,255,0.28)');
-    gl.addColorStop(0.45, 'rgba(255,255,255,0.04)');
+    gl.addColorStop(0, 'rgba(255,255,255,0.32)');
+    gl.addColorStop(0.45, 'rgba(255,244,190,0.06)');
     gl.addColorStop(1, 'rgba(255,255,255,0)');
     ctx.fillStyle = gl;
     ctx.beginPath(); ctx.arc(lx, ly, r, 0, TAU); ctx.fill();
+    if (!reduced) {
+      const sw = ((L.t || 0) * 0.9) % 2 - 0.5;
+      const sx0 = lx + (sw - 0.35) * r * 1.4, sy0 = ly - r;
+      const sweepG = ctx.createLinearGradient(sx0, sy0, sx0 + r * 0.7, ly + r);
+      sweepG.addColorStop(0, 'rgba(255, 224, 112, 0)');
+      sweepG.addColorStop(0.5, L.forensic ? 'rgba(255, 232, 130, 0.34)' : 'rgba(255, 248, 210, 0.2)');
+      sweepG.addColorStop(1, 'rgba(255, 224, 112, 0)');
+      ctx.save();
+      ctx.beginPath(); ctx.arc(lx, ly, r, 0, TAU); ctx.clip();
+      ctx.fillStyle = sweepG;
+      ctx.fillRect(lx - r, ly - r, r * 2, r * 2);
+      ctx.restore();
+    }
     // the aim: a small cross in the middle
-    ctx.strokeStyle = 'rgba(255, 250, 240, 0.85)';
+    ctx.strokeStyle = L.forensic ? '#ffe484' : 'rgba(255, 250, 240, 0.85)';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.moveTo(lx - 7, ly); ctx.lineTo(lx - 3, ly); ctx.moveTo(lx + 3, ly); ctx.lineTo(lx + 7, ly);
     ctx.moveTo(lx, ly - 7); ctx.lineTo(lx, ly - 3); ctx.moveTo(lx, ly + 3); ctx.lineTo(lx, ly + 7);
     ctx.stroke();
-    // the rim: ink, paper, ink
+    // the rim: brass-gold when Forensic Loupe is unlocked, classic paper rim otherwise
     ctx.lineWidth = 9; ctx.strokeStyle = INK;
     ctx.beginPath(); ctx.arc(lx, ly, r + 4, 0, TAU); ctx.stroke();
-    ctx.lineWidth = 5; ctx.strokeStyle = PAPER;
+    ctx.lineWidth = 5; ctx.strokeStyle = L.forensic ? '#ffd858' : PAPER;
     ctx.beginPath(); ctx.arc(lx, ly, r + 4, 0, TAU); ctx.stroke();
     ctx.lineWidth = 2; ctx.strokeStyle = INK;
     ctx.beginPath(); ctx.arc(lx, ly, r + 0.5, 0, TAU); ctx.stroke();
@@ -511,7 +594,7 @@ export function createRenderer({ reduced = false } = {}) {
     }
   }
 
-  return { sprites, printGeo, drawTable, drawEdge, drawCard, drawStack, drawLoupe, sticker, holdHint, drawFan, invalidate };
+  return { sprites, printGeo, drawTable, drawLightbox, drawEdge, drawCard, drawStack, drawLoupe, sticker, holdHint, drawFan, invalidate };
 }
 
 // where a clue's number sits: on its loop's edge, up and to the right unless that's off the photo

@@ -1,27 +1,33 @@
-// The dial behind the floating room advances only on a tick. Each world has its own dusk.
+// The Escher golden chronometer temple backdrop + astrolabe dial.
 import { backdrop } from '../kit/backdrop.js';
+import { drawVignette } from '../kit/fx.js';
 const gallery = backdrop('/images/games/scenes/epochs.webp');
 
 const skies = ['#932d65', '#215b77', '#a84a38', '#116969', '#643495'];
 export function clocktower(g, view, geo, world, t, tick) {
   if (!geo) return;
   const {w,h} = view, {x0,y0,bw,bh} = geo;
-  const x = x0 + bw / 2, y = y0 + bh / 2, r = Math.min(w * .52, h * .5, bw * .7);
+  const x = x0 + bw / 2, y = y0 + bh / 2, r = Math.min(w * .52, h * .5, bw * .72);
   g.save();
   const sky = g.createLinearGradient(0, 0, 0, h);
   sky.addColorStop(0, '#14102f'); sky.addColorStop(.42, skies[world - 1] || skies[0]);
   sky.addColorStop(.77, '#2a1e4d'); sky.addColorStop(1, '#100c24');
   g.fillStyle = sky; g.fillRect(0,0,w,h);
-  g.globalAlpha = .74;
-  const painted = gallery.draw(g, 0, 0, w, h, .56, .38);
+  g.globalAlpha = .92;
+  const painted = gallery.draw(g, 0, 0, w, h, .52, .42);
   g.globalAlpha = 1;
+  if (painted) {
+    g.fillStyle = 'rgba(12, 9, 28, 0.22)';
+    g.fillRect(0, 0, w, h);
+    drawVignette(g, w, h, '#0b081b', 0.46);
+  }
   g.save(); g.translate(x,y); g.scale(r,r);
-  g.fillStyle = '#100b2680'; g.strokeStyle = '#ffcd8766'; g.lineWidth = .006;
+  g.fillStyle = 'rgba(16, 11, 38, 0.34)'; g.strokeStyle = 'rgba(255, 214, 128, 0.45)'; g.lineWidth = .007;
   for (const radius of [1,.96,.84,.81,.58]) {
     g.beginPath(); g.arc(0,0,radius,0,Math.PI*2); g.stroke();
     if (radius === 1) g.fill();
   }
-  g.fillStyle = '#f8cf958a';
+  g.fillStyle = 'rgba(255, 224, 152, 0.56)';
   for (let i = 0; i < 60; i++) {
     g.fillRect(-.005,-.94,.01,i%5 === 0 ? .08 : .032);
     g.rotate(Math.PI/30);

@@ -399,3 +399,50 @@ test('every third successful bee harvest feeds the next two seedlings', async ()
   assert.equal(s.stats.pollinated, 3);
   assert.equal(s.compost, 2);
 });
+
+test('Pollen Express / 3+ distinct crop loop triggers Golden Hybrid Bloom and 1.5x-2x Royal Jelly harvest bonus', async () => {
+  const { startHive, routeBee, fly } = await import('../src/games/growthstock/apiary.js');
+  const s = sim('q1', 11);
+  const h = startHive(s);
+  assert.equal(h.distinctCrops, 3);
+  assert.equal(h.hybridBlooms, 0);
+  // Fly until the first Golden Hybrid Bloom triggers across the 3 distinct varieties
+  let bloomEv = null;
+  for (let k = 0; k < 240 && !bloomEv; k++) {
+    const ev = fly(h, s, STEP);
+    step(s, STEP);
+    if (ev?.type === 'bloom') bloomEv = ev;
+  }
+  assert.ok(bloomEv, 'Golden Hybrid Bloom triggered');
+  assert.equal(bloomEv.hybrid, true);
+  assert.equal(bloomEv.mult, 1.5);
+  assert.equal(h.hybridBlooms, 1);
+  assert.ok(h.royalJelly > 0);
+  assert.equal(h.royalMult, 1.5);
+  // Make the next plot on the route ripe and verify Royal Jelly multiplies harvest yield
+  const targetStop = h.route[h.to];
+  Object.assign(s.plots[targetStop.i], { crop: targetStop.crop, g: 1, w: 1, rot: false });
+  const beforeHarvested = s.stats.harvested;
+  let royalEv = null;
+  for (let k = 0; k < 120 && !royalEv; k++) {
+    const ev = fly(h, s, STEP);
+    step(s, STEP);
+    if (ev?.royalExtra > 0) royalEv = ev;
+  }
+  assert.ok(royalEv && royalEv.royalExtra >= 1, 'Royal Jelly awarded bonus yield');
+  assert.ok(h.royalBonusShares >= royalEv.royalExtra);
+  assert.ok(s.stats.harvested > beforeHarvested + CROPS[targetStop.crop].yield);
+  // Adding a 4th distinct crop to the loop and completing another Hybrid Bloom escalates Royal Jelly to 2x
+  const fourthCrop = s.cfg.seasonAt(1).crops[3];
+  routeBee(h, s, 6, fourthCrop, 'append');
+  Object.assign(s.plots[6], { crop: fourthCrop, g: 0.7, w: 1, rot: false });
+  assert.equal(h.distinctCrops, 4);
+  let bloom2 = null;
+  for (let k = 0; k < 360 && !bloom2; k++) {
+    const ev = fly(h, s, STEP);
+    step(s, STEP);
+    if (ev?.type === 'bloom') bloom2 = ev;
+  }
+  assert.ok(bloom2 && bloom2.hybrid && bloom2.mult === 2);
+  assert.equal(h.royalMult, 2);
+});

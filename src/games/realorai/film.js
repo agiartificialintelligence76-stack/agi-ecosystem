@@ -9,7 +9,7 @@ export function splice(id,round) {
     const a=tiles.splice(random(tiles.length),1)[0],b=tiles.splice(random(tiles.length),1)[0];
     order[a]=b;order[b]=a;
   }
-  return {cols,order,swaps,moves:0,selected:-1,focus:-1,done:false,hint:false};
+  return {cols,order,swaps,moves:0,selected:-1,focus:-1,done:false,hint:false,parClear:false};
 }
 export function slide(f,k) {
   if(!Number.isInteger(k)||k<0||k>=f.order.length||f.done)return false;
@@ -19,12 +19,31 @@ export function slide(f,k) {
   const a=f.order[i];f.order[i]=f.order[k];f.order[k]=a;
   f.selected=-1;f.moves++;f.hint=f.moves>f.swaps;
   f.done=f.order.every((v,j)=>v===j);
+  if (f.done) f.parClear = f.moves <= f.swaps && !f.hint;
   return true;
 }
 
 export function nextCut(f){
   const i=f.selected;
   return i===-1?f.order.findIndex((v,k)=>v!==k):f.order[i];
+}
+
+// Pure Forensic Loupe inspection cue unlocked by a par-or-under splice restore.
+export function forensicCue(f, pic) {
+  if (!f || !f.done || !f.parClear || !pic) return null;
+  const clue = pic.clues?.[0];
+  if (clue) return { x: clue.x, y: clue.y, r: Math.max(0.14, Math.min(0.28, (clue.r || 0.12) * 1.45)) };
+  return { x: 0.5, y: 0.5, r: 0.22 };
+}
+
+export function focusState(run, film) {
+  const streak = run?.eagleStreak || 0;
+  const mult = streak >= 3 ? 3 : streak >= 2 ? 2 : 1;
+  const loupeReady = Boolean(film?.parClear);
+  if (loupeReady && streak >= 2) return { ratio: 1, hot: true, text: `EAGLE ×${mult}` };
+  if (loupeReady) return { ratio: Math.max(0.5, streak / 3), hot: true, text: 'LOUPE ON' };
+  if (streak > 0) return { ratio: Math.min(1, streak / 3), hot: streak >= 2, text: `EAGLE ×${mult}` };
+  return { ratio: 0, hot: false, text: 'Focus' };
 }
 
 // Rasterize only when the negative changes. Source pictures are never edited.

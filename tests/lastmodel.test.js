@@ -406,6 +406,7 @@ test('rescue marker points only to the nearest loose heart at half health or low
 });
 
 import { advanceGrid, openGrid } from '../src/games/lastmodel/relay.js';
+import { seize, conduct } from '../src/games/lastmodel/choir.js';
 test('the twin terminals share a charge and cycle around the player', () => {
   const grid = openGrid(91), origin = { x: 0, y: 0 };
   advanceGrid(grid, origin, .1);
@@ -418,4 +419,43 @@ test('the twin terminals share a charge and cycle around the player', () => {
   advanceGrid(grid, origin, 24);
   assert.equal(advanceGrid(grid, grid.pads[1], 1.26).kind, 'heart');
   assert.equal(grid.captures, 2);
+});
+
+test('Ghost Choir GOTY: Phantom Chain-Leap refunds cooldown, escalates Choir Harmony 1x->4x and unleashes Requiem Nova at full resonance', () => {
+  const s = createSim({ choir: true, seed: 42 });
+  const specials = [];
+  const hurtCalls = [];
+  const tick = (dt) => conduct(
+    s, dt,
+    (e, dmg) => { hurtCalls.push([e, dmg]); e.hp -= dmg; },
+    (e) => { e.dead = true; },
+    () => {},
+    (kind, x, y, a, b) => specials.push({ kind, a, b }),
+  );
+  // First leap: normal cooldown (1.72), harmony = 1
+  const e0 = s.E[0]; Object.assign(e0, { x: 20, y: 0 });
+  seize(s, e0); tick(0.01);
+  assert.equal(s.chorus.harmony, 1);
+  assert.ok(Math.abs(s.chorus.cool - 1.72) < 0.05);
+  // Wait for cooldown (still inside 3.6s Phantom Reflex window) and chain-leap!
+  tick(1.75);
+  const e1 = s.E[1]; Object.assign(e1, { x: 40, y: 0 });
+  seize(s, e1); tick(0.01);
+  assert.equal(s.chorus.harmony, 2, 'Phantom Reflex escalates Choir Harmony to 2x');
+  assert.ok(s.chorus.cool < 1.1, `Phantom Reflex refunds cooldown (got ${s.chorus.cool})`);
+  assert.ok(s.chorus.reflexes >= 1);
+  assert.ok(s.bonus >= 240, 'awards Harmony style bonus');
+  assert.ok(specials.some((ev) => ev.kind === 'reflex' && ev.a === 2));
+
+  // Chain a third leap completing Full Choir -> surges Choir Resonance to 100% and unleashes Requiem Nova!
+  tick(1.0);
+  const e2 = s.E[2]; Object.assign(e2, { x: 60, y: 0 });
+  const bystander = s.E[3]; Object.assign(bystander, { x: 95, y: 10, hp: 500, stun: 0, boss: false, dead: false });
+  seize(s, e2); tick(0.01);
+  assert.equal(s.chorus.harmony, 3);
+  assert.ok(s.chorus.novas >= 1, 'full Choir Resonance unleashes Requiem Nova');
+  assert.ok(s.chorus.resonance.active, 'Requiem Resonance aura active');
+  assert.ok(bystander.stun >= 1.5, 'Requiem Nova stuns nearby bots');
+  assert.ok(bystander.hp < 500, 'Requiem Nova damages nearby bots');
+  assert.ok(specials.some((ev) => ev.kind === 'requiem'));
 });

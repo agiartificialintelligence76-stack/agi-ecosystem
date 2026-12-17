@@ -39,6 +39,9 @@
 }
 .du-pad kbd { font: 800 .55em "AK Sans",sans-serif; border: 1px solid; padding: .06em .35em; border-radius: 3px; }
 .du-pad button:nth-child(2) { flex: .85; background: linear-gradient(90deg,#18566f var(--charge),#111528 var(--charge)); }
+.du-pad button.lt-drive { flex: .85; background: linear-gradient(90deg,#6e1b63 var(--charge),#111528 var(--charge)); border-color: #ff8ee699; }
+.du-pad button.lt-drive[data-ready="1"] { background: linear-gradient(120deg,#ff48c8,#ffd348); color: var(--contrast); border-color: white; text-shadow: none; box-shadow: 0 0 18px #ff48c8bb; }
+.du-pad button.lt-drive[data-live="1"] { background: #ff48c8; color: white; border-color: #ffd348; box-shadow: 0 0 22px #ff48c8cc; }
 .du-pad button[data-energy="100"] { background: var(--accent); color: var(--contrast); border-color: white; text-shadow: none; }
 .du-pad button:active { background: #7b5812; }
 @media (max-aspect-ratio: 24/25) {

@@ -48,7 +48,7 @@ function arrange({ master, wave, seat, note, brush }, step) {
     const bar = measure % score.length;
     const { h,line } = score[bar];
     const moon = s.route === 2;
-    const festive = s.fever > 0;
+    const festive = s.fever > 0 || s.boost > 0;
     const backbeat = i === 4 || i === 12;
     const answer = (bar % 8 >= 4) !== (s.route === 1);
     const strong = i % 4 === 0;
@@ -163,10 +163,20 @@ function effects(audio, puff) {
         bell(n+12,.046,.065,.446);
         if (e.perfect) {
           run(e.chain%2 ? [74,79,83] : [71,74,79],.088,.042,.049);
+          if (e.chain >= 2) audio.comboChime(e.chain, { base: 392, vol: .09 });
           puff(4130,6540,.272,.057,.039);
         }
         break;
       }
+      case 'slipReady':
+        audio.sfx('shimmer', { pitch: 1.08 });
+        run([74, 79, 83, 86], 0, .045, .052);
+        break;
+      case 'boost':
+        audio.sfx('fever', { pitch: 1.1 });
+        puff(980, 6800, .42, .14);
+        run([67, 71, 74, 79, 83, 86], .03, .042, .062);
+        break;
       case 'miss':
         puff(1550,730,.141,.082);
         tone(330,220,.166,.039);

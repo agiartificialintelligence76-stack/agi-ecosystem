@@ -101,6 +101,36 @@ export function winningCells(cells, who) {
   return out;
 }
 
+// Pure deterministic Double-Threat (Fork) detection for classic gravity boards
+export function detectFork(cells, who) {
+  const threats = threatsNow(cells, who);
+  return { isFork: threats.length >= 2, count: threats.length, threats };
+}
+
+// Pure deterministic Grandmaster Streak & Crown Bonus calculator
+export function grandmasterBonus({ forks = 0, cascade = false, level = 0, streak = 0, result = 'win', mastery = 0 } = {}) {
+  const f = Math.max(0, Math.floor(forks));
+  const s = Math.max(0, Math.floor(streak));
+  const m = Number.isFinite(mastery) ? Math.max(0, Math.min(1, mastery)) : 0;
+  const overdrive = m >= 1 || s >= 2;
+  const mult = +(1 + Math.min(2, s * 0.25 + (overdrive ? 0.5 : 0))).toFixed(2);
+  const base = result === 'win' ? (level + 1) * 200 : result === 'draw' ? 100 : 0;
+  const rawCrown = f * 150 + (cascade && result === 'win' ? 250 : 0);
+  const crownBonus = Math.round(rawCrown * mult);
+  const totalScore = Math.round((base + rawCrown) * mult);
+  const overdriveGain = +(
+    (result === 'win' ? 0.3 : result === 'draw' ? 0.12 : 0) +
+    f * 0.28 +
+    (cascade && result === 'win' ? 0.36 : 0)
+  ).toFixed(3);
+  const nextMastery = result === 'loss'
+    ? +(Math.max(0, m * 0.45 + f * 0.18)).toFixed(3)
+    : +Math.min(1, m + overdriveGain).toFixed(3);
+  const nextStreak = result === 'win' ? s + 1 : result === 'draw' ? s : 0;
+  const rank = totalScore >= 1450 ? 'S+' : totalScore >= 900 ? 'S' : totalScore >= 500 ? 'A' : totalScore >= 200 ? 'B' : 'C';
+  return { crownBonus, totalScore, overdriveGain, nextMastery, nextStreak, mult, overdrive, rank };
+}
+
 // A board from a picture (tests, the demo's openings): rows top first, '.' empty, 'x' pink, 'o' mint
 export function fromPicture(rows) {
   const cells = emptyBoard();
@@ -117,7 +147,7 @@ export const toPicture = (cells) => Array.from({ length: ROWS }, (_, i) => {
 
 // ---------- the ladder's save ----------
 // { unlocked: 0..5 (the highest level she'll play), level (the one picked), starter: 'you' | 'her' | 'swap',
-//   stats: { [id]: { w, d, l, streak, best } }, agiWins, firstStarter }
+//   stats: { [id]: { w, d, l, streak, best } }, agiWins, firstStarter, crown, mastery, gmStreak }
 export function readSave(raw) {
   const s = raw && typeof raw === 'object' ? raw : {};
   const stats = {};
@@ -126,6 +156,7 @@ export function readSave(raw) {
     stats[L.id] = { w: num(x.w), d: num(x.d), l: num(x.l), streak: num(x.streak), best: num(x.best) };
   }
   const unlocked = Math.min(TOP, num(s.unlocked));
+  const m = Number(s.mastery);
   return {
     unlocked,
     level: Math.min(unlocked, num(s.level ?? unlocked)),
@@ -135,12 +166,15 @@ export function readSave(raw) {
     encore: num(s.encore),
     lastFirst: s.lastFirst === 'her' ? 'her' : 'you',
     pp: { pink: num(s.pp?.pink), mint: num(s.pp?.mint), draws: num(s.pp?.draws) },
+    crown: num(s.crown),
+    mastery: Number.isFinite(m) ? Math.max(0, Math.min(1, m)) : 0,
+    gmStreak: num(s.gmStreak),
   };
 }
 function num(v) { const n = Number(v); return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0; }
 
 // A game at `level` ended ('win' | 'draw' | 'loss', from the player's side) → the new save and what changed
-export function recordResult(save, level, result) {
+export function recordResult(save, level, result, extra = {}) {
   const s = readSave(save);
   const id = LEVELS[level].id;
   const st = s.stats[id];
@@ -150,7 +184,18 @@ export function recordResult(save, level, result) {
   let promoted = false, firstAgi = false;
   if (result === 'win' && level === s.unlocked && level < TOP) { s.unlocked = level + 1; promoted = true; }
   if (result === 'win' && level === TOP) { firstAgi = s.agiWins === 0; s.agiWins++; }
-  return { save: s, promoted, firstAgi, next: promoted ? level + 1 : null, stats: st };
+  const gm = grandmasterBonus({
+    forks: extra.forks || 0,
+    cascade: Boolean(extra.cascade),
+    level,
+    streak: s.gmStreak,
+    result,
+    mastery: s.mastery,
+  });
+  s.crown += gm.crownBonus;
+  s.mastery = gm.nextMastery;
+  s.gmStreak = gm.nextStreak;
+  return { save: s, promoted, firstAgi, next: promoted ? level + 1 : null, stats: st, gm };
 }
 
 // who starts the next game at this level: the player's choice, or turns

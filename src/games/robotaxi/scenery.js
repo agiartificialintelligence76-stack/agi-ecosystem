@@ -3,6 +3,9 @@
 // drawn once onto a strip (redrawn when the screen changes size) and tiled.
 import { makeCanvas } from './sprites.js';
 import { LOOKS, INK, PAPER, HONEY, PINK } from './zones.js';
+import { backdrop } from '../kit/backdrop.js';
+
+const neoTokyo = backdrop('/images/games/scenes/robotaxi.webp');
 
 function die(seed) {
   let s = seed >>> 0 || 1;
@@ -224,6 +227,15 @@ export function createScenery() {
     }
     g.fillStyle = s.grad;
     g.fillRect(0, 0, W, hz + 2);
+    // Showcase the painted rain-slicked Neo-Tokyo coastal midnight expressway panorama
+    if (neoTokyo.image?.naturalWidth) {
+      g.save();
+      const anchorX = Math.max(0.12, Math.min(0.88, 0.5 + (pan % 1) * 0.22));
+      const zoneAlpha = zone === 'night' || zone === 'rain' ? 0.86 : 0.72;
+      g.globalAlpha = alpha * zoneAlpha;
+      neoTokyo.draw(g, 0, 0, W, hz + 12, anchorX, 0.34);
+      g.restore();
+    }
     const tw = s.tileW / s.k;
     if (s.stars) tile(g, s.stars, -pan * tw * 0.05, 0, tw, skyH);
     if (s.sun) {

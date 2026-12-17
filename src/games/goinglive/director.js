@@ -4,15 +4,23 @@ import { bustSprite, petSprite, droneSprite, botSprite, emoteSprite } from './pi
 import { backdrop } from '../kit/backdrop.js';
 import { drawCast } from './camera.js';
 import { REDUCED } from '../kit/env.js';
+import { Hitstop, Flash, Callouts, AmbientMotes, Particles, drawGlow, drawStarburst, drawVignette, drawSpeedLines, roundRect } from '../kit/fx.js';
 
 const clamp = n => Math.max(0, Math.min(1, n));
 const CAST = ['AGI-1','Mochi','the drone'];
-export function shoot(idea, count) {
+const REACT_WORDS = ['SO SHARP!', 'CINEMA!', 'LOCKED IN!', 'HYPE RAID!', 'VIRAL REEL!'];
+
+export function shoot(idea, count, { carryHype = 0 } = {}) {
   const seed = Array.from(idea.title).reduce((n,c) => n + c.charCodeAt(0), count);
   const lead = count === 0 ? 0 : seed % 3;
   const partner = (lead + 1 + seed % 2) % 3;
-  return { seed, idea, count, reel: [[lead],[partner],[lead,partner]], t:0, elapsed:0,
-    x:.5,y:.5,wide:false,focus:0,hold:0,takes:[],redo:1,keys:new Set() };
+  const startHype = clamp(carryHype, 0, 0.5);
+  return {
+    seed, idea, count, reel: [[lead],[partner],[lead,partner]], t:0, elapsed:0,
+    x:.5, y:.5, wide:false, focus:0, hold:0, takes:[], redo:1, keys:new Set(),
+    sharpChain: 0, closeUpChain: 0, viralRaid: false, hype: startHype,
+    slowMo: startHype >= 0.4 ? 1.4 : 0, raidMult: 1,
+  };
 }
 export function cast(d) {
   const t = d.elapsed * (1 + .07 * Math.min(7,d.count)) + d.seed, a = t*.76;
@@ -31,11 +39,33 @@ export function frameState(d) {
   return { pair, bodies, w, h, blocked, ready: pair.every(inside) && !blocked };
 }
 export function expose(d) {
-  if(d.hold || d.done)return;
+  if(d.hold || d.done)return null;
   const {ready}=frameState(d);
   const grade=!ready?0:d.focus<.83?1:d.wide?2:3;
   d.takes.push(grade);
-  d.hold=.62;d.focus=0;d.t=0;
+  let slowMoGranted = false;
+  if (grade >= 2) {
+    d.sharpChain = (d.sharpChain || 0) + 1;
+    if (grade === 3) d.closeUpChain = (d.closeUpChain || 0) + 1;
+    d.hype = clamp((d.hype || 0) + (grade === 3 ? 0.36 : 0.34), 0, 1);
+    if (d.sharpChain === 2 && d.takes.length < 3) {
+      d.slowMo = Math.max(d.slowMo || 0, 2.2);
+      slowMoGranted = true;
+    }
+    if (d.sharpChain >= 3) {
+      d.viralRaid = true;
+      d.raidMult = 2;
+      d.hype = 1;
+    }
+  } else {
+    d.sharpChain = 0;
+    d.closeUpChain = 0;
+    d.hype = clamp((d.hype || 0) - 0.18, 0, 1);
+  }
+  d.hold = d.viralRaid ? 0.92 : 0.62;
+  d.focus = 0;
+  d.t = 0;
+  return { grade, sharpChain: d.sharpChain, viralRaid: d.viralRaid, slowMoGranted, hype: d.hype };
 }
 export function rollFilm(d,dt,auto=false) {
   if(d.hold>0){
@@ -47,7 +77,11 @@ export function rollFilm(d,dt,auto=false) {
     return;
   }
   if(d.done)return;
-  d.t+=dt;d.elapsed+=dt;
+  const slowActive = (d.slowMo || 0) > 0;
+  if (slowActive) d.slowMo = Math.max(0, d.slowMo - dt);
+  const worldScale = slowActive ? 0.46 : 1;
+  d.t += dt * (slowActive ? 0.68 : 1);
+  d.elapsed += dt * worldScale;
   const k=d.keys;
   d.x=clamp(d.x + dt*.65*(k.has('arrowright')-k.has('arrowleft')));
   d.y=clamp(d.y + dt*.65*(k.has('arrowdown')-k.has('arrowup')));
@@ -56,30 +90,67 @@ export function rollFilm(d,dt,auto=false) {
     for(const [i,a] of ['x','y'].entries())d[a]+=(pair.reduce((n,p)=>n+bodies[p][i],0)/pair.length-d[a])*Math.min(1,dt*9);
   }
   const {ready}=frameState(d);
-  d.focus=clamp(d.focus+dt*(ready?2.35:-5));
+  d.focus=clamp(d.focus+dt*(ready?(slowActive?2.85:2.35):(slowActive?-3.6:-5)));
   if(d.t>6.5||(auto&&d.t>1.3&&(d.focus===1||d.t>2.2)))expose(d);
 }
 export function publish(d,u){
   const pts=d.takes.reduce((a,b)=>a+b,0);
-  u.views=Math.max(1,Math.round(u.views*(.65+.22*pts)));
-  u.followers=Math.max(1,Math.round(u.followers*(.7+.17*pts)));
+  const raidBoost = d.viralRaid ? 2 : 1;
+  u.views=Math.max(1,Math.round(u.views*(.65+.22*pts)*raidBoost));
+  u.followers=Math.max(1,Math.round(u.followers*(.7+.17*pts)*(d.viralRaid?1.5:1)));
   u.cut=pts>=7?'perfect':pts>=4?'clean':'rough';
+  u.viralRaid=Boolean(d.viralRaid);
   u.dur=Math.max(.46,u.dur*.34);
   return pts;
+}
+export function reelHype(d) {
+  if (!d) return { ratio: 0, hot: false, text: 'Hype' };
+  if (d.viralRaid) return { ratio: 1, hot: true, text: 'RAID 2×!' };
+  if (d.slowMo > 0) return { ratio: Math.max(0.68, d.hype || 0), hot: true, text: 'SLOW-MO' };
+  if (d.sharpChain >= 2) return { ratio: Math.max(0.66, d.hype || 0), hot: true, text: `CHAIN ×${d.sharpChain}` };
+  return { ratio: d.hype || 0, hot: false, text: d.sharpChain ? `HYPE ×${d.sharpChain}` : 'Hype' };
 }
 
 export function viewfinder(shell, finish) {
   const cv=document.createElement('canvas');
   cv.className='gl-finder';cv.hidden=true;cv.setAttribute('aria-label','Camera. Follow the marked cast. Release to take the shot.');
   shell.stage.append(cv);
-  const c=cv.getContext('2d'), thumbnails=[];
+  const c=cv.getContext('2d'), thumbnails=[], reactions=[];
   const studio = backdrop('/images/games/scenes/goinglive.webp');
-  let d, W,H,r,buttons=[],drag=null;
-  function cancel(){ d=null;drag=null;cv.hidden=true;thumbnails.length=0; }
-  function start(data){ cancel();d=data;cv.hidden=false; }
+  const hitstop = new Hitstop();
+  const flash = new Flash();
+  const callouts = new Callouts();
+  const motes = new AmbientMotes(26, { style: 'dust', colors: ['#ff67c4', '#6bffe1', '#ffd666', '#b79cff'], seed: 2049 });
+  const fxParts = new Particles(220);
+  let d, W, H, r, buttons=[], drag=null, vTime=0, rainbowT=0;
+  function cancel(){
+    d=null; drag=null; cv.hidden=true; thumbnails.length=0; reactions.length=0;
+    hitstop.clear(); flash.clear(); callouts.clear(); fxParts.clear(); rainbowT=0;
+  }
+  function start(data){ cancel(); d=data; cv.hidden=false; }
+  function spawnReactions(grade, viral) {
+    const count = viral ? 8 : grade >= 2 ? 4 : 1;
+    for (let i = 0; i < count; i++) {
+      reactions.push({
+        x: 0.72 + ((i * 0.09 + vTime * 0.37) % 0.24),
+        y: 0.86 - (i % 3) * 0.06,
+        vy: 0.19 + (i % 4) * 0.045,
+        life: 1.15 + (i % 3) * 0.22,
+        max: 1.35,
+        kind: i % 2 === 0 ? 'heart' : 'pill',
+        text: viral ? 'VIRAL 2×!' : REACT_WORDS[(d.takes.length + i) % REACT_WORDS.length],
+        color: ['#ff5eb8', '#6bffe1', '#ffd666', '#9b7dff'][i % 4],
+      });
+    }
+  }
   function retake(){
     if (!d.redo||!d.takes.length||d.hold||d.done)return;
-    d.redo--; d.takes.pop();thumbnails.pop();d.t=0;d.focus=0;d.wide=false;
+    d.redo--;
+    const popped = d.takes.pop();
+    thumbnails.pop();
+    if (popped >= 2 && d.sharpChain > 0) d.sharpChain--;
+    d.viralRaid = false; d.raidMult = 1;
+    d.t=0; d.focus=0; d.wide=false;
     shell.audio.sfx('back');
   }
   function shootNow(){if(d&&!d.hold) expose(d);}
@@ -140,8 +211,15 @@ export function viewfinder(shell, finish) {
       c.drawImage(R.buf,X(.5)-R.bw*zoom/2,Y(.5)-R.bh*zoom/2,R.bw*zoom,R.bh*zoom);
     }
     const light=c.createLinearGradient(0,r.y,0,r.y+h);
-    light.addColorStop(0,'#fd93781d');light.addColorStop(.6,'#59285030');light.addColorStop(1,'#260822cc');
+    light.addColorStop(0,'#fd937814');light.addColorStop(.58,'#4b1d5224');light.addColorStop(1,'#180720a6');
     rect(r.x,r.y,w,h,light);
+    if (d.slowMo > 0) {
+      drawGlow(c, X(.5), Y(.5), k * 0.65, '#6bffe1', 0.22);
+      drawVignette(c, W, H, '#105c70', 0.34);
+    } else if (d.viralRaid || rainbowT > 0) {
+      drawSpeedLines(c, W, H, vTime, '#ffc933', 0.72);
+    }
+    motes.draw(c, W, H, d.viralRaid ? 0.8 : 0.45);
     for(let i=0;i<10;i++){
       const x=X((i+.5)/10),y=Y(.06+.038*Math.sin(i*1.3));
       rect(x-1,r.y,2,y-r.y,'#433555');
@@ -181,26 +259,112 @@ export function viewfinder(shell, finish) {
       }
     });
     const left=X(d.x-fw/2),up=Y(d.y-fh/2),a=fw*w,b=fh*h;
-    const focus=blocked?pink:ready?mint:cream;
+    const locked = ready && d.focus > 0.82 && !blocked;
+    const focus = blocked ? pink : locked ? '#ffd858' : ready ? mint : cream;
     if(d.hold&&thumbnails.length<d.takes.length){
       const shot=document.createElement('canvas');
       const density=256/Math.max(a,b);
       shot.width=Math.round(a*density);shot.height=Math.round(b*density);
       shot.getContext('2d').drawImage(cv,left*scale,up*scale,a*scale,b*scale,0,0,shot.width,shot.height);
       thumbnails.push(shot);drag=null;
-      shell.audio.sfx(d.takes.at(-1)>1?'coin':'click');shell.haptic();
+      const grade = d.takes.at(-1);
+      if (grade >= 2) {
+        hitstop.hit(d.viralRaid ? 0.065 : 0.038);
+        shell.audio.comboChime(Math.max(1, d.sharpChain), { base: 523 });
+        if (d.viralRaid) {
+          rainbowT = 0.9;
+          shell.audio.fever(true);
+          flash.trigger('#ff63d2', 0.42, 0.28);
+          callouts.show('VIRAL REEL!', { color: '#ffc933', sub: 'TRENDING HYPE RAID · 2× VIEWS!', size: 32, yRatio: 0.28 });
+          fxParts.burst({ x: X(d.x), y: Y(d.y), count: 44, speed: [120, 420], life: [0.55, 1.1], size: [5, 10], colors: ['#ff5eb8', '#ffd858', '#6bffe1', '#9b7dff', '#fffaf0'], gravity: 240, shape: 'star', spin: 8, stroke: '#170a36' });
+        } else {
+          flash.trigger(grade === 3 ? '#ffd858' : '#6bffe1', 0.26, 0.16);
+          if (d.sharpChain === 2 && d.takes.length < 3) {
+            callouts.show('FOCUS SLOW-MO!', { color: '#6bffe1', sub: 'Clutch duet assist active', size: 26, yRatio: 0.26 });
+          }
+          fxParts.burst({ x: X(d.x), y: Y(d.y), count: 22, speed: [90, 290], life: [0.4, 0.85], size: [4, 8], colors: ['#ffd858', '#6bffe1', '#ff5eb8'], gravity: 180, shape: 'star', spin: 6, stroke: '#170a36' });
+        }
+        spawnReactions(grade, d.viralRaid);
+      } else {
+        shell.audio.sfx('click');
+      }
+      shell.haptic(d.viralRaid ? [14, 30, 18] : 10);
     }
-    c.fillStyle='#160a265e';c.beginPath();c.rect(r.x,r.y,w,h);c.rect(left,up,a,b);c.fill('evenodd');
-    c.strokeStyle='#ffffff70';c.lineWidth=1;c.strokeRect(left,up,a,b);
-    for(const x of [0,1])for(const y of [0,1]){
-      rect(left+x*a-2,up+y*b-2,19*(1-x*2),4,focus);
-      rect(left+x*a-2,up+y*b-2,4,19*(1-y*2),focus);
+    // Live smooth golden focus lock glow inside the viewfinder
+    if (ready && d.focus > 0.2 && !blocked) {
+      drawGlow(c, X(d.x), Y(d.y), Math.max(a, b) * (0.55 + d.focus * 0.35), locked ? '#ffd858' : '#6bffe1', 0.16 + d.focus * 0.28);
     }
+    c.fillStyle='#160a2658';c.beginPath();c.rect(r.x,r.y,w,h);c.rect(left,up,a,b);c.fill('evenodd');
+    // Luminous autofocus frame + sleek glowing corner brackets
+    c.save();
+    c.shadowColor = focus;
+    c.shadowBlur = locked ? 18 : 10;
+    c.strokeStyle = locked ? 'rgba(255, 224, 112, 0.85)' : 'rgba(255, 255, 255, 0.55)';
+    c.lineWidth = locked ? 2.2 : 1.2;
+    c.strokeRect(left, up, a, b);
+    const arm = Math.max(16, Math.min(26, k * 0.065));
+    c.strokeStyle = focus;
+    c.lineWidth = locked ? 4.5 : 3.5;
+    c.lineCap = 'round';
+    for (const bx of [0, 1]) for (const by of [0, 1]) {
+      const cx0 = left + bx * a, cy0 = up + by * b;
+      const sx = bx ? -1 : 1, sy = by ? -1 : 1;
+      c.beginPath();
+      c.moveTo(cx0 + sx * arm, cy0);
+      c.lineTo(cx0, cy0);
+      c.lineTo(cx0, cy0 + sy * arm);
+      c.stroke();
+    }
+    // Reticle ring pulsing smoothly when focus locks
+    const rr = locked ? 16 + (REDUCED ? 0 : Math.sin(vTime * 14) * 2.5) : 13;
+    c.beginPath(); c.arc(X(d.x), Y(d.y), rr, 0, Math.PI * 2);
+    c.lineWidth = locked ? 2.4 : 1.5; c.stroke();
+    c.restore();
     rect(X(d.x)-7,Y(d.y)-1,14,2,focus);rect(X(d.x)-1,Y(d.y)-7,2,14,focus);
-    rect(X(.1),Y(.88),w*.8,5,tint);rect(X(.1),Y(.88),w*.8*d.focus,5,focus);
-    const status=d.hold?['Missed','Soft focus','Wide shot','Perfect take'][d.takes.at(-1)]:blocked?'Lose the red bot':ready?(d.focus>.82?'Release now!':'Hold steady'):'Frame the gold stars';
-    label(status,X(.5),Y(.93),Math.min(18,h*.067),cream,w*.83);
-    if(d.hold&&!REDUCED)rect(r.x,r.y,w,h,'rgba(255,235,190,'+Math.max(0,d.hold-.44)*2+')');
+    // Focus lock progress bar with golden shimmer when locked
+    roundRect(c, X(.1), Y(.875), w*.8, 7, 4); c.fillStyle = 'rgba(22,10,38,0.85)'; c.fill();
+    roundRect(c, X(.1), Y(.875), Math.max(4, w*.8*d.focus), 7, 4); c.fillStyle = focus; c.fill();
+    if (locked) drawStarburst(c, X(.1) + w*.8*d.focus, Y(.875) + 3.5, 9, 6, '#fff8c8', '#170a36', vTime * 3);
+    // Floating stream-chat heart/sparkle reactions on sharp takes
+    for (const rx of reactions) {
+      const a0 = clamp(rx.life / 0.35, 0, 1);
+      const px = X(rx.x) + Math.sin(vTime * 4 + rx.y * 8) * 6, py = Y(rx.y);
+      c.save();
+      c.globalAlpha = a0;
+      if (rx.kind === 'heart') {
+        drawStarburst(c, px, py, 10, 6, rx.color, '#170a36', vTime * 2);
+        c.fillStyle = '#fffaf0';
+        c.font = '900 11px "AK Display",sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+        c.fillText('♥', px, py + 0.5);
+      } else {
+        c.font = '900 11px "AK Display",sans-serif';
+        const tw = c.measureText(rx.text).width + 16;
+        roundRect(c, px - tw / 2, py - 11, tw, 22, 11);
+        c.fillStyle = 'rgba(20, 9, 44, 0.86)'; c.fill();
+        c.strokeStyle = rx.color; c.lineWidth = 2; c.stroke();
+        c.fillStyle = rx.color; c.textAlign = 'center'; c.textBaseline = 'middle';
+        c.fillText(rx.text, px, py + 0.5);
+      }
+      c.restore();
+    }
+    const status=d.hold?(d.viralRaid?'VIRAL REEL! 2× RAID!':['Missed','Soft focus','Wide shot','Perfect take'][d.takes.at(-1)]):blocked?'Lose the red bot':ready?(locked?'LOCKED! Release now!':'Hold steady...'):d.slowMo>0?'SLOW-MO · Frame the stars':'Frame the gold stars';
+    label(status,X(.5),Y(.935),Math.min(18,h*.067),locked||d.viralRaid?'#ffd858':cream,w*.83);
+    if(d.hold&&!REDUCED){
+      if (d.viralRaid || rainbowT > 0) {
+        const rg = c.createLinearGradient(r.x, r.y, r.x + w, r.y + h);
+        rg.addColorStop(0, 'rgba(255, 94, 184, 0.34)');
+        rg.addColorStop(0.5, 'rgba(255, 216, 88, 0.36)');
+        rg.addColorStop(1, 'rgba(107, 255, 225, 0.34)');
+        c.globalAlpha = clamp(rainbowT, 0, 1);
+        rect(r.x, r.y, w, h, rg);
+        c.globalAlpha = 1;
+      } else {
+        rect(r.x,r.y,w,h,'rgba(255,235,190,'+Math.max(0,d.hold-.44)*2+')');
+      }
+    }
+    fxParts.draw(c);
+    flash.draw(c, W, H);
+    callouts.draw(c, W, H);
     c.restore();
     if(demo)return;
     rect(r.x,top+4,55,27,pink);
@@ -227,9 +391,21 @@ export function viewfinder(shell, finish) {
     });
     label('Drag to aim  /  Release to snap',X(.5),wide?Y(1)+17:y+133,13,cream,w-8);
   }
-  return {start,paint,cancel,blur,get active(){return Boolean(d);},step(dt,auto){
+  return {start,paint,cancel,blur,get active(){return Boolean(d);},get data(){return d;},step(dt,auto){
     if(!d)return;
-    rollFilm(d,dt,auto);
+    vTime += dt;
+    motes.update(dt, d.viralRaid ? 1.8 : 1);
+    flash.update(dt);
+    callouts.update(dt);
+    fxParts.update(dt);
+    if (rainbowT > 0) rainbowT = Math.max(0, rainbowT - dt * 1.1);
+    for (let i = reactions.length - 1; i >= 0; i--) {
+      reactions[i].y -= reactions[i].vy * dt;
+      reactions[i].life -= dt;
+      if (reactions[i].life <= 0) reactions.splice(i, 1);
+    }
+    const fdt = hitstop.step(dt) ? dt * 0.12 : dt;
+    rollFilm(d, fdt, auto);
     if(d.done){const reel=d;cancel();finish(reel);}
   }};
 }

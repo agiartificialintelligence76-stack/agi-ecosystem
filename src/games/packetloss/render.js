@@ -2,9 +2,9 @@
 // cable conduits (an ink outline, a dark body, an inner stripe in the maze's tint, a glossy highlight), pre-rendered
 // once per maze and size (and a lit copy for the clear's wall flash); bits are tiny mint diamonds from a cached sprite;
 // the quarantine pod in the middle; gates, keys and the rest drawn each frame; the letter and the gremlins on top.
-import { W, H, WALL, BOXWALL, BOX, DOOR, DX, DY } from './mazes.js';
-import { C, envelope, gremlin, key, receipt, repeater, bitShape } from './art.js';
-import { mix, rgba, roundRect, TAU, clamp, ease } from '../kit/fx.js';
+import { W, H, WALL, PATH, BOXWALL, BOX, DOOR, DX, DY } from './mazes.js';
+import { C, KIND_COLOR, envelope, gremlin, key, receipt, repeater, bitShape } from './art.js';
+import { mix, rgba, roundRect, TAU, clamp, ease, AmbientMotes, drawGlow, drawSpeedLines } from '../kit/fx.js';
 import { TUNE, active } from './sim.js';
 import { REDUCED } from '../kit/env.js';
 
@@ -13,25 +13,34 @@ const MONO = "'AK Mono', ui-monospace, monospace";
 import { railArt, wheels, siding } from './rail-art.js';
 export const font = (weight, size, fam = DISPLAY) => `${weight} ${Math.round(size)}px ${fam}`;
 
-// ---------- the background: a faint hex mesh, drawn once per size ----------
+// ---------- the background: midnight Tokyo underground rail circuit world ----------
 import { cast } from '../kit/cast.js';
 import { backdrop } from '../kit/backdrop.js';
-import stationUrl from './station.webp';
-const station = backdrop(stationUrl);
+const station = backdrop('/images/games/scenes/packetloss.webp');
 const raiders = cast('packetloss');
+const railSparks = new AmbientMotes(26, {
+  style: 'embers',
+  colors: ['#ffc933', '#46ffe0', '#ff6e91', '#fff4d6'],
+  seed: 20261109,
+});
 let bg = null;
 station.ready.then(loaded => { if (loaded) bg = null; });
-export function drawBackground(ctx, view) {
+export function drawBackground(ctx, view, dt = 0.016, hot = false) {
   const w = view.w, h = view.h, dpr = view.dpr;
   if (!bg || bg.w !== w || bg.h !== h || bg.dpr !== dpr) {
     const c = document.createElement('canvas');
     c.width = Math.ceil(w * dpr); c.height = Math.ceil(h * dpr);
     const g = c.getContext('2d');
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    g.fillStyle = '#0d2030'; g.fillRect(0, 0, w, h);
-    station.draw(g, 0, 0, w, h);
+    g.fillStyle = '#091828'; g.fillRect(0, 0, w, h);
+    if (station.image?.naturalWidth) {
+      g.save();
+      g.globalAlpha = 0.86;
+      station.draw(g, 0, 0, w, h, 0.5, 0.45);
+      g.restore();
+    }
     const r = 16, hw = Math.sqrt(3) * r;
-    g.strokeStyle = 'rgba(96,120,230,0.075)'; g.lineWidth = 1;
+    g.strokeStyle = 'rgba(255,196,92,0.065)'; g.lineWidth = 1;
     g.beginPath();
     for (let row = -1, y = -r; y < h + r * 2; row++, y += r * 1.5) {
       for (let x = (row % 2 ? hw / 2 : 0) - hw; x < w + hw; x += hw) {
@@ -43,12 +52,15 @@ export function drawBackground(ctx, view) {
       }
     }
     g.stroke();
-    const v = g.createRadialGradient(w / 2, h * 0.45, Math.min(w, h) * 0.2, w / 2, h / 2, Math.max(w, h) * 0.78);
-    v.addColorStop(0, 'rgba(20,28,70,0.0)'); v.addColorStop(1, 'rgba(2,3,12,0.55)');
+    const v = g.createRadialGradient(w / 2, h * 0.45, Math.min(w, h) * 0.24, w / 2, h / 2, Math.max(w, h) * 0.8);
+    v.addColorStop(0, 'rgba(12,18,46,0.08)'); v.addColorStop(1, 'rgba(3,5,18,0.62)');
     g.fillStyle = v; g.fillRect(0, 0, w, h);
     bg = { c, w, h, dpr };
   }
   ctx.drawImage(bg.c, 0, 0, w, h);
+  railSparks.update(clamp(dt, 0, 0.05), hot ? 2.2 : 1);
+  railSparks.draw(ctx, w, h, hot ? 0.65 : 0.4);
+  if (hot) drawSpeedLines(ctx, w, h, performance.now() * 0.0014, '#46ffe0', 0.42);
 }
 
 // ---------- the maze layer ----------
@@ -76,16 +88,16 @@ function paintConduits(g, sk, s, tint, lit) {
     g.stroke(sk.lines);
     if (blocks) { g.stroke(sk.blocks); g.fillStyle = color; g.fill(sk.blocks); }
   };
-  // Raised pneumatic tubes on the postal sorting floor.
-  g.save(); g.translate(0, s * .14); pass(.91 * s, '#03101b'); g.restore();
-  pass(.85 * s, lit ? '#fff' : mix(tint, '#448dbe', .58));
-  pass(.7 * s, lit ? tint : '#102c4b');
-  pass(.45 * s, lit ? '#fff' : mix(tint, '#65d6dd', .55), false);
-  pass(.24 * s, lit ? '#fff' : '#143750', false);
-  // a glossy highlight along the top-left of every run
+  // Raised brass-and-neon subway conduits on the midnight sorting floor
+  g.save(); g.translate(0, s * .14); pass(.92 * s, '#030c18'); g.restore();
+  pass(.86 * s, lit ? '#fff' : mix(tint, '#d9a441', .48));
+  pass(.70 * s, lit ? tint : '#102442');
+  pass(.44 * s, lit ? '#fff' : mix(tint, '#65f0e2', .52), false);
+  pass(.22 * s, lit ? '#fff' : '#13314d', false);
+  // Warm brass specular rail highlight along the top-left of every run
   g.save();
   g.translate(-0.13 * s, -0.15 * s);
-  g.strokeStyle = lit ? 'rgba(255,255,255,0.8)' : 'rgba(255,255,255,0.28)'; g.lineWidth = 0.055 * s;
+  g.strokeStyle = lit ? 'rgba(255,255,255,0.85)' : 'rgba(255,224,148,0.36)'; g.lineWidth = 0.06 * s;
   g.stroke(sk.lines);
   g.restore();
 }
@@ -165,8 +177,42 @@ export function mazeLayer(M, s, dpr, lit = false) {
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   if (!lit) {
     const base = g.createLinearGradient(0, 0, W * s, H * s);
-    base.addColorStop(0, '#081f2e'); base.addColorStop(1, '#08101d');
+    base.addColorStop(0, '#091b2e'); base.addColorStop(1, '#070e1c');
     g.fillStyle = base; g.fillRect(0, 0, W * s, H * s);
+    // Illuminated subway tracks (brass crossties & twin rails) along every open corridor
+    g.strokeStyle = 'rgba(218, 168, 86, 0.2)'; g.lineWidth = Math.max(1, s * 0.075);
+    const isRoute = (tx, ty) => ty >= 0 && ty < H && (M.cell[ty * W + ((tx + W) % W)] === PATH || M.cell[ty * W + ((tx + W) % W)] === 2);
+    g.beginPath();
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        if (!isRoute(x, y)) continue;
+        const cx = (x + 0.5) * s, cy = (y + 0.5) * s;
+        if (isRoute(x + 1, y)) {
+          for (const u of [0.22, 0.5, 0.78]) { g.moveTo(cx + u * s, cy - s * 0.2); g.lineTo(cx + u * s, cy + s * 0.2); }
+        }
+        if (isRoute(x, y + 1)) {
+          for (const u of [0.22, 0.5, 0.78]) { g.moveTo(cx - s * 0.2, cy + u * s); g.lineTo(cx + s * 0.2, cy + u * s); }
+        }
+      }
+    }
+    g.stroke();
+    g.strokeStyle = rgba(mix(M.tint, '#65f0e2', 0.45), 0.22); g.lineWidth = Math.max(1, s * 0.05);
+    g.beginPath();
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        if (!isRoute(x, y)) continue;
+        const cx = (x + 0.5) * s, cy = (y + 0.5) * s;
+        if (isRoute(x + 1, y)) {
+          g.moveTo(cx, cy - s * 0.14); g.lineTo(cx + s, cy - s * 0.14);
+          g.moveTo(cx, cy + s * 0.14); g.lineTo(cx + s, cy + s * 0.14);
+        }
+        if (isRoute(x, y + 1)) {
+          g.moveTo(cx - s * 0.14, cy); g.lineTo(cx - s * 0.14, cy + s);
+          g.moveTo(cx + s * 0.14, cy); g.lineTo(cx + s * 0.14, cy + s);
+        }
+      }
+    }
+    g.stroke();
     // Air-mail edging. Leave the tunnel mouths open.
     for (const y of [.5, H - .5]) {
       for (let i = 0; i < W * 2; i++) {
@@ -513,6 +559,26 @@ function drawPlayer(ctx, S, x, y, s, F, now) {
 const _o = { t: 0, lx: 0, ly: 0, scrambled: false, flashOn: false, wobble: false, alpha: 1, angry: false, blink: false, needle: 0, lean: 0, body: '', line: '' };
 function drawGremlin(ctx, g, x, y, s, F, now, S) {
   const look = F.look[g.i];
+  // Clear telegraph aura rings around active chasing gremlins
+  if ((g.state === 'roam' || (g.kind === 'echo' && g.state === 'on')) && !g.scrambled) {
+    const col = KIND_COLOR[g.kind] || C.pink;
+    const pulse = REDUCED ? 0 : 0.08 * Math.sin(now * 8 + g.i * 1.4);
+    drawGlow(ctx, x, y, s * 0.85, col, 0.24);
+    ctx.save();
+    ctx.strokeStyle = rgba(col, g.wakeSlowed ? 0.85 : 0.56);
+    ctx.lineWidth = Math.max(1.2, s * 0.065);
+    ctx.beginPath(); ctx.arc(x, y, s * (0.56 + pulse), 0, TAU); ctx.stroke();
+    // Subtle directional pursuit telegraph chevron
+    const ang = Math.atan2(look.y, look.x);
+    const tipR = s * 0.72;
+    ctx.fillStyle = rgba(col, 0.72);
+    ctx.beginPath();
+    ctx.moveTo(x + Math.cos(ang) * tipR, y + Math.sin(ang) * tipR);
+    ctx.lineTo(x + Math.cos(ang + 0.32) * (tipR - s * 0.16), y + Math.sin(ang + 0.32) * (tipR - s * 0.16));
+    ctx.lineTo(x + Math.cos(ang - 0.32) * (tipR - s * 0.16), y + Math.sin(ang - 0.32) * (tipR - s * 0.16));
+    ctx.closePath(); ctx.fill();
+    ctx.restore();
+  }
   _o.t = now + g.i * 1.7;
   _o.lx = look.x; _o.ly = look.y;
   _o.scrambled = g.scrambled;

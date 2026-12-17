@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRun, dailySeed, hot, hint, canLeap, makeRoom, route, step, DAILY } from '../src/games/catburglar/rules.js';
+import { heist, sneak, solve, activateCloak, streakMult } from '../src/games/catburglar/inside.js';
 import { LINES, shareText } from '../src/games/catburglar/lines.js';
 import { checkLines } from './helpers/agi1-lines.js';
 
@@ -125,4 +126,67 @@ test('catburglar / clockwise camera and one leap per attempt', () => {
   step(s,19);
   assert.equal(s.hearts,2);
   assert.ok(s.leap);
+});
+
+test('catburglar / Inside Job Shadow Cloak slips through spotlight beams and Phantom Streak escalates', () => {
+  const s = heist({ seed: 7 });
+  assert.equal(s.cloakCharges, 0);
+  assert.equal(activateCloak(s), false);
+  // Solve room 1 with the diamond: builds heist flow, charges cloak, starts Phantom Streak
+  const path1 = solve(s.room, {}, true);
+  assert.ok(path1 && path1.length >= 5);
+  let sawFlow = false;
+  let lastEv = null;
+  for (const to of path1) {
+    lastEv = sneak(s, to);
+    if (lastEv.heistFlow) sawFlow = true;
+  }
+  assert.equal(sawFlow, true);
+  assert.equal(lastEv.type, 'escape');
+  assert.equal(s.streak, 1);
+  assert.equal(s.bestStreak, 1);
+  assert.ok(s.cloakCharges >= 1);
+  // Solve room 2 cleanly: Phantom Streak escalates multiplier to 1.25x
+  const path2 = solve(s.room, {}, true);
+  let ev2 = null;
+  for (const to of path2) ev2 = sneak(s, to);
+  assert.equal(ev2.type, 'escape');
+  assert.equal(ev2.streak, 2);
+  assert.equal(ev2.mult, streakMult(2));
+  assert.equal(ev2.mult, 1.25);
+  assert.equal(s.bestStreak, 2);
+  // Arm Shadow Cloak and intentionally walk onto an active laser/spotlight tile
+  const room = s.room;
+  const hotTarget = [s.pos - 6, s.pos + 1, s.pos + 6, s.pos - 1, s.pos].find(
+    (t) => t >= 0 && t < 36 && !room.walls.includes(t) && (hot(room, t, s.turn) || (() => {
+      const q = s.pal + s.pos - t;
+      const nb = (q >= 0 && q < 36 && Math.abs((q % 6) - (s.pal % 6)) + Math.abs(Math.floor(q / 6) - Math.floor(s.pal / 6)) <= 1 && !room.walls.includes(q)) ? q : s.pal;
+      return nb !== t && hot(room, nb, s.turn);
+    })())
+  );
+  // Force a guaranteed active spotlight cell adjacent to black cat if room start has none
+  const adj = [s.pos - 6, s.pos + 1, s.pos + 6, s.pos - 1].find(
+    (t) => t >= 0 && t < 36 && Math.abs((t % 6) - (s.pos % 6)) + Math.abs(Math.floor(t / 6) - Math.floor(s.pos / 6)) === 1 && !room.walls.includes(t) && t !== s.pal
+  );
+  const target = hotTarget ?? adj;
+  if (!hot(room, target, s.turn)) room.pads[target] = s.turn & 1;
+  const chargesBefore = s.cloakCharges;
+  const scoreBefore = s.score;
+  assert.equal(activateCloak(s), true);
+  assert.equal(s.cloaked, true);
+  assert.equal(s.cloakCharges, chargesBefore - 1);
+  assert.equal(activateCloak(s), false);
+  const dodgeEv = sneak(s, target);
+  assert.equal(dodgeEv.cloakDodge, true);
+  assert.notEqual(dodgeEv.type, 'caught');
+  assert.equal(s.cloaked, false);
+  assert.equal(s.cloakDodges, 1);
+  assert.equal(s.hearts, 3);
+  assert.ok(s.score >= scoreBefore + 120);
+  // Without cloak, stepping onto an active alarm catches the cats and resets streak
+  room.pads[s.pos] = s.turn & 1;
+  const caughtEv = sneak(s, s.pos);
+  assert.equal(caughtEv.type, 'caught');
+  assert.equal(s.streak, 0);
+  assert.equal(s.bestStreak, 2);
 });

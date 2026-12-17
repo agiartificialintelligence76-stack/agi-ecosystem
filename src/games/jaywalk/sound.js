@@ -20,6 +20,15 @@ export function createSound(audio) {
       audio.sfx('coin', { pitch: 1 + Math.min(streak, 6) * 0.06 });
     },
     near(train) { audio.sfx('whoosh', { pitch: train ? 0.75 : 1.3 }); },
+    clutch(count = 1) {
+      audio.sfx('parry', { pitch: 1.05 + Math.min(count, 6) * 0.04 });
+      audio.comboChime(Math.max(1, count));
+    },
+    parade(on = true) {
+      audio.fever(on);
+      if (on) audio.sfx('shimmer', { pitch: 1.1 });
+    },
+    fanfare(rank) { audio.fanfare(rank); },
     bell(vol = 1) {
       audio.tone({ freq: 1568, type: 'triangle', dur: 0.14, vol: 0.07 * vol });
       audio.tone({ freq: 2093, type: 'sine', dur: 0.1, vol: 0.04 * vol, at: 0.004 });

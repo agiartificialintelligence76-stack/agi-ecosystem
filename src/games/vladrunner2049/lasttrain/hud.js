@@ -1,4 +1,4 @@
-import { DISTRICTS } from './rules.js';
+import { DISTRICTS, OVERDRIVE_DURATION, liveStyleRank } from './rules.js';
 import { clamp, mix, noise, path, poly, rect, line, shade, light, comic, tech, lettering } from './paint.js';
 
 const INK = '#080d19', WHITE = '#fff9e9', GOLD = '#ffd348', RED = '#ff5345';
@@ -52,6 +52,16 @@ function life(c, s, art) {
   for (let i=1; i<10; i++) line(c,INK,1.5,100+i*19,62,102+i*19,52);
   if (ready) light(c,color+'88',179,58,119,14);
   lettering(c,tech(17),ready ? 'TAG READY' : 'ENERGY '+s.echo+'%',color,96,76,'left');
+  // Phantom Echo Drive bar beneath the main fighter badge
+  const odActive = s.overdrive > 0;
+  const driveRatio = odActive ? clamp(s.overdrive / OVERDRIVE_DURATION) : clamp((s.afterimage || 0) / 100);
+  const driveCol = odActive ? '#ff5ee6' : s.afterimage >= 100 ? GOLD : '#c978ff';
+  slash(c, INK, 92, 92, 198, 12);
+  slash(c, '#21153a', 94, 94, 194, 8);
+  if (driveRatio > 0) slash(c, driveCol, 94, 94, 194 * driveRatio, 8);
+  if (odActive || s.afterimage >= 100) light(c, driveCol + '88', 180, 98, 110, 12);
+  const subLabel = odActive ? 'ECHO DRIVE 2×' : s.relayRush > 0 ? 'RELAY RUSH 1.25×' : s.afterimage >= 100 ? 'DRIVE READY · E' : 'DRIVE ' + (s.afterimage || 0) + '%';
+  lettering(c, tech(12), subLabel, odActive || s.afterimage >= 100 ? GOLD : '#e5c6ff', 96, 112, 'left');
 }
 
 function route(c,s,scale,x,y) {
@@ -139,6 +149,21 @@ export function hud(c,s,{ w,h,u,y },art,reduced,demo) {
     score(c,s,(margin+309*k+right-233*k)*.5,top+10*k,k);
   }
 
+  if (!cutIn) {
+    const rank = liveStyleRank(s);
+    const rankColors = { 'S+': '#ff5ee6', S: GOLD, A: '#67f8ff', B: '#b8e8ff', C: '#a8b7d4' };
+    const rCol = rankColors[rank] || WHITE;
+    const rk = Math.min(1.15, k);
+    c.save();
+    c.translate(right - 46 * rk, top + (stack ? 156 * k : 74 * rk));
+    c.scale(rk, rk);
+    c.rotate(-.07);
+    poly(c, INK, -46, -24, 48, -28, 42, 24, -52, 28);
+    poly(c, rCol, -41, -19, 43, -23, 38, 19, -46, 23);
+    lettering(c, tech(11), 'STYLE', INK, -28, -8, 'left');
+    lettering(c, comic(36), rank, rank === 'S+' ? WHITE : INK, 16, 4, 'center', rank === 'S+' ? 4 : 0);
+    c.restore();
+  }
   if (s.chain>1 && !cutIn) {
     const bump = reduced || s.action.kind !== 'hit' ? 0 : (1-clamp(s.action.age*4.4))*.15;
     const size = (1+bump)*Math.min(w*.00218,h*.00168,1.4,stack ? .92 : k*1.24);

@@ -36,6 +36,13 @@ const PRESETS = {
   levelup: (a, p) => [523, 659, 784, 1047, 1319].forEach((f, i) => a.tone({ freq: f * p, type: 'square', dur: 0.1, vol: 0.08, at: i * 0.055 })),
   error:   (a, p) => { a.tone({ freq: 196 * p, type: 'square', dur: 0.09, vol: 0.1 }); a.tone({ freq: 185 * p, type: 'square', dur: 0.12, vol: 0.1, at: 0.1 }); },
   click:   (a, p) => a.noise({ dur: 0.015, vol: 0.2, filter: 4000 * p, type: 'highpass' }),
+  parry:   (a, p) => { a.noise({ dur: 0.07, vol: 0.28, filter: 4800 * p, type: 'highpass' }); a.tone({ freq: 880 * p, type: 'triangle', dur: 0.16, vol: 0.22, slide: 1760 * p, attack: 0.002 }); a.tone({ freq: 1320 * p, type: 'sine', dur: 0.22, vol: 0.16, at: 0.025 }); },
+  crit:    (a, p) => { a.tone({ freq: 130 * p, type: 'sine', dur: 0.16, vol: 0.34, slide: 46 }); a.noise({ dur: 0.11, vol: 0.26, filter: 2600 * p, type: 'bandpass', q: 1.1 }); a.chord([784 * p, 1047 * p, 1568 * p], { dur: 0.24, type: 'triangle', vol: 0.14, at: 0.02, strum: 0.025 }); },
+  fever:   (a, p) => { a.noise({ dur: 0.28, vol: 0.16, filter: 700, slideFilter: 4400, type: 'bandpass', q: 0.9 }); [440, 554, 659, 880, 1109].forEach((f, i) => a.tone({ freq: f * p, type: 'sawtooth', dur: 0.24, vol: 0.09, at: i * 0.045, filter: 2800 })); },
+  dash:    (a, p) => { a.noise({ dur: 0.14, vol: 0.22, filter: 1100 * p, slideFilter: 4200 * p, type: 'bandpass', q: 1.0 }); a.tone({ freq: 340 * p, type: 'triangle', dur: 0.1, vol: 0.16, slide: 760 * p }); },
+  slam:    (a, p) => { a.tone({ freq: 145 * p, type: 'sine', dur: 0.28, vol: 0.42, slide: 34, attack: 0.002 }); a.noise({ dur: 0.22, vol: 0.32, filter: 780 * p, slideFilter: 140, type: 'lowpass' }); },
+  shimmer: (a, p) => [1047, 1319, 1568, 2093].forEach((f, i) => a.tone({ freq: f * p, type: 'sine', dur: 0.22, vol: 0.09, at: i * 0.032 })),
+  boss:    (a, p) => { a.tone({ freq: 110 * p, type: 'sawtooth', dur: 0.45, vol: 0.22, slide: 73 * p, filter: 650 }); a.tone({ freq: 165 * p, type: 'sawtooth', dur: 0.42, vol: 0.16, at: 0.08, slide: 110 * p, filter: 900 }); },
 };
 
 export function createAudio({ latency = 'interactive' } = {}) {
@@ -162,11 +169,38 @@ export function createAudio({ latency = 'interactive' } = {}) {
   }
   function stopMusic() { if (musicLoop) { musicLoop.stop(); musicLoop = null; } }
 
+  // Balatro/Peggle-style pentatonic escalating harmonic chime for streaks & chains.
+  const PENTA = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24, 26, 28];
+  const comboChime = (combo = 1, { base = 440, vol = 0.16 } = {}) => {
+    if (!live()) return;
+    const semi = PENTA[Math.min(PENTA.length - 1, Math.max(0, Math.floor(combo) - 1))];
+    const f = base * 2 ** (semi / 12);
+    tone({ freq: f, type: 'triangle', dur: 0.16, vol, attack: 0.003 });
+    tone({ freq: f * 1.5, type: 'sine', dur: 0.22, vol: vol * 0.55, at: 0.025 });
+    if (combo >= 4) tone({ freq: f * 2, type: 'sine', dur: 0.24, vol: vol * 0.35, at: 0.05 });
+  };
+  const impact = (power = 1) => {
+    if (!live()) return;
+    const p = Math.max(0.3, Math.min(2, power));
+    tone({ freq: 140 * p, slide: 42, type: 'sine', dur: 0.14 + 0.08 * p, vol: Math.min(0.42, 0.24 * p), attack: 0.002 });
+    noise({ dur: 0.08 + 0.06 * p, vol: Math.min(0.32, 0.18 * p), filter: 1400 * p, slideFilter: 320, type: 'lowpass' });
+  };
+  const fever = (on = true) => {
+    if (!live()) return;
+    if (on) sfx('fever');
+    else [659, 523, 392].forEach((f, i) => tone({ freq: f, type: 'triangle', dur: 0.16, vol: 0.1, at: i * 0.06 }));
+  };
+  const fanfare = (rank = 'S') => {
+    if (!live()) return;
+    const notes = rank === 'S+' ? [523, 659, 784, 1047, 1319, 1568] : rank === 'S' ? [523, 659, 784, 1047, 1319] : [523, 659, 784, 1047];
+    notes.forEach((f, i) => tone({ freq: f, type: i === notes.length - 1 ? 'sine' : 'triangle', dur: 0.28, vol: 0.14, at: i * 0.065 }));
+  };
+
   const api = {
     get ctx() { return ensure(); },
     get running() { return live(); },
     get settings() { return s; },
-    unlock, tone, noise, chord, sfx, load, playBuffer, music, stopMusic,
+    unlock, tone, noise, chord, sfx, comboChime, impact, fever, fanfare, load, playBuffer, music, stopMusic,
     musicBus: () => (ensure(), musicBus),
     sfxBus: () => (ensure(), sfxBus),
     // pause and resume everything (the tab hidden, the game paused)
@@ -180,7 +214,7 @@ export function createAudio({ latency = 'interactive' } = {}) {
 // little ahead so it never stutters. `pattern`: { bpm, steps (per bar, 16), bars, tracks: [{ type, vol, notes: [midi|null…],
 // dur (steps), filter, octave }] , drums: { kick: [1,0,…], snare: [...], hat: [...] } }
 export function createLoopMusic(pattern) {
-  let timer = 0, a = null, next = 0, step = 0, on = false;
+  let timer = 0, a = null, next = 0, step = 0, on = false, intensity = 0;
   const stepDur = () => 60 / pattern.bpm / 4;
   const midi = (n) => 440 * 2 ** ((n - 69) / 12);
   const total = () => pattern.steps * (pattern.bars || 1);
@@ -191,13 +225,20 @@ export function createLoopMusic(pattern) {
       const at = Math.max(0, next - c.currentTime);
       for (const tr of pattern.tracks || []) {
         const n = tr.notes[step % tr.notes.length];
-        if (n != null) a.tone({ freq: midi(n + 12 * (tr.octave || 0)), type: tr.type || 'square', dur: stepDur() * (tr.dur || 1) * 0.95, vol: tr.vol ?? 0.06, at, filter: tr.filter || null, bus: 'music', attack: tr.attack ?? 0.005 });
+        if (n != null) {
+          const lift = intensity > 0 ? 1 + intensity * 0.55 : 1;
+          a.tone({ freq: midi(n + 12 * (tr.octave || 0)), type: tr.type || 'square', dur: stepDur() * (tr.dur || 1) * 0.95, vol: (tr.vol ?? 0.06) * (1 + intensity * 0.18), at, filter: tr.filter ? tr.filter * lift : null, bus: 'music', attack: tr.attack ?? 0.005 });
+          // Add sparkling octave harmony layer during Fever/Overdrive intensity
+          if (intensity >= 0.65 && tr === pattern.tracks[0] && step % 2 === 0) {
+            a.tone({ freq: midi(n + 12 * ((tr.octave || 0) + 1)), type: 'sine', dur: stepDur() * 0.7, vol: 0.035 * intensity, at, bus: 'music', attack: 0.004 });
+          }
+        }
       }
       const d = pattern.drums || {};
       const hitOf = (arr) => arr && arr[step % arr.length];
       if (hitOf(d.kick)) a.tone({ freq: 150, slide: 45, type: 'sine', dur: 0.16, vol: 0.32, at, bus: 'music', attack: 0.001 });
       if (hitOf(d.snare)) a.noise({ dur: 0.12, vol: 0.12, filter: 1800, type: 'bandpass', q: 0.6, at, bus: 'music' });
-      if (hitOf(d.hat)) a.noise({ dur: 0.03, vol: 0.05, filter: 7000, type: 'highpass', at, bus: 'music' });
+      if (hitOf(d.hat) || (intensity >= 0.5 && step % 2 === 1)) a.noise({ dur: 0.03, vol: hitOf(d.hat) ? 0.05 : 0.03 * intensity, filter: 7000, type: 'highpass', at, bus: 'music' });
       next += stepDur();
       step = (step + 1) % total();
     }
@@ -207,5 +248,6 @@ export function createLoopMusic(pattern) {
     start(audio) { a = audio; on = true; step = 0; next = (a.ctx?.currentTime || 0) + 0.05; schedule(); },
     stop() { on = false; clearTimeout(timer); },
     setBpm(bpm) { pattern.bpm = bpm; },
+    setIntensity(v) { intensity = Math.max(0, Math.min(1, Number(v) || 0)); },
   };
 }

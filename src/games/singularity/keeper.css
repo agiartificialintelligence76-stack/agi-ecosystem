@@ -103,9 +103,11 @@
 .sg-form-meter i{display:block;width:100%;height:100%;transform:scaleX(var(--growth,0));transform-origin:left;background:linear-gradient(#ffefae 0 30%,#ffcb59 30% 65%,#eb874b 65%)}
 .sg-evo-link{font:800 13px var(--sg-type);color:var(--sg-ice);padding:0 3px}
 .sg-keeper .ak-hud{gap:0}
-.sg-keeper :is(.sg-tally,.sg-record,.sg-crystals){display:inline-flex;align-items:center;height:41px;background:#121330e6;font:800 17px/1 var(--ak-mono);border:2px solid #545990;padding:0 12px;color:var(--sg-text);gap:6px}
+.sg-keeper :is(.sg-tally,.sg-record,.sg-rank,.sg-crystals){display:inline-flex;align-items:center;height:41px;background:#121330e6;font:800 17px/1 var(--ak-mono);border:2px solid #545990;padding:0 12px;color:var(--sg-text);gap:6px}
 .sg-keeper .sg-tally{border-width:2px 0 2px 2px;border-radius:7px 0 0 7px;color:var(--sg-ice);padding-right:8px}
-.sg-keeper .sg-record{border-width:2px 2px 2px 0;border-radius:0 7px 7px 0;color:var(--sg-sun)}
+.sg-keeper .sg-record{border-width:2px 0 2px 0;border-radius:0;color:var(--sg-sun)}
+.sg-keeper .sg-rank{border-width:2px 2px 2px 0;border-radius:0 7px 7px 0;color:#ba9dff;padding-left:8px}
+.sg-keeper .sg-rank[data-rank="S"],.sg-keeper .sg-rank[data-rank="S+"]{color:var(--sg-sun);border-color:#ffca59}
 .sg-stat-name{font:850 11px/1 var(--ak-display);letter-spacing:.05em;text-transform:uppercase;color:var(--sg-dim)}
 .sg-keeper .sg-crystals{gap:1px;margin-left:8px;border-radius:7px}
 .sg-keeper .sg-series{font-size:14px;margin-left:8px}

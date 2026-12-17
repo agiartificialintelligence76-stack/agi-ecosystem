@@ -5,6 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as C from '../src/games/contextwindow/rules.js';
+import { river, mark, reverse, sail, swim } from '../src/games/contextwindow/river.js';
 import { createBot, think, playRun } from '../src/games/contextwindow/ai.js';
 import { LINES, TIPS, endLine, shareText } from '../src/games/contextwindow/lines.js';
 import { checkLines } from './helpers/agi1-lines.js';
@@ -155,4 +156,54 @@ test('tide gates copy once per commit, wrap back empty and still punish a miss',
   S.head.x = 12; S.head.y = 6;
   step(S);
   assert.equal(S.cause, 'edge');
+});
+
+test('Ink River / Tail-Flip 5+ chain triggers Master Calligrapher Hanko Seal, Brushwork Multiplier, and Golden Lotus Surge', () => {
+  const s = river(C.createRun({ seed: 77, W: 15, H: 11, tides: true }));
+  s.tokens.length = 0;
+  s.head = { x: 6, y: 5, px: 6, py: 5 };
+  s.dir = { x: 1, y: 0 };
+  // Give the koi 2 tokens of color 0 in her tail so reversing puts them right behind the new head
+  s.body = [
+    { x: 5, y: 5, px: 5, py: 5, c: 0, id: 101, born: 0 },
+    { x: 4, y: 5, px: 4, py: 5, c: 0, id: 102, born: 0 },
+  ];
+  // Flip the koi so she now faces left from x=4, y=5 with [0, 0] already behind her
+  assert.equal(reverse(s), true);
+  assert.equal(s.river.flippedThisCommit, true);
+  // Place 3 more of color 0 and 1 of color 1 to the left of the flipped head (x=3,2,1,0) -> 5-token chain!
+  s.tokens.push(
+    { kind: 'color', c: 0, x: 3, y: 5, life: 99, max: 99, age: 1, id: 201 },
+    { kind: 'color', c: 0, x: 2, y: 5, life: 99, max: 99, age: 1, id: 202 },
+    { kind: 'color', c: 0, x: 1, y: 5, life: 99, max: 99, age: 1, id: 203 },
+    { kind: 'color', c: 1, x: 0, y: 5, life: 99, max: 99, age: 1, id: 204 },
+  );
+  const inkBefore = s.river.ink;
+  for (let i = 0; i < 4; i++) assert.equal(mark(s, 'left'), true);
+  sail(s);
+  for (let t = 0; t < 80; t++) swim(s, 1 / 60);
+  const evs = drain(s);
+  const seal = evs.find((e) => e.type === 'seal');
+  assert.ok(seal, 'Master Calligrapher Seal emitted');
+  assert.equal(seal.n, 5);
+  assert.equal(seal.flipped, true);
+  assert.equal(seal.lotus, true);
+  assert.equal(seal.inkBonus, 10);
+  assert.equal(s.river.seals, 1);
+  assert.equal(s.river.brushMult, 1.5);
+  assert.equal(s.river.lotusLeft, 2);
+  assert.equal(s.river.lotusSurges, 1);
+  assert.ok(s.river.ink >= inkBefore - 4 + 25 + 10, 'bonus ink recovery applied');
+  // Next bloom under Golden Lotus Surge doubles flourish points and decrements lotusLeft
+  s.tokens = [
+    { kind: 'color', c: 1, x: 0, y: 4, life: 99, max: 99, age: 1, id: 301 },
+    { kind: 'color', c: 1, x: 0, y: 3, life: 99, max: 99, age: 1, id: 302 },
+    { kind: 'color', c: 2, x: 0, y: 2, life: 99, max: 99, age: 1, id: 303 },
+  ];
+  for (let i = 0; i < 3; i++) assert.equal(mark(s, 'up'), true);
+  sail(s);
+  for (let t = 0; t < 80; t++) swim(s, 1 / 60);
+  const lotusEv = drain(s).find((e) => e.type === 'lotus');
+  assert.ok(lotusEv && lotusEv.pts > 0, 'Golden Lotus Surge 2x bonus awarded');
+  assert.equal(s.river.lotusLeft, 1);
 });

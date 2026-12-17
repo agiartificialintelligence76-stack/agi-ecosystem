@@ -13,7 +13,7 @@ import {
 } from './table.js';
 import { SKILL_BANDS } from './sim.js';
 import { DW, DH } from './dmd.js';
-import { rng as makeRng } from '../kit/fx.js';
+import { rng as makeRng, drawGlow, rgba } from '../kit/fx.js';
 
 export const C = {
   pcb: '#12061f', pcb2: '#1a0a2e', grid: '#21103a', ink: '#170a36', paper: '#fffaf0', lav: '#e4d9ff', lav2: '#cdb8ff',
@@ -119,16 +119,28 @@ function traces(seed = 11) {
 const TRACES = traces();
 
 function drawBoard(ctx) {
-  // the board and a fine grid (the solder mask's texture)
-  ctx.fillStyle = C.pcb;
+  // Metallic-enamel holographic arcade deck with gilded sheen
+  const bg = ctx.createLinearGradient(0, -FRAME, W, H + FRAME);
+  bg.addColorStop(0, '#1c0c38');
+  bg.addColorStop(0.45, '#120726');
+  bg.addColorStop(0.75, '#1b0c34');
+  bg.addColorStop(1, '#0d051a');
+  ctx.fillStyle = bg;
   ctx.fillRect(-FRAME, -FRAME, W + FRAME * 2, H + FRAME * 2);
+  // Subtle gilded enamel sheen across the center cathedral deck
+  const sheen = ctx.createRadialGradient(MID, 460, 40, MID, 520, 480);
+  sheen.addColorStop(0, 'rgba(255, 201, 51, 0.08)');
+  sheen.addColorStop(0.55, 'rgba(139, 102, 255, 0.06)');
+  sheen.addColorStop(1, 'rgba(18, 6, 31, 0)');
+  ctx.fillStyle = sheen;
+  ctx.fillRect(0, 0, W, H);
   ctx.strokeStyle = C.grid; ctx.lineWidth = 1;
   ctx.beginPath();
   for (let x = 0; x <= W; x += 20) { ctx.moveTo(x, 0); ctx.lineTo(x, H); }
   for (let y = 0; y <= H; y += 20) { ctx.moveTo(0, y); ctx.lineTo(W, y); }
-  ctx.globalAlpha = 0.5; ctx.stroke(); ctx.globalAlpha = 1;
+  ctx.globalAlpha = 0.52; ctx.stroke(); ctx.globalAlpha = 1;
   // mounting holes, a few silkscreen marks
-  ctx.strokeStyle = C.goldDim; ctx.lineWidth = 3;
+  ctx.strokeStyle = C.gold; ctx.lineWidth = 3;
   for (const [x, y] of [[44, 330], [520, 600], [40, 1020], [530, 1020]]) { ctx.beginPath(); ctx.arc(x, y, 9, 0, TAU); ctx.stroke(); }
 }
 function drawTraces(ctx, color, padColor, alpha) {
@@ -452,10 +464,20 @@ function drawLive(ctx, S, v, R) {
   insert(ctx, R, I.gpu.x, I.gpu.y, I.gpu.a, all || (!Rs.lockLit && !mb), C.honey, 'honey', { blink: Rs.mission?.on === 'gpuAll' ? 2 : 0, t, len: 26, wid: 18 });
   const sockOn = Rs.agiReady || Rs.lockLit || all;
   insert(ctx, R, I.socket.x, I.socket.y, I.socket.a, sockOn, Rs.agiReady ? C.pink : C.honey, Rs.agiReady ? 'pink' : 'honey', { blink: 2.5, t });
-  // the R-A-M lane lights
+  // the R-A-M lane lights + illuminated skill-shot lane conduits
   LANES.forEach((l, i) => {
     const skill = S.phase === 'launch' && Rs.skillLane === i;
-    roundInsert(ctx, R, l.x, 96, 10, Rs.ram[i] || skill || all || F.lane[i] > 0.3, skill ? C.pink : C.mint, skill ? 'pink' : 'mint', 'RAM'[i], { t, blink: skill ? 3 : 0 });
+    const active = Rs.ram[i] || skill || all || F.lane[i] > 0.3;
+    if (active) {
+      drawGlow(ctx, l.x, 112, skill ? 44 : 30, skill ? C.pink : C.mint, skill ? 0.36 : 0.22);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = rgba(skill ? C.pink : C.mint, skill ? 0.55 : 0.3);
+      ctx.lineWidth = 6; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(l.x, 76); ctx.lineTo(l.x, 144); ctx.stroke();
+      ctx.restore();
+    }
+    roundInsert(ctx, R, l.x, 96, 10, active, skill ? C.pink : C.mint, skill ? 'pink' : 'mint', 'RAM'[i], { t, blink: skill ? 3 : 0 });
   });
   // the multiplier row and the four mission lights (toward AGI MODE)
   for (let i = 0; i < 5; i++) roundInsert(ctx, R, MID - 64 + i * 32, 905, 10.5, Rs.bonusX >= i + 2, C.honey, 'honey', `${i + 2}×`, { t });
@@ -492,14 +514,21 @@ function drawLive(ctx, S, v, R) {
     }
     ctx.restore();
   });
-  // pop bumper caps: flash, grow, a ring
+  // pop bumper caps: holographic glowing rings, flash, grow
   BUMPERS.forEach((b, i) => {
     const f = F.pop[i];
-    const r = 17 * (1 + f * 0.16);
+    const r = 17 * (1 + f * 0.18);
+    const ringCol = agi ? C.pink : v.overclock ? C.orange : C.honey;
+    drawGlow(ctx, b.x, b.y, 44 + f * 26, ringCol, 0.18 + f * 0.36);
+    ctx.save();
+    ctx.strokeStyle = rgba(ringCol, 0.35 + f * 0.6);
+    ctx.lineWidth = 2.5 + f * 2;
+    ctx.beginPath(); ctx.arc(b.x, b.y, b.r + 3 + Math.sin(t * 4 + i * 2) * 1.5, 0, TAU); ctx.stroke();
+    ctx.restore();
     if (f > 0.02) {
       ctx.globalAlpha = f; ctx.drawImage(R.glow[v.overclock ? 'pink' : 'honey'], b.x - 46, b.y - 46, 92, 92); ctx.globalAlpha = 1;
-      ctx.strokeStyle = v.overclock ? C.pink : C.honey; ctx.lineWidth = 3 * f;
-      ctx.beginPath(); ctx.arc(b.x, b.y, b.r + 6 + (1 - f) * 22, 0, TAU); ctx.stroke();
+      ctx.strokeStyle = v.overclock ? C.pink : C.honey; ctx.lineWidth = 3.5 * f;
+      ctx.beginPath(); ctx.arc(b.x, b.y, b.r + 6 + (1 - f) * 26, 0, TAU); ctx.stroke();
     }
     ctx.fillStyle = C.ink; ctx.beginPath(); ctx.arc(b.x, b.y, r + 3, 0, TAU); ctx.fill();
     ctx.fillStyle = f > 0.35 ? '#ffffff' : agi ? C.pink : v.overclock ? C.orange : C.honey;
@@ -613,28 +642,44 @@ function drawRamp(ctx, v) {
 
 function ball(ctx, R, b, v, scale) {
   const x = b.rx ?? b.x, y = b.ry ?? b.y;
-  // a trail when it's fast
+  const hot = Boolean(b.phantom || b.bolt > 0 || v.overclock || v.multiball);
+  // Blazing plasma ball motion trail
   const tr = b.trail;
   if (tr && tr.n > 1) {
+    ctx.save();
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    const colOuter = b.phantom ? '#ffc933' : b.bolt > 0 ? '#3ff0c3' : v.overclock ? '#ff7b2e' : '#9c78ff';
+    const colInner = b.phantom ? '#fff9cc' : '#ffffff';
     for (let i = 1; i < tr.n; i++) {
-      const p = tr.pts[(tr.i - i + tr.pts.length) % tr.pts.length];
-      const a = (1 - i / tr.n) * Math.min(1, tr.speed / 2400) * 0.35;
+      const p0 = tr.pts[(tr.i - i + 1 + tr.pts.length) % tr.pts.length];
+      const p1 = tr.pts[(tr.i - i + tr.pts.length) % tr.pts.length];
+      const k = 1 - i / tr.n;
+      const spd = Math.max(hot ? 0.65 : 0, Math.min(1, tr.speed / 2000));
+      const a = k * spd * (hot ? 0.62 : 0.34);
       if (a < 0.02) continue;
-      ctx.globalAlpha = a;
-      ctx.fillStyle = v.overclock ? C.orange : C.lav;
-      ctx.beginPath(); ctx.arc(p[0], p[1], BALL_R * (1 - i / (tr.n + 2)) * scale, 0, TAU); ctx.fill();
+      ctx.strokeStyle = rgba(colOuter, a);
+      ctx.lineWidth = BALL_R * (hot ? 2.1 : 1.55) * k * scale;
+      ctx.beginPath(); ctx.moveTo(p0[0], p0[1]); ctx.lineTo(p1[0], p1[1]); ctx.stroke();
+      ctx.strokeStyle = rgba(colInner, a * 0.72);
+      ctx.lineWidth = BALL_R * 0.7 * k * scale;
+      ctx.beginPath(); ctx.moveTo(p0[0], p0[1]); ctx.lineTo(p1[0], p1[1]); ctx.stroke();
     }
-    ctx.globalAlpha = 1;
+    ctx.restore();
   }
+  if (hot) drawGlow(ctx, x, y, BALL_R * 2.6 * scale, b.phantom ? '#ffc933' : v.overclock ? '#ff8a3d' : '#3ff0c3', 0.32);
   const s = R.ballSize * scale;
   ctx.fillStyle = 'rgba(0,0,0,.42)'; ctx.beginPath(); ctx.arc(x + 3.5 * scale, y + 5 * scale, BALL_R * scale, 0, TAU); ctx.fill();
   ctx.drawImage(R.ball, x - s / 2, y - s / 2, s, s);
+  if (b.phantom) {
+    ctx.strokeStyle = '#ffc933'; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.arc(x, y, BALL_R * scale + 2, 0, TAU); ctx.stroke();
+  }
 }
 
 // keeps each ball's recent spots (for its trail): call once a frame
 export function trackTrails(S, dt) {
   for (const b of S.balls) {
-    const tr = b.trail || (b.trail = { pts: Array.from({ length: 7 }, () => [b.x, b.y]), i: 0, n: 0, speed: 0 });
+    const tr = b.trail || (b.trail = { pts: Array.from({ length: 12 }, () => [b.x, b.y]), i: 0, n: 0, speed: 0 });
     tr.i = (tr.i + 1) % tr.pts.length;
     tr.pts[tr.i][0] = b.x; tr.pts[tr.i][1] = b.y;
     tr.n = Math.min(tr.pts.length, tr.n + 1);

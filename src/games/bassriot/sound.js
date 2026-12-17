@@ -100,7 +100,7 @@ const HOOK = [
 
 export function createSound(audio) {
   let ctx, bank, music, effects, timer, zero, cursor, song, period;
-  let hot, boss, charged, playing = false;
+  let hot, boss, charged, encore, playing = false;
   let lastSlam, lastKO;
 
   // One-shot samples, with a short release on gated notes. The two submixes
@@ -145,7 +145,7 @@ export function createSound(audio) {
     if (!sixteenth) play('kick', .63);
     if (i % 8 === 4) play('clap', .4);
     if (sixteenth === 2) play('open', .23, 0, .18, .18);
-    else if (!sixteenth || hot || boss) play('hat', sixteenth ? .13 : .19, i % 3, null, -.19);
+    else if (!sixteenth || hot || boss || encore) play('hat', sixteenth ? (encore ? .16 : .13) : .19, i % 3, null, -.19);
     if (!part && !i) play('wash', .23);
     if (fill) {
       play('clap', .21 + (i - 10) * .026, i - 9, .086, i % 2 ? .24 : -.24);
@@ -171,9 +171,9 @@ export function createSound(audio) {
       const length = HOOK[part][i + 1] ? .09 : .19;
       play('lead', .116, pitch, length, -.07);
       play('lead', .033, pitch + .11, .15, .57, STEP * 3);
-      if (hot || boss) play('keys', .114, key - 72, .18, -.47);
+      if (hot || boss || encore) play('keys', encore ? .14 : .114, key - 72, .18, -.47);
     }
-    if (charged && sixteenth === 3) play('blip', .067, chord[1 + (i >> 2)] - 69, .09, i & 4 ? .54 : -.54);
+    if ((charged || encore) && sixteenth === 3) play('blip', encore ? .095 : .067, chord[1 + (i >> 2)] - 69 + (encore ? 12 : 0), .09, i & 4 ? .54 : -.54);
   }
 
   function schedule() {
@@ -202,7 +202,7 @@ export function createSound(audio) {
     zero = ctx.currentTime + period * 4 + .025;
     cursor = -16;
     lastSlam = lastKO = -1;
-    hot = boss = charged = false;
+    hot = boss = charged = encore = false;
     playing = true;
     if (track) {
       // A local song replaces every musical layer. Leave the native sound
@@ -249,6 +249,7 @@ export function createSound(audio) {
     hot = state.combo >= 6;
     boss = state.wave % 3 === 0;
     charged = state.charge >= 100;
+    encore = state.overdriveUntil > 0 && state.beat < state.overdriveUntil;
   }
 
   function event(ev) {
@@ -301,6 +302,21 @@ export function createSound(audio) {
         break;
       case 'ready':
         [0, 3, 7, 12].forEach((pitch, i) => fx('blip', .24, pitch - 4, .065 * i));
+        break;
+      case 'overdriveReady':
+        audio.sfx('shimmer', { pitch: 1.05 });
+        break;
+      case 'rankUp':
+        audio.comboChime(['D', 'C', 'B', 'A', 'S', 'SSS'].indexOf(ev.rank) + 2, { base: 440, vol: .15 });
+        break;
+      case 'drop':
+        audio.sfx('fever');
+        audio.impact(1.65);
+        fx('scratch', .34, -2, 0, -.6);
+        fx('scratch', .3, 5, .11, .6);
+        break;
+      case 'overdriveEnd':
+        audio.fever(false);
         break;
       case 'spin':
         fx('scratch', .29, -4, 0, -.68);

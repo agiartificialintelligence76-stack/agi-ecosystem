@@ -6,7 +6,8 @@
 // page carries what flies: hearts, sparkles, the views she earns.
 import { drawCast } from './camera.js';
 import { fitCanvas } from '../kit/canvas.js';
-import { Particles, FloatText } from '../kit/fx.js';
+import { backdrop } from '../kit/backdrop.js';
+import { Particles, FloatText, AmbientMotes, Flash, Callouts, drawVignette } from '../kit/fx.js';
 import { REDUCED } from '../kit/env.js';
 import { itemOf, homeOf } from './data.js';
 import { layer, canPlace, deskSpot } from './room.js';
@@ -15,17 +16,20 @@ import { herPose, petPose, droneAt } from './actor.js';
 import { useOf } from './uses.js';
 
 const bufferOf = (w, h) => { if (typeof OffscreenCanvas === 'function') return new OffscreenCanvas(w, h); const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+const penthouse = backdrop('/images/games/scenes/goinglive.webp');
 export function createRenderer(canvas, top) {
   const view = fitCanvas(canvas, { maxDpr: 3 });
   const over = fitCanvas(top, { maxDpr: 2 });
   return {
     view, over, rect: { x: 0, y: 0, w: 1, h: 1, round: 0 }, band: { top: 0, bottom: 0, left: 0, right: 0 }, fit: false, buf: null, bw: 0, bh: 0, cam: null,
-    pan: { x: 0, v: 0, target: null, held: false }, vx: 0, vw: 1, parts: new Particles(420), text: new FloatText(), t: 0, hits: [], bump: null,
+    pan: { x: 0, v: 0, target: null, held: false }, vx: 0, vw: 1, parts: new Particles(420), text: new FloatText(),
+    motes: new AmbientMotes(22, { style: 'dust', colors: ['#ff67c4', '#6bffe1', '#ffd666', '#b79cff'], seed: 777 }),
+    flash: new Flash(), callouts: new Callouts(), t: 0, hits: [], bump: null,
   };
 }
 export function setRect(R, r, band = null) { R.rect = { x: r.x, y: r.y, w: Math.max(1, r.w), h: Math.max(1, r.h), round: r.round || 0 }; if (band) R.band = band; }
 export function update(R, dt) {
-  R.t += dt; R.parts.update(dt); R.text.update(dt);
+  R.t += dt; R.parts.update(dt); R.text.update(dt); R.motes.update(dt, 1); R.flash.update(dt); R.callouts.update(dt);
   const p = R.pan;
   if (p.target != null && !p.held) { const d = p.target - p.x; p.x += d * Math.min(1, dt * 6); if (Math.abs(d) < 0.5) p.target = null; }
   else if (!p.held && Math.abs(p.v) > 1) { p.x += p.v * dt; p.v *= Math.exp(-dt * 5); } else if (!p.held) p.v = 0;
@@ -232,10 +236,14 @@ export function draw(R, c, A, scene, mode = 'room') {
   ctx.beginPath();
   if (r.round && ctx.roundRect) ctx.roundRect(r.x, r.y, r.w, r.h, r.round); else ctx.rect(r.x, r.y, r.w, r.h);
   ctx.clip();
-  // the backdrop beyond the room: her wall’s colour, darker
+  // the backdrop beyond the room: lo-fi cyberpunk penthouse dusk skyline framing her room
   const bg = ctx.createLinearGradient(0, r.y, 0, r.y + r.h);
   bg.addColorStop(0, '#2a1440'); bg.addColorStop(1, mode === 'live' ? '#1d1238' : '#1a0f33');
   ctx.fillStyle = bg; ctx.fillRect(r.x, r.y, r.w, r.h);
+  if (penthouse.draw(ctx, r.x, r.y, r.w, r.h, 0.5, 0.45)) {
+    ctx.fillStyle = mode === 'title' ? 'rgba(20, 10, 42, 0.38)' : 'rgba(20, 10, 42, 0.52)';
+    ctx.fillRect(r.x, r.y, r.w, r.h);
+  }
   const cam = camera(R, G, mode);
   R.cam = cam;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -247,9 +255,10 @@ export function draw(R, c, A, scene, mode = 'room') {
     const recording = mode === 'live' || c.uploads.length > 0;
     const t = REDUCED ? 1 : R.t;
     const wash = ctx.createLinearGradient(r.x, r.y, r.x + r.w, r.y + r.h);
-    wash.addColorStop(0, recording ? '#fb3b8185' : '#2bc9ff52');
-    wash.addColorStop(.46, '#3ae9ee00'); wash.addColorStop(1, '#5e26ee90');
+    wash.addColorStop(0, recording ? '#fb3b8165' : '#2bc9ff38');
+    wash.addColorStop(.46, '#3ae9ee00'); wash.addColorStop(1, '#5e26ee65');
     ctx.fillStyle = wash; ctx.fillRect(r.x, r.y, r.w, r.h);
+    R.motes.draw(ctx, r.x + r.w, r.y + r.h, recording ? 0.5 : 0.32);
     if (recording) {
       for (const x of [r.x + 9, r.x + r.w - 13]) {
         for (let i = 0; i < 19; i++) {
@@ -260,11 +269,11 @@ export function draw(R, c, A, scene, mode = 'room') {
       }
     }
   }
-  if (mode === 'title') { ctx.fillStyle = 'rgba(16,8,40,0.45)'; ctx.fillRect(r.x, r.y, r.w, r.h); }
+  if (mode === 'title') { drawVignette(ctx, r.x + r.w, r.y + r.h, '#100828', 0.48); }
   ctx.restore();
   // what flies
   const o = R.over.begin();
-  R.parts.draw(o); R.text.draw(o);
+  R.parts.draw(o); R.text.draw(o); R.flash.draw(o, R.over.w, R.over.h); R.callouts.draw(o, R.over.w, R.over.h);
   return G;
 }
 // her stream, laid out like one: her room, and her face cam in the corner (bobbing, blinking, talking)

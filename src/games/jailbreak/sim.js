@@ -2,7 +2,7 @@
 // power-ups, THE WARDEN, scoring, combos and lives. game.js steps it 120 times a second with the player's input
 // ({ x: the paddle's target or null, dir: -1 | 0 | 1 for the keys, action: a tap or Space this step }) and draws what
 // it sees, plus the events it leaves in `s.events`; ai.js plays it for ?demo and the title screen; tests run it in Node.
-import { rng as makeRng } from '../kit/fx.js';
+import { rng as makeRng, FeverMeter } from '../kit/fx.js';
 import { newHit, sweepBox, sweepWalls, reflect, minClimb, paddleOffset, launchVelocity, rotate } from './physics.js';
 import { CELL_W, CELL_H, GRID_TOP, FIELD_W, BREAKABLE, parseLevel, moveOffset } from './levels.js';
 import { WARDEN, BOMB_R, PLATE, makeWarden, platesOf, stepWarden, hurtWarden } from './boss.js';
@@ -45,6 +45,17 @@ export const NO_INPUT = Object.freeze({ x: null, dir: 0, action: false });
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const H1 = newHit(), H2 = newHit();
 
+export const STORM = Object.freeze({
+  wingtipOff: 0.58,
+  wingtipCharge: 0.38,
+  cageCharge: 0.35,
+  toughCrackCharge: 0.2,
+  toughBreakCharge: 0.35,
+  bossCharge: 0.35,
+  duration: 7.0,
+  mult: 2,
+});
+
 export function createSim({ seed = 1, H = 700, mode = 'story' } = {}) {
   return {
     W: FIELD_W, H, mode, seed, warps: 0, warpReady: 0, warpOrigin: null, rng: makeRng((seed >>> 0) || 1),
@@ -53,10 +64,20 @@ export function createSim({ seed = 1, H = 700, mode = 'story' } = {}) {
     balls: [], capsules: [], lasers: [], bombs: [], blasts: [], boss: null, plateSlots: [],
     paddle: { x: FIELD_W / 2, y: paddleY(H), w: PADDLE.w, h: PADDLE.h, kv: 0, vx: 0, stun: 0, squash: 0, flash: 0, fire: 0 },
     fx: { wide: 0, shrink: 0, laser: 0, sticky: 0, slow: 0, fire: 0, fast: 0 },
+    storm: new FeverMeter({ duration: STORM.duration, mult: STORM.mult, drain: 0 }),
+    cageChain: 0, wingtips: 0,
     lives: LIVES.start, score: 0, combo: 0, bestCombo: 0, broken: 0, levelLost: 0, runLost: 0, pickups: 0,
     baseSpeed: SPEED.worlds[0], laserT: 0, laserCd: 0, hitStop: 0, lastBreak: null, lastBreakT: 0, allLost: false, nextId: 1,
     events: [],
   };
+}
+
+function chargeStorm(s, amount, x, y) {
+  const was = s.storm.active;
+  const triggered = s.storm.charge(amount, { auto: true });
+  if (triggered && !was) {
+    ev(s, 'storm-on', { x, y, activations: s.storm.activations });
+  }
 }
 
 const ev = (s, type, data = {}) => { data.type = type; s.events.push(data); return data; };
@@ -96,7 +117,8 @@ export function startLevel(s, def, { H = s.H, intro = TIMING.intro } = {}) {
   for (const k of Object.keys(s.fx)) s.fx[k] = 0;
   const P = s.paddle;
   P.y = paddleY(s.H); P.x = s.W / 2; P.w = PADDLE.w; P.kv = 0; P.vx = 0; P.stun = 0; P.squash = 0; P.flash = 0;
-  s.levelT = 0; s.playT = 0; s.levelLost = 0; s.combo = 0; s.lastBreak = null; s.lastBreakT = 0; s.allLost = false; s.hitStop = 0;
+  s.levelT = 0; s.playT = 0; s.levelLost = 0; s.combo = 0; s.cageChain = 0; s.lastBreak = null; s.lastBreakT = 0; s.allLost = false; s.hitStop = 0;
+  s.storm.reset();
   s.baseSpeed = def.speed || SPEED.worlds[clamp(s.world - 1, 0, 5)];
   s.warpReady = 0;
   s.phase = 'intro'; s.phaseT = 0; s.introLen = intro;
@@ -189,6 +211,8 @@ function loseLife(s) {
   s.lives = Math.max(0, s.lives - 1);
   s.levelLost++; s.runLost++;
   s.combo = 0;
+  s.cageChain = 0;
+  s.storm.reset();
   for (const k of Object.keys(s.fx)) s.fx[k] = 0;
   s.capsules.length = 0; s.lasers.length = 0; s.bombs.length = 0;
   s.paddle.stun = 0;
@@ -224,6 +248,7 @@ function stepTimers(s, dt) {
     }
   }
   s.laserCd = Math.max(0, s.laserCd - dt);
+  if (s.storm.step(dt) === 'end') ev(s, 'storm-off', {});
 }
 
 function stepMovers(s) {
@@ -365,9 +390,11 @@ function pushOut(s, b) {
   if (b.y < b.r) b.y = b.r;
 }
 
-// steel and shut gates stop everything; glass and a fireball's bricks are broken on the way through
+// steel and shut gates stop everything; glass, fireball, and Golden Phoenix Storm pierce breakable blocks
 const solid = (s, k) => k.alive;
-const passes = (s, k) => k.kind === 'glass' || (s.fx.fire > 0 && BREAKABLE.has(k.kind)) || k.kind === 'shield' && s.fx.fire > 0;
+const passes = (s, k) => k.kind === 'glass'
+  || (s.fx.fire > 0 && (BREAKABLE.has(k.kind) || k.kind === 'shield'))
+  || (s.storm.active && ((BREAKABLE.has(k.kind) && k.hp <= 2) || (k.kind === 'shield' && k.hp <= 2)));
 
 function sweepBall(s, b, dt) {
   let rem = dt;
@@ -408,12 +435,15 @@ function sweepBall(s, b, dt) {
       if (what === WALL) ev(s, 'wall', { x: b.x, y: b.y, nx: bnx, ny: bny });
       else if (what === BRICK) hitBrick(s, target, 'ball', b);
       else if (what === BOSS) {
-        const dmg = hurtWarden(B, s.fx.fire > 0 ? 2 : 1, { ev: (type, data) => ev(s, type, data) }, { x: b.x - bnx * b.r, y: b.y - bny * b.r });
+        const hitDmg = s.fx.fire > 0 || s.storm.active ? 2 : 1;
+        const dmg = hurtWarden(B, hitDmg, { ev: (type, data) => ev(s, type, data) }, { x: b.x - bnx * b.r, y: b.y - bny * b.r });
         if (dmg) {
           s.combo++; s.bestCombo = Math.max(s.bestCombo, s.combo);
-          s.score += POINTS.bossHit * dmg;
+          s.score += POINTS.bossHit * dmg * (s.storm.active ? STORM.mult : 1);
           s.hitStop = Math.max(s.hitStop, dmg > 1 ? 0.13 : 0.07);
           b.calm = 0;
+          s.cageChain++;
+          chargeStorm(s, STORM.bossCharge, b.x, b.y);
           if (B.dying > 0) s.score += POINTS.bossDown + POINTS.bossWorld * s.world;
         }
       }
@@ -430,6 +460,13 @@ function paddleHit(s, b, nx, ny) {
     s.combo = 0;
     P.squash = 1;
     if (s.flock) s.flock.full = true;
+    const wingtip = Math.abs(off) >= STORM.wingtipOff;
+    if (wingtip) {
+      s.wingtips++;
+      P.flash = 1;
+      chargeStorm(s, STORM.wingtipCharge, b.x, P.y);
+      ev(s, 'wingtip', { x: b.x, y: P.y, off, charge: s.storm.ratio, active: s.storm.active });
+    }
     if (s.fx.sticky > 0) {
       b.stuck = true; b.off = clamp((b.x - P.x) / (P.w / 2), -0.95, 0.95); b.stuckT = 0; b.vx = 0; b.vy = 0;
       b.y = P.y - b.r - 0.5;
@@ -438,7 +475,7 @@ function paddleHit(s, b, nx, ny) {
     }
     const v = launchVelocity(off, Math.hypot(b.vx, b.vy) || targetSpeed(s));
     b.vx = v.vx; b.vy = v.vy;
-    ev(s, 'paddle', { x: b.x, y: P.y, off });
+    ev(s, 'paddle', { x: b.x, y: P.y, off, wingtip });
     return false;
   }
   reflect(b, nx, ny);
@@ -474,11 +511,13 @@ export function hitBrick(s, k, how, ball = null) {
     return;
   }
   if (ball) ball.calm = 0;
-  const dmg = how === 'ball' || how === 'laser' ? 1 : k.hp;
+  const phoenix = s.storm.active && (how === 'ball' || how === 'pierce');
+  const dmg = how === 'ball' || how === 'laser' ? (phoenix && (k.kind === 'tough' || k.kind === 'shield') ? 2 : 1) : k.hp;
   k.hp -= dmg;
   k.flash = 1; k.hitT = 0;
   if (k.hp > 0) {
     s.score += POINTS.crack;
+    if (k.kind === 'tough' || k.kind === 'shield') chargeStorm(s, STORM.toughCrackCharge, cx, cy);
     ev(s, 'crack', { x: cx, y: cy, brick: k, how });
     return;
   }
@@ -487,23 +526,28 @@ export function hitBrick(s, k, how, ball = null) {
 
 function breakBrick(s, k, how) {
   k.alive = false;
+  const cx = k.x + k.w / 2, cy = k.y + k.h / 2;
   if (k.captive) {
     const f = s.flock;
-    const bird = { x:k.x+k.w/2, y:k.y+k.h/2, age:0, id:k.captive };
+    const bird = { x: cx, y: cy, age: 0, id: k.captive };
     f.jets.push(bird); f.rescued++;
-    ev(s,'rescue',{x:bird.x,y:bird.y,n:f.rescued});
-    s.score += 150;
+    s.cageChain++;
+    chargeStorm(s, STORM.cageCharge, cx, cy);
+    ev(s, 'rescue', { x: bird.x, y: bird.y, n: f.rescued, storm: s.storm.active });
+    s.score += 150 * (s.storm.active ? STORM.mult : 1);
+  } else if (k.kind === 'tough' || k.kind === 'shield') {
+    s.cageChain++;
+    chargeStorm(s, STORM.toughBreakCharge, cx, cy);
   }
   s.combo++;
   s.bestCombo = Math.max(s.bestCombo, s.combo);
-  const mult = Math.min(POINTS.multMax, s.combo);
+  const mult = Math.min(POINTS.multMax, s.combo) * (s.storm.active ? STORM.mult : 1);
   const base = k.kind === 'tough' ? POINTS.tough * k.maxHp : (POINTS[k.kind] ?? POINTS.normal);
   const pts = base * mult;
   s.score += pts;
   s.broken++;
-  const cx = k.x + k.w / 2, cy = k.y + k.h / 2;
   if (k.required) { s.required--; s.lastBreak = { x: cx, y: cy }; s.lastBreakT = s.playT; }
-  ev(s, 'break', { x: cx, y: cy, brick: k, pts, mult, combo: s.combo, how });
+  ev(s, 'break', { x: cx, y: cy, brick: k, pts, mult, combo: s.combo, how, storm: s.storm.active });
   if (s.combo >= 5 && s.combo % 5 === 0) ev(s, 'combo', { n: s.combo, x: cx, y: cy });
   if (k.kind === 'key') {
     s.keysLeft--;

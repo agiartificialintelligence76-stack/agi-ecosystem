@@ -50,6 +50,15 @@ export function createSound(audio) {
       }
     },
     chain(n) { a.tone({ freq: semi(880, n * 2), type: 'square', dur: 0.09, vol: 0.06, at: 0.3 }); },
+    seal(mult = 1) {
+      a.sfx('slam', { pitch: 1.05 });
+      a.comboChime(Math.max(3, Math.round(mult * 2)), { base: 440, vol: 0.16 });
+      a.sfx('shimmer', { pitch: 1.12 });
+    },
+    lotus() {
+      a.fever(true);
+      a.sfx('shimmer', { pitch: 1.24 });
+    },
     level() { a.sfx('levelup'); },
     wall() { a.tone({ freq: 220, type: 'square', dur: 0.1, vol: 0.07, filter: 1200 }); a.tone({ freq: 196, type: 'square', dur: 0.12, vol: 0.07, at: 0.1, filter: 1200 }); },
     expire() { a.tone({ freq: 330, type: 'sine', dur: 0.08, vol: 0.05, slide: 220 }); },

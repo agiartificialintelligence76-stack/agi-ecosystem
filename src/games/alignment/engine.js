@@ -9,6 +9,13 @@ export const RECENT = 18;           // a card never comes back within this many 
 export const MILESTONE = 50;        // a new version of her every 50 days
 export const BIG = 12;              // an effect this big (or bigger) shows a big dot
 export const DANGER = 16;           // a meter this close to 0 or 100 is in danger
+export const EQ_MIN = 30;           // Golden Equilibrium lower bound (inclusive)
+export const EQ_MAX = 70;           // Golden Equilibrium upper bound (inclusive)
+export const VETO_EVERY = 4;        // Golden turns needed to earn an Emergency Council Veto
+export const MAX_VETOS = 3;         // cap on stored Emergency Council Veto charges
+
+export const inEquilibrium = (meters) => METERS.every((m) => meters[m] >= EQ_MIN && meters[m] <= EQ_MAX);
+export const goldenMultiplier = (streak) => (streak <= 1 ? 1 : Math.min(4, 1 + Math.floor(streak / 2)));
 
 // the stakes grow after the first few weeks (up to 1.7× by day 174): a long run gets harder, never unfair
 export const stakes = (day) => 1 + Math.min(0.7, Math.max(0, day - 20) / 220);
@@ -21,6 +28,7 @@ export function createRun(seed = 1, { day = 1, meters = null, flags = [], first 
     pact: null, ready: day, echo: null,
     seed, rng, day, meters: m, flags: new Set(flags), queue: [...(first ? [first] : []), ...queue],
     recent: [], seen: {}, used: {}, played: 0, card: null, chained: false, over: null,
+    goldenStreak: 0, bestGoldenStreak: 0, goldenTurns: 0, vetos: 0, vetosUsed: 0, prestige: 0,
   };
 }
 
@@ -44,7 +52,7 @@ export function draw(run) {
   // The first echo of each meter brings its owner to the table. A pending
   // story continues afterwards without consuming another card or random roll.
   const story = run.echo && SEAL_STORIES[run.echo.key];
-  if (story && !run.seen[story.id]) {
+  if (story && !run.seen[story.id] && !run.recent.includes(story.id)) {
     run.card = story;
     run.chained = true;
     return story;
@@ -132,16 +140,53 @@ export function choose(run, side) {
   run.recent.push(card.id);
   while (run.recent.length > RECENT) run.recent.shift();
   run.played++;
-  const res = { card, side, before, after: { ...run.meters }, deltas: d, raw, ending: null, milestone: null, day: run.day, chained: run.chained };
+  const res = {
+    card, side, before, after: { ...run.meters }, deltas: d, raw, ending: null, milestone: null, day: run.day, chained: run.chained,
+    golden: false, goldenStreak: 0, goldenMult: 1, prestigeGain: 0, vetoEarned: false,
+  };
   const ending = (opt.end && ENDING_BY_ID[opt.end] ? opt.end : null) || meterEnding(raw);
   if (ending) {
     run.over = { ending, day: run.day };
     res.ending = ending;
+    res.goldenStreak = run.goldenStreak;
   } else {
     run.day++;
     if (run.day % MILESTONE === 0) res.milestone = versionOf(run.day);
+    if (inEquilibrium(run.meters)) {
+      run.goldenStreak++;
+      run.goldenTurns++;
+      if (run.goldenStreak > run.bestGoldenStreak) run.bestGoldenStreak = run.goldenStreak;
+      const mult = goldenMultiplier(run.goldenStreak);
+      const gain = 25 * mult;
+      run.prestige += gain;
+      let vetoEarned = false;
+      if (run.goldenStreak % VETO_EVERY === 0 && run.vetos < MAX_VETOS) {
+        run.vetos++;
+        vetoEarned = true;
+      }
+      res.golden = true;
+      res.goldenStreak = run.goldenStreak;
+      res.goldenMult = mult;
+      res.prestigeGain = gain;
+      res.vetoEarned = vetoEarned;
+    } else {
+      run.goldenStreak = 0;
+    }
   }
   run.card = null;
   return res;
+}
+
+// Spend an Emergency Council Veto charge to reject and deterministically reroll the current crisis card.
+export function veto(run) {
+  if (!run || run.over || !run.card || run.vetos <= 0) return null;
+  const rejected = run.card;
+  run.vetos--;
+  run.vetosUsed++;
+  run.recent.push(rejected.id);
+  while (run.recent.length > RECENT) run.recent.shift();
+  run.card = null;
+  const next = draw(run);
+  return { rejected, next, vetosLeft: run.vetos };
 }
 

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { REWORK } from '../kit/env.js';
 
 // One instanced mesh for the neighbouring towers, roof beacons, windows and bridges.
 export function createSkyline(scene) {
@@ -18,21 +19,24 @@ export function createSkyline(scene) {
       const put = (x, y, z, w, h, d, paint) => side
         ? box(z, y, x, d, h, w, paint)
         : box(x, y, z, w, h, d, paint);
-      const light = side ? '#fd8fda' : '#62efe9';
+      const light = REWORK ? (side ? '#ffd86b' : '#7af7e8') : (side ? '#fd8fda' : '#62efe9');
+      const bodyA = REWORK ? '#4c4678' : '#322953';
+      const bodyB = REWORK ? '#5a5086' : '#36215f';
+      const shade = REWORK ? '#37305c' : '#241947';
       for (let i = 0; i < 7; i++) {
         const x = i === 0 ? -4.4 : -5 - i * 1.06;
         const z = i === 0 ? 0 : -2 - (i * 7 % 4) * 1.84;
         const top = i === 0 ? height - .12 : height - 2.5 - ((i * 13 + side * 5) % 7);
-        put(x, top - 8, z, 1.15, 16, 1.12, i ? '#322953' : '#36215f');
-        put(x + .55, top - 8, z, .1, 16, 1.12, '#241947');
+        put(x, top - 8, z, 1.15, 16, 1.12, i ? bodyA : bodyB);
+        put(x + .55, top - 8, z, .1, 16, 1.12, shade);
         put(x, top, z, 1.25, .095, 1.22, light);
-        put(x, top + .1, z, .8, .14, .82, '#59517c');
-        put(x, top + .4, z, .045, .65, .045, '#a588c4');
-        put(x, top + .74, z, .09, .12, .09, '#ffbe75');
+        put(x, top + .1, z, .8, .14, .82, REWORK ? '#7f72a8' : '#59517c');
+        put(x, top + .4, z, .045, .65, .045, REWORK ? '#ffd86b' : '#a588c4');
+        put(x, top + .74, z, .09, .12, .09, REWORK ? '#fff2b0' : '#ffbe75');
         for (let j = 0; j < 17; j++) {
           const y = top - .4 - j * .49;
-          put(x + .605, y, z, .01, .16, .86, j % 4 ? '#614283' : light);
-          put(x, y, z + .57, .87, .16, .012, (j + i) % 6 ? '#51477d' : '#ffe68a');
+          put(x + .605, y, z, .01, .16, .86, j % 4 ? (REWORK ? '#76669c' : '#614283') : light);
+          put(x, y, z + .57, .87, .16, .012, (j + i) % 6 ? (REWORK ? '#685f94' : '#51477d') : '#ffe68a');
         }
       }
       for (const span of bridges) {

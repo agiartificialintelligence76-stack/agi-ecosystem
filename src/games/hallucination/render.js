@@ -4,7 +4,7 @@
 // a pink ✗ for a wrong tap, a honey pulse for a hint; scenes dropping in, sliding together and fixing themselves with a
 // brush sweep; the clock strip; the demo's fingertip. Pictures are drawn once into their own canvases (./draw.js).
 import { W, H, TAU, heartPath, starPath } from './paint.js';
-import { ease, clamp, lerp, roundRect } from '../kit/fx.js';
+import { ease, clamp, lerp, roundRect, drawGlow, drawVignette } from '../kit/fx.js';
 import { backdrop } from '../kit/backdrop.js';
 import { REDUCED } from '../kit/env.js';
 
@@ -69,13 +69,18 @@ export function createRenderer() {
     bg.width = Math.round(w * dpr); bg.height = Math.round(h * dpr);
     const g = bg.getContext('2d');
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const grd = g.createRadialGradient(w / 2, h * 0.4, 10, w / 2, h / 2, Math.max(w, h) * 0.75);
-    grd.addColorStop(0, '#347678'); grd.addColorStop(1, '#071936');
+    const grd = g.createRadialGradient(w / 2, h * 0.4, 10, w / 2, h / 2, Math.max(w, h) * 0.78);
+    grd.addColorStop(0, '#2a1120'); grd.addColorStop(1, '#090512');
     g.fillStyle = grd; g.fillRect(0, 0, w, h);
-    g.globalAlpha = .49;
-    prints.draw(g,0,0,w,h);
-    g.globalAlpha = 1;
-    g.strokeStyle = '#8edcec2b';
+    if (prints.draw(g, 0, 0, w, h)) {
+      // Midnight noir detective darkroom washed in crimson safelight & warm amber desk spotlight
+      g.fillStyle = 'rgba(14, 5, 18, 0.34)';
+      g.fillRect(0, 0, w, h);
+      drawGlow(g, w * 0.16, h * 0.18, Math.max(w, h) * 0.56, '#d91b42', 0.3);
+      drawGlow(g, w * 0.78, h * 0.45, Math.max(w, h) * 0.52, '#ffb84d', 0.22);
+      drawVignette(g, w, h, '#08030e', 0.56);
+    }
+    g.strokeStyle = 'rgba(255, 194, 130, 0.06)';
     g.beginPath();
     for (let x = 0; x < w; x += 28) { g.moveTo(x, 0); g.lineTo(x, h); }
     for (let y = 0; y < h; y += 28) { g.moveTo(0, y); g.lineTo(w, y); }
@@ -109,8 +114,15 @@ export function createRenderer() {
       ctx.translate(cx + T.dx, cy + T.dy); ctx.rotate(T.rot); ctx.scale(T.s, T.s); ctx.translate(-cx, -cy);
       ctx.globalAlpha = T.a;
     }
-    // the card: a hard shadow, paper with grain, ink outline
-    roundRect(ctx, c.x + L.sh * 0.4, c.y + L.sh, c.w, c.h, 5); ctx.fillStyle = C.ink; ctx.fill();
+    // Realistic tactile darkroom card drop shadow + paper texture
+    ctx.save();
+    ctx.shadowColor = 'rgba(6, 2, 12, 0.65)';
+    ctx.shadowBlur = 20;
+    ctx.shadowOffsetX = L.sh * 0.5;
+    ctx.shadowOffsetY = L.sh * 1.1;
+    cardPath(ctx, c); ctx.fillStyle = C.card; ctx.fill();
+    ctx.restore();
+    roundRect(ctx, c.x + L.sh * 0.35, c.y + L.sh * 0.85, c.w, c.h, 5); ctx.fillStyle = 'rgba(12,4,22,0.55)'; ctx.fill();
     cardPath(ctx, c); ctx.fillStyle = C.card; ctx.fill();
     if (!grainPat) grainPat = ctx.createPattern(grain, 'repeat');
     if (grainPat) { ctx.fillStyle = grainPat; ctx.fill(); }
@@ -420,6 +432,11 @@ export function createRenderer() {
   function draw(ctx, G, L, vw, vh, dpr, now) {
     ensureBg(vw, vh, dpr);
     ctx.drawImage(bg, 0, 0, vw, vh);
+    // Warm breathing safelight & amber spotlight pulse across the noir worktable
+    const pulse = REDUCED ? 0 : Math.sin(now * 1.9) * 0.04;
+    drawGlow(ctx, vw * 0.14, vh * 0.16, Math.min(vw, vh) * 0.58, '#ff244c', 0.16 + pulse);
+    drawGlow(ctx, vw * 0.72, vh * 0.52, Math.min(vw, vh) * 0.62, '#ffc957', (G.eureka?.chain >= 2 ? 0.24 : 0.14) - pulse);
+    G.dust?.draw(ctx, vw, vh, G.eureka?.chain >= 2 ? 0.65 : 0.42);
     if (!L || !G.sc) return;
     ctx.save();
     if (G.shake) G.shake.apply(ctx, vw / 2, vh / 2);
@@ -431,6 +448,8 @@ export function createRenderer() {
     if (G.blink) blinkView(ctx, G, L, now);
     finger(ctx, G.finger, now);
     ctx.restore();
+    G.flash?.draw(ctx, vw, vh);
+    G.callouts?.draw(ctx, vw, vh);
   }
   return { draw, ensureBg, ready: () => faceOk, face: () => (faceOk ? face : null) };
 }

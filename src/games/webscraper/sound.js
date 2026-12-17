@@ -20,9 +20,13 @@ export function createSound(audio) {
     eaten() { a.tone({ freq: 500, type: 'sawtooth', dur: 0.8, vol: 0.12, slide: 60, filter: 1200 }); a.noise({ dur: 0.6, vol: 0.1, filter: 900, slideFilter: 100 }); },
     back() { a.sfx('power'); },
     found() { [1047, 1319, 1568].forEach((f, i) => a.tone({ freq: f, type: 'square', dur: 0.08, vol: 0.06, at: i * 0.05 })); },
+    tapestry(chain = 1) { a.sfx('shimmer'); a.comboChime(Math.max(1, chain), { base: 523 }); a.impact(0.65); },
+    overdrive() { a.fever(true); a.sfx('crit'); a.impact(0.95); },
+    shield() { a.sfx('parry'); a.impact(0.8); },
     tick() { a.tone({ freq: 1200, type: 'square', dur: 0.03, vol: 0.05 }); },
-    end(win) { a.sfx(win ? 'win' : 'lose'); },
+    end(win, rank = 'S') { a.sfx(win ? 'win' : 'lose'); if (win) setTimeout(() => a.fanfare(rank), 240); },
     start() { a.sfx('select'); },
+    setIntensity(v) { loop?.setIntensity?.(v); },
     music() {
       if (loop) return;
       loop = createLoopMusic({

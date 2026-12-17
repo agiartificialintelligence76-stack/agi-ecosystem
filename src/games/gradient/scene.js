@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import * as SH from './shaders.js';
 import { PHYS } from './physics.js';
 import { REWORK } from '../kit/env.js';
+import { backdrop } from '../kit/backdrop.js';
 
 THREE.ColorManagement.enabled = false;     // the palette's hex values go to the screen as they are
 
@@ -49,10 +50,23 @@ export function createScene(canvas, { reduced = false } = {}) {
   renderer.setClearColor(BG, 1);
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); });
   const scene = new THREE.Scene();
-  // A distant sky dome following the camera, behind the floating greens.
+  // A distant sky dome following the camera, layered with the painted botanical sky-sanctuary.
+  const skyU = { uSkyTex: { value: null }, uHasTex: { value: 0 }, uSurge: { value: 0 } };
+  const skyScene = backdrop('/images/games/scenes/gradient.webp');
+  skyScene.ready.then((ok) => {
+    if (!ok || !skyScene.image) return;
+    const tex = new THREE.Texture(skyScene.image);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.minFilter = THREE.LinearFilter;
+    tex.generateMipmaps = false;
+    tex.needsUpdate = true;
+    skyU.uSkyTex.value = tex;
+    skyU.uHasTex.value = 1;
+  });
   const sky = new THREE.Mesh(new THREE.SphereGeometry(260, 36, 20),
     new THREE.ShaderMaterial({ vertexShader: SH.SKY_VERT, fragmentShader: SH.SKY_FRAG,
-      side: THREE.BackSide, depthWrite: false }));
+      uniforms: skyU, side: THREE.BackSide, depthWrite: false }));
   sky.renderOrder = -20;
   scene.add(sky);
   const prismGroup = new THREE.Group();
@@ -78,6 +92,7 @@ export function createScene(canvas, { reduced = false } = {}) {
     uSticky: { value: Array.from({ length: 4 }, () => new THREE.Vector4()) }, uStickyN: { value: 0 },
     uRipple: { value: new THREE.Vector4() }, uLight: { value: LIGHT }, uBg: { value: BG_RGB },
     uFogNear: { value: 20 }, uFogFar: { value: 60 }, uLinePx: { value: 1.3 }, uFlag: { value: 0 },
+    uSurge: { value: 0 },
   };
   const terrainMat = new THREE.ShaderMaterial({ vertexShader: SH.TERRAIN_VERT, fragmentShader: SH.TERRAIN_FRAG, uniforms: TU });
   const skirtMat = new THREE.ShaderMaterial({
@@ -502,6 +517,12 @@ export function createScene(canvas, { reduced = false } = {}) {
     // the pin: lifted (0 in, 1 out of the way), and a pop when the ball drops
     setPin(lift) { pinLift = lift; },
     popPin() { pinPop = 1; },
+    setSurge(v = 0) {
+      const k = Math.max(0, Math.min(1, v));
+      TU.uSurge.value = k;
+      skyU.uSurge.value = k;
+      trailU.uColor.value.setRGB(1.0, 0.85 - 0.1 * k, 0.4 + 0.35 * k);
+    },
     flashPost(i) { if (postFlash[i] != null) postFlash[i] = 1; },
     ripple(strength = 1) { TU.uRipple.value.set(hole.cup[0], hole.cup[1], 0, strength); },
     beeScreen() {

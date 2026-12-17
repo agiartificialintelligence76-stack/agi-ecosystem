@@ -105,15 +105,34 @@ function candy(g, r, fill, rim, { gloss = true, rainbow = false } = {}) {
     g.beginPath(); g.arc(0, 0, ri, 0, Math.PI * 2); g.fill();
     g.fillStyle = fill;
     g.beginPath(); g.arc(-ri * 0.07, -ri * 0.08, ri * 0.88, 0, Math.PI * 2); g.fill();
+    // Subtle translucent glass depth gradient
+    const depth = g.createRadialGradient(-ri * 0.25, -ri * 0.3, ri * 0.08, 0, 0, ri);
+    depth.addColorStop(0, 'rgba(255,255,255,0.34)');
+    depth.addColorStop(0.55, 'rgba(255,255,255,0)');
+    depth.addColorStop(1, 'rgba(18,8,48,0.22)');
+    g.fillStyle = depth;
+    g.beginPath(); g.arc(0, 0, ri, 0, Math.PI * 2); g.fill();
   }
   if (gloss) {
     g.save();
-    g.strokeStyle = 'rgba(255,255,255,0.9)';
+    // Glossy iridescent soap-bubble rainbow specular rim along lower-right edge
+    const irid = g.createLinearGradient(-ri, ri * 0.4, ri, -ri * 0.3);
+    irid.addColorStop(0, 'rgba(63,240,195,0.55)');
+    irid.addColorStop(0.5, 'rgba(255,77,166,0.45)');
+    irid.addColorStop(1, 'rgba(255,201,51,0.55)');
+    g.strokeStyle = irid;
+    g.lineCap = 'round';
+    g.lineWidth = Math.max(1.2, ri * 0.14);
+    g.beginPath(); g.arc(0, 0, ri * 0.84, Math.PI * 0.06, Math.PI * 0.56); g.stroke();
+    // Primary upper-left glossy crescent + soap-bubble pinpoint glint
+    g.strokeStyle = 'rgba(255,255,255,0.92)';
     g.lineCap = 'round';
     g.lineWidth = ri * 0.17;
-    g.beginPath(); g.arc(0, 0, ri * 0.66, Math.PI * 1.06, Math.PI * 1.42); g.stroke();
-    g.fillStyle = 'rgba(255,255,255,0.9)';
-    g.beginPath(); g.arc(-ri * 0.06, -ri * 0.68, ri * 0.085, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.arc(0, 0, ri * 0.66, Math.PI * 1.06, Math.PI * 1.44); g.stroke();
+    g.fillStyle = 'rgba(255,255,255,0.94)';
+    g.beginPath(); g.arc(-ri * 0.04, -ri * 0.69, ri * 0.095, 0, Math.PI * 2); g.fill();
+    g.fillStyle = 'rgba(255,255,255,0.52)';
+    g.beginPath(); g.arc(ri * 0.48, ri * 0.46, ri * 0.08, 0, Math.PI * 2); g.fill();
     g.restore();
   }
   return ri;

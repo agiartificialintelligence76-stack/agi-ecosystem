@@ -163,8 +163,10 @@ export function resultCard(o) {
     pp ? null : btn('ak-btn ak-btn-sm', [svg('ladder'), 'Her setting'], () => o.onLadder?.()));
   const share = o.share ? el('a', { class: 'ak-btn ak-btn-sm ak-share', href: shareUrl({ text: o.share, path: '/games/airgap' }), target: '_blank', rel: 'noopener noreferrer' }, icon('x'), 'Share') : null;
   const row2 = el('div', 'ak-card-row', share, btn('ak-btn ak-btn-sm', [icon('home'), 'Menu'], () => o.onMenu?.()));
+  const rankTone = o.rank ? String(o.rank).toLowerCase().replace('+', 'plus') : '';
+  const rankBadge = o.rank ? el('p', `ak-rank is-rank-${rankTone}`, el('span', 'ak-rank-kicker', 'RANK'), el('b', null, String(o.rank))) : null;
   card.append(
-    el('div', 'ak-over-main', el('p', 'ak-card-kicker', kicker), el('h2', 'ag-result-title', title), score, names, earned, banner, statList),
+    el('div', 'ak-over-main', el('p', 'ak-card-kicker', kicker), rankBadge, el('h2', 'ag-result-title', title), score, names, earned, banner, statList),
     el('div', 'ak-over-side', line,
       el('div', 'ak-card-actions', primary, row1.childElementCount ? row1 : null, row2),
       el('div', 'ak-over-links', el('a', { class: 'ak-link', href: '/games#rate-airgap' }, 'Rate it'), el('a', { class: 'ak-link', href: '/games' }, 'More AGI games')),

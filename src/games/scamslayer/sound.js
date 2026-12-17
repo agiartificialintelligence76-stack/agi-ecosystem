@@ -28,14 +28,20 @@ export function createSounds(audio) {
       audio.tone({ freq: 170, type: 'triangle', dur: 0.07, vol: 0.2, slide: 80 });
       audio.tone({ freq: f, type: 'sine', dur: 0.12, vol: 0.12, slide: f * 1.25, attack: 0.003 });
       audio.tone({ freq: f * 2, type: 'triangle', dur: 0.06, vol: 0.035, at: 0.01 });
-      if (crit) { audio.tone({ freq: 2400, type: 'sine', dur: 0.16, vol: 0.08, at: 0.02 }); audio.tone({ freq: 3600, type: 'sine', dur: 0.12, vol: 0.05, at: 0.03 }); }
-      if (golden) [1319, 1568, 2093, 2637].forEach((g, i) => audio.tone({ freq: g, type: 'square', dur: 0.07, vol: 0.05, at: 0.03 + i * 0.045 }));
+      if (crit) { audio.sfx('crit'); }
+      if (golden) audio.sfx('shimmer');
     },
     combo(n) {
+      audio.comboChime(n, { base: 523, vol: 0.16 });
       const steps = Math.min(7, n);
-      for (let i = 0; i < steps; i++) audio.tone({ freq: at(i + 2), type: i % 2 ? 'triangle' : 'square', dur: 0.09, vol: 0.06, at: 0.04 + i * 0.05 });
-      audio.chord([at(steps), at(steps + 2), at(steps + 4)].map((f) => f / 2), { dur: 0.32, type: 'triangle', vol: 0.06, at: 0.06 + steps * 0.05 });
+      for (let i = 0; i < steps; i++) audio.tone({ freq: at(i + 2), type: i % 2 ? 'triangle' : 'square', dur: 0.09, vol: 0.05, at: 0.04 + i * 0.05 });
     },
+    overdrive() { audio.fever(true); audio.impact(1.2); },
+    overdriveEnd() { audio.fever(false); },
+    corner() { audio.sfx('parry', { pitch: 1.15 }); },
+    chain() { audio.sfx('shimmer', { pitch: 1.35 }); audio.impact(0.75); },
+    dash() { audio.sfx('dash'); },
+    fanfare(rank) { audio.fanfare(rank); },
     heart() {
       audio.tone({ freq: 620, type: 'sine', dur: 0.32, vol: 0.2, slide: 190 });
       audio.tone({ freq: 310, type: 'triangle', dur: 0.36, vol: 0.12, slide: 120, at: 0.04 });

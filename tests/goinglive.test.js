@@ -872,3 +872,60 @@ test('a precision cut pays once and persists across a reload', async () => {
   assert.equal(u.views, before + Math.ceil(before / 2));
   assert.equal(cutVideo(load(saveOf(save)).career), null);
 });
+
+test('Viral Cut-Chain grants Focus Slow-Mo on 2 sharp takes and Trending Hype Raid 2x views on 3 sharp takes', async () => {
+  const { shoot, cast, expose, rollFilm, publish, reelHype } = await import('../src/games/goinglive/director.js');
+  const idea = { title: 'midnight rooftop synth session' };
+  const d = shoot(idea, 0);
+  // Take 1: sharp close-up
+  [d.x, d.y] = cast(d)[d.reel[0][0]];
+  d.focus = 1;
+  const r1 = expose(d);
+  assert.equal(r1.grade, 3);
+  assert.equal(r1.sharpChain, 1);
+  assert.equal(r1.slowMoGranted, false);
+  assert.equal(r1.viralRaid, false);
+  d.hold = 0;
+
+  // Take 2: sharp close-up -> triggers Director's Focus Slow-Mo assist window for clutch duet
+  [d.x, d.y] = cast(d)[d.reel[1][0]];
+  d.focus = 1;
+  const r2 = expose(d);
+  assert.equal(r2.grade, 3);
+  assert.equal(r2.sharpChain, 2);
+  assert.equal(r2.slowMoGranted, true);
+  assert.ok(d.slowMo > 1.5);
+  assert.equal(reelHype(d).text, 'SLOW-MO');
+  d.hold = 0;
+
+  // Verify Focus Slow-Mo dilates subject motion time during rollFilm
+  const beforeElapsed = d.elapsed;
+  rollFilm(d, 0.5, false);
+  assert.ok(d.elapsed - beforeElapsed < 0.3, 'slow-mo slows cast motion');
+
+  // Take 3: sharp duet (wide lens) -> triggers Trending Hype Raid!
+  d.wide = true;
+  const b = cast(d);
+  const [p0, p1] = d.reel[2];
+  d.x = (b[p0][0] + b[p1][0]) / 2;
+  d.y = (b[p0][1] + b[p1][1]) / 2;
+  d.focus = 1;
+  const r3 = expose(d);
+  assert.equal(r3.grade, 2);
+  assert.equal(r3.sharpChain, 3);
+  assert.equal(r3.viralRaid, true);
+  assert.equal(reelHype(d).hot, true);
+  assert.equal(reelHype(d).text, 'RAID 2×!');
+
+  // Publishing a Viral Raid reel doubles views vs an identical non-raid reel
+  const baseViews = 1000, baseFollowers = 100;
+  const uRaid = { views: baseViews, followers: baseFollowers, dur: 4 };
+  const uNormal = { views: baseViews, followers: baseFollowers, dur: 4 };
+  const pts = publish(d, uRaid);
+  const dPlain = { ...d, viralRaid: false };
+  publish(dPlain, uNormal);
+  assert.equal(pts, 8);
+  assert.equal(uRaid.viralRaid, true);
+  assert.equal(uRaid.views, uNormal.views * 2);
+  assert.ok(uRaid.followers > uNormal.followers);
+});

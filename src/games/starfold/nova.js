@@ -88,7 +88,7 @@ function load(s,sky) {
 }
 
 export function nova({seed=1,day='',mode='run'}={}) {
-  const s={nova:true,seed,day,mode,score:0,perfect:0,pairs:0,cleared:0,bestFold:0,rewinds:0,over:false,won:false};
+  const s={nova:true,seed,day,mode,score:0,perfect:0,pairs:0,cleared:0,bestFold:0,rewinds:0,goldenFolds:0,solarStreak:0,bestSolarStreak:0,over:false,won:false};
   load(s,1);
   return s;
 }
@@ -105,22 +105,38 @@ export function fuse(s,a,b) {
   if (s.over) return null;
   const p=project(s.board,s.nest,a,b);
   if (!p) return null;
-  const {board,score,bestFold,pairs,sky,nest}=s;
-  s.history.push({board,score,bestFold,pairs});
+  const {board,score,bestFold,pairs,goldenFolds,sky,nest}=s;
+  s.history.push({board,score,bestFold,pairs,goldenFolds});
   s.board=p.after;
   s.used++;
   s.folds=Math.max(0,s.par-s.used);
   const n=p.pairs.length;
   s.bestFold=Math.max(n,bestFold);
   s.pairs+=n;
+  // Golden Constellation Fold: merging 3+ stars (2+ twin pairs) in one crisp fold triggers Constellation Resonance
+  const goldenFold = n >= 2;
+  const goldenBonus = goldenFold ? (n >= 3 ? 350 : 150) : 0;
+  if (goldenFold) s.goldenFolds++;
   const perfect=p.clear && s.used<=s.par;
-  const points=n*n*100+(p.clear?Math.max(100,1000-100*Math.max(0,s.used-s.par)):0);
-  s.score+=points;
+  let streakBonus = 0;
   if (p.clear) {
-    if (perfect) s.perfect++;
+    if (perfect) {
+      s.perfect++;
+      s.solarStreak++;
+      s.bestSolarStreak = Math.max(s.bestSolarStreak, s.solarStreak);
+      if (s.solarStreak >= 2) streakBonus = s.solarStreak * 150;
+    } else {
+      s.solarStreak = 0;
+    }
+  }
+  const clearPoints = p.clear ? Math.max(100, 1000 - 100 * Math.max(0, s.used - s.par)) + streakBonus : 0;
+  const points = n * n * 100 + goldenBonus + clearPoints;
+  s.score += points;
+  const constellation = goldenFold ? p.pairs.map(([, dst]) => dst) : [];
+  if (p.clear) {
     s.cleared++;
     if (s.mode==='daily' && sky===DAILY_SKIES) s.over=s.won=true;
     else load(s,sky+1);
   }
-  return {...p,perfect,points,sky,nest,wing:-1};
+  return {...p,perfect,points,goldenFold,goldenBonus,streakBonus,solarStreak:s.solarStreak,constellation,sky,nest,wing:-1};
 }

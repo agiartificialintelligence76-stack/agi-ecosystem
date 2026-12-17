@@ -10,7 +10,7 @@ import './style.css';
 import { createShell, el } from '../kit/shell.js';
 import { createLoop } from '../kit/loop.js';
 import { pointer, keyboard } from '../kit/input.js';
-import { Particles, Shake, FloatText, rng, clamp, fmt } from '../kit/fx.js';
+import { Particles, Shake, FloatText, Hitstop, Flash, Callouts, drawSpeedLines as kitSpeedLines, gradeOf, rng, clamp, fmt } from '../kit/fx.js';
 import { DEMO, SEED, REDUCED, TOUCH, QUERY } from '../kit/env.js';
 import { SEG, BARRIER, ROAD_HALF, SPEED, MPU, ZONE_NAMES, LANE_X, segOf, zoneOfIndex } from './config.js';
 import { createRun, stepRun, summary, kmh } from './sim.js';
@@ -94,6 +94,7 @@ resize(true);
 const kmChip = shell.chip(REWORK?'Rides':'Km', '0.00', { fmtFn: (v) => String(v) });
 // (a narrow phone shows a big score short, 123.4K, so the bar never overflows; the end card has it in full)
 const scoreChip = shell.chip('Score', 0, { fmtFn: (v) => fmt(v, { compact: innerWidth < 430 }) });
+const nitroMeter = shell.meter('Nitro', { tone: 'gold' });
 const boostBtn = el('button', { class: 'rt-boost', type: 'button', 'aria-label': 'Boost: charging', hidden: true },
   el('span', { class: 'rt-boost-ring', 'aria-hidden': 'true' }),
   el('span', { class: 'rt-boost-face', 'aria-hidden': 'true' }, el('b', null, 'BOOST'), el('small', null, TOUCH ? 'charging' : 'space')));
@@ -200,18 +201,22 @@ const ai = createAI({ safety: 70, greed: 1.15 });
 const attractAI = createAI({ safety: 120, greed: 0.7 });
 const hud = createHud();
 const sound = createSound(shell.audio);
-const parts = new Particles(REDUCED ? 160 : 420);
+const parts = new Particles(REDUCED ? 160 : 480);
 const floats = new FloatText();
 const shake = new Shake({ max: 16, decay: 2.2 });
-const fx = { time: 0, boost: 0, squash: 1, tilt: 0, bounce: 0, pan: 0, fromZone: null, zoneFade: 1, flash: 0, flashT: 4, shakeOut: { x: 0, y: 0, r: 0 }, rumble: 0 };
+const hitstop = new Hitstop();
+const screenFlash = new Flash();
+const callouts = new Callouts();
+const fx = { time: 0, boost: 0, nitro: 0, squash: 1, tilt: 0, bounce: 0, pan: 0, fromZone: null, zoneFade: 1, flash: 0, flashT: 4, shakeOut: { x: 0, y: 0, r: 0 }, rumble: 0 };
 let playerBox = null, chipT = 0, lastQuip = -99, teach = false, taught = false, bestDist = 0, bestDone = false, smashAt = -9, smashN = 0;
 const face = new Image();
 face.src = '/images/landing/agi1-face.webp';
 
 function resetFx() {
-  parts.clear(); floats.clear(); hud.reset();
+  parts.clear(); floats.clear(); hud.reset(); hitstop.clear(); screenFlash.clear(); callouts.clear();
   shake.trauma = 0;
-  fx.boost = 0; fx.squash = 1; fx.tilt = 0; fx.fromZone = null; fx.zoneFade = 1; fx.flash = 0;
+  fx.boost = 0; fx.nitro = 0; fx.squash = 1; fx.tilt = 0; fx.fromZone = null; fx.zoneFade = 1; fx.flash = 0;
+  nitroMeter.set(0, { hot: false, text: 'Nitro' });
   releaseControls();
 }
 function releaseControls() {
@@ -272,15 +277,18 @@ function endRun() {
   const prev = shell.store.best();
   shell.store.recordBest('dist', Math.round(sum.km * 1000));
   const isBest = prev == null ? sum.score > 0 : sum.score > prev;     // as the kit decides it
+  const rank = gradeOf(sum.score, REWORK ? [5000, 11000, 17500, 24000] : [4000, 10000, 22000, 40000]);
+  if (rank === 'S+' || rank === 'S') shell.audio.fanfare(rank);
   shell.over({
     score: sum.score,
+    rank,
     label: 'Score',
     title: REWORK ? run.shift.won?'All aboard!':run.shields?'Train departed':'Taxi offline' : 'Ride over',
     stats: [
-      ...(REWORK ? [['Delivered',run.shift.deliveries+'/3'],['Express',run.shift.express]] : []),
+      ...(REWORK ? [['Delivered',run.shift.deliveries+'/3'],['VIP Snaps',String(run.shift.vipSnaps || 0)]] : []),
       ['Distance', `${sum.km.toFixed(2)} km`],
       ['Near misses', sum.nearMisses.toLocaleString('en-US')],
-      ['Best combo', sum.bestCombo ? `×${sum.bestCombo}` : '—'],
+      ['Slipstream Nitros', String(sum.nitroCount || 0)],
       ['Top speed', `${sum.topKmh} km/h`],
     ],
     line: REWORK ? (run.shift.won?'i thought the last train was a figure of speech.':'i should probably let them know about the next train.') : endLine(sum, { isBest, pick }),
@@ -303,9 +311,34 @@ function onEvents() {
     hud.event(e, run);
     const pb = playerBox;
     switch (e.type) {
+      case 'vipSnap':
+        S.vipSnap(e.chain);
+        hitstop.hit(0.055);
+        screenFlash.trigger('#ffc933', 0.26, 0.22);
+        shake.kick(0.28);
+        shell.haptic([14, 30, 18]);
+        callouts.show('VIP CURB-SNAP!', { color: '#ffc933', sub: `CHAIN ×${e.chain} · +${fmt(e.pts)}`, life: 1.1, size: 32, yRatio: 0.28 });
+        if (pb) {
+          parts.burst({ x: pb.x, y: pb.y - 4, count: 32, speed: [160, 520], angle: [-Math.PI * 0.95, -Math.PI * 0.05], life: [0.25, 0.6], size: [2.5, 5.5], colors: [HONEY, PAPER, MINT, PINK], gravity: 640, shape: 'spark', drag: 2.2 });
+          parts.burst({ x: pb.x, y: pb.y - pb.h * 0.4, count: 10, speed: [120, 320], life: [0.35, 0.65], size: [5, 10], colors: [HONEY, PAPER], shape: 'star', spin: 7 });
+        }
+        break;
+      case 'nitro':
+        S.nitro();
+        screenFlash.trigger(MINT, 0.24, 0.22);
+        shake.kick(0.32);
+        fx.squash = 0.86;
+        shell.haptic([12, 28, 16]);
+        callouts.show('SLIPSTREAM NITRO!', { color: MINT, sub: `2× SCORE · +${e.pts}`, life: 1.15, size: 32, yRatio: 0.25 });
+        if (pb) parts.burst({ x: pb.x, y: pb.y - pb.h * 0.2, count: 28, speed: [150, 460], life: [0.25, 0.55], size: [3, 6], colors: [MINT, HONEY, PAPER], shape: 'spark', drag: 2 });
+        break;
+      case 'nitroEnd':
+        S.boostEnd();
+        break;
       case 'board':
         S.fare();shell.haptic(25);
-        hud.callout(e.fast?'EXPRESS':'LOCAL',HONEY,.86,'RELEASE BRAKE');break;
+        if (pb) parts.burst({ x: pb.x, y: pb.y - 4, count: 16, speed: [110, 360], angle: [-Math.PI * 0.9, -Math.PI * 0.1], life: [0.2, 0.45], size: [2, 4.5], colors: [HONEY, PAPER, PINK], gravity: 580, shape: 'spark' });
+        hud.callout(e.vip ? 'VIP BOARD!' : e.fast ? 'EXPRESS' : 'LOCAL', HONEY, .92, 'RELEASE BRAKE');break;
       case 'dropoff':
         S.checkpoint();hud.callout('DELIVERED',MINT,1,'+'+e.pts);
         if(run.shift.won && mode==='play')award('robotaxi');
@@ -435,6 +468,7 @@ const uiScale = () => clamp(Math.min(view.w, view.h * 1.1) / 430, 0.8, 1.3);
 const aiInput = { steer: 0, target: null, boost: false };
 function update(dt) {
   if (!run || !renderer) return;
+  if (mode === 'play' && hitstop.step(dt)) return;
   if (mode === 'title') {
     attractAI.drive(run, aiInput, dt);
     aiInput.boost = aiInput.boost && run.t > 6;
@@ -505,8 +539,11 @@ function renderFrame(alpha, frameDt) {
   shake.update(dt);
   parts.update(dt);
   floats.update(dt);
+  screenFlash.update(dt);
+  callouts.update(dt);
   hud.update(dt, run);
   fx.boost += ((run.boostT > 0 ? 1 : 0) - fx.boost) * Math.min(1, dt * (run.boostT > 0 ? 6 : 2.5));
+  fx.nitro += ((run.nitroT > 0 ? 1 : 0) - fx.nitro) * Math.min(1, dt * (run.nitroT > 0 ? 7 : 3));
   fx.squash += (1 - fx.squash) * Math.min(1, dt * 9);
   fx.tilt += (0 - fx.tilt) * Math.min(1, dt * 6);
   if (fx.zoneFade < 1) fx.zoneFade = Math.min(1, fx.zoneFade + dt / 2.6);
@@ -516,6 +553,9 @@ function renderFrame(alpha, frameDt) {
   if (rumble && cosmetic.next() < 0.35 && playerBox) {
     parts.burst({ x: playerBox.x + run.rumble * playerBox.w * 0.42, y: playerBox.y - 2, count: 1, speed: [80, 220], angle: [Math.PI * 1.1, Math.PI * 1.9], life: [0.12, 0.25], size: [2, 3], colors: [HONEY, PAPER], shape: 'spark', gravity: 500 });
     sound.sfx.scrape(fx.time);
+  }
+  if (run.shift?.brake && run.speed > 1800 && cosmetic.next() < 0.55 && playerBox) {
+    parts.burst({ x: playerBox.x + (cosmetic.next() < 0.5 ? -1 : 1) * playerBox.w * 0.34, y: playerBox.y - 3, count: 2, speed: [90, 260], angle: [-Math.PI * 0.85, -Math.PI * 0.15], life: [0.12, 0.26], size: [2, 3.8], colors: [HONEY, PINK, PAPER], shape: 'spark', gravity: 540 });
   }
   // lightning, now and then, in the rain (never with "reduce motion")
   const zone = zoneOfIndex(segOf(run.z));
@@ -527,13 +567,19 @@ function renderFrame(alpha, frameDt) {
 
   g.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
   const f = frameInfo;
-  f.view = view.layout; f.alpha = mode === 'over' ? 1 : alpha; f.time = fx.time; f.boost = fx.boost; f.shake = sh; f.tilt = fx.tilt;
+  f.view = view.layout; f.alpha = mode === 'over' ? 1 : alpha; f.time = fx.time; f.boost = fx.boost; f.nitro = fx.nitro; f.shake = sh; f.tilt = fx.tilt;
   f.bounce = fx.bounce; f.squash = fx.squash; f.pan = fx.pan; f.fromZone = fx.fromZone; f.zoneFade = fx.zoneFade; f.flash = fx.flash;
   playerBox = renderer.draw(run, f);
   drawWeather(zone, dt);
-  if (fx.boost > 0.15) drawSpeedLines(dt);
+  const fastLines = Math.max(fx.boost, fx.nitro, clamp((speedPct - 0.78) * 2.2, 0, 0.65));
+  if (fastLines > 0.12) {
+    drawSpeedLines(dt);
+    kitSpeedLines(g, view.w, view.h, fx.time * 1.4, fx.nitro > 0.2 ? HONEY : MINT, fastLines * 0.72);
+  }
   parts.draw(g);
   floats.draw(g);
+  screenFlash.draw(g, view.w, view.h);
+  callouts.draw(g, view.w, view.h);
   if (mode !== 'title') {
     const h = hudInfo;
     h.view = view.layout; h.safe = view.safe; h.top = view.top; h.time = fx.time; h.player = playerBox;
@@ -543,32 +589,41 @@ function renderFrame(alpha, frameDt) {
   }
   drawBoostButton();
 
-  // the engine and the wind
-  sound.update(mode === 'play' && shell.state === 'play', speedPct, fx.boost, rumble);
+  // the engine, dynamic music intensity, and the wind
+  const highEnergy = Math.max(fx.boost, fx.nitro);
+  sound.setIntensity(highEnergy);
+  sound.update(mode === 'play' && shell.state === 'play', speedPct, highEnergy, rumble);
   chipT -= dt;
   if (chipT <= 0 && mode === 'play') {
     chipT = 0.1;
     kmChip.set(REWORK ? run.shift.deliveries+'/3' : (run.z * MPU / 1000).toFixed(2));
     scoreChip.set(run.score);
+    const nRatio = run.nitroT > 0 ? run.nitroT / 3.2 : run.slipstream;
+    nitroMeter.set(nRatio, { hot: run.nitroT > 0, text: run.nitroT > 0 ? 'NITRO 2×' : run.drafting ? 'DRAFTING' : 'Nitro' });
   }
 }
 
 function drawWeather(zone, dt) {
-  const amt = zone === 'rain' ? (fx.fromZone && fx.fromZone !== 'rain' ? fx.zoneFade : 1) : fx.fromZone === 'rain' ? 1 - fx.zoneFade : 0;
+  const baseAmt = zone === 'rain' ? (fx.fromZone && fx.fromZone !== 'rain' ? fx.zoneFade : 1) : fx.fromZone === 'rain' ? 1 - fx.zoneFade : 0;
+  // Rain-slicked Neo-Tokyo midnight expressway always carries atmospheric slanted neon rain streaks
+  const amt = Math.max(baseAmt, REWORK ? 0.58 : 0);
   if (amt <= 0.01) return;
   const W = view.w, H = view.h;
   const sp = run.speed / SPEED.max;
-  g.strokeStyle = 'rgba(190,210,240,.42)';
-  g.lineWidth = 1.3;
+  const lean = -run.lean * 0.25 - 0.24;
+  const neonTint = fx.nitro > 0.2 ? 'rgba(255, 209, 102, 0.42)' : 'rgba(130, 232, 255, 0.42)';
+  g.strokeStyle = baseAmt > 0.5 ? 'rgba(190,218,255,.46)' : neonTint;
+  g.lineWidth = 1.35;
   g.globalAlpha = amt;
   g.beginPath();
-  const lean = -run.lean * 0.25 - 0.18;
-  for (const d of rain) {
-    d.y += dt * d.v * (1.3 + sp * 0.9);
-    d.x += dt * lean * 0.6;
+  for (let i = 0; i < rain.length; i++) {
+    const d = rain[i];
+    d.y += dt * d.v * (1.35 + sp * 0.95);
+    d.x += dt * lean * 0.65;
     if (d.y > 1) { d.y -= 1; d.x = cosmetic.next(); }
     if (d.x < 0) d.x += 1; else if (d.x > 1) d.x -= 1;
-    const x = d.x * W, y = d.y * H, len = (16 + 22 * sp) * d.l;
+    if (baseAmt < 0.5 && i % 2 === 1) continue;
+    const x = d.x * W, y = d.y * H, len = (18 + 26 * sp) * d.l;
     g.moveTo(x, y); g.lineTo(x + lean * len, y + len);
   }
   g.stroke();

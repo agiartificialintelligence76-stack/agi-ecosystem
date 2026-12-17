@@ -1,10 +1,33 @@
 // BASS RIOT • the song is the clock. All times are quarter-note beats.
 // Fixed ticks make a replay independent of how often a frame was drawn.
 const TICKS = 120, TAU = Math.PI * 2;
-export const PERFECT = .19, PARRY = .5, MAX_CHARGE = 100, RADIUS = 4.5;
+export const PERFECT = .19, PARRY = .5, MAX_CHARGE = 100, MAX_OVERDRIVE = 100, OVERDRIVE_BEATS = 8, RADIUS = 4.5;
+export const STYLE_RANKS = ['D', 'C', 'B', 'A', 'S', 'SSS'];
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const facing = (a, b) => Math.atan2(b.x - a.x, b.z - a.z);
 const onBeat = t => Math.abs(t - Math.round(t)) <= PERFECT;
+
+export function rankForStyle(style) {
+  if (style >= 135) return 'SSS';
+  if (style >= 105) return 'S';
+  if (style >= 75) return 'A';
+  if (style >= 48) return 'B';
+  if (style >= 22) return 'C';
+  return 'D';
+}
+
+export function isOverdrive(s) {
+  return Boolean(s && s.overdriveUntil > 0 && s.beat < s.overdriveUntil);
+}
+
+export function finalGrade(s) {
+  if (!s) return 'C';
+  if (s.bestStyleRank === 'SSS' || s.score >= 28000) return 'S+';
+  if (s.bestStyleRank === 'S' || s.score >= 14000) return 'S';
+  if (s.bestStyleRank === 'A' || s.score >= 6500) return 'A';
+  if (s.bestStyleRank === 'B' || s.score >= 2500) return 'B';
+  return 'C';
+}
 
 export function dailySeed(date = new Date()) {
   const day = date.toISOString().slice(0, 10);
@@ -42,6 +65,8 @@ export function create(seed = 1) {
   const s = {
     seed: seed >>> 0, rng: seed >>> 0, tick: 0, beat: 0, nextId: 0,
     enemies: [], events: [], score: 0, combo: 0, bestCombo: 0, charge: 0,
+    style: 0, bestStyle: 0, styleRank: 'D', bestStyleRank: 'D',
+    overdrive: 0, overdriveUntil: 0, drops: 0,
     wave: 0, waveAt: null, kos: 0, perfects: 0, parries: 0, over: false,
     lastHit: -10, recover: 0, parryAt: 0, dodgeAt: 0, safeUntil: 0, move: null,
   };
@@ -94,8 +119,28 @@ export function target(s, dx = 0, dz = 0) {
   return best;
 }
 
+function adjustStyle(s, delta) {
+  s.style = Math.max(0, Math.min(160, s.style + delta));
+  if (s.style > s.bestStyle) s.bestStyle = s.style;
+  const next = rankForStyle(s.style);
+  const prevIdx = STYLE_RANKS.indexOf(s.styleRank);
+  const nextIdx = STYLE_RANKS.indexOf(next);
+  s.styleRank = next;
+  if (nextIdx > STYLE_RANKS.indexOf(s.bestStyleRank)) s.bestStyleRank = next;
+  if (nextIdx > prevIdx) emit(s, 'rankUp', s.hero, { rank: next });
+}
+
+function gainOverdrive(s, amount) {
+  if (isOverdrive(s) || s.overdrive >= MAX_OVERDRIVE) return;
+  s.overdrive = Math.min(MAX_OVERDRIVE, s.overdrive + amount);
+  if (s.overdrive === MAX_OVERDRIVE) emit(s, 'overdriveReady', s.hero);
+}
+
 function breakCombo(s) {
-  if (s.combo) emit(s, 'break', s.hero, { combo: s.combo });
+  if (s.combo) {
+    emit(s, 'break', s.hero, { combo: s.combo });
+    adjustStyle(s, -24);
+  }
   s.combo = 0;
 }
 
@@ -108,14 +153,19 @@ function cancelTell(s, e) {
 
 function damage(s, e, amount, action, perfect) {
   const counter = action === 'parry';
+  const encore = isOverdrive(s);
   const dealt = Math.min(e.hp, amount);
   e.hp -= dealt;
   s.combo++;
   s.lastHit = s.beat;
   s.bestCombo = Math.max(s.combo, s.bestCombo);
-  const points = (perfect ? 150 : 50) * Math.min(8, 1 + Math.floor((s.combo - 1) / 5));
+  const basePoints = (perfect ? 150 : 50) * Math.min(8, 1 + Math.floor((s.combo - 1) / 5));
+  const points = encore ? basePoints * 2 : basePoints;
   s.score += points;
-  emit(s, 'hit', e, { action, perfect, points, damage: dealt, combo: s.combo });
+  emit(s, 'hit', e, { action, perfect, points, damage: dealt, combo: s.combo, encore });
+  const styleGain = counter ? (perfect ? 24 : 12) : action === 'spin' ? 6 : (perfect ? 14 : 5) + (s.combo >= 5 ? 4 : 0) + (encore ? 6 : 0);
+  adjustStyle(s, styleGain);
+  gainOverdrive(s, counter ? (perfect ? 24 : 14) : action === 'spin' ? 8 : (perfect ? 12 : 4));
   if (action !== 'spin' && s.charge < MAX_CHARGE) {
     const charge = counter ? (perfect ? 30 : 20) : (perfect ? 16 : 5);
     s.charge = Math.min(MAX_CHARGE, s.charge + charge);
@@ -129,31 +179,35 @@ function damage(s, e, amount, action, perfect) {
   pose(s, e, e.hp ? 'hurt' : 'ko', e.hp ? .58 : 1);
   if (e.hp) return;
   s.kos++;
-  const bonus = e.kind === 'boss' ? 1500 : e.kind === 'heavy' ? 400 : 200;
+  const baseBonus = e.kind === 'boss' ? 1500 : e.kind === 'heavy' ? 400 : 200;
+  const bonus = encore ? Math.round(baseBonus * 1.5) : baseBonus;
   s.score += bonus;
-  emit(s, 'ko', e, { points: bonus });
+  emit(s, 'ko', e, { points: bonus, encore });
+  adjustStyle(s, e.kind === 'boss' ? 28 : 10);
+  gainOverdrive(s, e.kind === 'boss' ? 25 : 8);
   if (s.enemies.every(other => !other.hp)) s.waveAt = Math.ceil(s.beat + 1);
 }
 
 function strike(s, move) {
   const { action, perfect, foeId } = move;
+  const encore = isOverdrive(s);
   if (perfect) s.perfects++;
   if (action === 'spin') {
-    emit(s, 'spin', s.hero, { perfect });
-    for (const e of s.enemies) if (e.hp) damage(s, e, perfect ? 5 : 3, action, perfect);
+    emit(s, 'spin', s.hero, { perfect, encore });
+    for (const e of s.enemies) if (e.hp) damage(s, e, (perfect ? 5 : 3) + (encore ? 1 : 0), action, perfect);
     return;
   }
   const e = s.enemies.find(f => f.id === foeId);
   if (!e?.hp) return;
   if (action === 'parry') {
     s.parries++;
-    emit(s, 'parry', s.hero, { perfect });
-    damage(s, e, perfect ? 5 : 3, action, perfect);
+    emit(s, 'parry', s.hero, { perfect, encore });
+    damage(s, e, (perfect ? 5 : 3) + (encore ? 1 : 0), action, perfect);
   } else {
-    damage(s, e, perfect ? 2 : 1, action, perfect);
+    damage(s, e, (perfect ? 2 : 1) + (encore ? 1 : 0), action, perfect);
     if (perfect && action === 'kick') {
       const other = s.enemies.find(f => f !== e && f.hp && dist(f, s.hero) < 2.4);
-      if (other) damage(s, other, 2, action, true);
+      if (other) damage(s, other, 2 + (encore ? 1 : 0), action, true);
     }
   }
 }
@@ -171,6 +225,7 @@ function lunge(s, foe, action, perfect) {
 
 function miss(s, action) {
   emit(s, 'miss', s.hero, { action });
+  adjustStyle(s, -18);
   breakCombo(s);
 }
 
@@ -209,6 +264,30 @@ export function act(s, type, dx = 0, dz = 0) {
     s.move = { action: 'dodge', x: h.x, z: h.z, start: s.tick, ticks: 52,
       endX: h.x + 2.5 * Math.sin(angle), endZ: h.z + 2.5 * Math.cos(angle) };
     emit(s, 'dodge', h);
+    return true;
+  }
+  if (type === 'drop') {
+    if (s.overdrive < MAX_OVERDRIVE || isOverdrive(s)) return false;
+    s.overdrive = 0;
+    s.overdriveUntil = t + OVERDRIVE_BEATS;
+    s.drops++;
+    s.safeUntil = Math.max(s.safeUntil, t + 1.15);
+    s.recover = Math.max(s.recover, t + .35);
+    s.move = null;
+    pose(s, h, 'spin', .8);
+    let stunned = 0;
+    for (const e of s.enemies) {
+      if (!e.hp) continue;
+      stunned++;
+      cancelTell(s, e);
+      e.angle = facing(e, h);
+      e.push = 1.35;
+      pose(s, e, 'hurt', 1.35);
+    }
+    const points = stunned * (perfect ? 100 : 50);
+    s.score += points;
+    adjustStyle(s, 30);
+    emit(s, 'drop', h, { perfect, stunned, points, until: s.overdriveUntil });
     return true;
   }
   if (t < s.recover) return false;
@@ -277,6 +356,10 @@ function incoming(s, e) {
       s.perfects++;
       s.charge = MAX_CHARGE;
       emit(s, 'ready', h);
+      adjustStyle(s, 26);
+      gainOverdrive(s, 28);
+    } else {
+      adjustStyle(s, 8);
     }
     emit(s, 'evade', h, { perfect });
     return;
@@ -290,6 +373,7 @@ function incoming(s, e) {
   h.angle = facing(h, e);
   place(h, h.x - Math.sin(h.angle) * .55, h.z - Math.cos(h.angle) * .55);
   emit(s, 'hurt', h, { damage: amount });
+  adjustStyle(s, -45);
   breakCombo(s);
   if (!h.hp) {
     s.over = true;
@@ -374,9 +458,13 @@ export function advance(s, beat, dx = 0, dz = 0) {
   const end = Math.floor(beat * TICKS + 1e-7);
   while (!s.over && s.tick < end) {
     s.beat = ++s.tick / TICKS;
+    if (s.overdriveUntil > 0 && s.beat >= s.overdriveUntil) {
+      s.overdriveUntil = 0;
+      emit(s, 'overdriveEnd', s.hero);
+    }
     if (s.waveAt !== null && s.beat >= s.waveAt) wave(s);
     if (s.waveAt === null && s.beat >= s.nextTell) schedule(s);
-    if (s.combo && s.beat - s.lastHit > 3.25) breakCombo(s);
+    if (s.combo && s.beat - s.lastHit > (isOverdrive(s) ? 4.5 : 3.25)) breakCombo(s);
     heroStep(s, dx, dz);
     for (const e of s.enemies) {
       opponentStep(s, e);

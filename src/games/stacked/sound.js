@@ -32,6 +32,15 @@ export function createSound(audio) {
     milestone() {
       [0, 4, 7, 12, 16].forEach((s, i) => audio.tone({ freq: note(12 + s), type: 'square', dur: 0.09, vol: 0.05, at: 0.06 + i * 0.05 }));
     },
+    cantilever(streak = 3) {
+      audio.sfx('parry', { pitch: 1.06 + Math.min(streak, 8) * 0.03 });
+      audio.comboChime(Math.max(1, streak));
+    },
+    skyline(on = true) {
+      audio.fever(on);
+      if (on) audio.sfx('shimmer', { pitch: 1.15 });
+    },
+    fanfare(rank) { audio.fanfare(rank); },
     // the floor misses: a whoosh as it goes, a soft thud far below
     miss() {
       click(0.18, 3000);

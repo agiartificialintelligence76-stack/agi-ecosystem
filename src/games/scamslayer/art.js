@@ -459,7 +459,7 @@ function grow(src, rad, color) {
   return out;
 }
 
-// one kind at `R` device pixels per radius → { canvas (the sticker), shadow (its silhouette in ink), S, R }
+// one kind at `R` device pixels per radius → { canvas (the lacquered talisman), shadow (its silhouette in ink), S, R }
 export function buildSprite(kind, R) {
   const S = Math.max(8, Math.ceil(2 * PAD * R));
   const art = mk(S, S);
@@ -467,14 +467,46 @@ export function buildSprite(kind, R) {
   c.translate(S / 2, S / 2);
   c.scale(R, R);
   c.lineJoin = 'round'; c.lineCap = 'round';
+  const role = KINDS[kind]?.role;
+  // Lacquered talisman / cursed-scroll backing medallion with gold foil trim
+  if (role === 'scam' || role === 'power') {
+    const bg = c.createRadialGradient(-0.28, -0.32, 0.1, 0, 0, 1.02);
+    bg.addColorStop(0, kind === 'golden' ? '#4a2b04' : '#321459');
+    bg.addColorStop(1, '#120726');
+    c.beginPath();
+    if (role === 'power') {
+      c.arc(0, 0, 0.96, 0, Math.PI * 2);
+    } else {
+      rr(c, -0.94, -0.96, 1.88, 1.92, 0.28);
+    }
+    c.fillStyle = bg; c.fill();
+    c.lineWidth = 0.065; c.strokeStyle = kind === 'golden' ? '#ffe27a' : '#f5c249'; c.stroke();
+    // Subtle corner talisman flourishes
+    c.strokeStyle = 'rgba(255, 224, 130, 0.45)'; c.lineWidth = 0.03;
+    c.beginPath(); c.arc(0, 0, 0.82, 0, Math.PI * 2); c.stroke();
+  }
   DRAW[kind](c, R);
+  const trim = role === 'rug' ? '#ff6469' : role === 'heart' ? '#d9c4ff' : '#ffd866';
   const edge = grow(art, (BORDER + EDGE) * R, INK);
-  const border = grow(art, BORDER * R, PAPER);
+  const foil = grow(art, (BORDER + EDGE * 0.42) * R, trim);
+  const border = grow(art, BORDER * 0.72 * R, PAPER);
   const out = mk(S, S);
   const o = out.getContext('2d');
   o.drawImage(edge, 0, 0);
+  o.drawImage(foil, 0, 0);
   o.drawImage(border, 0, 0);
   o.drawImage(art, 0, 0);
+  // Glossy diagonal lacquer glaze clipped to the finished talisman
+  o.save();
+  o.globalCompositeOperation = 'source-atop';
+  const glaze = o.createLinearGradient(0, 0, S * 0.85, S * 0.9);
+  glaze.addColorStop(0, 'rgba(255, 250, 232, 0.22)');
+  glaze.addColorStop(0.32, 'rgba(255, 250, 232, 0.04)');
+  glaze.addColorStop(0.75, 'rgba(14, 5, 32, 0)');
+  glaze.addColorStop(1, 'rgba(14, 5, 32, 0.24)');
+  o.fillStyle = glaze;
+  o.fillRect(0, 0, S, S);
+  o.restore();
   return { kind, canvas: out, shadow: edge, S, R };
 }
 

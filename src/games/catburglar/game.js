@@ -2,9 +2,9 @@ import { award } from '../trophies.js';
 import { createShell, el } from '../kit/shell.js';
 import { createLoop } from '../kit/loop.js';
 import { pointer } from '../kit/input.js';
-import { heist, mirror, sneak, solve } from './inside.js';
+import { activateCloak, heist, mirror, sneak, solve, streakMult } from './inside.js';
 import { REWORK, DEMO, SEED, REDUCED } from '../kit/env.js';
-import { fmt } from '../kit/fx.js';
+import { fmt, gradeOf, Hitstop } from '../kit/fx.js';
 import { createRun, dailySeed, hint, legal, canLeap, route, step, hot, DAILY, SIZE } from './rules.js';
 import { createRenderer } from './render.js';
 import { say, shareText } from './lines.js';
@@ -16,14 +16,14 @@ const shell = createShell({
   howTo: REWORK ? {
     intro: 'Two burglars share a shadow. Move the black cat and the ginger kitten goes the opposite way.',
     steps: [
-      ['Borrow the fish', 'Either cat can collect the key fish or the blue jewel. A wall stops the kitten while the black cat keeps moving.'],
+      ['Borrow the fish', 'Either cat can collect the key fish or the blue diamond. A wall stops the kitten while the black cat keeps moving.'],
+      ['Shadow Cloak', 'Grabbing the diamond or escaping cleanly charges Shadow Cloak. Press E, Space, or Cloak to slip both cats safely through one active laser or spotlight beam!'],
       ['Leave together', 'With the fish, place one cat on the paw print and the other on the green door at the same time.'],
-      ['Switch panels', 'Red tiles catch either cat. The camera turns clockwise each step. Orange dots warn of the next sweep. Tap the black cat to wait.'],
-      ['Master thief', 'A jewel pays 350 extra. Escape at par without hints for another 150. Three alarms or timeouts end the heist.'],
+      ['Master thief flow', 'Chain clean escapes to escalate your Phantom Streak multiplier (up to 2x) and chase an S+ heist rank.'],
       ['Daily Run', 'Escape six galleries together. A new museum opens at midnight UTC.'],
     ],
-    touch: [['Swipe or tap', 'Move black cat'],['Tap black cat', 'Wait']],
-    keys: [['Arrows, WASD or click', 'Move black cat'],['Space','Wait'],['H','Hint'],['Esc / P','Pause']],
+    touch: [['Swipe or tap', 'Move black cat'], ['Tap black cat', 'Wait'], ['Cloak', 'Slip through one beam']],
+    keys: [['Arrows, WASD or click', 'Move black cat'], ['E / Space', 'Shadow Cloak (or Wait)'], ['H', 'Hint'], ['Esc / P', 'Pause']],
   } : {
     intro: 'Steal the golden fish and get to the green door. Take your time. The floor only moves when you do.',
     steps: [
@@ -44,16 +44,20 @@ const shell = createShell({
 });
 const sound = createSound(shell.audio);
 const score = shell.chip('Score', 0, { accent: true });
-const canvas = el('canvas', { class: 'cb-canvas', tabindex: -1, 'aria-label': 'Museum floor. Arrows to move, Space to wait, H for a hint.' });
+const stealthMeter = shell.meter('Stealth', { tone: 'violet' });
+if (!REWORK) stealthMeter.hide(true);
+const hitstop = new Hitstop();
+const canvas = el('canvas', { class: 'cb-canvas', tabindex: -1, 'aria-label': 'Museum floor. Arrows to move, E for Shadow Cloak, Space to wait, H for a hint.' });
 const art = createRenderer(canvas);
 const roomLabel = el('b'), hearts = el('span', 'cb-hearts'), moves = el('strong');
 const par = el('span', 'cb-par');
 const words = el('span'), hintButton = el('button', { class: 'cb-hint', type: 'button' }, 'Hint');
+const cloakButton = el('button', { class: 'cb-cloak', type: 'button', hidden: !REWORK }, 'Cloak');
 const result = el('div', { class: 'cb-result', hidden: true });
 const box = el('div', 'cb-box', result);
 const caption = el('div', 'cb-voice',
   el('img', { src: '/images/landing/agi1-face.webp', alt: 'AGI-1', width: 41, height: 41 }),
-  el('div', { role: 'status' }, words), hintButton);
+  el('div', { role: 'status' }, words), el('div', 'cb-actions', cloakButton, hintButton));
 const panel = el('div', 'cb-panel', el('div', 'cb-table',
   el('div', 'cb-header', roomLabel, hearts, par, moves), box, caption));
 shell.stage.append(canvas, panel);
@@ -71,6 +75,8 @@ const changingRoom = () => ['escape', 'caught', 'timeout'].includes(action.type)
 function title() {
   panel.hidden = true;
   run = null;
+  art.clearFx();
+  hitstop.clear();
   const best = shell.store.best('daily:' + dailySeed().day);
   shell.title({
     logo: ['CAT', { text: 'BURGLAR', tone: 'accent' }],
@@ -92,13 +98,31 @@ function hud() {
   const left = run.room.limit - run.turn;
   moves.textContent = left + (left === 1 ? ' move' : ' moves');
   moves.classList.toggle('cb-low', left <= 3);
-  score.set(run.score, { pop: !REDUCED && !DEMO && action?.type === 'escape' });
+  score.set(run.score, { pop: !REDUCED && !DEMO && (action?.type === 'escape' || action?.cloakDodge) });
+  if (REWORK) {
+    const charges = run.cloakCharges || 0;
+    const ratio = run.cloaked || charges > 0 ? 1 : (run.flow || 0);
+    const label = run.cloaked
+      ? 'CLOAK ARMED'
+      : charges > 0
+        ? `CLOAK ×${charges}`
+        : (run.streak || 0) >= 2
+          ? `FLOW ×${streakMult(run.streak).toFixed(2).replace(/\.00$/, '')}`
+          : 'Stealth';
+    stealthMeter.set(ratio, { hot: Boolean(run.cloaked || charges > 0), text: label });
+    cloakButton.textContent = run.cloaked ? 'Cloaked' : charges > 0 ? `Cloak ×${charges}` : 'Cloak';
+    cloakButton.disabled = !run.cloaked && charges <= 0;
+    cloakButton.classList.toggle('is-ready', charges > 0 && !run.cloaked);
+    cloakButton.classList.toggle('is-armed', Boolean(run.cloaked));
+  }
 }
 
 function start(mode) {
   const options = mode === 'daily' ? dailySeed() : { seed: SEED || (DEMO ? 7 : crypto.getRandomValues(new Uint32Array(1))[0]) };
   run = (REWORK ? heist : createRun)({ mode, ...options });
   buffered = suggested = hover = action = null;
+  art.clearFx();
+  hitstop.clear();
   result.hidden = true;
   panel.hidden = false;
   shell.started();
@@ -108,22 +132,44 @@ function start(mode) {
     demoPath = (REWORK ? solve : route)(run.room, {}, true);
     delay = .22;
   } else {
-    words.textContent = REWORK ? 'move black. ginger goes the other way. grab the fish!' : 'steal the fish. tap cyan to leap once!';
+    words.textContent = REWORK ? 'move black. ginger goes opposite. grab fish + diamond to charge Shadow Cloak!' : 'steal the fish. tap cyan to leap once!';
     canvas.focus({ preventScroll: true });
     sound('start');
   }
 }
 
 function finish() {
+  const rank = gradeOf(run.score, [1200, 2600, 4500, 7000]);
+  if (!DEMO && (run.won || run.score >= 2600)) shell.audio.fanfare(rank);
+  const stats = [['Fish stolen', run.cleared], ['Jewels collected', run.gems], ['At par', run.perfect]];
+  if (REWORK) stats.push(['Best streak', run.bestStreak || 0], ['Cloak slips', run.cloakDodges || 0]);
   shell.over({
     title: run.won ? 'Clean getaway!' : 'Caught red-pawed',
-    score: run.score, bestKey: run.mode === 'daily' ? 'daily:' + run.day : 'best',
+    score: run.score, rank, bestKey: run.mode === 'daily' ? 'daily:' + run.day : 'best',
     label: run.mode === 'daily' ? 'Daily Run · ' + run.day : 'Endless heist',
-    stats: [['Fish stolen', run.cleared], ['Jewels collected', run.gems], ['At par', run.perfect]],
+    stats,
     line: say(run.won ? 'won' : 'over', run.level + run.gems),
     share: shareText(run), onAgain: () => start(run.mode), onMenu: title,
   });
 }
+
+function triggerCloak() {
+  if (!REWORK || !ready()) return false;
+  if (!activateCloak(run)) {
+    words.textContent = run.cloaked
+      ? 'Shadow Cloak is armed! Step right through any laser or spotlight.'
+      : 'Grab a diamond or escape cleanly to charge Shadow Cloak.';
+    return false;
+  }
+  hud();
+  art.onCloak(run);
+  sound('cloak');
+  shell.haptic(14);
+  words.textContent = 'Shadow Cloak armed! Both cats can slip through one spotlight beam.';
+  canvas.focus({ preventScroll: true });
+  return true;
+}
+cloakButton.addEventListener('click', triggerCloak);
 
 function showHint() {
   if (!ready()) return;
@@ -152,15 +198,21 @@ function move(to) {
   const badge = { caught: 'Alarm!', escape: '+' + fmt(points), timeout: 'Out of moves' }[type];
   result.hidden = DEMO || !badge;
   if (badge) result.textContent = badge;
+  art.onAction(action, run);
+  if (action.cloakDodge) hitstop.hit(0.055);
+  else if (type === 'escape') hitstop.hit(0.06);
+  else if (type === 'caught') hitstop.hit(0.05);
   if (DEMO) return;
   if (type === 'escape' && action.gem) award('catburglar');
-  sound(type, turn);
+  if (action.cloakDodge) sound('dodge', turn, run.streak || 1);
+  sound(type, turn, action.streak || run.streak || 1);
   if (action.leap) sound('leap');
-  shell.haptic(type === 'caught' ? [26, 30, 26] : 7);
+  shell.haptic(type === 'caught' ? [26, 30, 26] : action.cloakDodge ? 16 : 7);
   if (!badge) hud();
   if (REWORK && !badge) {
-    if (type === 'gem') words.textContent = 'that sparkle is worth 350 at the exit.';
-    else if (hot(run.room,run.pos,run.turn) || hot(run.room,run.pal,run.turn)) words.textContent = 'get both tails off red this turn!';
+    if (action.cloakDodge) words.textContent = 'Phantom slip! +120 through the spotlight beam.';
+    else if (type === 'gem') words.textContent = action.cloakEarned ? 'Diamond secured + Shadow Cloak charged (press E)!' : 'that sparkle is worth 350 at the exit.';
+    else if (hot(run.room,run.pos,run.turn) || hot(run.room,run.pal,run.turn)) words.textContent = 'get both tails off red this turn, or arm Cloak (E)!';
     else if (run.fish) words.textContent = 'one on the paw print, one at the green door.';
     else words.textContent = 'either cat can grab the fish. walls stop ginger.';
   } else if (type !== 'step') speak(type);
@@ -178,7 +230,7 @@ function requestMove(to) {
   if (!active()) return;
   if (!action) move(to);
   else if (!changingRoom() && buffered == null && to !== run.pos &&
-      legal(run.room, run.pos, to) && (!REWORK || (mirror(run.room,run.pos,run.pal,to)!=null && !hot(run.room,mirror(run.room,run.pos,run.pal,to),run.turn))) && !hot(run.room, to, run.turn)) buffered = to;
+      legal(run.room, run.pos, to) && (!REWORK || (mirror(run.room,run.pos,run.pal,to)!=null && (run.cloaked || !hot(run.room,mirror(run.room,run.pos,run.pal,to),run.turn)))) && (run.cloaked || !hot(run.room, to, run.turn))) buffered = to;
 }
 
 const offsets = { left: -1, right: 1, down: SIZE, up: -SIZE };
@@ -205,10 +257,12 @@ window.addEventListener('keydown', e => {
   if (e.key === ' ' && e.target.closest?.('button,a')) return;
   const key = e.key.toLowerCase();
   const dir = { w: 'up', a: 'left', s: 'down', d: 'right' }[key] || key.replace('arrow', '');
-  if (key !== 'h' && key !== ' ' && !Object.hasOwn(offsets, dir)) return;
+  if (key !== 'h' && key !== 'e' && key !== ' ' && !Object.hasOwn(offsets, dir)) return;
   e.preventDefault();
   if (e.repeat) return;
   if (key === 'h') showHint();
+  else if (key === 'e') triggerCloak();
+  else if (key === ' ' && REWORK && (run.cloakCharges || 0) > 0 && !run.cloaked) triggerCloak();
   else requestMove(run.pos + (offsets[dir] || 0) * (!REWORK && e.shiftKey ? 2 : 1));
 });
 
@@ -219,7 +273,9 @@ createLoop({
   paused: () => shell.state === 'pause' || shell.state === 'over',
   update(dt) {
     time += dt;
+    art.updateFx(dt, run);
     if (!run) return;
+    if (hitstop.step(dt)) return;
     if (action) {
       age += dt;
       const transition = changingRoom();

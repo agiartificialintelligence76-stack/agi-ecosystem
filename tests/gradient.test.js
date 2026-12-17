@@ -8,6 +8,7 @@ import { makeField, descend, KINDS } from '../src/games/gradient/terrain.js';
 import { COURSES, HOLES } from '../src/games/gradient/holes.js';
 import { buildHole, lowestPoint, costField } from '../src/games/gradient/course.js';
 import { PHYS, placePrism, brake, createBall, shoot, step, simulate, basinOf } from '../src/games/gradient/physics.js';
+import { seedGarden, tilt, nectarRatio, onWallBump, gardenerRank } from '../src/games/gradient/bloom.js';
 import { planShot, playHole } from '../src/games/gradient/ai.js';
 import { dailyDef, validDaily, dateKey, seedOf } from '../src/games/gradient/daily.js';
 import { resultOf, vsPar, totals, LINES, allLines, holeLine, courseLine, MAX_STROKES } from '../src/games/gradient/score.js';
@@ -230,4 +231,41 @@ test('a collectible prism gives a single mid-roll brake, separate from previews'
     assert.ok(Math.abs(ball.speed - .32 * v) < .0001);
     assert.equal(brake(ball), false);
   }
+});
+
+test('apex drift-bloom builds nectar momentum on smooth carving, triggers petal surge on release and penalizes wall bumps', () => {
+  const hole = buildHole(HOLES.find((h) => h.id === 'banana'));
+  const g = seedGarden(hole, hole.start);
+  const ball = createBall(hole.start[0], hole.start[1]);
+  ball.vx = 4; ball.vz = 0; ball.moving = true;
+  assert.equal(nectarRatio(g), 0);
+  // Smoothly carve perpendicular to travel without wall contact
+  for (let i = 0; i < 65; i++) {
+    tilt(g, ball, hole, 0, 1, 1 / 60);
+    ball.vx = 4; ball.vz = 0.2;
+  }
+  assert.ok(g.nectar >= 0.45, `nectar charged to ${g.nectar}`);
+  assert.equal(g.carving, true);
+  // Release steering out of the turn -> triggers golden Petal Surge + Master Gardener Streak
+  const res = tilt(g, ball, hole, 0, 0, 1 / 60);
+  assert.equal(res.surgeTriggered, true);
+  assert.ok(res.surgeBonus >= 200);
+  assert.ok(g.surgeTimer > 1.5);
+  assert.equal(g.surges, 1);
+  assert.equal(g.gardenerStreak, 1);
+  assert.ok(nectarRatio(g) > 0);
+  // Pollinating a flower adds radial bloom wave, streak and bonus points
+  const flower = g.blooms[0];
+  ball.x = flower.x; ball.z = flower.z;
+  const pol = tilt(g, ball, hole, 0, 0, 1 / 60);
+  assert.equal(pol.petal, flower);
+  assert.equal(flower.open, false);
+  assert.equal(g.bloomWaves.length, 1);
+  assert.equal(g.gardenerStreak, 2);
+  // Wall bump drains nectar momentum and resets Master Gardener Streak
+  g.nectar = 0.8;
+  onWallBump(g);
+  assert.ok(g.nectar < 0.4);
+  assert.equal(g.gardenerStreak, 0);
+  assert.ok(['A', 'S', 'S+'].includes(gardenerRank(-1, g.bonusPoints)));
 });

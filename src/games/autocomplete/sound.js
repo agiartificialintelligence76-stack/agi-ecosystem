@@ -45,6 +45,20 @@ export function createSound(audio) {
     tick() { a.tone({ freq: 1320, type: 'square', dur: 0.025, vol: 0.04 }); },
     low() { a.tone({ freq: 196, type: 'sine', dur: 0.12, vol: 0.12 }); a.tone({ freq: 196, type: 'sine', dur: 0.1, vol: 0.09, at: 0.16 }); },
     end() { [523, 440, 392, 330].forEach((f, i) => a.tone({ freq: f, type: 'triangle', dur: 0.22, vol: 0.12, at: i * 0.12 })); },
+    surge(streak = 1) {
+      a.comboChime(streak + 1, { base: 440, vol: 0.16 });
+      a.sfx('whoosh', { pitch: 1.25 });
+    },
+    quillReady() {
+      a.sfx('shimmer', { pitch: 1.15 });
+      a.chord([587.33, 880, 1174.66], { type: 'triangle', dur: 0.32, vol: 0.08, strum: 0.03 });
+    },
+    masterpiece() {
+      a.sfx('crit', { pitch: 1.08 });
+      a.comboChime(7, { base: 523.25, vol: 0.18 });
+      a.sfx('fever');
+    },
+    fanfare(rank = 'S') { a.fanfare(rank); },
     select() { a.sfx('select'); },
   };
 }

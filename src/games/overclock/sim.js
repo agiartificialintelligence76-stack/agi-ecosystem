@@ -41,7 +41,7 @@ export function laneAtPull(p) {
 export const bandOf = (lane) => SKILL_BANDS.find((b) => b.lane === lane);
 
 import { lightCore, repel } from './orbit.js';
-import { attack } from './swarm.js';
+import { attack, chargeSwarm } from './swarm.js';
 
 export function createSim({ seed = 1, demo = false } = {}) {
   const T = buildTable(seed);
@@ -101,6 +101,7 @@ function onContact(S, c, b, speed, fired) {
         if (!R.tilted && lightCore(S.orbit, c.ref)) push(S, 'magnet');
         S.flash.pop[c.ref] = 1;
         rules.hit(R, 'pop', c.ref, [c.x, c.y]);
+        if (S.swarm) chargeSwarm(S, 'pop', c.x, c.y);
         push(S, 'pop', { ref: c.ref, x: c.x, y: c.y, speed });
       }
       break;
@@ -116,6 +117,7 @@ function onContact(S, c, b, speed, fired) {
       if ((b.x - c.ax) * c.nx + (b.y - c.ay) * c.ny > 0 && speed > 60 && !R.gpu[c.ref]) {
         S.flash.target[c.ref] = 1;
         rules.hit(R, 'target', c.ref, [(c.ax + c.bx) / 2, (c.ay + c.by) / 2]);
+        if (S.swarm) chargeSwarm(S, 'target', b.x, b.y);
         c.on = !R.gpu[c.ref];
         push(S, 'target', { ref: c.ref, x: b.x, y: b.y, speed });
       } else if (speed > 80) push(S, 'wall', { speed, x: b.x, y: b.y });
@@ -133,6 +135,7 @@ function onSensor(S, s, b, dir) {
     case 'lane':
       S.flash.lane[s.ref] = 1;
       rules.hit(R, 'lane', s.ref, [s.x, s.y]);
+      if (S.swarm) chargeSwarm(S, 'lane', s.x, s.y);
       push(S, 'lane', { ref: s.ref, x: s.x, y: s.y });
       break;
     case 'spinner': {
@@ -152,7 +155,11 @@ function onSensor(S, s, b, dir) {
       } else if (dir < 0) push(S, 'rampFail', { x: b.x, y: b.y });
       break;
     case 'orbit':
-      if (dir < 0) { rules.hit(R, 'orbit', s.ref, [b.x, b.y]); push(S, 'orbit', { ref: s.ref, x: b.x, y: b.y }); }
+      if (dir < 0) {
+        rules.hit(R, 'orbit', s.ref, [b.x, b.y]);
+        if (S.swarm) chargeSwarm(S, 'orbit', b.x, b.y);
+        push(S, 'orbit', { ref: s.ref, x: b.x, y: b.y });
+      }
       break;
     case 'inlane': rules.hit(R, 'inlane', s.ref, [s.x, s.y]); push(S, 'inlane', { ref: s.ref }); break;
     case 'outlane': rules.hit(R, 'outlane', s.ref, [s.x, s.y]); push(S, 'outlane', { ref: s.ref }); break;
@@ -265,6 +272,7 @@ export function stepSim(S, dt = DT) {
     if (!b.scored && b.s > RAMP.total * 0.42) {
       b.scored = true;
       rules.hit(R, 'ramp', 0, [b.x, b.y]);
+      if (S.swarm) chargeSwarm(S, 'ramp', b.x, b.y);
       push(S, 'ramp', { x: b.x, y: b.y });
     }
     if (b.s >= RAMP.total) {

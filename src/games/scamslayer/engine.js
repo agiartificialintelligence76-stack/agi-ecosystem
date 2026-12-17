@@ -103,6 +103,7 @@ export function resizeWorld(w, W, H, top = w.top) {
     if (w.fox) {
       const f = w.fox;
       for (const p of [f, f.cursor, ...f.queue, ...f.route, ...f.tail]) { p.x *= sx; p.y *= sy; }
+      for (const b of f.bolts || []) { b.ax *= sx; b.ay *= sy; b.bx *= sx; b.by *= sy; }
     }
     for (const b of w.blades.values()) { b.x *= sx; b.y *= sy; }
   }
@@ -170,17 +171,18 @@ function resolveCombo(w, b) {
   b.n = 0; b.sx = 0; b.sy = 0;
 }
 
-function cut(w, b, o, ax, ay, bx, by, d, speed) {
+function cut(w, b, o, ax, ay, bx, by, d, speed, chained = false) {
   o.dead = true;
   const ang = Math.atan2(by - ay, bx - ax);
   // where the cut runs across the sticker (its own frame): along the blade, near its centre (halves that look fair)
   const off = Math.max(-0.32 * o.r, Math.min(0.32 * o.r, -d));
   const role = o.role;
-  const ev = { type: 'slice', o, ang, off, speed, blade: b.id, crit: false, pts: 0, n: 0 };
+  const ev = { type: 'slice', o, ang, off, speed, blade: b.id, crit: false, pts: 0, n: 0, chained };
   if (role === 'scam' || role === 'power') {
     if (b.n && w.clock - b.lastHit > RULES.comboWindow) resolveCombo(w, b);
-    const crit = speed >= RULES.critSpeed && Math.abs(d) < 0.3 * o.r && w.fxr.chance(RULES.critChance);
-    const pts = slicePoints(o.kind, { crit, double: w.power.double > 0 });
+    const od = Boolean(w.fox?.overdrive?.active);
+    const crit = od || (speed >= RULES.critSpeed && Math.abs(d) < 0.3 * o.r && w.fxr.chance(RULES.critChance));
+    const pts = slicePoints(o.kind, { crit, double: w.power.double > 0 || od });
     w.score += pts;
     w.stats.slain++; w.stats.resolved++;
     if (crit) w.stats.crits++;
@@ -196,6 +198,20 @@ function cut(w, b, o, ax, ay, bx, by, d, speed) {
         w.seals = 0; w.festivals++;
         w.power.double = Math.max(w.power.double, 4);
         w.events.push({ type: 'power', power: 'double', seals: true });
+      }
+    }
+    if (od && !chained) {
+      let nearest = null, bestD = 290;
+      for (const other of w.objs) {
+        if (other.dead || other === o || (other.role !== 'scam' && other.role !== 'power')) continue;
+        const dd = Math.hypot(other.x - o.x, other.y - o.y);
+        if (dd < bestD) { bestD = dd; nearest = other; }
+      }
+      if (nearest) {
+        w.fox.chains++;
+        w.fox.bolts.push({ ax: o.x, ay: o.y, bx: nearest.x, by: nearest.y, t: 0.34, max: 0.34 });
+        w.events.push({ type: 'chain', ax: o.x, ay: o.y, bx: nearest.x, by: nearest.y, o: nearest });
+        cut(w, b, nearest, o.x, o.y, nearest.x, nearest.y, 0, Math.max(speed, RULES.critSpeed), true);
       }
     }
     return;
@@ -220,7 +236,7 @@ function slash(w, b, ax, ay, bx, by, speed) {
   hitsScratch.length = 0;
   for (const o of w.objs) {
     if (o.dead) continue;
-    if (w.fox?.spirit && (o.role === 'heart' || o.role === 'rug')) continue;
+    if ((w.fox?.spirit || w.fox?.overdrive?.active) && (o.role === 'heart' || o.role === 'rug')) continue;
     const h = segCircle(ax, ay, bx, by, o.x, o.y, hitRadius(o.kind));
     if (h) hitsScratch.push({ t: h.t, d: h.d, o });
     // a blade that skims right past a rug without cutting it: a close call (once per rug)
@@ -347,7 +363,10 @@ function move(w, sdt) {
   objs.length = j;
 }
 
-export const timeScaleTarget = (w) => (w.power.freeze > 0 ? RULES.freezeScale : 1);
+export const timeScaleTarget = (w) => Math.min(
+  w.power.freeze > 0 ? RULES.freezeScale : 1,
+  w.fox?.overdrive?.active ? 0.45 : 1,
+);
 
 export function stepWorld(w, dt) {
   w.clock += dt;

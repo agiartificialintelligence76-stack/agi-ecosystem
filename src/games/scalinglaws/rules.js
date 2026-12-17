@@ -167,6 +167,13 @@ export function update(S, dt, tx = S.tx) {
     const f = S.fight;
     if (S.titan?.fused) {
       f.it.done = true; S.phase = 'run'; S.stats.rivals++;
+      const od = S.titan.overdrive;
+      if (od) {
+        const wasReady = od.ready;
+        od.charge(0.28, { auto: false });
+        if (od.active) S.titan.bonusScore += 180;
+        if (!wasReady && od.ready) emit(S, 'overdrive-ready');
+      }
       emit(S, 'beat', { lost: f.acc, z: f.it.z }); S.fight = null;
       return;
     }
@@ -227,6 +234,13 @@ export function update(S, dt, tx = S.tx) {
           S.stats.gates++;
           const better = apply(op, before) >= apply(it.ops[1 - side], before);
           if (better) S.stats.good++;
+          if (S.titan?.overdrive && S.n > before) {
+            const od = S.titan.overdrive;
+            const wasReady = od.ready;
+            od.charge(0.08, { auto: false });
+            if (od.active) S.titan.bonusScore += 90;
+            if (!wasReady && od.ready) emit(S, 'overdrive-ready');
+          }
           emit(S, 'gate', { op, before, after: S.n, side, good: isGood(op), better, z: it.z });
         }
         break;
@@ -251,7 +265,8 @@ export function update(S, dt, tx = S.tx) {
       case 'gem':
         if (Math.abs(it.z - S.z) < 0.3 + f.r * f.depth * 0.6 && Math.abs(it.x - S.x) < f.r + 0.1) {
           it.done = true;
-          const v = Math.round(TUNE.gem * (S.fork?.surge ? 3 : 1) * (1 + S.up.data * 0.2));
+          const overMult = S.titan?.overdrive?.active ? S.titan.overdrive.mult : 1;
+          const v = Math.round(TUNE.gem * (S.fork?.surge ? 3 : 1) * overMult * (1 + S.up.data * 0.2));
           S.gems += v; S.stats.gems++;
           emit(S, 'gem', { x: it.x, z: it.z, v });
         }
@@ -269,13 +284,16 @@ function win(S) {
   if (S.over) return;
   S.over = true; S.won = true; S.phase = 'won';
   const mult = S.step ? MULTS[S.step - 1] : 1;
-  S.score = Math.round(S.atFinale * mult * 10) + S.gems;
+  const overMult = S.titan?.overdrive?.active ? S.titan.overdrive.mult : 1;
+  const bonus = S.titan?.bonusScore || 0;
+  S.score = Math.round(S.atFinale * mult * 10 * overMult) + S.gems + bonus;
   emit(S, 'won', { score: S.score, step: S.step, mult, params: S.atFinale });
 }
 function lose(S, cause) {
   if (S.over) return;
   S.over = true; S.cause = cause; S.phase = 'lost';
-  S.score = S.endless ? Math.round(S.z) * 5 + Math.round(Math.sqrt(S.peak) * 10) + S.gems : S.gems;
+  const bonus = S.titan?.bonusScore || 0;
+  S.score = (S.endless ? Math.round(S.z) * 5 + Math.round(Math.sqrt(S.peak) * 10) + S.gems : S.gems) + bonus;
   emit(S, 'lost-run', { cause, score: S.score });
 }
 

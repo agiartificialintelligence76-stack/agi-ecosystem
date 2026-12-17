@@ -10,9 +10,9 @@ import { createShell, el } from '../kit/shell.js';
 import { fitCanvas } from '../kit/canvas.js';
 import { createLoop } from '../kit/loop.js';
 import { pointer } from '../kit/input.js';
-import { inspection, indexAt, parade } from './lineup.js';
+import { inspection, indexAt, parade, shiftMeterState } from './lineup.js';
 import { REWORK, REDUCED, DEMO, SEED, TOUCH, QUERY } from '../kit/env.js';
-import { Particles, FloatText, Shake, rng } from '../kit/fx.js';
+import { Particles, FloatText, Shake, Hitstop, Flash, Callouts, AmbientMotes, gradeOf, rng } from '../kit/fx.js';
 import { CHECKS, byId, commandOf } from './checks/index.js';
 import { Run } from './run.js';
 import { createBot } from './bot.js';
@@ -31,7 +31,7 @@ const shell = createShell({
   howTo: {
     intro: REWORK ? 'Work two desks at once. Clear the pop-up and identify the robot matching the yellow slip.' : 'AGI-1 wants into the humans-only internet. Pass its silly human checks for her, one tiny check at a time.',
     steps: [
-      ...(REWORK ? [['Tap a suspect too','Three robots queue at the foot of every regular check. Find the one matching the printed feature. Check it first or last. Guess wrong and lose a light. Finish the window first and you have two seconds left for the lineup.'],['Use both hands','Tap the matching face with a second finger during a hold. On keyboard use comma, period or slash for left, middle or right.']] : []),
+      ...(REWORK ? [['Tap a suspect too','Three robots queue at the foot of every regular check. Find the one matching the printed feature. Clear BOTH desks rapidly to trigger a Synchronized Shift for double Shift charge!'],['Auto-Verify Bypass Stamp','When the golden Shift meter fills, press B, Space on a drag/grid desk, or tap the Bypass Stamp button to auto-verify the active desk in a burst of golden sparks!']] : []),
       ['Try Turbo', 'Tap the Turbo strip at the top of a check or press Shift while the fuse is full. Give up a quarter of your time for double base points. Pass three Turbo checks without a failure to fix a light or get extra points.'],
       ['Read the command', 'Each check slams in with one word or two: TICK IT!, ONLY CATS!, SLIDE IT!… then do it before the fuse burns out.'],
       ['Get stamped', 'The clock shows your speed bonus. Catch +5 in gold or +3 in mint. Five passes raise the tempo.'],
@@ -48,16 +48,23 @@ const shell = createShell({
 const canvas = el('canvas', { role: 'img', 'aria-label': "I'M NOT A ROBOT: a browser window with a human check in it" });
 const safe = el('div', { class: 'nr-safe', 'aria-hidden': 'true' });
 const live = el('p', { class: 'ak-sr', 'aria-live': 'polite' });
-shell.stage.append(canvas, safe, live);
+const bypassBtn = el('button', { class: 'nr-bypass', type: 'button', hidden: true, 'aria-label': 'Fire Auto-Verify Bypass Stamp (B)' }, 'BYPASS STAMP');
+bypassBtn.addEventListener('click', () => triggerBypass());
+shell.stage.append(canvas, safe, live, bypassBtn);
 let view = null;
 view = fitCanvas(canvas, { maxDpr: 2, onResize: () => relayout() });
+const shiftMeter = shell.meter('Shift', { tone: 'gold' });
 const renderer = createRenderer();
 const M = renderer.R.moments;
 const sfx = createSfx(shell.audio);
 let music = null;
-const parts = new Particles(420);
+const parts = new Particles(460);
 const floats = new FloatText();
 const shake = new Shake({ max: 12, decay: 2.2 });
+const hitstop = new Hitstop();
+const flash = new Flash();
+const callouts = new Callouts();
+const sparks = new AmbientMotes(26, { style: 'dust', colors: ['#3ff0c3', '#ffc933', '#ff69b4', '#fffaf0'], seed: SEED || 8080 });
 const face = new Image();
 face.decoding = 'async';
 face.src = '/images/landing/agi1-face.webp';
@@ -98,10 +105,25 @@ function say(kind, { force = false, dur = 2.6, n = 0 } = {}) {
   renderer.R.say = { text: plain(text), at: time, dur };
 }
 
+function syncShiftHud() {
+  const sm = shiftMeterState(run);
+  shiftMeter.hide(DEMO || mode !== 'play');
+  shiftMeter.set(sm.ratio, { hot: sm.hot, text: sm.text });
+  const showBtn = Boolean(!DEMO && mode === 'play' && run?.canBypass);
+  bypassBtn.hidden = !showBtn;
+  if (showBtn) bypassBtn.textContent = TOUCH ? 'AUTO-VERIFY!' : 'BYPASS STAMP [B]';
+  music?.setIntensity(run ? (run.cur?.turbo || run.shiftCharge >= 1 ? 0.9 : run.syncStreak >= 1 ? 0.55 : 0) : 0);
+}
+function triggerBypass() {
+  if (!playing() || !run?.canBypass) return;
+  run.bypass();
+  syncShiftHud();
+}
+
 // ---------- the player's run ----------
 function newRun() {
   later = [];
-  parts.clear(); floats.clear();
+  parts.clear(); floats.clear(); flash.clear(); callouts.clear(); hitstop.clear();
   renderer.R.say = null;
   const seed = SEED && runs === 0 ? SEED : ((Math.random() * 2 ** 31) >>> 0) || 1;
   // the first check of every run: the famous checkbox
@@ -115,11 +137,13 @@ function newRun() {
   shell.started();
   music = createMusic(bpmFor(1));
   shell.audio.music(music);
+  syncShiftHud();
   later.push({ at: time + 0.15, fn: () => say('start', { force: true, dur: 2.4 }) });
   announce('A new run. Pass each human check before its fuse burns out.');
 }
 function endRun() {
   if (DEMO) { newDemoRun(); return; }
+  bypassBtn.hidden = true;
   const s = run.stats();
   shell.audio.stopMusic();
   const prev = shell.store.best();
@@ -129,10 +153,14 @@ function endRun() {
     d.bestChecks = Math.max(Number(d.bestChecks) || 0, s.passed);
     d.bosses = (Number(d.bosses) || 0) + s.bosses;
   });
+  const rank = gradeOf(s.score, [80, 180, 320, 520]);
+  if (!DEMO && (rank === 'S' || rank === 'S+')) shell.audio.fanfare(rank);
   shell.over({
-    score: s.score, label: 'human points', title: 'Caught!',
+    score: s.score, rank, label: 'human points', title: 'Caught!',
     stats: [
       ['Checks passed', String(s.passed)],
+      ['Sync shifts', String(run.syncCount || 0)],
+      ['Bypass stamps', String(run.bypasses || 0)],
       ['Turbo wins', String(run.turboWins)],
       ['Tempo reached', String(s.tempo)],
       ['Bosses beaten', String(s.bosses)],
@@ -189,9 +217,11 @@ function tickGate() {
 }
 function toTitle() {
   mode = 'title';
+  bypassBtn.hidden = true;
+  shiftMeter.hide(true);
   shell.audio.stopMusic();
   run = null; bot = null; later = [];
-  parts.clear(); floats.clear();
+  parts.clear(); floats.clear(); flash.clear(); callouts.clear(); hitstop.clear();
   if (!titleWins) titleWins = makeTitleWins();
   shell.title({ logo: ["I'M NOT", { text: 'A ROBOT', tone: 'mint' }], tagline: REWORK ? 'Pass a human check and catch the robot in the lineup. Two jobs on one fuse.' : TAGLINE, hidePlay: true, extra: gate(), best: shell.store.best(), onPlay: () => tickGate() });
 }
@@ -280,6 +310,13 @@ addEventListener('keydown', (e) => {
   }
   if (e.key === 'Shift' && !e.repeat && run.canTurbo) { turbo(); return; }
   const def = run.cur?.def;
+  if (!e.repeat && run.canBypass && ((e.key === 'b' || e.key === 'B') && !def?.letters)) {
+    e.preventDefault(); triggerBypass(); return;
+  }
+  if (!e.repeat && run.canBypass && e.key === ' ' && !e.target?.closest?.('button, a') &&
+      (run.cur?.lineup?.waiting || def?.hint === 'drag' || def?.hint === 'swipe')) {
+    e.preventDefault(); triggerBypass(); return;
+  }
   const name = keyName(e, def);
   if (!name) return;
   if ((e.key === ' ' || e.key === 'Enter') && e.target?.closest?.('button, a')) return;
@@ -310,6 +347,17 @@ function onEvent(e) {
     case 'inspection':
       if(!quiet){sfx.step();shell.haptic(10)}
       break;
+    case 'bypass': {
+      const p = screenOf(W / 2, H / 2);
+      hitstop.hit(0.055);
+      flash.trigger('#ffc933', 0.42, 0.24);
+      shake.kick(0.36);
+      if (!quiet) { sfx.bypass(); shell.haptic([12, 24, 16]); }
+      callouts.show('AUTO-VERIFIED!', { color: '#ffc933', sub: 'Bypass Stamp cleared active desk!', size: 30, yRatio: 0.22 });
+      parts.burst({ x: p.x, y: p.y, count: 48, speed: [140, 520], life: [0.45, 1.0], size: [5, 10], colors: [C.honey, C.mint, C.white, C.pink], shape: 'star', gravity: 320, spin: 9, stroke: '#170a36' });
+      syncShiftHud();
+      break;
+    }
     case 'bumper':
       if (!quiet) sfx.bumper(run.tempo);
       later.push({ at: time + 0.19, fn: () => { if (!quiet) sfx.slam(); shake.kick(0.14); } });
@@ -333,14 +381,25 @@ function onEvent(e) {
           size: 20, color: C.honey });
       }
       M.stampAt = time;
+      hitstop.hit(e.synced || e.boss ? 0.048 : 0.026);
+      if (e.synced) {
+        flash.trigger('#3ff0c3', 0.28, 0.18);
+        if (!quiet) sfx.sync(e.syncStreak);
+        callouts.show('SYNC SHIFT!', { color: '#3ff0c3', sub: e.bypassReady ? '2× charge · Bypass Stamp READY!' : `Double Shift charge · Sync ×${e.syncStreak}`, size: 28, yRatio: 0.22 });
+      } else if (e.bypassReady && !e.bypassed) {
+        flash.trigger('#ffc933', 0.24, 0.16);
+        callouts.show('BYPASS READY!', { color: '#ffc933', sub: TOUCH ? 'Tap Auto-Verify Stamp!' : 'Press B to auto-verify!', size: 26, yRatio: 0.22 });
+      }
       later.push({ at: time + 0.16, fn: () => {
         const p = screenOf(W / 2, H / 2);
-        parts.burst({ x: p.x, y: p.y, count: e.boss ? 70 : 34, speed: [160, e.boss ? 620 : 460], life: [0.5, 1.1], size: [5, 10], colors: confetti, shape: 'square', gravity: 700, spin: 9, stroke: '#170a36' });
-        parts.burst({ x: p.x, y: p.y, count: 10, speed: [60, 200], life: [0.4, 0.7], size: [7, 12], colors: [C.honey, C.white], shape: 'star', gravity: 200, spin: 4 });
-        shake.kick(e.boss ? 0.45 : 0.24);
+        flash.trigger(e.synced || e.bypassed ? '#ffc933' : '#3ff0c3', 0.18, 0.12);
+        parts.burst({ x: p.x, y: p.y, count: e.boss ? 70 : e.synced ? 48 : 34, speed: [160, e.boss ? 620 : 460], life: [0.5, 1.1], size: [5, 10], colors: confetti, shape: 'square', gravity: 700, spin: 9, stroke: '#170a36' });
+        parts.burst({ x: p.x, y: p.y, count: e.synced ? 18 : 10, speed: [60, 220], life: [0.4, 0.75], size: [7, 12], colors: [C.honey, C.mint, C.white], shape: 'star', gravity: 200, spin: 4 });
+        shake.kick(e.boss ? 0.45 : e.synced ? 0.3 : 0.24);
         if (!quiet) { sfx.pass(run.tempo, e.bonus, run.streak); shell.haptic(e.boss ? [20, 40, 20] : 14); }
         M.scoreAt = time;
       } });
+      syncShiftHud();
       if (e.repaired) {
         later.push({ at: time + 0.55, fn: () => {
           M.repairAt = time;
@@ -441,7 +500,11 @@ function runLater() {
   for (const l of due) l.fn();
 }
 function tick(dt) {
-  if ((mode === 'play' || mode === 'demo') && run && !run.ended) step(dt);
+  flash.update(dt);
+  callouts.update(dt);
+  sparks.update(dt, run?.cur?.turbo || run?.syncStreak >= 2 ? 1.8 : 1);
+  const fdt = hitstop.step(dt) ? dt * 0.12 : dt;
+  if ((mode === 'play' || mode === 'demo') && run && !run.ended) { step(fdt); syncShiftHud(); }
   else time += dt;
   runLater();
   parts.update(dt);
@@ -453,14 +516,16 @@ function frame() {
   if (!L) relayout();
   const t = time;
   if (mode === 'title' || !run) {
-    renderer.draw(g, { L, run: null, t: performance.now() / 1000, dpr: view.dpr, img: face, shake, parts, floats, title: true });
+    renderer.draw(g, { L, run: null, t: performance.now() / 1000, dpr: view.dpr, img: face, shake, parts, floats, sparks, title: true });
     if (titleWins) drawTitleWindows(g, L, null, titleWins, performance.now() / 1000, renderer);
     return;
   }
   // the score counts up to the real one
   if (shown < run.score) shown = Math.min(run.score, shown + Math.max(1, Math.ceil((run.score - shown) * 0.18)));
-  renderer.draw(g, { L, run, t, dpr: view.dpr, img: face, shake, parts, floats, botHand: mode === 'demo' ? bot.hand : null, keyboard: !DEMO && (lastInput === 'key' || (!TOUCH && lastInput !== 'touch')), shown, title: false });
+  renderer.draw(g, { L, run, t, dpr: view.dpr, img: face, shake, parts, floats, sparks, botHand: mode === 'demo' ? bot.hand : null, keyboard: !DEMO && (lastInput === 'key' || (!TOUCH && lastInput !== 'touch')), shown, title: false });
   if(L.lane && run.cur?.lineup && ['bumper','play','result'].includes(run.phase))parade(g,L.lane,run.cur.lineup,t,REDUCED);
+  flash.draw(g, view.w, view.h);
+  callouts.draw(g, view.w, view.h);
   // the mouse pointer: hidden where a check draws its own
   const cur = mode === 'play' && run.phase === 'play' ? run.cur?.def.cursor || '' : '';
   if (canvas.style.cursor !== cur) canvas.style.cursor = cur;

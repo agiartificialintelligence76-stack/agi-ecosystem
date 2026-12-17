@@ -3,8 +3,8 @@
 // and the moon; her thoughts glow in it; your ribbon is light with a white core that fades from its old end. Loops
 // tighten like a lasso and the thoughts in them pop one after another. Everything is drawn on one 2D canvas in CSS
 // pixels (the page's layout says where the field is); "reduce motion" gets no shake, flashes or drifting.
-import { Particles, FloatText, Shake, ease, clamp, lerp, roundRect } from '../kit/fx.js';
-import { REDUCED } from '../kit/env.js';
+import { Particles, FloatText, Shake, Hitstop, Flash, Callouts, AmbientMotes, drawGlow, drawSpeedLines, drawVignette, ease, clamp, lerp, roundRect, fmt } from '../kit/fx.js';
+import { REDUCED, REWORK } from '../kit/env.js';
 import { sprite, glow, drawFace, mix, rgba, lightOf, colorOf, INK } from './art.js';
 import { TUNE } from './sim.js';
 
@@ -54,6 +54,8 @@ export function createRenderer(canvas) {
     canvas, ctx, bg, bgc: bg.getContext('2d'), stars,
     L: null, time: 0,
     parts: new Particles(700), floats: new FloatText(), shake: new Shake({ max: 10, decay: 2.2 }),
+    hitstop: new Hitstop(), flashFx: new Flash(), callouts: new Callouts(),
+    starlight: new AmbientMotes(30, { style: 'dust', colors: ['#fff7d6', '#d8c2ff', '#7cecff', '#ffe078'], seed: 808 }),
     ghosts: [], caps: [], rings: [], marks: [],
     flash: 0, flashColor: '#ffffff', hourMark: null, spiral: 0, spiralOn: false,
   };
@@ -127,8 +129,35 @@ export const fx = {
     if (!REDUCED) { R.flash = 0.22; R.flashColor = '#fff1c4'; }
   },
   spiral(R) { R.spiralOn = true; R.spiral = 0; R.shake.kick(0.6); },
+  bankSpark(R, x, y) {
+    const L = R.L, px = X(L, x), py = Y(L, y);
+    R.rings.push({ x: px, y: py, r0: L.sc * 0.35, r1: L.sc * 2.1, life: 0.34, max: 0.34, color: '#ffe27a' });
+    R.parts.burst({ x: px, y: py, count: 14, speed: [85, 290], life: [0.22, 0.52], size: [2, 5.2], colors: ['#ffe27a', '#8cf7ff', '#d4a6ff', '#ffffff'], shape: 'spark', drag: 2.4 });
+    R.parts.burst({ x: px, y: py, count: 6, speed: [40, 170], life: [0.28, 0.58], size: [2.5, 5], colors: ['#fff6c4', '#7cecff', '#ffffff'], shape: 'star', spin: 7, drag: 2.2 });
+    R.shake.kick(0.14);
+  },
+  lucid(R, e) {
+    const L = R.L, px = X(L, e.x), py = Y(L, e.y);
+    R.hitstop.hit(e.ignited ? 0.068 : 0.044);
+    R.flashFx.trigger(e.ignited ? '#ffe580' : '#9eeeff', e.ignited ? 0.28 : 0.16, e.ignited ? 0.24 : 0.16);
+    R.shake.kick(e.ignited ? 0.44 : 0.24);
+    R.rings.push({ x: px, y: py, r0: L.sc * 0.5, r1: L.sc * (e.ignited ? 4.4 : 3.0), life: 0.5, max: 0.5, color: e.ignited ? '#ffe066' : '#8efbe6' });
+    R.parts.burst({ x: px, y: py, count: e.ignited ? 32 : 18, speed: [90, 360], life: [0.35, 0.85], size: [2.5, 6.2], colors: ['#ffe066', '#8cf7ff', '#d4a6ff', '#ffffff'], shape: 'star', spin: 6, drag: 2.0 });
+    if (e.extra > 0) {
+      const sz = clamp(L.sc * 1.15, 16, 40);
+      R.floats.add({ x: wordX(L, px, `+${fmt(e.extra)} LUCID`, sz), y: wordY(L, py - L.sc * 1.5, sz), text: `+${fmt(e.extra)} LUCID`, color: '#ffe169', size: sz, life: 1.25, rise: L.sc * 1.7 });
+    }
+    if (e.ignited) {
+      R.callouts.show('LUCID DREAM OVERDRIVE!', { sub: '2× CASCADE · TRIPLE MOON CHARGED', color: '#ffe169', life: 1.5, size: 32 });
+    } else if (e.chainRestored) {
+      R.callouts.show('CONSTELLATION CASCADE!', { sub: `${e.cleared} CLEARED · TRIPLE MOON READY`, color: '#8efbe6', life: 1.25, size: 30 });
+    } else if (e.bounces > 0) {
+      R.callouts.show(e.bounces >= 2 ? 'DOUBLE LUCID BANK!' : 'LUCID BANK!', { sub: `×${e.mult} CASCADE · +${fmt(e.extra)}`, color: '#ffe169', life: 1.05, size: 28 });
+    }
+  },
   clear(R) {
     R.parts.clear(); R.floats.clear(); R.ghosts.length = 0; R.caps.length = 0; R.rings.length = 0; R.marks.length = 0;
+    R.hitstop.clear(); R.flashFx.clear(); R.callouts.clear();
     R.flash = 0; R.hourMark = null; R.spiralOn = false; R.spiral = 0;
   },
 };
@@ -136,6 +165,8 @@ export const fx = {
 export function update(R, dt) {
   R.time += dt;
   R.parts.update(dt); R.floats.update(dt); R.shake.update(dt);
+  R.flashFx.update(dt); R.callouts.update(dt);
+  if (!REDUCED) R.starlight.update(dt);
   for (const list of [R.ghosts, R.rings, R.marks]) {
     for (let i = list.length - 1; i >= 0; i--) { list[i].life -= dt; if (list[i].life <= 0) list.splice(i, 1); }
   }
@@ -168,6 +199,7 @@ import { backdrop } from '../kit/backdrop.js';
 import nightUrl from './midnight.webp';
 import dayUrl from './sunrise.webp';
 const lakeshore = backdrop(nightUrl), daybreak = backdrop(dayUrl);
+const lanternSky = backdrop('/images/games/scenes/overthinking.webp');
 
 // ---------- the sky ----------
 function drawSky(R, hf, calm) {
@@ -202,7 +234,16 @@ function drawSky(R, hf, calm) {
 
   // Fade the village lights with the same clock that moves the moon.
   // A little of the painted aurora beneath still shines through.
-  if (lakeshore.image?.naturalWidth && daybreak.image?.naturalWidth) {
+  if (REWORK && lanternSky.image?.naturalWidth) {
+    ctx.globalAlpha = 0.88;
+    lanternSky.draw(ctx, 0, 0, L.w, L.h, 0.5, 0.5);
+    if (night < 1 && daybreak.image?.naturalWidth) {
+      ctx.globalAlpha = (1 - night) * 0.94;
+      daybreak.draw(ctx, 0, 0, L.w, L.h, 0.5, 1);
+    }
+    ctx.globalAlpha = 1;
+    drawVignette(ctx, L.w, L.h, '#090520', 0.34);
+  } else if (lakeshore.image?.naturalWidth && daybreak.image?.naturalWidth) {
     ctx.globalAlpha = .84;
     lakeshore.draw(ctx, 0, 0, L.w, L.h, .5, 1);
     ctx.globalAlpha = (1 - night) * .97;
@@ -290,7 +331,7 @@ function lanterns(R, S) {
     ctx.restore();
   }
   if (!S.pen.down && !S.over) {
-    const label = S.moon ? S.moon.ready ? 'TRIPLE MOON READY' : c.left>0 ? pts.filter(p=>p.lit).length+'/3  FOR MULTIBALL   '+Math.ceil(c.left)+'s' : S.moon.balls.length ? S.moon.steer ? 'TAP TO REDIRECT' : 'BANK TO CHANGE COLOR' : 'TAP TO AIM THE MOON' : c.left > 0 ? pts.filter(p => p.lit).length + '/3 LIT   ' + Math.ceil(c.left) + 's' : 'LOOP A THOUGHT + ◇';
+    const label = S.moon ? S.moon.lucidT > 0 ? 'LUCID OVERDRIVE ×2   ' + Math.ceil(S.moon.lucidT) + 's' : S.moon.ready ? 'TRIPLE MOON READY' : c.left>0 ? pts.filter(p=>p.lit).length+'/3  FOR MULTIBALL   '+Math.ceil(c.left)+'s' : S.moon.balls.length ? S.moon.steer ? 'TAP TO REDIRECT' : 'BANK FOR ×1.5 LUCID BONUS' : 'TAP TO AIM · BANK FOR LUCID' : c.left > 0 ? pts.filter(p => p.lit).length + '/3 LIT   ' + Math.ceil(c.left) + 's' : 'LOOP A THOUGHT + ◇';
     const x = L.fx + L.fw / 2, y = L.fy + L.fh - 20;
     ctx.font = '900 12px ' + DISPLAY; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     const w = ctx.measureText(label).width + 20;
@@ -306,11 +347,19 @@ function drawField(R, o) {
   ctx.beginPath();
   ctx.moveTo(L.fx + r, L.fy); ctx.arcTo(L.fx + L.fw, L.fy, L.fx + L.fw, L.fy + L.fh, r); ctx.arcTo(L.fx + L.fw, L.fy + L.fh, L.fx, L.fy + L.fh, r);
   ctx.arcTo(L.fx, L.fy + L.fh, L.fx, L.fy, r); ctx.arcTo(L.fx, L.fy, L.fx + L.fw, L.fy, r); ctx.closePath();
-  ctx.fillStyle = 'rgba(255,255,255,.045)'; ctx.fill();
+  if (REWORK) {
+    const tf = ctx.createRadialGradient(L.fx + L.fw * 0.5, L.fy + L.fh * 0.48, L.sc * 1.5, L.fx + L.fw * 0.5, L.fy + L.fh * 0.5, Math.max(L.fw, L.fh) * 0.68);
+    tf.addColorStop(0, o.lucid ? 'rgba(66, 38, 126, 0.24)' : 'rgba(24, 15, 62, 0.22)');
+    tf.addColorStop(1, o.lucid ? 'rgba(34, 16, 76, 0.42)' : 'rgba(12, 8, 36, 0.44)');
+    ctx.fillStyle = tf; ctx.fill();
+    drawGlow(ctx, L.fx + L.fw * 0.5, L.fy + L.fh * 0.5, Math.min(L.fw, L.fh) * 0.48, o.lucid ? '#ffe066' : '#8a7aff', o.lucid ? 0.16 : 0.08);
+  } else {
+    ctx.fillStyle = 'rgba(255,255,255,.045)'; ctx.fill();
+  }
   const warn = o.fillK > 0.8 ? clamp((o.fillK - 0.8) / 0.2, 0, 1) : 0;
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = warn > 0 ? mix('#ffffff', '#ff3d6e', warn) : '#ffffff';
-  ctx.globalAlpha = 0.16 + 0.5 * warn * (REDUCED ? 0.7 : 0.6 + 0.4 * Math.sin(R.time * 9));
+  ctx.lineWidth = REWORK && o.lucid ? 3 : 2;
+  ctx.strokeStyle = warn > 0 ? mix('#ffffff', '#ff3d6e', warn) : REWORK && o.lucid ? '#ffe066' : REWORK ? '#d8ccff' : '#ffffff';
+  ctx.globalAlpha = (REWORK && o.lucid ? 0.55 : 0.18) + 0.5 * warn * (REDUCED ? 0.7 : 0.6 + 0.4 * Math.sin(R.time * 9));
   ctx.stroke();
   ctx.globalAlpha = 1;
   // the little bubbles from her head to her thoughts
@@ -635,6 +684,8 @@ export function draw(R, S, o) {
   o.pvIds = o.pv ? new Set(o.pv.ids) : null;
   o.fillK = o.fillK || 0;
   drawSky(R, o.hf, REDUCED);
+  R.starlight.draw(ctx, L.w, L.h, o.lucid ? 0.76 : 0.46);
+  if (REWORK && o.lucid) drawSpeedLines(ctx, L.w, L.h, R.time, '#ffe066', 0.34);
   ctx.save();
   R.shake.apply(ctx, L.w / 2, L.h / 2);
   drawField(R, o);
@@ -647,6 +698,8 @@ export function draw(R, S, o) {
   drawCaptures(R);
   drawOverlays(R, S, o);
   ctx.restore();
+  R.flashFx.draw(ctx, L.w, L.h);
+  R.callouts.draw(ctx, L.w, L.h);
   // the night is over: the sun comes up behind her
   if (o.sunrise > 0) drawSun(R, o.sunrise);
   // behind the title's words: the same game, quieter

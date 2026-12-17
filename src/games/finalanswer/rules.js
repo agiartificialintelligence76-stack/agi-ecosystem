@@ -1,7 +1,7 @@
 // FINAL ANSWER: pure game-show rules (no DOM, no wall clock, 100% deterministic with seeded RNG).
 // Fifteen rungs from 100 to 1,000,000, custom movable 2nd safety net, 4 starting lifelines + unlockable 5th at Q10,
 // Stage Hype speed bonus pot, Hot Streak Fever, Walk Away, and three modes: Classic, Daily Show, High Voltage (Blitz).
-import { rng } from '../kit/fx.js';
+import { rng, gradeOf } from '../kit/fx.js';
 import { QUESTIONS } from './questions.js';
 
 export const LETTERS = Object.freeze(['A', 'B', 'C', 'D']);
@@ -30,6 +30,7 @@ export const BASE_SAFE_INDEX = 4;        // Rung 5 (1,000)
 export const CUSTOM_FLOOR_MIN = 6;       // Rung 7 (4,000)
 export const CUSTOM_FLOOR_MAX = 13;      // Rung 14 (500,000)
 export const SWAP_UNLOCK_INDEX = 9;      // Clear Rung 10 (32,000) -> unlock SWAP!
+export const HEAT_STREAK = 2;            // 2+ consecutive clears ignite Prime-Time Heat & unlock Spotlight Double-Down
 export const FEVER_STREAK = 3;           // 3 fast/clean answers ignite Stage Fever
 
 export const MODES = Object.freeze({
@@ -201,6 +202,7 @@ export function createRun({ mode = 'classic', seed = 7, date = dateKey(), seen =
     customFloorLocked: false,       // true once player actually clears customFloorIndex!
     lifelines,
     spotlight: false,
+    doubleDown: false,              // High-risk 2x Spotlight Double-Down armed on this rung
     usedOnQuestion: [],             // lifeline ids used on current question
     eliminated: [],                 // eliminated option indices (0..3) on current question
     armed: null,                    // currently highlighted option index before Final Answer
@@ -211,7 +213,11 @@ export function createRun({ mode = 'classic', seed = 7, date = dateKey(), seen =
     streak: 0,
     bestStreak: 0,
     fever: false,
-    speedPot: 0,                    // banked speed/hype bonus points (kept even on walk away or safety net!)
+    heat: false,                    // Prime-Time Heat active (streak >= 2)
+    heatPot: 0,                     // total Prime-Time Heat streak bonus banked
+    doubleDownPot: 0,               // total Spotlight Double-Down 2x bonus banked
+    doubleDownWins: 0,              // number of Double-Down calls won
+    speedPot: 0,                    // banked speed/hype/heat bonus points (kept even on walk away or safety net!)
     fastAnswers: 0,
     totalTime: 0,
     swapsDone: 0,
@@ -285,6 +291,30 @@ export function speedBonusFor(rungValue, elapsedSec, cfg, fever = false) {
   return Math.max(10, raw);
 }
 
+// Prime-Time Heat: exposing 2+ liars consecutively escalates the streak multiplier
+export function heatMultiplier(streak) {
+  if (streak >= 9) return 3;
+  if (streak >= 6) return 2.5;
+  if (streak >= 5) return 2;
+  if (streak >= 4) return 1.75;
+  if (streak >= 3) return 1.5;
+  if (streak >= HEAT_STREAK) return 1.25;
+  return 1;
+}
+
+export function heatRatio(streak) {
+  if (!Number.isFinite(streak) || streak <= 0) return 0;
+  return Math.min(1, streak / 6);
+}
+
+// Escalating Prime-Time Heat bonus earned on each consecutive clear once Heat ignites (streak >= 2)
+export function heatBonusFor(rungValue, streak) {
+  const mult = heatMultiplier(streak);
+  if (mult <= 1) return 0;
+  const raw = Math.round((rungValue * (mult - 1) * 0.25) / 10) * 10;
+  return Math.max(20, raw);
+}
+
 // Blitz multiplier grows with streak: 1.0x -> 1.25x -> 1.5x -> 2.0x -> 2.5x -> 3.0x
 export function blitzMultiplier(streak) {
   if (streak >= 10) return 3;
@@ -303,8 +333,27 @@ export function enterSpotlight(run, elapsed) {
   run.spotlight = true;
   return true;
 }
+
+// Spotlight Double-Down: unlocked once Prime-Time Heat is ignited (streak >= 2).
+// High-risk 8s spotlight call with no lifelines/walk: win banks +100% rung value (2x round points); miss halves bonus pot!
+export function canDoubleDown(run, elapsed = 0) {
+  return Boolean(
+    run && !run.over && run.streak >= HEAT_STREAK && !run.usedOnQuestion.length &&
+    !run.spotlight && !run.doubleDown && run.armed == null &&
+    elapsed >= 0 && elapsed < SPOT_CLOCK
+  );
+}
+
+export function enterDoubleDown(run, elapsed = 0) {
+  if (!canDoubleDown(run, elapsed)) return false;
+  run.spotlight = true;
+  run.doubleDown = true;
+  return true;
+}
+
 function resetQuestionState(run) {
   run.spotlight = false;
+  run.doubleDown = false;
   run.usedOnQuestion = [];
   run.eliminated = [];
   run.armed = null;
@@ -474,13 +523,25 @@ export function lockAnswer(run, idx, elapsedSec = 5) {
     run.totalTime += time;
 
     const wasFever = run.fever;
+    const wasHeat = run.heat;
     const isFast = time <= run.cfg.clock * 0.5;
     if (isFast) run.fastAnswers++;
+    if (run.streak >= HEAT_STREAK) run.heat = true;
     if (run.streak >= FEVER_STREAK) run.fever = true;
+    const ignitedHeat = !wasHeat && run.heat;
     const ignitedFever = !wasFever && run.fever;
 
-    const bonus = speedBonusFor(rung.value, time, run.cfg, run.fever) +
-      (run.spotlight ? Math.round(rung.value / 4) : 0);
+    const heatMult = heatMultiplier(run.streak);
+    const speedPart = speedBonusFor(rung.value, time, run.cfg, run.fever);
+    const heatBonus = heatBonusFor(rung.value, run.streak);
+    const doubleDownBonus = run.doubleDown ? rung.value : 0;
+    const spotBonus = run.spotlight && !run.doubleDown ? Math.round(rung.value / 4) : 0;
+    const bonus = speedPart + heatBonus + doubleDownBonus + spotBonus;
+    run.heatPot += heatBonus;
+    if (doubleDownBonus > 0) {
+      run.doubleDownPot += doubleDownBonus;
+      run.doubleDownWins++;
+    }
     run.speedPot += bonus;
 
     let milestone = null;
@@ -508,6 +569,9 @@ export function lockAnswer(run, idx, elapsedSec = 5) {
       correct: q.correct,
       time,
       speedBonus: bonus,
+      heatBonus,
+      doubleDown: run.doubleDown,
+      doubleDownBonus,
       lifelines: [...run.usedOnQuestion],
     });
 
@@ -524,7 +588,14 @@ export function lockAnswer(run, idx, elapsedSec = 5) {
       rung,
       fact: q.fact,
       speedBonus: bonus,
+      heatBonus,
+      heatMult,
+      doubleDown: run.doubleDown,
+      doubleDownBonus,
+      roundMultiplier: run.doubleDown ? 2 : 1,
       streak: run.streak,
+      heat: run.heat,
+      ignitedHeat,
       fever: run.fever,
       ignitedFever,
       milestone,
@@ -538,6 +609,7 @@ export function lockAnswer(run, idx, elapsedSec = 5) {
     run.eliminated.push(idx);
     run.armed = null;
     run.streak = 0;
+    run.heat = false;
     run.fever = false;
     return {
       ok: true,
@@ -547,8 +619,13 @@ export function lockAnswer(run, idx, elapsedSec = 5) {
     };
   }
 
-  // Final wrong answer -> drop to highest guaranteed floor
+  // Final wrong answer -> drop to highest guaranteed floor (Double-Down miss forfeits half bonus pot!)
+  const wasDoubleDown = run.doubleDown;
+  if (wasDoubleDown) {
+    run.speedPot = Math.floor(run.speedPot / 2);
+  }
   run.streak = 0;
+  run.heat = false;
   run.fever = false;
   run.totalTime += time;
   run.history.push({
@@ -560,6 +637,7 @@ export function lockAnswer(run, idx, elapsedSec = 5) {
     correct: q.correct,
     time,
     speedBonus: 0,
+    doubleDown: wasDoubleDown,
     lifelines: [...run.usedOnQuestion],
   });
   const floorVal = guaranteedValue(run);
@@ -572,6 +650,7 @@ export function lockAnswer(run, idx, elapsedSec = 5) {
     rung,
     fact: q.fact,
     floorValue: floorVal,
+    doubleDownBurned: wasDoubleDown,
   };
 }
 
@@ -617,7 +696,12 @@ export function timeoutQuestion(run) {
   if (!run || run.over || (!run.cfg.hardClock && !run.spotlight)) return { ok: false };
   const q = currentQuestion(run);
   const rung = currentRung(run);
+  const wasDoubleDown = run.doubleDown;
+  if (wasDoubleDown) {
+    run.speedPot = Math.floor(run.speedPot / 2);
+  }
   run.streak = 0;
+  run.heat = false;
   run.fever = false;
   const limit = run.spotlight ? SPOT_CLOCK : run.cfg.clock;
   run.totalTime += limit;
@@ -630,6 +714,7 @@ export function timeoutQuestion(run) {
     correct: q.correct,
     time: limit,
     speedBonus: 0,
+    doubleDown: wasDoubleDown,
     lifelines: [...run.usedOnQuestion],
   });
   const floorVal = guaranteedValue(run);
@@ -641,6 +726,7 @@ export function timeoutQuestion(run) {
     fact: q.fact,
     floorValue: floorVal,
     rung,
+    doubleDownBurned: wasDoubleDown,
   };
 }
 
@@ -660,6 +746,13 @@ export function lifelinesRemaining(run) {
   return Object.values(run.lifelines).filter((s) => s.available && !s.used && !s.locked).length;
 }
 
+export function rankOf(run) {
+  if (!run) return 'C';
+  if (run.endReason === 'million') return 'S+';
+  const score = run.over ? run.finalScore : (walkValue(run) + run.speedPot);
+  return gradeOf(score, [1500, 16000, 125000, 500000]);
+}
+
 export function summary(run) {
   const answered = run.history.filter((h) => h.outcome === 'ok').length;
   const usedLifelines = Object.values(run.lifelines).filter((s) => s.used).length;
@@ -670,11 +763,15 @@ export function summary(run) {
     cleared: run.cleared,
     ladder: run.finalLadder,
     speedPot: run.speedPot,
+    heatPot: run.heatPot || 0,
+    doubleDownPot: run.doubleDownPot || 0,
+    doubleDownWins: run.doubleDownWins || 0,
     score: run.finalScore,
     bestStreak: run.bestStreak,
     usedLifelines,
     avgTime: Math.round(avgTime * 10) / 10,
     wonMillion: run.endReason === 'million',
+    rank: rankOf(run),
   };
 }
 

@@ -41,14 +41,20 @@ export function createSound(audio) {
       for (let i = 0; i < n; i++) {
         bell(steps[i], 0.042 + i * 0.043, 0.71, 0.16 / Math.sqrt(i + 1));
       }
+      if (count >= 2 && audio.settings.sound) audio.comboChime?.(count + 1, { base: 440, vol: 0.13 });
+    },
+    constellation(streak = 1) {
+      if (!audio.settings.sound) return;
+      audio.comboChime?.(Math.min(10, 3 + streak), { base: 523.25, vol: 0.15 });
     },
     miss() {
       tone({ freq: 247, slide: 185, type: 'triangle', dur: 0.11, vol: 0.065 });
       paper(0.065, 0.052);
     },
-    clear(sky) {
+    clear(sky, streak = 0) {
       const phrase = sky % 2 ? [5, 7, 8, 10] : [8, 6, 7, 10];
       phrase.forEach((step, i) => bell(step, 0.12 + i * 0.073, 0.82, 0.073));
+      if (audio.settings.sound) audio.comboChime?.(Math.min(12, 4 + streak * 2), { base: 440, vol: 0.14 });
     },
     end(won) {
       const phrase = won ? [0, 3, 5, 7, 8, 10] : [7, 5, 3, 0];

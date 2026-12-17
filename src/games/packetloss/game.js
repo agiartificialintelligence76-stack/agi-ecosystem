@@ -11,8 +11,8 @@ import { createShell, el } from '../kit/shell.js';
 import { fitCanvas } from '../kit/canvas.js';
 import { createLoop } from '../kit/loop.js';
 import { pointer, keyboard } from '../kit/input.js';
-import { Particles, Shake, FloatText, clamp, approach, fmt, rgba, TAU } from '../kit/fx.js';
-import { whistle } from './express.js';
+import { Particles, Shake, FloatText, Hitstop, Flash, Callouts, gradeOf, clamp, approach, fmt, rgba, TAU } from '../kit/fx.js';
+import { whistle, STEAM } from './express.js';
 import { REWORK, DEMO, SEED, TOUCH, REDUCED, QUERY } from '../kit/env.js';
 import { MAZES, W, H, DX, DY } from './mazes.js';
 import { createSim, step, request, nextMaze, bfs, wrapX, STEP, TUNE, LEFT, UP, RIGHT, DOWN } from './sim.js';
@@ -63,6 +63,7 @@ view = fitCanvas(canvas, { maxDpr: 2, alpha: false, onResize: () => relayout() }
 const sfx = createSfx(shell.audio);
 const comms = createComms(shell.stage);
 const scoreChip = shell.chip('Score', 0, { accent: true });
+const steamMeter = shell.meter('Steam', { tone: 'gold' });
 const mazeChip = shell.chip(REWORK ? 'Mail' : 'Maze', 1);
 mazeChip.node.classList.add('pl-chip-maze');
 const sig = signalBars(shell.chip('Signal', ''));
@@ -72,9 +73,10 @@ const store = shell.store;
 let mode = 'boot';            // title · play · demo
 let S = null, ai = null, seq = null, banner = null, tip = null;
 let now = 0, demoGoAt = 0, runSeed = 1, attractN = 0, demoRuns = 0;
-let musicKey = '', lastLineAt = -9, echoSaid = false;
+let musicKey = '', musicLoop = null, lastLineAt = -9, echoSaid = false;
 const F = {
-  parts: new Particles(420), floats: new FloatText(), shake: new Shake({ max: 9, decay: 2.4 }),
+  parts: new Particles(480), floats: new FloatText(), shake: new Shake({ max: 9, decay: 2.4 }),
+  hitstop: new Hitstop(), screenFlash: new Flash(), callouts: new Callouts(),
   look: [0, 1, 2, 3].map(() => ({ x: 0, y: 1 })), squash: 0, glitch: 0, flash: 0, flashColor: C.honey, wave: null, calm: 0,
   showPlayer: true, px: 0, py: 0, lean: 0, lostT: 0,
 };
@@ -178,15 +180,18 @@ function setMusic(enc) {
   const k = `${S.n}|${enc}`;
   if (k === musicKey) return;
   musicKey = k;
-  shell.audio.music(createMusic(S.n, enc));
+  musicLoop = createMusic(S.n, enc);
+  if (S.express?.bullet > 0) musicLoop.setIntensity(1);
+  shell.audio.music(musicLoop);
 }
-function stopMusic() { musicKey = ''; shell.audio.stopMusic(); }
+function stopMusic() { musicKey = ''; musicLoop = null; shell.audio.stopMusic(); }
 
 // ---------- runs ----------
 function resetFx() {
-  F.parts.clear(); F.floats.clear();
+  F.parts.clear(); F.floats.clear(); F.hitstop.clear(); F.screenFlash.clear(); F.callouts.clear();
   F.squash = 0; F.glitch = 0; F.flash = 0; F.wave = null; F.calm = 0; F.showPlayer = true; F.px = 0; F.py = 0; F.lostT = 0;
   for (const l of F.look) { l.x = 0; l.y = 1; }
+  steamMeter.set(0, { hot: false, text: 'Steam' });
   banner = null; tip = null; seq = null;
 }
 function newRun() {
@@ -279,13 +284,16 @@ function endRun() {
   const best = store.best();
   const isBest = S.score > 0 && (best == null || S.score > best);
   stopMusic();
+  const rank = gradeOf(S.score, [2500, 6500, 13000, 22000]);
+  if (rank === 'S+' || rank === 'S') shell.audio.fanfare(rank);
   shell.over({
     score: S.score,
+    rank,
     title: 'Connection lost',
     stats: [
       ['Mazes delivered', String(S.mazesDone)],
       ['Quarantined', String(S.quarantined)],
-      ['Bits collected', fmt(Math.max(0, S.bitsCollected))],
+      ...(S.express ? [['Bullet Express', String(S.express.bulletCount || 0)], ['Rail Stuns', String(S.express.stuns || 0)]] : [['Bits collected', fmt(Math.max(0, S.bitsCollected))]]),
       ['Reached', `Maze ${S.n + 1} · ${S.maze.name}`, { wide: true }],
     ],
     line: endLine(S.mazesDone, isBest),
@@ -367,10 +375,46 @@ function handle(e) {
     case 'station':
       if (play) {
         if (S.express.done === 4) award('packetloss');
-        mazeChip.set(S.express.done+'/4',{pop:true}); scoreChip.set(S.score);
-        sfx.quarantine(2); shell.haptic([12,20,18]); say('special delivery. love, agi-1');
+        mazeChip.set(S.express.done+'/4',{pop:true}); scoreChip.set(S.score, { pop: true });
+        F.hitstop.hit(0.045);
+        F.screenFlash.trigger(e.bullet ? C.mint : C.honey, 0.22, 0.18);
+        F.callouts.show(e.bullet ? 'BULLET DELIVERY ×2!' : 'EXPRESS DELIVERY!', { color: e.bullet ? C.mint : C.honey, sub: `+${fmt(e.pts)} · STEAM CHARGING`, life: 1.05, size: 28, yRatio: 0.24 });
+        sfx.delivery(S.express.done); shell.haptic([12,20,18]); say('special delivery. love, agi-1');
       }
-      pop(e.x,e.y,'MAIL +'+e.pts,C.honey,.93,1.2);
+      F.parts.burst({ x: mx(e.x), y: my(e.y), count: 22, speed: [80, 260], life: [0.3, 0.7], size: [3, 6], colors: [C.honey, C.mint, C.paper], shape: 'star', spin: 6 });
+      pop(e.x,e.y,(e.bullet ? '2× MAIL +' : 'MAIL +')+e.pts,C.honey,.98,1.2);
+      break;
+    case 'steamReady':
+      if (play) {
+        sfx.steamReady();
+        F.callouts.show('STEAM CHARGED!', { color: C.honey, sub: TOUCH ? 'TAP TO IGNITE BULLET EXPRESS' : 'SPACE FOR BULLET EXPRESS', life: 1.15, size: 28, yRatio: 0.24 });
+      }
+      break;
+    case 'bullet':
+      F.hitstop.hit(0.055);
+      F.screenFlash.trigger(C.mint, 0.28, 0.24);
+      F.shake.kick(0.28);
+      F.parts.burst({ x: mx(e.x), y: my(e.y), count: 32, speed: [120, 340], life: [0.3, 0.75], size: [3, 7], colors: [C.mint, C.honey, C.paper], shape: 'star', spin: 7 });
+      if (play) {
+        sfx.bullet(); shell.haptic([14, 24, 18]); scoreChip.set(S.score, { pop: true });
+        musicLoop?.setIntensity?.(1);
+        F.callouts.show('BULLET EXPRESS!', { color: C.mint, sub: 'ELECTRIC RAIL WAKE · 2× MAIL', life: 1.25, size: 32, yRatio: 0.24 });
+      }
+      pop(e.x, e.y, 'BULLET EXPRESS!', C.mint, 1.05, 1.0);
+      break;
+    case 'bulletEnd':
+      musicLoop?.setIntensity?.(0);
+      if (loud) sfx.bulletEnd();
+      break;
+    case 'wakeStun':
+      F.hitstop.hit(0.038);
+      F.shake.kick(0.18);
+      F.parts.burst({ x: mx(e.x), y: my(e.y), count: 22, speed: [90, 280], life: [0.25, 0.6], size: [2.5, 5.5], colors: [C.mint, C.honey, C.paper], shape: 'spark', drag: 2.5 });
+      if (play) {
+        sfx.wakeStun(e.stuns); shell.haptic(14); scoreChip.set(S.score, { pop: true });
+        F.callouts.show('RAIL SHOCK!', { color: C.mint, sub: `${KIND_NAME[e.kind]} STUNNED · +${e.pts}`, life: 0.9, size: 26, yRatio: 0.28 });
+      }
+      pop(e.x, e.y, `ZAPPED +${e.pts}`, C.mint, 0.95, 1.0);
       break;
     case 'wagon':
       if (loud) { sfx.select(); if (S.express.cars===2) say('next stop, a red flag.'); }
@@ -596,6 +640,7 @@ const loop = createLoop({
     if (!S) return;
     if (mode === 'play') {
       if (shell.state !== 'play') return;
+      if (F.hitstop.step(dt)) return;
       if (seq) { updateSeq(dt); return; }
       if (js.on && js.dir >= 0) request(S, js.dir);
       else if (held.length) request(S, held[held.length - 1]);
@@ -618,10 +663,19 @@ const loop = createLoop({
     const dt = Math.min(frameDt, 0.05);
     now += dt;
     const ctx = view.begin(false);
-    drawBackground(ctx, view);
+    drawBackground(ctx, view, dt, Boolean(S?.express?.bullet > 0));
     if (!S) return;
     // effects
-    F.parts.update(dt); F.floats.update(dt); F.shake.update(dt);
+    F.parts.update(dt); F.floats.update(dt); F.shake.update(dt); F.screenFlash.update(dt); F.callouts.update(dt);
+    if (mode === 'play') {
+      if (S.express) {
+        const b = S.express.bullet > 0;
+        const ratio = b ? S.express.bullet / STEAM.bulletDur : S.express.steam;
+        steamMeter.set(ratio, { hot: b || S.express.steam >= 1, text: b ? 'BULLET 2×' : S.express.steam >= 1 ? 'STEAM READY' : 'Steam' });
+      } else {
+        steamMeter.set(S.enc > 0 ? S.enc / Math.max(1, S.encMax) : 0, { hot: S.enc > 0, text: S.enc > 0 ? 'ENCRYPTED' : 'Steam' });
+      }
+    }
     F.squash = Math.max(0, F.squash - dt * 7);
     F.glitch = Math.max(0, F.glitch - dt);
     F.flash = Math.max(0, F.flash - dt);
@@ -655,6 +709,8 @@ const loop = createLoop({
     if (seq?.kind === 'lost') drawStatic(ctx);
     ctx.restore();
     if (F.flash > 0) { ctx.fillStyle = rgba(F.flashColor, F.flash * 1.1); ctx.fillRect(0, 0, view.w, view.h); }
+    F.screenFlash.draw(ctx, view.w, view.h);
+    F.callouts.draw(ctx, view.w, view.h);
     if (F.glitch > 0 && !REDUCED) glitchSlices(ctx);
     if (mode === 'title') {
       ctx.fillStyle = 'rgba(8,10,28,0.6)'; ctx.fillRect(0, 0, view.w, view.h);

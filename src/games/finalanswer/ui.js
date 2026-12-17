@@ -6,8 +6,9 @@ import { cast } from '../kit/cast.js';
 import { fmt } from '../kit/fx.js';
 import {
   LADDER, LETTERS, LIFELINE_META, BASE_SAFE_INDEX,
-  CUSTOM_FLOOR_MIN, CUSTOM_FLOOR_MAX,
-  currentQuestion, currentRung, guaranteedValue, walkValue, canWalkAway, canSetCustomFloor, blitzMultiplier,
+  CUSTOM_FLOOR_MIN, CUSTOM_FLOOR_MAX, HEAT_STREAK,
+  currentQuestion, currentRung, guaranteedValue, walkValue, canWalkAway, canSetCustomFloor,
+  blitzMultiplier, heatMultiplier,
 } from './rules.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -103,12 +104,20 @@ export function createUI(stage, handlers) {
   host.ready.then(changePose);
   const hostText = el('p', 'fa-host-text', 'welcome to the hot seat! 💜');
   const hostBadges = el('div', 'fa-host-badges');
+  const heatBadge = el('span', { class: 'fa-pill is-heat', hidden: true }, 'HEAT ×1.25');
   const feverBadge = el('span', { class: 'fa-pill is-fever', hidden: true }, 'FEVER ×1.5');
   const doubleBadge = el('span', { class: 'fa-pill is-double', hidden: true }, '2× SHIELD');
   const potBadge = el('span', { class: 'fa-pill is-pot', hidden: true }, '+0 BONUS');
   const spot = el('button', { class: 'fa-spot', type: 'button', title: '8 seconds, no help or walk. Bank an extra 25% if right.' });
   spot.addEventListener('click', () => handlers.onSpotlight?.());
-  hostBadges.append(feverBadge, doubleBadge, potBadge, spot);
+  const ddBtn = el('button', {
+    class: 'fa-dd',
+    type: 'button',
+    hidden: true,
+    title: 'Prime-Time Double-Down (X): 8s Spotlight call for 2x round points! Miss halves bonus pot.',
+  }, '★ DOUBLE DOWN 2×');
+  ddBtn.addEventListener('click', () => handlers.onDoubleDown?.());
+  hostBadges.append(heatBadge, feverBadge, doubleBadge, potBadge, ddBtn, spot);
   const hostBar = el('div', 'fa-host', hostAvatar, el('div', 'fa-host-copy', hostText, hostBadges));
 
   // ---------- QUESTION PLAQUE ----------
@@ -327,6 +336,10 @@ export function createUI(stage, handlers) {
     mFloor.classList.toggle('is-safe', floorVal > 0);
 
     // Host status badges
+    const hMult = heatMultiplier(run.streak);
+    heatBadge.hidden = hMult <= 1;
+    heatBadge.textContent = `HEAT ×${hMult}`;
+
     feverBadge.hidden = !run.fever;
     if (run.mode === 'blitz') {
       const mult = blitzMultiplier(run.streak);
@@ -341,13 +354,23 @@ export function createUI(stage, handlers) {
     potBadge.textContent = `+${fmt(run.speedPot)} BONUS`;
 
     wrap.classList.toggle('is-spot', run.spotlight);
-    spot.hidden = phase !== 'ask' || run.usedOnQuestion.length > 0 || run.armed != null;
+    wrap.classList.toggle('is-heat', Boolean(run.heat || run.streak >= HEAT_STREAK));
+    wrap.classList.toggle('is-dd', Boolean(run.doubleDown));
+    wrap.classList.toggle('is-locking', phase === 'lock');
+
+    const ddUnlocked = run.streak >= HEAT_STREAK;
+    const ddCanShow = phase === 'ask' && !run.usedOnQuestion.length && run.armed == null && (ddUnlocked || run.doubleDown) && (!run.spotlight || run.doubleDown);
+    ddBtn.hidden = !ddCanShow;
+    ddBtn.disabled = run.doubleDown;
+    ddBtn.textContent = run.doubleDown ? '★ 2× DOUBLE-DOWN LIVE' : '★ 2× DOUBLE DOWN · 8s';
+
+    spot.hidden = phase !== 'ask' || run.usedOnQuestion.length > 0 || run.armed != null || run.doubleDown || ddUnlocked;
     spot.disabled = run.spotlight;
     spot.textContent = run.spotlight ? '★ LOCK BEFORE ZERO' : '★ SPOTLIGHT · 8s · +25%';
     // Question plaque
     qStep.textContent = `QUESTION ${rung.rung} OF 15`;
     qCat.textContent = q.cat.toUpperCase();
-    qPrize.textContent = `FOR ${fmt(rung.value)}`;
+    qPrize.textContent = run.doubleDown ? `2× FOR ${fmt(rung.value * 2)}` : `FOR ${fmt(rung.value)}`;
     qPlaque.dataset.tier = String(rung.tier);
     qBody.textContent = q.q;
 
@@ -415,9 +438,15 @@ export function createUI(stage, handlers) {
       insight.hidden = false;
       insight.dataset.kind = revealData.result === 'correct' || revealData.result === 'million' ? 'good' : revealData.result === 'walk' ? 'walk' : 'bad';
       insightTag.textContent = revealData.result === 'million'
-        ? '1,000,000 CROWN 👑'
+        ? (revealData.doubleDown ? '1,000,000 DOUBLE-DOWN CROWN 👑' : '1,000,000 CROWN 👑')
         : revealData.result === 'correct'
-          ? (revealData.speedBonus > 0 ? `CORRECT · +${fmt(revealData.speedBonus)} SPEED BONUS` : 'CORRECT!')
+          ? (revealData.doubleDownBonus > 0
+            ? `2× DOUBLE-DOWN · +${fmt(revealData.speedBonus)} BONUS`
+            : revealData.heatBonus > 0
+              ? `HEAT ×${revealData.heatMult} · +${fmt(revealData.speedBonus)} BONUS`
+              : revealData.speedBonus > 0
+                ? `CORRECT · +${fmt(revealData.speedBonus)} SPEED BONUS`
+                : 'CORRECT!')
           : revealData.result === 'walk'
             ? `BANKED ${fmt(run.finalScore)} PTS`
             : revealData.result === 'timeout'
@@ -498,7 +527,10 @@ export function createUI(stage, handlers) {
     setHost,
     setClock,
     renderRun,
-    spotWindow(open) { spot.classList.toggle('is-expired', !open); },
+    spotWindow(open, ddOpen = open) {
+      spot.classList.toggle('is-expired', !open);
+      ddBtn.classList.toggle('is-expired', !ddOpen);
+    },
     confirmWalk,
     toggleDrawer,
     isDrawerOpen: () => !drawer.hidden,

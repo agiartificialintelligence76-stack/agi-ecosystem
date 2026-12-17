@@ -2,9 +2,9 @@ import { award } from '../trophies.js';
 import { createShell, el } from '../kit/shell.js';
 import { createLoop } from '../kit/loop.js';
 import { DEMO, SEED, REDUCED, TOUCH } from '../kit/env.js';
-import { fmt } from '../kit/fx.js';
+import { Hitstop, fmt, gradeOf } from '../kit/fx.js';
 import { createRun, dailySeed, hold, release, cancel, aim, atRelay, relayCenter, boost, tick, pilot, DAILY, HZ } from './rules.js';
-import { startRoute, fly, aimBank, launchBank, point, nudge, preview } from './whiplash.js';
+import { startRoute, fly, aimBank, launchBank, point, nudge, preview, whiplashRatio, courierRank } from './whiplash.js';
 import { REWORK } from '../kit/env.js';
 import { createRenderer, worldPoint } from './render.js';
 import { say, shareText } from './lines.js';
@@ -17,6 +17,7 @@ const shell = createShell({
     steps: [
       ['Draw a flight', 'Hold anywhere and drag the dotted path through the parcel. Release to launch the cat. The path bends with gravity.'],
       ['Hook again', 'Once per flight, hold to freeze and drag a new path into the glowing chute. Mint reaches the chute. Gold also picks up the parcel.'],
+      ['Whiplash Boom', 'Release on the golden tangent sweet-spot to fire a supersonic Whiplash Boom and charge Hyper-Mail Overdrive: ×2 score and magnetic parcel catch!'],
       ['Keep your stamps', 'Avoid red rocks. Three gold deliveries return a stamp. Fly without hooking for 80 extra points. Complete 12 stops in Daily Run.'],
     ],
     touch: [['Hold & drag', 'Aim or redirect'], ['Release','Launch']],
@@ -41,6 +42,8 @@ const shell = createShell({
 });
 
 const score = shell.chip('Score', 0, { accent: true });
+const meterWhiplash = REWORK ? shell.meter('Whiplash', { tone: 'gold' }) : null;
+const hitstop = new Hitstop();
 const canvas = el('canvas', { tabindex: -1, 'aria-label': REWORK ? 'Skyhook. Drag a flight to the parcel, then hook again to steer into the chute.' : 'Skyhook. Hold the mouse or Space to swing. Release on mint.' });
 const field = el('div', 'sh-field');
 const route = el('span');
@@ -79,6 +82,10 @@ function hud() {
   score.set(run.score, { pop: run.score > 0 && !DEMO && !REDUCED });
   route.textContent = run.mode === 'daily' ? 'Daily · ' + run.delivered + '/' + DAILY : run.delivered + ' delivered';
   stamps.textContent = 'Stamps ' + '◆'.repeat(run.stamps) + '◇'.repeat(3 - run.stamps);
+  if (meterWhiplash && run.express) {
+    const hot = run.overdriveLeft > 0;
+    meterWhiplash.set(whiplashRatio(run), { hot, text: hot ? 'Hyper ×2' : 'Whiplash' });
+  }
 }
 
 function start(mode) {
@@ -96,12 +103,19 @@ function start(mode) {
 }
 
 function end() {
-  jingle(run.won ? [523, 659, 784, 1047] : [392, 330, 262, 196]);
+  const rank = run.express
+    ? courierRank(run)
+    : gradeOf(run.score, run.mode === 'daily' ? [1500, 2400, 3200, 4000] : [700, 1500, 2600, 4000]);
+  if (run.won || rank === 'S' || rank === 'S+') shell.audio.fanfare(rank);
+  else jingle([392, 330, 262, 196]);
+  const stats = [['Delivered', run.delivered], ['Gold', run.perfect], [REWORK ? 'Hooks' : 'Relays', run.relays], ['Best gold chain', run.bestChain]];
+  if (run.express) stats.push(['Whiplashes', run.whiplashes || 0]);
   shell.over({
     title: run.won ? 'Route complete!' : 'Out of stamps',
+    rank,
     score: run.score, bestKey: run.mode === 'daily' ? 'daily:' + run.day : 'best',
     label: run.mode === 'daily' ? 'Daily Run · ' + run.day : 'Endless points',
-    stats: [['Delivered', run.delivered], ['Gold', run.perfect], [REWORK ? 'Hooks' : 'Relays', run.relays], ['Best gold chain', run.bestChain]],
+    stats,
     line: say(run.won ? 'won' : 'over', run.seed + run.score),
     share: shareText(run), onAgain: () => start(run.mode), onMenu: title,
   });
@@ -138,6 +152,21 @@ function launch(id) {
   if (input !== id) return;
   input = null;
   if (!(REWORK ? launchBank(run) : release(run))) return;
+  if (REWORK && run.lastLaunch?.whiplash) {
+    render.onLaunch(run.lastLaunch);
+    if (!DEMO) {
+      hitstop.hit(.045);
+      shell.audio.sfx('dash', { pitch: 1.2 });
+      shell.audio.sfx('parry', { pitch: 1.15 });
+      if (run.lastLaunch.overdriveTriggered) {
+        shell.audio.fever(true);
+        shell.audio.sfx('shimmer', { pitch: 1.1 });
+      }
+      shell.haptic([12, 20, 12]);
+      hud();
+    }
+    return;
+  }
   tone(620, 145, .25);
   if (shell.audio.settings.sound) {
     shell.audio.noise({ type: 'bandpass', filter: 3300, slideFilter: 500, vol: .085, dur: .24 });
@@ -204,7 +233,7 @@ function guide() {
   if (REWORK) {
     const a=preview(run);
     const label=run.phase==='dock' ? event.hit ? event.perfect?'Gold delivery!':'Delivered!':'Lost a stamp' :
-      run.aiming ? a.hit ? a.get ? 'Gold! Release now' : 'Mint! Release now' : a.crash ? 'Steer clear of red' : 'Aim into the chute' :
+      run.aiming ? a.sweet ? 'APEX WHIPLASH! Release now' : a.hit ? a.get ? 'Gold! Release now' : 'Mint! Release now' : a.crash ? 'Steer clear of red' : 'Aim into the chute' :
       run.phase==='flight' ? run.bank ? 'Hook spent' : 'Hold again to steer' :
       TOUCH?'Drag to aim • Release to fly':'Drag to aim or use arrows + Space';
     if(label!==cue){cue=label;hint.textContent=label;hint.dataset.cue=a.hit?'hit':'';}
@@ -238,24 +267,37 @@ createLoop({
   paused: () => shell.state === 'pause' || shell.state === 'over',
   update(dt) {
     time += dt;
-    if (!run) return;
+    if (!run) { render.update(dt, false); return; }
+    render.update(dt, Boolean(run.overdriveLeft > 0 || (run.whiplash && run.phase === 'flight')));
+    if (hitstop.step(dt)) return;
     if (!REWORK && input != null && run.phase === 'ready') {
       hold(run);
       tone(190, 430, .19);
     }
     const had=run.grabbed;
+    const prevLaunch = run.lastLaunch;
     const result = REWORK ? fly(run, DEMO) : DEMO ? pilot(run) : tick(run);
-    if(REWORK && !had && run.grabbed && !DEMO){shell.haptic(12);jingle([620,920,1210]);}
+    if (REWORK && run.lastLaunch && run.lastLaunch !== prevLaunch && run.lastLaunch.whiplash) {
+      render.onLaunch(run.lastLaunch);
+    }
+    if(REWORK && !had && run.grabbed && !DEMO){shell.haptic(12);shell.audio.sfx('shimmer',{pitch:1.15});jingle([620,920,1210]);}
     if (result) {
       if (run.chain === 3) award('skyhook');
       event = { ...result, at: run.time };
+      render.onEvent(result);
       if (run.over) return end();
       if (!DEMO) {
         hud();
         const key = result.refund ? 'refund' : result.perfect ? 'perfect' : result.hit ? 'caught' : result.miss;
         voice.textContent = REWORK && !result.hit ? 'try holding again halfway to change course.' : say(key, run.seed + run.delivered + run.stamps);
-        if (result.hit) jingle(result.perfect ? [587, 740, 880, 1175] : [523, 784]);
-        else tone(260, 92, .49);
+        if (result.hit) {
+          if (result.perfect || result.overdrive || result.whiplash) hitstop.hit(.04);
+          shell.audio.comboChime(Math.max(1, run.chain), { base: result.overdrive ? 587.33 : 493.88, vol: .14 });
+          shell.audio.impact(result.perfect ? 1.15 : .8);
+          if (result.overdriveTriggered) shell.audio.fever(true);
+        } else {
+          tone(260, 92, .49);
+        }
         shell.haptic(result.perfect ? [13, 28, 10] : 9);
       }
     }

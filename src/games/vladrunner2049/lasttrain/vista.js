@@ -6,7 +6,14 @@ import { line, path, poly, rect as box, shade as ink } from './paint.js';
 import { panoramas } from '../../duet/panorama.js';
 
 const vistas = panoramas('vladrunner2049/lasttrain', ['neon','expanse','vault']);
-export const vistaReady = vistas.ready;
+const spireSky = typeof Image !== 'undefined' ? (() => {
+  const img = new Image();
+  img.decoding = 'async';
+  img.src = '/images/vladrunner2049/lasttrain/spire-sky.webp';
+  return img;
+})() : null;
+const spireReady = spireSky ? spireSky.decode().catch(() => {}) : Promise.resolve();
+export const vistaReady = Promise.all([vistas.ready, spireReady]);
 const TAU = Math.PI * 2;
 const { cos, sin, min, max, floor, ceil, round, abs } = Math;
 function random(n) {
@@ -84,6 +91,29 @@ export function drawVista(ctx,w,h,district,time,reduced) {
   ctx.scale(h/720,h/720);
   box(ctx,'#10152a',0,554,width,166);
   ctx.drawImage(plate.back,0,0,width,556);
+  // Layer the crimson-eclipse megacity spire sky panorama with smooth parallax & subtle crimson lightning flicker.
+  if (spireSky?.complete && spireSky.naturalWidth) {
+    const ratio = spireSky.naturalWidth / spireSky.naturalHeight;
+    const skyH = 448;
+    const skyW = max(width * 1.18, skyH * ratio);
+    const drift = reduced ? 0 : (t * 9.5) % skyW;
+    const flicker = reduced ? 0 : (sin(t * 2.3) * sin(t * 17.7) > .93 ? .22 : 0);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, width, 456);
+    ctx.clip();
+    ctx.globalCompositeOperation = district === 1 ? 'soft-light' : 'screen';
+    ctx.globalAlpha = (district === 1 ? .42 : district === 2 ? .68 : .74) + flicker;
+    for (let x = -drift; x < width; x += skyW) {
+      ctx.drawImage(spireSky, x, -12, skyW + 1, skyH);
+    }
+    if (flicker > 0) {
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.fillStyle = `rgba(255, 48, 92, ${flicker * .52})`;
+      ctx.fillRect(0, 0, width, 456);
+    }
+    ctx.restore();
+  }
   for (const fx of plate.effects) fx(ctx,t);
   for (const {image,top,period,speed} of plate.strips) {
     for (let x=-(t*speed)%period; x<width; x+=period) {

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { BETWEEN, DAILY, HEARTS, IN, OUT, TRAVEL, createRun, dailySeed, pilot, separation, speed, step, linedUp } from '../src/games/twintide/rules.js';
+import { duet, swim, swapKoi, eclipseRatio, waltzRank, ECLIPSE_PAIRS } from '../src/games/twintide/duet.js';
 import { LINES, say, shareText } from '../src/games/twintide/lines.js';
 import { createSound } from '../src/games/twintide/sound.js';
 import { checkLines } from './helpers/agi1-lines.js';
@@ -162,4 +163,30 @@ test('TWIN TIDE · a lantern can save only one crash and a missed charm costs no
   reach(miss, false);
   assert.equal(miss.lanterns, 0);
   assert.equal(miss.hearts, HEARTS - 1);
+});
+
+test('TWIN TIDE · solar-lunar eclipse harmony charges on unbroken rhythm, clears eddies and doubles waltz points', () => {
+  const s = duet({ mode: 'daily', seed: 7, day: '2026-12-16' });
+  assert.equal(eclipseRatio(s), 0);
+  swapKoi(s);
+  assert.equal(s.swapped, true);
+  assert.equal(s.turnRipples.length, 1);
+  let sawEclipseTrigger = false, sawDouble = false;
+  while (!s.over) {
+    const ev = swim(s, 0, true);
+    if (!ev) continue;
+    if (ev.eclipseTriggered) {
+      sawEclipseTrigger = true;
+      assert.equal(s.eclipsePairs, ECLIPSE_PAIRS);
+      assert.equal(s.eddies.length, 0);
+      assert.equal(ev.mult, 2);
+    }
+    if (ev.eclipse && ev.caught) sawDouble = true;
+  }
+  assert.ok(s.won && s.pairs === DAILY);
+  assert.ok(sawEclipseTrigger, 'unbroken rhythm triggers Eclipse Harmony');
+  assert.ok(sawDouble, 'Eclipse Harmony activates 2x Waltz scoring');
+  assert.ok(s.eclipses >= 1);
+  assert.ok(s.clearedEddies >= 1, 'Golden Lotus Wave clears dark shadow eddies');
+  assert.ok(['A', 'S', 'S+'].includes(waltzRank(s)));
 });

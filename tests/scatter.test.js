@@ -4,7 +4,8 @@ import { LINES, say, shareText } from '../src/games/scatter/lines.js';
 import { checkLines } from './helpers/agi1-lines.js';
 import { sequence } from '../src/games/scatter/show.js';
 import {
-  COLS, ROWS, SCATTER, WILD, GOLD, NAMES, PAY, BONUS_LIMIT, dailySeed, create, spin, score, ladder,
+  COLS, ROWS, SCATTER, WILD, GOLD, NAMES, PAY, BONUS_LIMIT, STORM_MAX, SEAL_COOLDOWN,
+  dailySeed, create, spin, score, ladder, seal, canSeal, scatterGrade,
 } from '../src/games/scatter/rules.js';
 
 test('Thunder Scatter replays from a seed or saved cursor, including a bonus in progress', () => {
@@ -206,4 +207,73 @@ test('the four announcement pools stay in character and share only the result', 
   const text = shareText({ day: '2026-12-16', score: 2145, best: 1320 });
   assert.match(text, /THUNDER SCATTER.*Daily 2026-12-16.*2,145 points.*Best spin 1,320/);
   assert.doesNotMatch(shareText({ score: 0, best: 0 }), /Daily/);
+});
+
+test('Raijin Storm Charge builds on 2+ cascade chains and crowns a middle column with guaranteed Gold cards', () => {
+  const state = create(1602467);
+  let sawCharge = false, sawCrown = false;
+  for (let i = 0; i < 80; i++) {
+    const armedCol = state.stormColumn;
+    const res = spin(state);
+    if (res.stormCharged) sawCharge = true;
+    if (res.stormColumn >= 1) {
+      sawCrown = true;
+      assert.equal(res.stormColumn, armedCol);
+      assert.equal(res.bonus, false);
+      assert.ok(res.stormColumn >= 1 && res.stormColumn <= COLS - 2);
+      // Every non-scatter card dealt in the crowned column on step 0 is guaranteed GOLD
+      for (let row = 0; row < ROWS; row++) {
+        const card = res.steps[0].board[row * COLS + res.stormColumn];
+        assert.ok(card === SCATTER || (card >= GOLD && card < GOLD + NAMES.length),
+          `expected GOLD or SCATTER in storm column, got ${card}`);
+      }
+      assert.equal(state.stormCharge, 0);
+      break;
+    }
+  }
+  assert.ok(sawCharge, 'cascade chains build storm charge');
+  assert.ok(sawCrown, 'full storm charge triggers a Storm Crown deal');
+  assert.equal(scatterGrade(15000), 'S+');
+  assert.equal(scatterGrade(7000), 'S');
+  assert.equal(scatterGrade(3000), 'A');
+  assert.equal(scatterGrade(1200), 'B');
+  assert.equal(scatterGrade(200), 'C');
+});
+
+test('Tactical Seal holds a chosen card for the next normal deal with a 4-deal cooldown and stays deterministic', () => {
+  const a = create(901), b = create(901);
+  assert.equal(canSeal(a), true);
+  // First deal populates lastBoard
+  const openA = spin(a), openB = spin(b);
+  assert.deepEqual(openA, openB);
+  const targetIdx = 7;
+  const heldCard = a.lastBoard[targetIdx];
+  assert.equal(seal(a, targetIdx), true);
+  assert.equal(a.sealedIndex, targetIdx);
+  assert.equal(a.sealedCard, heldCard);
+  // Tapping the same index again unseals it cleanly
+  assert.equal(seal(a, targetIdx), false);
+  assert.equal(a.sealedIndex, -1);
+  // Seal both states identically and spin
+  assert.equal(seal(a, targetIdx), true);
+  assert.equal(seal(b, targetIdx), true);
+  const resA = spin(a), resB = spin(b);
+  assert.deepEqual(resA, resB);
+  assert.equal(resA.sealedIndex, targetIdx);
+  assert.equal(resA.steps[0].board[targetIdx], heldCard);
+  assert.equal(resA.steps[0].arrivals.includes(targetIdx), false);
+  assert.equal(resA.steps[0].arrivals.length, COLS * ROWS - 1);
+  assert.equal(a.sealsUsed, 1);
+  assert.equal(a.sealCooldown, SEAL_COOLDOWN);
+  assert.equal(canSeal(a), false);
+  assert.equal(seal(a, 2), false);
+  // 4 normal deals clear the cooldown
+  let normals = 0;
+  while (normals < SEAL_COOLDOWN) {
+    const r = spin(a);
+    if (!r.bonus) normals++;
+  }
+  while (a.free > 0) spin(a);
+  assert.equal(a.sealCooldown, 0);
+  assert.equal(canSeal(a), true);
 });

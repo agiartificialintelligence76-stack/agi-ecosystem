@@ -2,10 +2,10 @@
 // WILD, BOMB, locked bubbles, memories), what falls, the score, the misses and the push, and a whole run (a level, or
 // Endless). Every shot is resolved at once and returned as a list of what happened, in order, for the view to play.
 import {
-  Board, DEADLINE_Y, ROWS, LIMIT, STONE, LOCK, MEMORY, SORT, WILD, BOMB, isColor, isSpecial, SPECIALS, SYMBOL, parseRows,
+  Board, DEADLINE_Y, LAUNCHER, ROWS, LIMIT, W, STONE, LOCK, MEMORY, SORT, WILD, BOMB, isColor, isSpecial, SPECIALS, SYMBOL, parseRows,
 } from './grid.js';
-import { jet, hatch } from './nursery.js';
-import { trace } from './path.js';
+import { jet, hatch, relay } from './nursery.js';
+import { trace, clampAngle } from './path.js';
 import { rng } from '../kit/fx.js';
 
 export const POP = 10;                         // a popped bubble
@@ -16,6 +16,7 @@ export const comboMult = (streak) => Math.min(5, 1 + 0.5 * Math.max(0, streak - 
 export const METER = 3;                        // popping shots in a row for a special
 export const BOMB_RADIUS = 2;
 export const MEMORY_BONUS = 500;
+export const BANK_BONUS = 75;
 export const CLEAR_BONUS = 500, SHOT_BONUS = 150, ALL_CLEAR = 1000, ENDLESS_ALL_CLEAR = 2500;
 export const LOCK_HITS = 2;
 
@@ -192,6 +193,94 @@ export function resolve(board, r, c, k) {
   return out;
 }
 
+// Rainbow Pierce Shot (Pearl Tsunami Overdrive): drills straight through a cluster along a wall-bouncing ray,
+// shattering every non-MEMORY bubble in its path and triggering an avalanche of everything it disconnects.
+export function pierceTrace(board, angle, start = LAUNCHER) {
+  const a = clampAngle(angle);
+  let x = start.x, y = start.y;
+  let vx = Math.cos(a), vy = -Math.sin(a);
+  const ceilY = board.y(board.top);
+  const points = [{ x, y }];
+  let bounces = 0, length = 0;
+  const hitKeys = new Set();
+  const pierced = [];
+  const step = 0.22;
+  for (let i = 0; i < 240 && y > ceilY; i++) {
+    let nx = x + vx * step, ny = y + vy * step;
+    if (nx < 1) {
+      const t = (1 - x) / (nx - x);
+      const by = y + (ny - y) * t;
+      length += Math.hypot(1 - x, by - y);
+      points.push({ x: 1, y: by });
+      x = 1; y = by; vx = -vx; bounces++;
+      continue;
+    }
+    if (nx > W - 1) {
+      const t = (W - 1 - x) / (nx - x);
+      const by = y + (ny - y) * t;
+      length += Math.hypot(W - 1 - x, by - y);
+      points.push({ x: W - 1, y: by });
+      x = W - 1; y = by; vx = -vx; bounces++;
+      continue;
+    }
+    if (ny <= ceilY) {
+      const t = (ceilY - y) / (ny - y);
+      nx = x + (nx - x) * t; ny = ceilY;
+    }
+    length += Math.hypot(nx - x, ny - y);
+    x = nx; y = ny;
+    board.each((cell, r, c) => {
+      if (cell.k === MEMORY) return;
+      const kk = key(r, c);
+      if (hitKeys.has(kk)) return;
+      const d = Math.hypot(board.x(r, c) - x, board.y(r) - y);
+      if (d <= 1.62) { hitKeys.add(kk); pierced.push([r, c, length]); }
+    });
+  }
+  points.push({ x, y });
+  const cell = board.cellAt(x, Math.max(ceilY, y));
+  return { points, bounces, length, end: { x, y }, hit: null, cell, pierced };
+}
+
+export function resolvePierce(board, traceRes) {
+  const out = {
+    r: traceRes.cell.r, c: traceRes.cell.c, id: 0, k: WILD, wild: 0, sort: null, bomb: null,
+    pops: [], broken: [], cracked: [], drops: [], freed: 0, tsunami: true, pierced: 0,
+  };
+  for (let i = 0; i < traceRes.pierced.length; i++) {
+    const [rr, cc] = traceRes.pierced[i];
+    const x = board.rows[rr]?.[cc];
+    if (!x) continue;
+    out.pops.push({ id: x.id, r: rr, c: cc, k: x.k, order: Math.floor(i / 2) });
+    board.rows[rr][cc] = null;
+  }
+  out.pierced = out.pops.length;
+  // Crack adjacent locks along the pierced corridor
+  if (out.pops.length) {
+    const hitLocks = new Set();
+    const nb = [];
+    for (const p of out.pops) {
+      board.neighbours(p.r, p.c, nb);
+      for (let j = 0; j < nb.length; j += 2) {
+        const x = board.rows[nb[j]][nb[j + 1]];
+        if (x && x.k === LOCK && !hitLocks.has(x.id)) {
+          hitLocks.add(x.id);
+          x.hits++;
+          if (x.hits >= LOCK_HITS) { out.broken.push({ id: x.id, r: nb[j], c: nb[j + 1], k: LOCK }); board.rows[nb[j]][nb[j + 1]] = null; }
+          else out.cracked.push({ id: x.id, r: nb[j], c: nb[j + 1], hits: x.hits });
+        }
+      }
+    }
+  }
+  for (const [rr, cc] of floating(board)) {
+    const x = board.rows[rr][cc];
+    out.drops.push({ id: x.id, r: rr, c: cc, k: x.k });
+    if (x.k === MEMORY) out.freed++;
+    board.rows[rr][cc] = null;
+  }
+  return out;
+}
+
 // A pearl ring is a target in open water, never a collision surface. Test the
 // actual polyline so bank shots and short shots agree exactly with the aim guide.
 export function pearl(game) {
@@ -219,10 +308,13 @@ export function createForecast() {
   let previous = null;
   return (game, { r, c }, path) => {
     const { board, fired, rows } = game;
+    if (game.tsunamiArmed && path?.pierced) {
+      return resolvePierce(board.clone(), path);
+    }
     const loaded = pearlHit(game, path) ? WILD : game.loaded;
     if (!previous || previous.board !== board || previous.loaded !== loaded || previous.fired !== fired ||
-        previous.rows !== rows || previous.r !== r || previous.c !== c) {
-      previous = { board, loaded, fired, rows, r, c, result: resolve(board.clone(), r, c, loaded) };
+        previous.rows !== rows || previous.r !== r || previous.c !== c || previous.tsunami) {
+      previous = { board, loaded, fired, rows, r, c, tsunami: false, result: resolve(board.clone(), r, c, loaded) };
     }
     return previous.result;
   };
@@ -295,11 +387,13 @@ export class Game {
     this.misses = 0;
     this.streak = 0;
     this.meter = 0;
+    this.pearlGauge = 0;      // 0..1 Pearl Tsunami Overdrive charge (bank shots fill 2× faster)
+    this.tsunamiArmed = false;
     this.turn = 0;
     this.score = 0;
     this.rows = 0;            // Endless: rows pushed in (survived)
     this.timer = ENDLESS.interval(ENDLESS.timerFrom);
-    this.stats = { pops: 0, drops: 0, biggestDrop: 0, bestCombo: 0, banks: 0, sorted: 0 };
+    this.stats = { pops: 0, drops: 0, biggestDrop: 0, bestCombo: 0, banks: 0, sorted: 0, tsunamis: 0 };
     this.status = 'play';
     this.reason = '';
     this.queue = [];
@@ -307,15 +401,37 @@ export class Game {
   }
   get loaded() { return this.queue[0] ?? 0; }
   get next() { return this.queue[1] ?? 0; }
+  get tsunamiReady() { return this.pearlGauge >= 1 && !this.tsunamiArmed; }
   get timerOn() { return this.mode === 'endless' && this.rows >= ENDLESS.timerFrom; }
   get danger() { return this.board.lowest() >= LIMIT - 2; }
+  armTsunami() {
+    if (this.status !== 'play' || this.pearlGauge < 1 || this.tsunamiArmed) return false;
+    this.tsunamiArmed = true;
+    return true;
+  }
+  cancelTsunami() {
+    if (!this.tsunamiArmed) return false;
+    this.tsunamiArmed = false;
+    return true;
+  }
   // the loaded and the next bubble change places (free)
   swap() {
     if (this.status !== 'play' || this.queue.length < 2 || this.queue[0] === this.queue[1]) return false;
     [this.queue[0], this.queue[1]] = [this.queue[1], this.queue[0]];
     return true;
   }
-  path(angle) { return this.nest ? jet(this,angle) : trace(this.board, angle); }
+  path(angle) {
+    if (this.tsunamiArmed) {
+      const from = this.nest ? relay(this) : LAUNCHER;
+      const p = pierceTrace(this.board, angle, from);
+      if (this.nest) {
+        p.length += Math.hypot(from.x - LAUNCHER.x, from.y - LAUNCHER.y);
+        p.points.unshift(LAUNCHER);
+      }
+      return p;
+    }
+    return this.nest ? jet(this, angle) : trace(this.board, angle);
+  }
 
   // a new bubble for the queue: a level's gift at this point, or a colour still on the board
   draw() {
@@ -355,10 +471,16 @@ export class Game {
   // ---------- a shot ----------
   fire(angle) {
     if (this.status !== 'play' || !this.queue.length) return null;
+    const isTsunami = this.tsunamiArmed;
     const path = this.path(angle);
-    const glow = pearlHit(this, path);
-    const k = glow ? WILD : this.queue[0];
-    const res = resolve(this.board, path.cell.r, path.cell.c, k);
+    const glow = isTsunami ? null : pearlHit(this, path);
+    const k = isTsunami ? WILD : glow ? WILD : this.queue[0];
+    const res = isTsunami ? resolvePierce(this.board, path) : resolve(this.board, path.cell.r, path.cell.c, k);
+    if (isTsunami) {
+      this.tsunamiArmed = false;
+      this.pearlGauge = 0;
+      this.stats.tsunamis++;
+    }
     if (glow) {
       res.pearl = glow;
       res.original = this.queue[0];
@@ -375,7 +497,9 @@ export class Game {
     else if (!isSpecial(k)) this.streak = 0;
     res.mult = productive ? comboMult(this.streak) : 1;
     res.streak = this.streak;
-    res.points = Math.round((popped * POP + dropTotal(res.drops.length)) * res.mult) + res.freed * MEMORY_BONUS;
+    res.bankBonus = productive && path.bounces > 0 ? Math.round(BANK_BONUS * path.bounces * res.mult) : 0;
+    const basePts = Math.round((popped * POP + dropTotal(res.drops.length)) * res.mult * (isTsunami ? 1.5 : 1));
+    res.points = basePts + res.bankBonus + res.freed * MEMORY_BONUS;
     this.freed += res.freed;
     this.stats.pops += popped;
     this.stats.drops += res.drops.length;
@@ -383,6 +507,13 @@ export class Game {
     this.stats.bestCombo = Math.max(this.stats.bestCombo, this.streak);
     if (productive && path.bounces > 0) this.stats.banks++;
     if (res.sort) this.stats.sorted++;
+    // Charge Pearl Tsunami gauge (wall-banked hits charge 2× faster!)
+    if (!isTsunami && productive) {
+      const bankFactor = path.bounces > 0 ? 2 : 1;
+      const charge = (0.18 + Math.min(0.2, res.drops.length * 0.02)) * bankFactor + (glow ? 0.25 : 0);
+      this.pearlGauge = Math.min(1, this.pearlGauge + charge);
+    }
+    res.pearlGauge = this.pearlGauge;
     // a miss: a shot that pops nothing (a special never counts); enough of them and the stack comes down a row
     res.miss = !productive && !isSpecial(k);
     res.special = 0;
@@ -397,12 +528,17 @@ export class Game {
     }
     if (this.nest) {
       const held = this.nest.eggs;
-      const removed = new Set([...res.drops,...res.pops].map(x=>x.id));
-      this.nest.eggs = held.filter(id=>!removed.has(id));
+      const allGone = [...res.drops, ...res.pops];
+      const removed = new Set(allGone.map(x => x.id));
+      const savedSet = new Set(held.filter(id => removed.has(id)));
+      res.savedCells = allGone.filter(x => savedSet.has(x.id)).map(x => ({ id: x.id, r: x.r, c: x.c }));
+      this.nest.eggs = held.filter(id => !removed.has(id));
       res.saved = held.length - this.nest.eggs.length;
       if (res.saved) {
         res.special ||= WILD;
-        res.points += res.saved*250;
+        res.points += res.saved * 250;
+        if (!isTsunami) this.pearlGauge = Math.min(1, this.pearlGauge + res.saved * 0.22);
+        res.pearlGauge = this.pearlGauge;
       }
     }
     // Endless: a cleared board, or nearly: fresh rows at once

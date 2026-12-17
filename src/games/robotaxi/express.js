@@ -1,4 +1,4 @@
-import { bayZ, bays } from './dispatch.js';
+import { bayZ, bays, VIP_SWEET } from './dispatch.js';
 import { MPU } from './config.js';
 import { cast } from '../kit/cast.js';
 
@@ -77,10 +77,11 @@ export function asphalt(g,run,project){
       if(z+m/MPU<run.z-420)break;
       const corners=[point(m,-490),point(m,490),point(m-2,490),point(m-2,-490)];
       if(!corners.every(p=>Number.isFinite(p.x)))continue;
-      polygon(g,corners,m%6===0?color+'cb':color+'50');
+      const sweet = !s.drop && m >= -VIP_SWEET.max && m <= -VIP_SWEET.min;
+      polygon(g,corners,sweet ? '#ffc933c4' : m%6===0?color+'cb':color+'50');
       for(const i of [0,1]){
         const a=corners[i],b=corners[3-i];
-        g.beginPath();g.moveTo(a.x,a.y);g.lineTo(b.x,b.y);g.strokeStyle=color;g.lineWidth=Math.max(1,a.s*34);g.stroke();
+        g.beginPath();g.moveTo(a.x,a.y);g.lineTo(b.x,b.y);g.strokeStyle=sweet ? '#fffaf0' : color;g.lineWidth=Math.max(1,a.s*(sweet ? 44 : 34));g.stroke();
       }
     }
     const p=point(26,0);

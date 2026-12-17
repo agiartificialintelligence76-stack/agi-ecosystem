@@ -41,6 +41,9 @@ export function multBand(streak) {
 export const speedBonus = (t, clock = CLOCK) => Math.round(100 * clamp(1 - t / clock, 0, 1));
 // a right answer: (100 + its speed bonus) × the multiplier of the streak it makes
 export const pointsFor = (t, streakAfter) => (100 + speedBonus(t)) * multFor(streakAfter);
+// Eagle-Eye Streak multiplier from consecutive par-splice restorations: 1x -> 2x -> 3x
+export const eagleMult = (eagleStreak) => (eagleStreak >= 3 ? 3 : eagleStreak >= 2 ? 2 : 1);
+export const masterEditorBonus = (eagleStreak) => 50 * eagleMult(eagleStreak);
 
 // ---------- dice from words (the date, a run's seed and a photo's id) ----------
 export function hashString(str) {
@@ -182,6 +185,7 @@ export function createRun({ mode = 'streak', deck, salt = 'run', hearts = HEARTS
   return {
     mode, deck: deck.slice(), salt, i: 0, score: 0, streak: 0, bestStreak: 0,
     hearts: mode === 'streak' ? hearts : null, right: 0, wrong: 0, agiRight: 0, fastest: null, answers: [], over: false,
+    eagleStreak: 0, bestEagleStreak: 0, parSplices: 0, editorBonus: 0,
   };
 }
 export const currentPic = (run) => run.deck[run.i] || null;
@@ -189,7 +193,7 @@ export const currentPic = (run) => run.deck[run.i] || null;
 export function extendDeck(run, more) { run.deck.push(...more); }
 
 // the player's answer: 'ai' | 'real', or null (the clock ran out), after `t` seconds
-export function answer(run, guess, t = 0, scanned = false) {
+export function answer(run, guess, t = 0, scanned = false, parSplice = false) {
   const pic = currentPic(run);
   if (!pic || run.over) return null;
   const truth = truthOf(pic);
@@ -197,24 +201,35 @@ export function answer(run, guess, t = 0, scanned = false) {
   const correct = !timeout && guess === truth;
   const her = agiGuess(pic, `${run.salt}:${run.i}`);
   const before = run.streak;
-  let pts = 0, mult = 1, bonus = 0;
+  let pts = 0, mult = 1, bonus = 0, editorBonus = 0, eMult = 1;
   if (correct) {
     run.streak += 1;
     mult = multFor(run.streak);
     bonus = scanned ? 0 : speedBonus(t);
-    pts = (100 + bonus) * mult;
+    if (parSplice) {
+      run.parSplices = (run.parSplices || 0) + 1;
+      run.eagleStreak = (run.eagleStreak || 0) + 1;
+      run.bestEagleStreak = Math.max(run.bestEagleStreak || 0, run.eagleStreak);
+      eMult = eagleMult(run.eagleStreak);
+      editorBonus = masterEditorBonus(run.eagleStreak);
+      run.editorBonus = (run.editorBonus || 0) + editorBonus;
+    } else {
+      run.eagleStreak = 0;
+    }
+    pts = (100 + bonus) * mult + editorBonus;
     run.score += pts;
     run.right += 1;
     run.bestStreak = Math.max(run.bestStreak, run.streak);
     if (run.fastest == null || t < run.fastest) run.fastest = t;
   } else {
     run.streak = 0;
+    run.eagleStreak = 0;
     run.wrong += 1;
     if (run.mode === 'streak') run.hearts = Math.max(0, run.hearts - 1);
   }
   if (her.right) run.agiRight += 1;
   const res = {
-    pic, i: run.i, guess: timeout ? null : guess, truth, correct, timeout, pts, mult, bonus, t,
+    pic, i: run.i, guess: timeout ? null : guess, truth, correct, timeout, pts, mult, bonus, editorBonus, eagleMult: eMult, eagleStreak: run.eagleStreak || 0, t,
     streak: run.streak, streakBefore: before, hearts: run.hearts, her, multUp: correct && mult > multFor(before),
     score: run.score, you: run.right, agi: run.agiRight,
   };

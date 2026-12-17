@@ -6,12 +6,12 @@
 import './style.css';
 import { createShell, el } from '../kit/shell.js';
 import { award } from '../trophies.js';
-import { wire } from './run.js';
+import { wire, VEIN_MOVES } from './run.js';
 import { fitCanvas } from '../kit/canvas.js';
 import { createLoop } from '../kit/loop.js';
 import { pointer } from '../kit/input.js';
 import { DEMO, SEED, TOUCH, QUERY } from '../kit/env.js';
-import { rng, fmt } from '../kit/fx.js';
+import { rng, fmt, gradeOf } from '../kit/fx.js';
 import { Session } from './session.js';
 import { Bot } from './bot.js';
 import { createRenderer } from './render.js';
@@ -33,10 +33,11 @@ const shell = createShell({
       ['Clear lines', 'A full row or column clears. Clear several in one drop for a much bigger score.'],
       REWORK ? ['Break the rock', 'A full line drops everything above it. Clear crystals directly or let them fall to the floor. Stack the board for cascading clears.'] : ['Complete the circuit', 'Cover both lightning sockets before the tray runs out. The last piece splits off a single block you can tuck into any gap. New tray, new circuit.'],
       ['Keep the chain alive', 'Every clear adds a link and multiplies your points. Three drops in a row without a clear break it.'],
+      ['Hold & Vein Overload', 'Press C / Shift or tap HOLD to reserve/swap a piece once per drop. Clearing 2+ lines or lighting both sockets triggers Core Vein Overload for 2× gem and clear value!'],
       ['Mind the room', 'When none of your pieces fits anywhere, the run is over. A new tray comes once all three are placed.'],
     ],
-    touch: [['Drag', 'Lift a piece and drop it'], ['Let go off the board', 'It goes back to the tray']],
-    keys: [...(REWORK ? [['R', 'Rotate piece']] : []), ['Drag', 'Move a piece with the mouse'], ['1 2 3', 'Pick a piece'], ['Arrows', 'Move it'], ['Space', 'Drop it'], ['Esc', 'Put it back'], ['P', 'Pause']],
+    touch: [['Drag', 'Lift a piece and drop it'], ['Tap HOLD', 'Reserve or swap a piece'], ['Let go off the board', 'It goes back to the tray']],
+    keys: [...(REWORK ? [['R', 'Rotate piece']] : []), ['C / Shift', 'Hold / swap piece'], ['Drag', 'Move a piece with the mouse'], ['1 2 3', 'Pick a piece'], ['Arrows', 'Move it'], ['Space', 'Drop it'], ['Esc', 'Put it back'], ['P', 'Pause']],
   },
   onPause: () => { se?.cancelDrag(true); dragId = null; },
   onRestart: () => newRun(),
@@ -51,6 +52,7 @@ const renderer = createRenderer();
 const sfx = createSfx(shell.audio);
 const music = createMusic();
 const scoreChip = shell.chip('Score', 0);
+const coreMeter = shell.meter('Core', { tone: 'gold' });
 const bestChip = shell.chip('Best', shell.store.best() ?? 0);
 let L = null;
 let view = null;
@@ -88,6 +90,7 @@ function relayout() {
   }
   // the score's chip only where the bar has room (on a phone the big score sits right under it)
   scoreChip.hide(view.w < 640);
+  coreMeter.hide(DEMO);
 }
 
 // ---------- the player's run ----------
@@ -115,7 +118,8 @@ function newRun() {
   mode = 'play';
   shell.started();
   shell.audio.music(music);
-  shell.toast(REWORK ? 'Tap to rotate • Clear lines to free crystals' : 'Cover both bolts this tray for a bonus block', '', 3600);
+  coreMeter.set(0, { hot: false, text: 'Core' });
+  shell.toast(REWORK ? 'Tap to rotate • C/HOLD to swap • 2+ lines = Vein 2×' : 'Cover both bolts for Vein 2× • C/HOLD to swap', '', 3600);
   bestChip.set(shell.store.best() ?? 0);
   if (runs === 1) setTimeout(() => { if (se && se.time < 3 && !se.cleared) se.speak('start', 0, { force: true }); }, 700);
   // a first run ever: a ghost finger shows the first drop, until the player makes one
@@ -137,8 +141,10 @@ function endRun(s) {
     d.bestChain = Math.max(Number(d.bestChain) || 0, st.bestChain);
     d.perfects = (Number(d.perfects) || 0) + st.perfects;
   });
+  const rank = gradeOf(st.score, [1200, 3500, 7500, 14000]);
+  if (rank === 'S+' || rank === 'S' || rank === 'A') shell.audio.fanfare(rank);
   shell.over({
-    score: st.score, label: 'points',
+    score: st.score, rank, label: 'points',
     stats: [['Lines', fmt(st.lines)], ['Best chain', `×${Math.max(st.bestChain, 0)}`], ['Blocks placed', fmt(st.pieces)], ['Perfects', fmt(st.perfects)]],
     line: endLine(st.score, isBest, pick, prev),
     share: shareText(st),
@@ -206,9 +212,24 @@ function slotAt(x, y) {
   }
   return -1;
 }
+function inHold(x, y) {
+  if (!L?.hold) return false;
+  const h = L.hold;
+  return x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h;
+}
+function triggerHold() {
+  if (!playing() || se.drag) return;
+  const res = se.hold();
+  if (res) {
+    announce(res.swapped ? 'Swapped piece with Hold.' : 'Piece stored in Hold.');
+  } else {
+    shell.toast(se.s.holdUsed ? 'Place a piece before holding again' : 'No piece to hold');
+  }
+}
 pointer(canvas, {
   down(p) {
     if (!playing() || se.drag) return;
+    if (inHold(p.x, p.y)) { triggerHold(); return; }
     const k = slotAt(p.x, p.y);
     if (k < 0) return;
     if (se.startDrag(k, p.x, p.y, { touch: p.type !== 'mouse' })) { dragId = p.id; canvas.style.cursor = 'grabbing'; }
@@ -236,7 +257,7 @@ pointer(canvas, {
   hover(p) {
     if (!playing() || se.drag) { hover = -1; return; }
     hover = p.type === 'mouse' ? slotAt(p.x, p.y) : -1;
-    canvas.style.cursor = hover >= 0 ? 'grab' : '';
+    canvas.style.cursor = hover >= 0 || (p.type === 'mouse' && inHold(p.x, p.y)) ? 'grab' : '';
   },
 });
 
@@ -247,6 +268,11 @@ addEventListener('keydown', (e) => {
   if (e.target?.closest?.('input, textarea, select')) return;
   const k = e.key;
   const first = () => [0, 1, 2].find((s) => se.s.tray[s] >= 0);
+  if ((k.toLowerCase() === 'c' || k === 'Shift') && !se.busy && !se.drag) {
+    e.preventDefault();
+    if (!e.repeat) triggerHold();
+    return;
+  }
   if (REWORK && k.toLowerCase() === 'r' && !se.busy && !se.drag) {
     e.preventDefault();
     const slot = se.kb?.slot ?? first();
@@ -291,7 +317,15 @@ const loop = createLoop({
     if (!se) return;
     if (mode === 'play' && shell.state === 'over') se.update(frameDt);
     renderer.draw(g, se, { bot: mode === 'demo' ? bot : null, keys: mode === 'play' && !TOUCH, hover: se.drag ? -1 : hover });
-    if (mode === 'play') scoreChip.set(se.disp.score);
+    if (mode === 'play') {
+      scoreChip.set(se.disp.score);
+      const veinOn = (se.s.veinMoves || 0) > 0;
+      coreMeter.set(veinOn ? se.s.veinMoves / VEIN_MOVES : (se.s.veinCharge || 0), {
+        hot: veinOn,
+        text: veinOn ? `VEIN 2× (${se.s.veinMoves})` : 'Core',
+      });
+      music.setIntensity(veinOn ? 0.9 : (se.s.veinCharge || 0) * 0.45);
+    }
   },
   paused: () => shell.state !== 'play' && !DEMO,
 });

@@ -6,6 +6,7 @@
 // bubble, the joystick). Reads the sim and the effects; changes nothing in them.
 import { backdrop } from '../kit/backdrop.js';
 import { cast } from '../kit/cast.js';
+import { AmbientMotes, drawGlow, drawSpeedLines } from '../kit/fx.js';
 import { spiritLayer } from './spirit-art.js';
 import { drawGrid } from './relay.js';
 import { discSprite, CHUNK } from './art.js';
@@ -16,6 +17,7 @@ import { NUM_LIFE } from './effects.js';
 
 const chapel = backdrop('/images/games/scenes/lastmodel.webp');
 const conductor = cast('lastmodel');
+const cathedralDust = new AmbientMotes(28, { style: 'dust', colors: ['#ffe79e', '#70fff1', '#ff8ac9', '#fffaf0'], seed: 512 });
 const TAU = Math.PI * 2;
 const INK = '#170a36';
 const KIND_NAMES = [...KINDS, 'crate'];
@@ -238,9 +240,9 @@ export function createRenderer({ view, art, demo: isDemo = false }) {
       const glance = sim.t % 9;
       if (glance > 7.8) pose = glance < 8.2 || glance > 8.68 ? 7 : 4;
     }
-    const size = airborne ? 41 : 35;
-    const lift = REDUCED ? 0 : airborne ? 1.8 + Math.sin(sim.t * 6) * 1.8 :
-      p.moving ? Math.abs(Math.sin(p.walk * Math.PI)) * 2 : 0;
+    const size = airborne ? 50 : 42;
+    const lift = REDUCED ? 0 : airborne ? 2.2 + Math.sin(sim.t * 6) * 2.0 :
+      p.moving ? Math.abs(Math.sin(p.walk * Math.PI)) * 2.2 : 0;
     ctx.save();
     ctx.imageSmoothingEnabled = true;
     ctx.translate(sx(p.x), sy(p.y - lift));
@@ -829,13 +831,30 @@ export function createRenderer({ view, art, demo: isDemo = false }) {
       drawFloor();
       if (!sim.chorus) drawGrid(ctx, sim, W, H, ox, oy, S, REDUCED);
       else {
-        // The grid tracks world motion. The chapel and the voices are the
-        // distant layer, shifting gently on each possession.
+        // Gothic cyber-cathedral stained-glass arena with volumetric light-shaft haze
         ctx.save();
         ctx.imageSmoothingEnabled = true;
-        ctx.globalAlpha = sim.chorus.mask === 7 ? .54 : .35;
-        const shift = REDUCED ? 0 : Math.sin(sim.t * .15) * W * .02;
-        chapel.draw(ctx, shift - .03 * W, 0, 1.06 * W, H);
+        const req = Boolean(sim.chorus.resonance?.active);
+        ctx.globalAlpha = req ? 0.86 : sim.chorus.mask === 7 ? 0.72 : 0.56;
+        const shift = REDUCED ? 0 : Math.sin(sim.t * 0.15) * W * 0.02;
+        chapel.draw(ctx, shift - 0.03 * W, 0, 1.06 * W, H);
+        // Stained-glass cathedral light-shaft haze beams
+        if (!REDUCED) {
+          ctx.globalCompositeOperation = 'lighter';
+          for (let i = 0; i < 3; i++) {
+            const bx = W * (0.2 + i * 0.3) + Math.sin(t * 0.3 + i) * W * 0.03;
+            const shaft = ctx.createLinearGradient(bx, 0, bx + W * 0.12, H * 0.85);
+            const col = i === 1 ? (req ? 'rgba(255,201,51,0.16)' : 'rgba(112,255,241,0.11)') : 'rgba(255,113,179,0.09)';
+            shaft.addColorStop(0, col);
+            shaft.addColorStop(1, 'rgba(0,0,0,0)');
+            ctx.fillStyle = shaft;
+            ctx.beginPath();
+            ctx.moveTo(bx - W * 0.05, 0); ctx.lineTo(bx + W * 0.06, 0);
+            ctx.lineTo(bx + W * 0.18, H); ctx.lineTo(bx + W * 0.02, H);
+            ctx.closePath(); ctx.fill();
+          }
+          drawGlow(ctx, W * 0.5, H * 0.14, W * 0.42, req ? '#ffc933' : '#b78aff', req ? 0.28 : 0.14);
+        }
         ctx.restore();
       }
       drawFloorItems(sim, t);
@@ -845,7 +864,7 @@ export function createRenderer({ view, art, demo: isDemo = false }) {
       drawBots(sim, t);
       // the numbers under her: in a crowd she must never disappear behind them
       drawNumbers(fx.nums);
-      if (sim.chorus) spiritLayer(ctx,sim,px,ring,REDUCED);
+      if (sim.chorus) spiritLayer(ctx, sim, px, ring, REDUCED, sx, sy, S);
       drawHer(sim, t, demo);
       drawFirewall(sim, t, true);
       drawBeams(sim, t);
@@ -854,9 +873,18 @@ export function createRenderer({ view, art, demo: isDemo = false }) {
       drawMarks(fx.marks, t);
       drawBullets(sim, t);
       drawPixels(fx.px);
-      // the HUD
+      // Cathedral glowing dust motes + Requiem speedlines
       ctx.imageSmoothingEnabled = true;
+      if (sim.chorus && !REDUCED) {
+        cathedralDust.update(dt, sim.chorus.resonance?.active ? 2.4 : 1);
+        cathedralDust.draw(ctx, W, H, sim.chorus.resonance?.active ? 0.72 : 0.46);
+        if (sim.chorus.resonance?.active) {
+          drawSpeedLines(ctx, W, H, t * 1.4, '#ffc933', 0.62);
+        }
+      }
       vignette(hud);
+      hud.screenFlash?.draw(ctx, W, H);
+      hud.gotyCallouts?.draw(ctx, W, H);
       if (hud.dim) { ctx.fillStyle = `rgba(10,5,28,${hud.dim})`; ctx.fillRect(0, 0, W, H); }
       if (!hud.hideHud) {
         arrows(sim, t, hud);

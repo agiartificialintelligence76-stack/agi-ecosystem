@@ -1,5 +1,6 @@
 import { METERS, METER_NAMES, WHO } from './cards.js';
 import { delegate, drawBust, drawWindowBg } from './art.js';
+import { veto, VETO_EVERY } from './engine.js';
 
 const alliances={
   people:['mayor','fans','users'],
@@ -50,6 +51,27 @@ export function cosign(h,card,i,meters){
   h.proposal=null;
   h.cycles++;
   return {side,replaced,amended:{...card,[side]:{...base,fx}}};
+}
+
+// Reject the active crisis card with an Emergency Council Veto and reconvene the chamber.
+export function vetoDecree(h, run) {
+  const res = veto(run);
+  if (!res) return null;
+  if (h) {
+    h.vetosUsed = (h.vetosUsed || 0) + 1;
+    convene(h, res.next);
+  }
+  return res;
+}
+
+export function harmonyState(run) {
+  if (!run) return { ratio: 0, hot: false, text: 'Harmony' };
+  if (run.vetos > 0) return { ratio: 1, hot: true, text: `Veto ×${run.vetos}` };
+  if (run.goldenStreak > 0) {
+    const step = run.goldenStreak % VETO_EVERY;
+    return { ratio: step === 0 ? 1 : step / VETO_EVERY, hot: run.goldenStreak >= 2, text: `Era ×${run.goldenStreak}` };
+  }
+  return { ratio: 0, hot: false, text: 'Harmony' };
 }
 
 export function dais(stage,sign){

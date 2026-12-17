@@ -36,24 +36,34 @@ function direction(n,a,b) {
   return DX.findIndex((x,i)=>b%n-a%n===x && Math.floor(b/n)-Math.floor(a/n)===DY[i]);
 }
 export function flight({seed=1,day='',level=0}={}) {
-  const s={firefly:true,seed:day?dailySeed(day):seed,day,score:0,total:0,perfect:0,done:false};
+  const s={
+    firefly:true,seed:day?dailySeed(day):seed,day,score:0,total:0,perfect:0,done:false,
+    moonStreak:0,bestMoonStreak:0,fullMoons:0,hintPulses:0,
+  };
   plant(s,level);
   return s;
 }
 
 function plant(s,level) {
-  Object.assign(s,{level,board:plot(s.seed,level),moves:0,hints:0,earned:0});
+  Object.assign(s,{
+    level,board:plot(s.seed,level),moves:0,hints:0,earned:0,
+    unbroken:true,fullMoon:false,moonMult:1,pulseEarned:false,pulseCell:-1,
+  });
   uproot(s);
 }
 
 export function uproot(s) {
   if (s.done || s.earned) return;
+  if (s.moves > 0) s.unbroken = false;
+  s.pulseCell = -1;
   s.thread=[s.board.start];
   s.light={lit:[],segments:[],solved:false};
 }
 
 export function back(s) {
   if (!s.light.segments.length || s.earned || s.done) return false;
+  s.unbroken = false;
+  s.pulseCell = -1;
   const last=s.light.segments.pop();
   if (last.jump!=null) s.thread.pop();
   if (s.board.buds.includes(s.thread.pop())) s.light.lit.pop();
@@ -71,15 +81,49 @@ export function weave(s,i,assist=false) {
   if (jump!=null) thread.push(jump);
   else if (i!==b.end) light.lit.push(i);
   s.moves++;
-  if (assist) s.hints++;
+  s.pulseCell = -1;
+  if (assist) {
+    s.hints++;
+    s.unbroken = false;
+  }
   if (i===b.end) {
     light.solved=true;
-    s.earned=Math.max(100,1000+b.buds.length*50-(s.moves-b.par)*25-s.hints*150);
+    const unbroken = Boolean(s.unbroken && !s.hints && s.moves === b.par);
+    const base = Math.max(100,1000+b.buds.length*50-(s.moves-b.par)*25-s.hints*150);
+    if (unbroken) {
+      s.fullMoon = true;
+      s.fullMoons++;
+      s.moonStreak++;
+      s.bestMoonStreak = Math.max(s.bestMoonStreak, s.moonStreak);
+      s.moonMult = 1 + Math.min(1.5, (s.moonStreak - 1) * 0.25);
+      s.earned = Math.round(base * s.moonMult) + 200;
+      if (s.moonStreak >= 2 && s.hintPulses < 3) {
+        s.hintPulses++;
+        s.pulseEarned = true;
+      }
+    } else {
+      s.fullMoon = false;
+      s.moonStreak = 0;
+      s.moonMult = 1;
+      s.pulseEarned = false;
+      s.earned = base;
+    }
     s.score+=s.earned;
     s.total+=s.moves;
     if (!s.hints && s.moves===b.par) s.perfect++;
   }
   return true;
+}
+
+// Firefly Hint Pulse (earned from unbroken Moonbeam streaks): illuminates the next ideal flower with zero score cost.
+export function hintPulse(s) {
+  if (s.done || s.earned || s.hintPulses <= 0) return -1;
+  const mismatch = s.thread.findIndex((v, i) => s.board.order[i] !== v);
+  const nextCell = mismatch >= 0 ? s.board.order[Math.max(1, mismatch)] : s.board.order[s.thread.length];
+  if (nextCell == null) return -1;
+  s.hintPulses--;
+  s.pulseCell = nextCell;
+  return nextCell;
 }
 
 export function guide(s) {

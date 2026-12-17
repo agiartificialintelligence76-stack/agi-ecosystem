@@ -9,7 +9,7 @@ import {
   PUCK_MAX, TURBO_MAX, MALLET_MAX, DRAG, TURBO_DRAG,
 } from './physics.js';
 
-import { breakIce, restore, tether } from './siege.js';
+import { breakIce, restore, tether, chargePlasma } from './siege.js';
 export const SERVE_BREATH = 1.0;     // a served puck waits this long, still, before it's live
 export const GOAL_TIME = 1.2;        // the celebration before the next serve
 export const WIN_TIME = 1.9;         // the last goal's celebration before the match is over
@@ -169,6 +169,12 @@ export function stepMatch(M, dt) {
     const a = M.active[s];
     if (a && (a.t -= dt) <= 0) end(M, s);
   }
+  if (M.plasma) {
+    if (M.plasma.step(dt) === 'end') {
+      for (const p of M.pucks) p.plasma = false;
+      M.ev.push({ type: 'plasmaEnd' });
+    }
+  }
   refreshWalls(M);
   const live = M.phase === 'play' || M.phase === 'serve';
   const S = { pucks: live ? M.pucks : [], mallets: M.mallets, walls: M.walls, puckMax: M.puckMax, drag: M.drag };
@@ -187,11 +193,23 @@ export function stepMatch(M, dt) {
     if (e.type !== 'hit') continue;
     if (M.ice || M.bumpers) {
       const puck = M.pucks.find(p => p.id === e.puck);
-      if (puck) { if (M.ice) puck.hot=false; puck.striker = e.side; puck.banked = false; }
+      if (puck) {
+        if (M.ice) {
+          puck.hot = Boolean(M.plasma?.active);
+          puck.plasma = Boolean(M.plasma?.active);
+        }
+        puck.striker = e.side; puck.banked = false;
+      }
     }
     if (M.phase === 'serve') { M.phase = 'play'; M.phaseT = 0; }
     const s = e.side;
-    if (!e.soft && (s !== M.rallySide || M.t - M.lastHit[s] > 0.4)) { M.stats.rally++; M.stats.longest = Math.max(M.stats.longest, M.stats.rally); M.stats.hits[s]++; }
+    if (!e.soft && (s !== M.rallySide || M.t - M.lastHit[s] > 0.4)) {
+      M.stats.rally++; M.stats.longest = Math.max(M.stats.longest, M.stats.rally); M.stats.hits[s]++;
+      if (M.plasma && e.speed >= 620) {
+        M.plasmaVolleys = (M.plasmaVolleys || 0) + 1;
+        chargePlasma(M, 0.26, s, e.x, e.y);
+      }
+    }
     if (e.speed > 900) M.stats.shots[s]++;
     M.rallySide = s; M.lastHit[s] = M.t; M.last = s;
     M.stats.fastest[s] = Math.max(M.stats.fastest[s], e.out || 0);

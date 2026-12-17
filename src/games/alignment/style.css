@@ -111,3 +111,14 @@
 .al-council button b,.al-council button span {grid-column:2;white-space:nowrap;}
 .al-council button {grid-template-rows:1fr 1fr;}
 @media(max-width:360px){.al-council button b {font-size:9px}}
+
+.al-veto:not([hidden]) {
+  position: absolute; z-index: 4; top: 58px; right: max(12px, env(safe-area-inset-right, 12px));
+  padding: 6px 14px; border-radius: 999px; border: 2.5px solid var(--ak-ink);
+  background: linear-gradient(135deg, #ffe78a, #ffb938 62%, #63f5dc);
+  color: var(--ak-ink); font: 900 12px var(--ak-display); letter-spacing: .08em; text-transform: uppercase;
+  box-shadow: 0 0 18px rgba(255, 201, 51, 0.55), 0 3px 0 var(--ak-ink);
+  cursor: pointer; transition: transform .1s ease, box-shadow .12s ease;
+}
+.al-veto:hover { transform: translateY(-2px); box-shadow: 0 0 24px rgba(99, 245, 220, 0.72), 0 5px 0 var(--ak-ink); }
+.al-veto:active { transform: translateY(1px); box-shadow: 0 1px 0 var(--ak-ink); }

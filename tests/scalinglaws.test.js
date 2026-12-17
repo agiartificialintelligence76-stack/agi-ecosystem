@@ -5,6 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as S0 from '../src/games/scalinglaws/rules.js';
+import { shift, shockslam, RESONANCE_WINDOW } from '../src/games/scalinglaws/titan.js';
 import { playRun } from '../src/games/scalinglaws/ai.js';
 import { LINES, shareText } from '../src/games/scalinglaws/lines.js';
 import { checkLines } from './helpers/agi1-lines.js';
@@ -128,4 +129,56 @@ test('orbital pads let the player switch from guarding hazards to tripling cryst
   while (S.z < 33) update(S, 1 / 60, .4);
   assert.equal(S.fork.surge, true);
   assert.equal(S.gems, 3 * TUNE.gem);
+});
+
+test('GOTY Perfect Resonance Counter triggers bonus crowd surge, shockwave, and heavy Overdrive charge', () => {
+  const S = createRun({ titans: true, seed: 7 });
+  S.n = 20;
+  // Fuse right before z = 7 so impact happens well inside RESONANCE_WINDOW (0.16s)
+  S.z = 6.5;
+  shift(S);
+  for (let i = 0; i < 8; i++) update(S, 1 / 60);
+  assert.ok(RESONANCE_WINDOW <= 0.16);
+  assert.equal(S.titan.broken, 1);
+  assert.equal(S.titan.perfect, true);
+  assert.equal(S.titan.resonance, true);
+  assert.equal(S.titan.resonances, 1);
+  assert.equal(S.n, 20 + Math.ceil(0.25 * 20) + Math.ceil(0.15 * 20), 'grants +25% counter + +15% resonance surge');
+  assert.equal(S.gems, 25, 'grants 15 counter + 10 resonance compute');
+  assert.ok(S.titan.overdrive.value >= 0.7, `expected >= 0.7 Overdrive charge, got ${S.titan.overdrive.value}`);
+  assert.ok(S.titan.waves.some((w) => w.kind === 'resonance'), 'spawns golden resonance shockwave');
+  const evs = drain(S);
+  assert.ok(evs.some((e) => e.type === 'resonance'));
+});
+
+test('GOTY Titan Shockslam shatters obstacles ahead and doubles gem & score gain during Overdrive', () => {
+  const S = createRun({ titans: true, seed: 11 });
+  S.n = 30;
+  S.items = [
+    { id: 1, kind: 'wall', z: 6, gap: [0.4, 0.8] },
+    { id: 2, kind: 'saw', z: 10, amp: 0.5, w: 1.5, ph: 0, x0: 0 },
+    { id: 3, kind: 'rival', z: 14, n: 12, n0: 12 },
+    { id: 4, kind: 'gem', z: 4, x: 0 },
+    { id: 5, kind: 'wall', z: 36, gap: [-0.2, 0.2] },
+  ];
+  S.z = 2;
+  // Not ready yet -> shockslam does nothing
+  assert.equal(shockslam(S), false);
+  // Charge Titan Overdrive to full and unleash Shockslam
+  S.titan.overdrive.charge(1, { auto: false });
+  assert.equal(S.titan.overdrive.ready, true);
+  const fired = shockslam(S);
+  assert.equal(fired, true);
+  assert.equal(S.titan.overdrive.active, true);
+  assert.equal(S.titan.shockslams, 1);
+  assert.equal(S.items[0].done, true, 'wall within 18m shattered');
+  assert.equal(S.items[1].done, true, 'saw within 18m shattered');
+  assert.equal(S.items[2].done, true, 'rival within 18m shattered');
+  assert.equal(S.items[4].done, undefined, 'distant wall beyond 18m untouched');
+  assert.equal(S.stats.rivals, 1, 'shattered rival counted');
+  // Collect the gem during Overdrive -> doubled gem compute gain!
+  const gemsBefore = S.gems;
+  for (let i = 0; i < 30; i++) update(S, 1 / 60, 0);
+  assert.equal(S.gems - gemsBefore, TUNE.gem * 2, 'Overdrive doubles compute crystal yield');
+  assert.ok(S.titan.bonusScore > 0, 'Shockslam awards Overdrive bonus score');
 });

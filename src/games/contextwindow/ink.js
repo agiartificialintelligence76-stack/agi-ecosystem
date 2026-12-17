@@ -1,6 +1,6 @@
 // The dragon koi grows a bead of ink for each token. Keep her face on the
 // leading cell and the tail on the last bead, even when the two ends swap.
-import { TAU } from '../kit/fx.js';
+import { TAU, drawGlow, rgba } from '../kit/fx.js';
 import { cast } from '../kit/cast.js';
 
 const river = cast('contextwindow');
@@ -58,14 +58,43 @@ function swimPose(c, frame, tail, split) {
 
 export function brush(c,L,s,head,positions,color,glyph,t) {
   const {cell:d,bx,by}=L, r=s.river;
+  const lotusHot = (r?.lotusLeft || 0) > 0;
   c.save();
+  // Painterly calligraphy brushstroke path with glowing gold-leaf edge shimmer
   let last=head;
-  for (const p of r.points) {
+  const totalPts = Math.max(1, r.points.length);
+  for (let idx = 0; idx < r.points.length; idx++) {
+    const p = r.points[idx];
     const x=bx+(p.x+.5)*d,y=by+(p.y+.5)*d;
-    c.beginPath();c.moveTo(last.x,last.y);c.lineTo(x,y);
-    c.strokeStyle='#ffe889b0';c.lineWidth=d*.14;
-    if(Math.hypot(last.x-x,last.y-y)<d*2)c.stroke();
-    ellipse(c,x,y,p.bloom?d*.39:d*.12,p.bloom?d*.39:d*.12,'#ffea9b');
+    const frac = idx / totalPts;
+    if(Math.hypot(last.x-x,last.y-y)<d*2) {
+      const taper = 1 - frac * 0.42;
+      c.lineCap = 'round';
+      // Soft glowing gold-leaf outer shimmer
+      c.beginPath();c.moveTo(last.x,last.y);c.lineTo(x,y);
+      c.strokeStyle = lotusHot ? 'rgba(255, 224, 102, 0.72)' : 'rgba(255, 218, 122, 0.54)';
+      c.lineWidth = d * 0.34 * taper;
+      c.stroke();
+      // Rich sumi-e ink core brushstroke
+      c.beginPath();c.moveTo(last.x,last.y);c.lineTo(x,y);
+      c.strokeStyle = 'rgba(20, 14, 34, 0.72)';
+      c.lineWidth = d * 0.22 * taper;
+      c.stroke();
+      // Gleaming liquid gold-leaf calligraphic filament
+      c.beginPath();c.moveTo(last.x,last.y);c.lineTo(x,y);
+      c.strokeStyle = lotusHot ? '#fff3a8' : '#ffe492';
+      c.lineWidth = d * 0.08 * taper;
+      c.stroke();
+    }
+    if (p.bloom) {
+      drawGlow(c, x, y, d * 0.85, lotusHot ? '#ffe066' : '#ffcf6e', 0.5 + 0.14 * Math.sin(t * 6));
+      c.strokeStyle = '#ffdf78';
+      c.lineWidth = 2.5;
+      c.beginPath(); c.arc(x, y, d * (0.44 + 0.05 * Math.sin(t * 6)), 0, TAU); c.stroke();
+      ellipse(c, x, y, d * 0.32, d * 0.32, '#fff0a6');
+    } else {
+      ellipse(c, x, y, d * 0.12, d * 0.12, '#ffe896');
+    }
     last={x,y};
   }
   if (!s.steps&&!r.points.length) {
@@ -75,6 +104,9 @@ export function brush(c,L,s,head,positions,color,glyph,t) {
     c.fillStyle='#fff5ca';c.fillText('Draw through all four',head.x+1.8*d,head.y-1.42*d);
   }
   const points=[head,...positions];
+  if (lotusHot) {
+    drawGlow(c, head.x, head.y, d * 1.45, '#ffd859', 0.45 + 0.12 * Math.sin(t * 7));
+  }
   const kick = Math.sin(t * (r.sailing ? 9 : 4));
   const pose = kick < -.5 ? 1 : kick > .5 ? 2 : 0;
   for(let i=points.length-1;i>0;i--) {
@@ -89,10 +121,14 @@ export function brush(c,L,s,head,positions,color,glyph,t) {
       }
       c.restore();
     }
-    if(Math.hypot(a.y-p.y,a.x-p.x)<1.7*d)ellipse(c,.5,0,.84,.27+.12*k,'#fff3cc');
+    if(Math.hypot(a.y-p.y,a.x-p.x)<1.7*d) {
+      ellipse(c,.5,0,.86,.3+.13*k,lotusHot ? '#ffe588' : '#fff0c4');
+      ellipse(c,.5,0,.82,.22+.09*k,rgba('#1b142d', 0.25));
+    }
     const paint=color(s.body[i-1].c);
-    ellipse(c,0,0,.49,.42,paint);
-    ellipse(c,.05,-.3,.17,.05,'#ffffff75');
+    ellipse(c,0,0,.51,.44,lotusHot ? '#ffe27a' : '#f2cf7e');
+    ellipse(c,0,0,.46,.39,paint);
+    ellipse(c,.05,-.28,.17,.05,'#ffffff80');
     c.restore();
     glyph(c,s.body[i-1].c,p.x,p.y,.25*d);
   }
@@ -102,7 +138,7 @@ export function brush(c,L,s,head,positions,color,glyph,t) {
     // Keep the newest token readable even during tight right-angle turns.
     if (positions.length) {
       const p = positions[0], kind = s.body[0].c;
-      ellipse(c,p.x,p.y,d*.47,d*.47,'#ffdf84');
+      ellipse(c,p.x,p.y,d*.48,d*.48,'#ffdf84');
       ellipse(c,p.x,p.y,d*.41,d*.41,color(kind));
       glyph(c,kind,p.x,p.y,d*.25);
     }

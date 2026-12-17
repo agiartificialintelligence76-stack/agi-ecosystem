@@ -86,7 +86,7 @@ function probe(c, px, py, out) {
 
 // ---------- bodies ----------
 export function makePuck(id, x, y, vx = 0, vy = 0) {
-  return { id, x, y, vx, vy, r: PUCK_R, ghost: 0, noPP: 0, lost: false, railT: 9, malletT: 9 };
+  return { id, x, y, vx, vy, r: PUCK_R, ghost: 0, noPP: 0, lost: false, railT: 9, malletT: 9, spin: 0 };
 }
 export function makeMallet(side) {
   const y = side === 0 ? H - 130 : 130;
@@ -171,6 +171,7 @@ function sweep(p, p0x, p0y, m, h, S, ev) {
     nx = (pcx - mcx) / R; ny = (pcy - mcy) / R;
     const s = impulse(p, m, nx, ny, S.puckMax, p.railT < RATTLE ? RATTLE_MALLET_E : MALLET_E);
     p.malletT = 0;
+    p.spin = 0;
     // the rest of the substep with its new velocity, never inside the mallet where it ends up
     p.x = pcx + p.vx * (1 - t) * h; p.y = pcy + p.vy * (1 - t) * h;
     separate(p, m, R);
@@ -185,6 +186,7 @@ function sweep(p, p0x, p0y, m, h, S, ev) {
   p.x = m.x + nx * R; p.y = m.y + ny * R;
   const s = impulse(p, m, nx, ny, S.puckMax, p.railT < RATTLE ? RATTLE_MALLET_E : MALLET_E);
   p.malletT = 0;
+  p.spin = 0;
   if (s > 0) ev?.push({ type: 'hit', side: m.side, speed: s, x: m.x + nx * m.r, y: m.y + ny * m.r, puck: p.id, out: len(p.vx, p.vy), soft: s < 30 });
 }
 function separate(p, m, R) {
@@ -222,6 +224,7 @@ function rails(p, walls, ev) {
       const e = p.malletT < RATTLE && c.tag !== 'firewall' ? RATTLE_RAIL_E : RAIL_E;
       const tx = (p.vx - vn * hit.nx) * RAIL_KEEP, ty = (p.vy - vn * hit.ny) * RAIL_KEEP;
       p.vx = tx - hit.nx * vn * e; p.vy = ty - hit.ny * vn * e;
+      if (p.spin) { p.spin *= -0.55; if (Math.abs(p.spin) < 0.05) p.spin = 0; }
       // The spring releases once per bank. The ordinary end-of-substep
       // cap and anti-rattle rules still apply at the join with the rail.
       if (c.tag === 'bumper' && -vn > 40 && p.malletT >= RATTLE && p.railT > .07) {
@@ -286,6 +289,14 @@ export function stepPhysics(S, dt, ev = null) {
       const p0x = p.x, p0y = p.y;
       p.vx *= keep; p.vy *= keep;
       const sp = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
+      if (p.spin && sp > 40) {
+        // Magnus curve force perpendicular to velocity (bends puck arc cleanly)
+        const mag = p.spin * 640 * h;
+        p.vx += (-p.vy / sp) * mag;
+        p.vy += (p.vx / sp) * mag;
+        p.spin *= dexp(-1.1 * h);
+        if (Math.abs(p.spin) < 0.02) p.spin = 0;
+      }
       if (sp > 0) {
         const ns = sp < 2 ? 0 : sp - DECEL * h;
         const k = ns > 0 ? ns / sp : 0;

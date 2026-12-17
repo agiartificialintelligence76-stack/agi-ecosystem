@@ -15,7 +15,13 @@
 .br-city,.br-poster { background-color:#170828; }
 .br-city {
   position:absolute; inset:0;
-  background:linear-gradient(#0a072328,#07041d00 34%,#180e44 67%),url('./city.webp') center top / max(100vw,132dvh) auto no-repeat;
+  background:linear-gradient(#0a072312,#07041d00 44%,#140a36e8 74%),url('./city.webp') center top / max(100vw,132dvh) auto no-repeat;
+  transition:filter .35s ease;
+}
+.br-is-overdrive .br-city { filter:saturate(1.28) brightness(1.12); }
+.br-is-overdrive::after {
+  content:''; position:absolute; inset:0; pointer-events:none;
+  box-shadow:inset 0 0 56px #ffca2977, inset 0 0 18px #ff2c7c88;
 }
 .br-effects { pointer-events:none; }
 .br-stage { cursor:crosshair; }
@@ -70,6 +76,32 @@
 .br-life .br-lost { background:#402341; }
 .br-energy { background:#100726; padding:3px; }
 .br-energy i { display:block; width:var(--energy,0%); height:7px; background:var(--br-cyan); }
+.br-od { display:flex; align-items:center; gap:6px; padding:3px 6px; background:#100726; border:1.5px solid #ffca2955; }
+.br-od-label { font:900 10px/1 var(--ak-display); letter-spacing:.08em; color:#ffca29; white-space:nowrap; }
+.br-od-bar { flex:1; min-width:56px; height:7px; appearance:none; border:none; background:#2b154c; }
+.br-od-bar::-webkit-progress-bar { background:#2b154c; }
+.br-od-bar::-webkit-progress-value { background:linear-gradient(90deg,#ff2c7c,#ffca29); }
+.br-od-bar::-moz-progress-bar { background:linear-gradient(90deg,#ff2c7c,#ffca29); }
+.br-od.br-od-hot { border-color:#ffca29; box-shadow:0 0 14px #ffca29aa; }
+.br-rank {
+  display:inline-flex; align-items:baseline; gap:6px; padding:2px 10px 3px;
+  background:#100726e8; border:2px solid #fff6; margin-bottom:2px;
+}
+.br-rank span { font:800 10px/1 var(--ak-mono); letter-spacing:.16em; color:#c8b8e8; }
+.br-rank b { font:900 clamp(22px,3.8dvh,38px)/1 var(--ak-display); letter-spacing:-.02em; color:#fff9df; }
+.br-rank[data-rank="C"] { border-color:#8fe8ff; }
+.br-rank[data-rank="C"] b { color:#8fe8ff; }
+.br-rank[data-rank="B"] { border-color:#36fff1; }
+.br-rank[data-rank="B"] b { color:#36fff1; }
+.br-rank[data-rank="A"] { border-color:#ff5fa2; box-shadow:0 0 12px #ff2c7c66; }
+.br-rank[data-rank="A"] b { color:#ff74b5; }
+.br-rank[data-rank="S"] { border-color:#ffca29; box-shadow:0 0 16px #ffca2999; }
+.br-rank[data-rank="S"] b { color:#ffca29; }
+.br-rank[data-rank="SSS"] {
+  border-color:#fff9df; background:linear-gradient(120deg,#ff2c7c,#ffca29 55%,#36fff1);
+  box-shadow:0 0 22px #ffca29cc;
+}
+.br-rank[data-rank="SSS"] span, .br-rank[data-rank="SSS"] b { color:#100624; text-shadow:none; }
 .br-record { position:absolute; bottom:calc(19px + var(--ak-safe-b)); left:calc(20px + var(--ak-safe-l));
   display:grid; gap:3px; transform:skewX(-8deg); text-shadow:0 2px 2px #100624; text-transform:uppercase; }
 .br-record span { font:900 clamp(11px,1.7dvh,17px) var(--ak-display); white-space:nowrap; max-width:19vw; overflow:hidden; text-overflow:ellipsis; }
@@ -90,6 +122,8 @@
 .br-pad.br-dodge { flex:1.24; }
 .br-pad.br-hit { background:var(--ak-accent); color:var(--br-dark); border-color:#130624; box-shadow:0 4px #dc255d; }
 .br-pad.br-spin { background:var(--br-cyan); color:var(--br-dark); border-color:#130624; }
+.br-pad.br-drop { background:linear-gradient(135deg,#ff2c7c,#ffca29); color:var(--br-dark); border-color:#fff9df; }
+.br-pad.br-od-live { background:#ffca29; color:#100624; box-shadow:0 0 22px #ffca29cc; }
 .br-pad:disabled { background:#291848; color:#ac9abc; border-color:#766687; cursor:default; }
 .br-pad.br-now { color:var(--br-dark); background:#ffcd1e; box-shadow:0 0 17px #ff6b21; }
 .br-pad:active:not(:disabled),.br-pad.br-press { transform:translateY(3px) skewX(-8deg); box-shadow:none; filter:brightness(1.3); }
@@ -142,5 +176,9 @@
 }
 @media (prefers-reduced-motion:no-preference) {
   .br-ready { animation:br-charge .5s infinite alternate ease-out; }
+  .br-od-ready { animation:br-od-pulse .42s infinite alternate ease-out; }
+  .br-rank-pop { animation:br-rank-bounce .28s cubic-bezier(.2,1.6,.4,1); }
   @keyframes br-charge { to { box-shadow:0 0 19px #00fff2; } }
+  @keyframes br-od-pulse { to { box-shadow:0 0 24px #ffca29, 0 0 12px #ff2c7c; transform:skewX(-8deg) scale(1.04); } }
+  @keyframes br-rank-bounce { 0% { transform:scale(1.32); } 100% { transform:scale(1); } }
 }

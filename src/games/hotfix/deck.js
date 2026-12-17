@@ -3,6 +3,7 @@ import { findGroups, W, H, turn } from './rules.js';
 
 export function spool(run) {
   run.deck = { left: Math.max(1, 2 + (run.patches.overclock || 0) - Number(!!run.slow)), used: 0,
+    horiz: false, vert: false,
     sockets: [(7 + run.turns * 7) % 30, (23 + run.turns * 7) % 30] };
 }
 
@@ -27,9 +28,12 @@ export function thread(run, shift) {
   if (shift?.offset) {
     run.cells = shift.cells;
     run.deck.used++;
+    if (shift.vertical) run.deck.vert = true;
+    else run.deck.horiz = true;
     if (--run.deck.left > 0) return null;
   }
-  const timeline = turn(run, [], power(run.deck, findGroups(run.cells)));
+  const pwr = power(run.deck, findGroups(run.cells));
+  const timeline = turn(run, [], { ...pwr, crossAxis: Boolean(run.deck.horiz && run.deck.vert) });
   spool(run);
   return timeline;
 }

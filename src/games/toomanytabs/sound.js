@@ -14,11 +14,18 @@ export function createSound(audio) {
       a.tone({ freq: f, type: 'triangle', dur: 0.09, vol: 0.16, slide: f * 1.06 });
     },
     land() { a.tone({ freq: 220, type: 'sine', dur: 0.05, vol: 0.12 }); },
-    triple(combo) {
+    triple(combo, expressFever = false, expressIgnited = false) {
       const up = Math.min(4, combo - 1);
       [0, 2, 4].forEach((n, i) => a.tone({ freq: NOTE[n + up] || 1568, type: 'triangle', dur: 0.16, vol: 0.12, at: i * 0.05 }));
       a.tone({ freq: (NOTE[up + 5] || 2093) * 2, type: 'sine', dur: 0.25, vol: 0.05, at: 0.15 });
       a.noise({ dur: 0.16, vol: 0.06, filter: 6000, type: 'highpass', at: 0.12 });
+      a.impact(expressIgnited ? 0.95 : 0.55);
+      a.comboChime(combo + (expressFever ? 2 : 0), { base: 440, vol: 0.15 });
+      if (expressIgnited) a.fever(true);
+    },
+    fetch() {
+      a.sfx('dash', { pitch: 1.15 });
+      a.sfx('shimmer', { pitch: 1.22 });
     },
     blocked() { a.tone({ freq: 140, type: 'square', dur: 0.06, vol: 0.08, filter: 600 }); a.noise({ dur: 0.05, vol: 0.08, filter: 500 }); },
     full() { a.tone({ freq: 440, type: 'sawtooth', dur: 0.6, vol: 0.12, slide: 90, filter: 1400 }); [0, 0.08, 0.16].forEach((t) => a.noise({ dur: 0.05, vol: 0.1, filter: 3000, type: 'bandpass', at: t })); },

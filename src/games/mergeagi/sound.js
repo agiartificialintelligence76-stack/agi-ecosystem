@@ -35,7 +35,18 @@ export function createSound(audio) {
         audio.tone({ freq: 110, type: 'sine', dur: 0.28, vol: 0.12 + (tier - 6) * 0.04, slide: 42, attack: 0.002 });
         audio.chord([f * 0.5, f * 0.63, f * 0.75], { type: 'triangle', dur: 0.42, vol: 0.05, at: 0.04, strum: 0.03 });
       }
-      if (chain >= 2) audio.sfx('combo', { pitch: st(PENTA[Math.min(PENTA.length - 1, chain - 1)]) * 0.9, spread: 0 });
+      if (chain >= 2) {
+        audio.sfx('combo', { pitch: st(PENTA[Math.min(PENTA.length - 1, chain - 1)]) * 0.9, spread: 0 });
+        audio.comboChime(chain, { base: 392, vol: 0.14 });
+      }
+    },
+    nudge() {
+      audio.sfx('dash', { pitch: 1.25 });
+      audio.chord([523.3, 659.3, 987.8], { type: 'triangle', dur: 0.24, vol: 0.1, strum: 0.025 });
+    },
+    nova(on = true) {
+      audio.fever(on);
+      if (on) audio.comboChime(6, { base: 440, vol: 0.18 });
     },
     her() {
       [523.3, 659.3, 784, 1046.5, 1318.5, 1568].forEach((f, i) => audio.tone({ freq: f, type: 'triangle', dur: 0.22, vol: 0.1, at: i * 0.06 }));
@@ -56,10 +67,11 @@ export function createSound(audio) {
     over() { audio.sfx('lose'); },
     flush() { audio.sfx('whoosh', { pitch: 1.3 }); },
     // a quiet loop under the run (the arcade's Music switch); faster when the jar is nearly full
-    music(on, tense = false) {
+    music(on, tense = false, fever = false) {
       if (!on) { audio.stopMusic(); music = null; return; }
       if (!music) { music = createLoopMusic(PATTERN); audio.music(music); }
-      music.setBpm(tense ? 104 : 90);
+      music.setBpm(fever ? 112 : tense ? 104 : 90);
+      music.setIntensity(fever ? 0.9 : tense ? 0.45 : 0);
     },
   };
 }

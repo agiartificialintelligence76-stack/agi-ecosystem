@@ -3,6 +3,7 @@ import { SIZE, x, y } from './rules.js';
 import { crane, glint, glow, landscape, mix, poly } from './sky.js';
 import { cast } from '../kit/cast.js';
 import { backdrop } from '../kit/backdrop.js';
+import { AmbientMotes, Flash, Callouts, drawGlow, drawStarburst, drawVignette } from '../kit/fx.js';
 
 const paper = cast('starfold');
 const village = backdrop('/images/games/scenes/starfold.webp');
@@ -138,6 +139,28 @@ function chart(c, sky) {
     const x = 12 + i * 997 % 576, y = 12 + (i * i * 193 + 7 * i) % 576;
     glint(c, x, y, 1 + i % 3, '#b5d5ff42');
   }
+  // Luminous textured washi paper fibers & gilded gold-leaf flecks
+  c.save();
+  for (let i = 0; i < 95; i++) {
+    const fx = (i * 173 + 29) % 580 + 10;
+    const fy = (i * 251 + 47) % 580 + 10;
+    const ang = ((i * 37) % 100) * 0.062;
+    const len = 8 + (i % 5) * 4;
+    c.strokeStyle = i % 6 === 0 ? 'rgba(255, 214, 130, 0.18)' : 'rgba(255, 248, 232, 0.07)';
+    c.lineWidth = i % 6 === 0 ? 1.1 : 0.8;
+    c.beginPath();
+    c.moveTo(fx, fy);
+    c.lineTo(fx + Math.cos(ang) * len, fy + Math.sin(ang) * len);
+    c.stroke();
+  }
+  const sheen = c.createLinearGradient(0, 0, 600, 600);
+  sheen.addColorStop(0, 'rgba(255, 244, 213, 0.09)');
+  sheen.addColorStop(0.38, 'rgba(255, 244, 213, 0)');
+  sheen.addColorStop(0.65, 'rgba(255, 206, 130, 0.06)');
+  sheen.addColorStop(1, 'rgba(10, 12, 42, 0.16)');
+  c.fillStyle = sheen;
+  c.fillRect(0, 0, 600, 600);
+  c.restore();
   for (let i = 0; i < SIZE; i++) {
     const d = cx(i);
     line(c, 18, d, 582, d, '#a1cbff21', 1.25);
@@ -238,6 +261,10 @@ export function createRenderer(canvas) {
     return s;
   });
   let w, h, dpr, mobile, box, title, sheetSky;
+  const starMotes = new AmbientMotes(34, { style: 'dust', colors: ['#fff4d5', '#ffc933', '#7efffa', '#e4d9ff'], seed: 9103 });
+  const clearFlash = new Flash();
+  const callouts = new Callouts();
+  let lastT = 0;
 
   function layout(isTitle, rect) {
     const width = canvas.clientWidth, height = canvas.clientHeight;
@@ -311,11 +338,18 @@ export function createRenderer(canvas) {
     c.setTransform(1, 0, 0, 1, 0, 0);
     // The portrait crop follows the lanterns to the pagoda.
     if (village.draw(c, 0, 0, canvas.width, canvas.height, mobile ? .04 : .5)) {
-      c.fillStyle = title ? '#060a2a55' : '#060a2a26';
+      c.fillStyle = title ? '#060a2a44' : '#060a2a24';
       c.fillRect(0, 0, canvas.width, canvas.height);
     } else c.drawImage(scene, 0, 0);
     c.scale(dpr, dpr);
     if (reduced) t = 0;
+    const mdt = Math.min(0.05, Math.max(0, t - lastT));
+    lastT = t;
+    starMotes.update(mdt, (run?.solarStreak || 0) >= 2 ? 1.7 : 1);
+    clearFlash.update(mdt);
+    callouts.update(mdt);
+    drawVignette(c, w, h, '#050820', title ? 0.36 : 0.44);
+    starMotes.draw(c, w, h, 0.65);
     if (title) {
       const size = mobile ? Math.min(.78 * w, .315 * h) : Math.min(.46 * w, .72 * h);
       const x = w * (mobile ? .5 : .737), y = h * (mobile ? .218 : .452);
@@ -400,8 +434,14 @@ export function createRenderer(canvas) {
       target = turn.b;
       hits = turn.pairs;
     }
+    const overlay = () => {
+      c.setTransform(dpr, 0, 0, dpr, 0, 0);
+      clearFlash.draw(c, w, h);
+      callouts.draw(c, w, h);
+    };
     if (focus < 0 || (target < 0 && !drag)) {
       pieces(board, t, focus, cursor, hits, 1, size);
+      overlay();
       return;
     }
     const a = cx(focus), b = cy(focus);
@@ -410,6 +450,7 @@ export function createRenderer(canvas) {
     const distance = Math.hypot(dx, dy);
     if (distance < 5) {
       pieces(board, t, focus, cursor, null, 1, size);
+      overlay();
       return;
     }
     const u = dx / distance, v = dy / distance;
@@ -431,9 +472,23 @@ export function createRenderer(canvas) {
     if (!turn || folding) {
       c.save();
       half(-1);
-      c.fillStyle = folding ? '#090f2b99' : '#a2c8ff33';
+      c.fillStyle = folding ? '#090f2b99' : '#a2c8ff2a';
       c.fillRect(0, 0, 600, 600);
       c.restore();
+      // Dramatic 3D-feel fold shadow cast onto the flat half near the crease
+      if (folding) {
+        c.save();
+        half(1);
+        const sDepth = 95 * Math.sin(Math.PI * pulse);
+        if (sDepth > 2) {
+          const sg = c.createLinearGradient(ox, oy, ox + u * sDepth, oy + v * sDepth);
+          sg.addColorStop(0, `rgba(6, 7, 28, ${0.65 * Math.sin(Math.PI * pulse)})`);
+          sg.addColorStop(1, 'rgba(6, 7, 28, 0)');
+          c.fillStyle = sg;
+          c.fillRect(0, 0, 600, 600);
+        }
+        c.restore();
+      }
       const guides = hits.length ? hits : [[focus, -1]];
       for (const [i, j] of guides) {
         const color = colors[(turn?.board ?? board)[i]][0];
@@ -443,9 +498,39 @@ export function createRenderer(canvas) {
         const f = reduced ? .5 : t * 1.35 % 1;
         glint(c, mix(cx(i), ex, f), mix(cy(i), ey, f), 12, PAPER);
       }
-      c.setLineDash([10, 7]);
-      line(c, ...axis(0, -1100), ...axis(0, 1100), PAPER, 3);
+      // Constellation Resonance: luminous golden starlight lines connecting folded stars when 2+ pairs fuse
+      if (hits.length >= 2) {
+        c.save();
+        c.globalCompositeOperation = 'lighter';
+        for (let k = 0; k < hits.length; k++) {
+          const [, j0] = hits[k];
+          const [, j1] = hits[(k + 1) % hits.length];
+          if (hits.length === 2 && k === 1) break;
+          line(c, cx(j0), cy(j0), cx(j1), cy(j1), 'rgba(255, 201, 51, 0.35)', 12);
+          line(c, cx(j0), cy(j0), cx(j1), cy(j1), '#ffe699', 3);
+        }
+        c.restore();
+      }
+      // Metallic gold-leaf crease preview line & shimmering golden dust sparkles along the crease
+      c.save();
+      c.globalCompositeOperation = 'lighter';
+      line(c, ...axis(0, -1100), ...axis(0, 1100), 'rgba(255, 206, 98, 0.32)', 11);
+      c.setLineDash([16, 8]);
+      c.lineDashOffset = reduced ? 0 : -t * 32;
+      line(c, ...axis(0, -1100), ...axis(0, 1100), '#ffd76b', 4);
+      c.setLineDash([6, 18]);
+      line(c, ...axis(0, -1100), ...axis(0, 1100), '#fffaf0', 1.8);
       c.setLineDash([]);
+      if (!reduced) {
+        for (let s = -4; s <= 4; s++) {
+          const dPos = s * 64 + ((t * 42 + s * 19) % 64) - 32;
+          const [gx, gy] = axis(Math.sin(t * 5 + s) * 3, dPos);
+          if (gx >= 0 && gx <= 600 && gy >= 0 && gy <= 600) {
+            glint(c, gx, gy, 5 + 3.5 * Math.sin(t * 7 + s * 2), s % 2 ? '#ffd76b' : PAPER);
+          }
+        }
+      }
+      c.restore();
     }
     if (!turn) {
       pieces(board, t, focus, cursor, hits, 1, size);
@@ -478,6 +563,33 @@ export function createRenderer(canvas) {
     c.restore();
     if (turn && elapsed > .19 && !reduced) {
       const p = clamp((elapsed - .19) / .49);
+      // Golden Constellation Resonance burst lines connecting fused stars
+      if (hits.length >= 2) {
+        c.save();
+        c.globalCompositeOperation = 'lighter';
+        c.globalAlpha = (1 - p) * 0.9;
+        for (let k = 0; k < hits.length; k++) {
+          const [, j0] = hits[k];
+          const [, j1] = hits[(k + 1) % hits.length];
+          if (hits.length === 2 && k === 1) break;
+          line(c, cx(j0), cy(j0), cx(j1), cy(j1), '#ffc933', 10 * (1 - p * 0.6));
+          line(c, cx(j0), cy(j0), cx(j1), cy(j1), '#fffaf0', 3 * (1 - p * 0.5));
+        }
+        c.restore();
+      }
+      // Breathtaking golden supernova shockwave on level clear!
+      if (turn.clear) {
+        const sp = clamp((elapsed - 0.19) / 0.72);
+        const sx = growing && turn.nest >= 0 ? cx(turn.nest) : 300;
+        const sy = growing && turn.nest >= 0 ? cy(turn.nest) : 300;
+        c.save();
+        c.globalAlpha = (1 - sp) * 0.9;
+        drawGlow(c, sx, sy, 80 + sp * 340, '#ffc933', (1 - sp) * 0.7);
+        drawStarburst(c, sx, sy, 36 + sp * 210, 14, '#ffd76b', '#170a36', sp * 0.8);
+        ring(c, sx, sy, 30 + sp * 320, '#fff4d5', 8 * (1 - sp));
+        ring(c, sx, sy, 16 + sp * 240, '#ffc933', 5 * (1 - sp));
+        c.restore();
+      }
       if (turn.clear && growing && elapsed > .44) {
         // Once the paper lies flat the new sun takes wing from the crown.
         const u = clamp((elapsed - .44) / .5);
@@ -506,6 +618,12 @@ export function createRenderer(canvas) {
       }
       c.globalAlpha = 1;
     }
+    overlay();
   }
-  return { at, local, draw, layout };
+  return {
+    at, local, draw, layout,
+    flash: (color = '#ffc933', alpha = 0.36, dur = 0.24) => clearFlash.trigger(color, alpha, dur),
+    callout: (text, opts) => callouts.show(text, opts),
+    clearFx: () => { clearFlash.clear(); callouts.clear(); },
+  };
 }

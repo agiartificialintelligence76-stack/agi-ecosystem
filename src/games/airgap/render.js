@@ -10,7 +10,7 @@ import host from './host.webp';
 import { W, H, MID, BUMPER, CORNER, PUCK_R, MOUTH, mouthOf } from './physics.js';
 import { RAIL, dirToTable } from './layout.js';
 import { chipPos, CHIP_R, isOn, lagged, goalThreat } from './match.js';
-import { roundRect, star, clamp, ease, TAU } from '../kit/fx.js';
+import { roundRect, star, clamp, ease, TAU, AmbientMotes, drawGlow, drawVignette, drawSpeedLines, drawRimPanel, rgba } from '../kit/fx.js';
 
 export const C = {
   ink: '#170a36', room: '#050d10', table: '#0a1a1f', hole: '#1a3a43', holeLit: '#2e6b78',
@@ -103,6 +103,7 @@ import { backdrop } from '../kit/backdrop.js';
 import stadiumUrl from './stadium.webp';
 const teams = cast('airgap');
 const stadium = backdrop(stadiumUrl);
+const snowMotes = new AmbientMotes(30, { style: 'snow', colors: ['#e8faff', '#8fffe9', '#ffc9ff', '#ffffff'], seed: 808 });
 
 export function createRenderer() {
   const R = {
@@ -164,42 +165,59 @@ function drawStill(R, g) {
       g.beginPath(); g.arc(x, y, 1.1 * k, 0, TAU); g.fill();
     }
   }
-  g.globalAlpha = 0.72;
+  g.globalAlpha = 0.9;
   stadium.draw(g, 0, 0, R.w, R.h);
   g.globalAlpha = 1;
+  drawVignette(g, R.w, R.h, '#040a14', 0.42);
   // the table, in its own units
   R.toTable(g);
   const sv = shadowVec(L, 9);
   const OUT = CORNER + RAIL;
   // its hard shadow
-  g.fillStyle = 'rgba(2,6,8,0.85)';
+  g.fillStyle = 'rgba(2,8,14,0.8)';
   rr(g, -RAIL + sv.x, -RAIL + sv.y, W + RAIL * 2, H + RAIL * 2, OUT); g.fill();
-  // the rails: honey, ink outlined, a lighter lip along the inside
-  g.fillStyle = C.ink;
-  rr(g, -RAIL - 4, -RAIL - 4, W + RAIL * 2 + 8, H + RAIL * 2 + 8, OUT + 4); g.fill();
+  // Luminous frosted-crystal rim panel framing the ice stadium table
+  drawRimPanel(g, -RAIL, -RAIL, W + RAIL * 2, H + RAIL * 2, OUT, {
+    fill: 'rgba(22, 16, 52, 0.88)',
+    border: '#e8faff',
+    glow: '#3ff0c3',
+    bevel: true,
+  });
   const metal = g.createLinearGradient(0, 0, 0, H);
-  metal.addColorStop(0, '#ff98ca'); metal.addColorStop(.47, '#a571ff');
-  metal.addColorStop(.53, '#8aa2ff'); metal.addColorStop(1, '#7ffff1');
+  metal.addColorStop(0, '#ff8fc8'); metal.addColorStop(0.47, '#9c6bff');
+  metal.addColorStop(0.53, '#72b8ff'); metal.addColorStop(1, '#68ffea');
   g.fillStyle = metal;
-  rr(g, -RAIL, -RAIL, W + RAIL * 2, H + RAIL * 2, OUT); g.fill();
-  g.strokeStyle = '#fff1fd'; g.lineWidth = 4;
-  rr(g, -RAIL + 7, -RAIL + 7, W + RAIL * 2 - 14, H + RAIL * 2 - 14, OUT - 7); g.stroke();
+  rr(g, -RAIL + 3, -RAIL + 3, W + RAIL * 2 - 6, H + RAIL * 2 - 6, OUT - 3); g.fill();
+  g.strokeStyle = '#fff5fe'; g.lineWidth = 3.5;
+  rr(g, -RAIL + 8, -RAIL + 8, W + RAIL * 2 - 16, H + RAIL * 2 - 16, OUT - 8); g.stroke();
   // the bolts along the rails
   g.fillStyle = '#291453';
   for (let y = 170; y <= H - 170; y += 110) for (const x of [-RAIL / 2, W + RAIL / 2]) { g.beginPath(); g.arc(x, y, 4.2, 0, TAU); g.fill(); }
   for (const y of [-RAIL / 2, H + RAIL / 2]) for (const x of [125, W - 125]) { g.beginPath(); g.arc(x, y, 4.2, 0, TAU); g.fill(); }
-  // the surface
+  // Translucent frosted-crystal rink surface (lets the aurora dome breathe subtly through the ice)
   g.fillStyle = C.ink;
   rr(g, -4, -4, W + 8, H + 8, CORNER + 4); g.fill();
   const glass = g.createLinearGradient(0, 0, 0, H);
-  glass.addColorStop(0, '#571943'); glass.addColorStop(.38, '#2d1d50');
-  glass.addColorStop(.55, '#161938'); glass.addColorStop(1, '#074958');
+  glass.addColorStop(0, 'rgba(72, 20, 62, 0.8)');
+  glass.addColorStop(0.36, 'rgba(30, 26, 74, 0.78)');
+  glass.addColorStop(0.54, 'rgba(14, 30, 66, 0.78)');
+  glass.addColorStop(1, 'rgba(8, 66, 84, 0.82)');
   g.fillStyle = glass;
   rr(g, 0, 0, W, H, CORNER); g.fill();
-  // a soft sheen across the middle (the light over the table)
-  const sheen = g.createLinearGradient(0, 0, 0, H);
-  sheen.addColorStop(0, 'rgba(255,255,255,0)'); sheen.addColorStop(0.5, 'rgba(120,220,230,0.05)'); sheen.addColorStop(1, 'rgba(255,255,255,0)');
-  g.fillStyle = sheen; rr(g, 0, 0, W, H, CORNER); g.fill();
+  // Diagonal frosted-crystal rink glaze & skate reflections
+  g.save(); rr(g, 0, 0, W, H, CORNER); g.clip();
+  const sheen = g.createLinearGradient(0, 0, W, H);
+  sheen.addColorStop(0, 'rgba(180,255,250,0.14)');
+  sheen.addColorStop(0.35, 'rgba(120,220,255,0.03)');
+  sheen.addColorStop(0.65, 'rgba(255,140,220,0.05)');
+  sheen.addColorStop(1, 'rgba(63,240,195,0.14)');
+  g.fillStyle = sheen; g.fillRect(0, 0, W, H);
+  g.strokeStyle = 'rgba(220, 252, 255, 0.08)'; g.lineWidth = 2;
+  for (let i = 0; i < 8; i++) {
+    const sy = 90 + i * 115;
+    g.beginPath(); g.moveTo(40, sy); g.quadraticCurveTo(W * 0.5, sy - 28 + (i % 2) * 56, W - 40, sy + 18); g.stroke();
+  }
+  g.restore();
   // Pinball cabinet artwork, mirrored for the two halves.
   g.save(); rr(g, 0, 0, W, H, CORNER); g.clip();
   g.translate(W / 2, MID);
@@ -320,9 +338,33 @@ function labelOnTable(R, g, text, x, y, kind) {
 // S: { M, t, trails, parts, banner, face, hint, digits, upside (2P on a touchscreen: side 1's words turned), flash: [s0, s1], chipPulse }
 function drawFrame(R, ctx, S) {
   const L = R.L, M = S.M;
+  const plasmaOn = Boolean(M.plasma?.active);
   R.toScreenSpace(ctx);
   ctx.drawImage(R.layer, 0, 0, R.w, R.h);
+  if (!REDUCED) {
+    snowMotes.update(S.dt || 0.016, plasmaOn ? 2.4 : 1);
+    snowMotes.draw(ctx, R.w, R.h, plasmaOn ? 0.65 : 0.42);
+  }
   R.toTable(ctx, S.shakeX || 0, S.shakeY || 0);
+  // Dynamic aurora beam sweep & shimmering ice-crease neon reflections
+  if (!REDUCED) {
+    ctx.save();
+    rr(ctx, 0, 0, W, H, CORNER); ctx.clip();
+    ctx.globalCompositeOperation = 'lighter';
+    const sweep = ((S.t * (plasmaOn ? 185 : 85)) % (H + 420)) - 210;
+    const aur = ctx.createLinearGradient(0, sweep - 160, W, sweep + 160);
+    aur.addColorStop(0, 'rgba(0,0,0,0)');
+    aur.addColorStop(0.35, plasmaOn ? 'rgba(255, 195, 51, 0.14)' : 'rgba(63, 240, 195, 0.11)');
+    aur.addColorStop(0.65, plasmaOn ? 'rgba(255, 92, 168, 0.13)' : 'rgba(139, 102, 255, 0.1)');
+    aur.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = aur;
+    ctx.fillRect(0, 0, W, H);
+    // Shimmering neon goal-crease reflection glow
+    const pulse = 0.2 + 0.08 * Math.sin(S.t * 4);
+    drawGlow(ctx, W / 2, H - 14, 155, plasmaOn ? '#ffc933' : C.mint, pulse);
+    drawGlow(ctx, W / 2, 14, 155, plasmaOn ? '#ff8b1f' : C.pink, pulse);
+    ctx.restore();
+  }
   // goals: PATCH plates, the lip's flash, FIREWALL
   for (const side of [0, 1]) {
     if (isOn(M, side, 'patch')) drawPatch(ctx, side, M.active[side], S.t);
@@ -372,7 +414,7 @@ function drawFrame(R, ctx, S) {
   // the serve's breath: a ring counting it down around the waiting puck
   // the pucks (trail first), the mallets
   const sv = shadowVec(L, 4);
-  for (const p of M.pucks) drawTrail(ctx, S.trails.get(p.id));
+  for (const p of M.pucks) drawTrail(ctx, S.trails.get(p.id), p, plasmaOn);
   for (const m of M.mallets) drawMalletShadow(ctx, m, sv);
   for (const p of M.pucks) drawPuck(ctx, p, sv, M);
   for (const m of M.mallets) drawMallet(ctx, m, S, M, sv);
@@ -381,6 +423,9 @@ function drawFrame(R, ctx, S) {
   // the stall clock
   if (M.stall.t > 3.6 && M.pucks.length === 1 && M.phase === 'play') stallRing(ctx, M.pucks[0], M.stall.t, S.t);
   R.toScreenSpace(ctx);
+  if (plasmaOn && !REDUCED) {
+    drawSpeedLines(ctx, R.w, R.h, S.t * 1.4, '#ffc933', 0.72);
+  }
 }
 
 // ---------- the score in the holes ----------
@@ -511,22 +556,29 @@ function drawChip(ctx, chip, t, L) {
 }
 
 // ---------- pucks and mallets ----------
-function drawTrail(ctx, tr) {
+function drawTrail(ctx, tr, puck, plasmaOn) {
   if (!tr || tr.n < 2) return;
+  const curved = Math.abs(puck?.spin || 0) >= 0.2;
+  const hot = Boolean(puck?.plasma || puck?.hot || plasmaOn);
+  ctx.save();
   ctx.lineCap = 'round'; ctx.lineJoin = 'round';
   const n = tr.n;
   for (let i = 1; i < n; i++) {
     const a = tr.pts[(tr.i - n + i - 1 + tr.max) % tr.max], b = tr.pts[(tr.i - n + i + tr.max) % tr.max];
     const k = i / n;
     const sp = Math.min(1, b.v / 2200);
-    if (sp < 0.15) continue;
-    ctx.strokeStyle = `rgba(255,201,51,${0.32 * k * sp})`;
-    ctx.lineWidth = PUCK_R * 2 * (0.35 + 0.65 * k);
+    if (sp < 0.14 && !hot && !curved) continue;
+    const boost = Math.max(sp, hot ? 0.85 : curved ? 0.65 : 0);
+    const outerCol = hot ? '#ff8b1f' : curved ? '#b86bff' : '#ffc933';
+    const innerCol = hot ? '#fff5b8' : curved ? '#54f6ff' : '#fff0be';
+    ctx.strokeStyle = rgba(outerCol, (hot ? 0.54 : 0.36) * k * boost);
+    ctx.lineWidth = PUCK_R * (hot ? 2.5 : 2.1) * (0.35 + 0.65 * k);
     ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
-    ctx.strokeStyle = `rgba(255,240,190,${0.5 * k * sp})`;
-    ctx.lineWidth = PUCK_R * 0.7 * k;
+    ctx.strokeStyle = rgba(innerCol, (hot ? 0.78 : 0.55) * k * boost);
+    ctx.lineWidth = PUCK_R * (hot ? 0.95 : 0.72) * k;
     ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
   }
+  ctx.restore();
 }
 function drawPuck(ctx, p, sv, M) {
   const ghost = p.ghost > 0;
@@ -545,8 +597,10 @@ function drawPuck(ctx, p, sv, M) {
   ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.beginPath(); ctx.arc(sv.x, sv.y, r, 0, TAU); ctx.fill();
   ctx.fillStyle = C.ink; ctx.beginPath(); ctx.arc(0, 0, r + 3, 0, TAU); ctx.fill();
   ctx.fillStyle = C.white; ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.fill();
-  ctx.fillStyle = C.honey; ctx.beginPath(); ctx.arc(0, 0, r - 5, 0, TAU); ctx.fill();
-  ctx.strokeStyle = C.honeyDeep; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(0, 0, r - 11, 0, TAU); ctx.stroke();
+  const isPlasma = Boolean(p.plasma || M.plasma?.active);
+  ctx.fillStyle = isPlasma ? '#ff9f1c' : Math.abs(p.spin || 0) >= 0.2 ? '#a96bff' : C.honey;
+  ctx.beginPath(); ctx.arc(0, 0, r - 5, 0, TAU); ctx.fill();
+  ctx.strokeStyle = isPlasma ? '#fff5a8' : C.honeyDeep; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(0, 0, r - 11, 0, TAU); ctx.stroke();
   ctx.fillStyle = 'rgba(255,255,255,0.55)';
   ctx.beginPath(); ctx.ellipse(-sv.x * 1.6, -sv.y * 1.6, r * 0.32, r * 0.22, Math.atan2(sv.y, sv.x), 0, TAU); ctx.fill();
   ctx.globalAlpha = 1;

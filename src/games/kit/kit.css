@@ -369,3 +369,44 @@ html.ak-page body { -webkit-tap-highlight-color: transparent; }
   .ak-edition { padding-inline: 10px; font-size: 12px; }
   .ak[data-ak-state='title'] .ak-back-label { display: none; }
 }
+
+/* ---------- GOTY Overdrive / Fever HUD meter & metallic S+ rank stamp ---------- */
+.ak-meter {
+  display: inline-flex; align-items: center; gap: 7px; height: 42px; padding: 0 12px;
+  border-radius: 999px; background: var(--ak-ink); color: var(--ak-paper);
+  border: 2.5px solid var(--ak-paper); box-shadow: 0 3px 0 var(--ak-ink);
+  transition: transform .15s ease, border-color .15s ease, box-shadow .15s ease;
+}
+.ak-meter-label { font-family: var(--ak-display); font-size: 10px; font-weight: 900; letter-spacing: .1em; text-transform: uppercase; color: var(--ak-honey); white-space: nowrap; }
+.ak-meter-bar { width: 64px; height: 10px; border-radius: 999px; overflow: hidden; border: 1.5px solid var(--ak-paper); background: #261654; accent-color: var(--ak-honey); appearance: none; }
+.ak-meter-bar::-webkit-progress-bar { background: #261654; border-radius: 999px; }
+.ak-meter-bar::-webkit-progress-value { background: linear-gradient(90deg, var(--ak-pink), var(--ak-honey)); border-radius: 999px; }
+.ak-meter-bar::-moz-progress-bar { background: linear-gradient(90deg, var(--ak-pink), var(--ak-honey)); border-radius: 999px; }
+.ak-meter.is-mint .ak-meter-label { color: var(--ak-mint); }
+.ak-meter.is-mint .ak-meter-bar::-webkit-progress-value { background: linear-gradient(90deg, var(--ak-violet2), var(--ak-mint)); }
+.ak-meter.is-hot { border-color: var(--ak-honey); box-shadow: 0 0 18px color-mix(in srgb, var(--ak-honey) 75%, transparent), 0 3px 0 var(--ak-ink); }
+@media (prefers-reduced-motion: no-preference) {
+  .ak-meter.is-hot { animation: ak-meter-pulse .55s ease-in-out infinite alternate; }
+}
+@keyframes ak-meter-pulse { from { transform: scale(1); } to { transform: scale(1.06); } }
+@media (max-width: 479px) {
+  .ak-meter { padding: 0 9px; gap: 5px; }
+  .ak-meter-bar { width: 42px; }
+  .ak-meter-label { font-size: 9px; }
+}
+.ak-rank {
+  display: inline-flex; align-items: baseline; gap: 6px; margin: 2px auto 6px; padding: 5px 16px 4px;
+  border-radius: 999px; border: 2.5px solid var(--ak-ink); box-shadow: 0 4px 0 var(--ak-ink);
+  font-family: var(--ak-display); font-weight: 900; letter-spacing: .06em; text-transform: uppercase;
+  background: var(--ak-lav); color: var(--ak-ink);
+}
+.ak-rank-kicker { font-size: 11px; letter-spacing: .16em; opacity: .75; }
+.ak-rank b { font-size: 24px; line-height: 1; }
+.ak-rank.is-rank-splus { background: linear-gradient(135deg, #ffe36e, #ff63b6 58%, #63f5dc); color: var(--ak-ink); }
+.ak-rank.is-rank-s { background: linear-gradient(135deg, #ffe266, #ffb32c); color: var(--ak-ink); }
+.ak-rank.is-rank-a { background: linear-gradient(135deg, #62f8d2, #38c9ff); color: var(--ak-ink); }
+.ak-rank.is-rank-b { background: #d6c3ff; color: var(--ak-ink); }
+.ak-rank.is-rank-c { background: #e8e1f7; color: var(--ak-ink2); }
+@media (prefers-reduced-motion: no-preference) {
+  .ak-rank { animation: ak-stamp .45s .18s cubic-bezier(.2, 1.6, .4, 1) both; }
+}

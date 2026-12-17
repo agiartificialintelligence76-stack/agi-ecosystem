@@ -1,4 +1,5 @@
 import { RANGE } from './rules.js';
+import { Flash, drawSpeedLines, drawGlow } from '../../kit/fx.js';
 import { vistaReady } from './vista.js';
 import { scenery } from './rail.js';
 import { artUrl, drawCel, makeCast, sheets } from './characters.js';
@@ -220,22 +221,26 @@ function spray(c,v,side,t) {
   c.restore();
 }
 
-// The broad follow-through and the fine white brush hairs share a curved spine.
-function swipe(c,x,y,u,side,color,t,reverse=false) {
+// Dazzling neon magenta/cyan afterimage slash ribbons with luminous core & spark edge.
+function swipe(c,x,y,u,side,color,t,reverse=false,overdrive=false) {
   c.save();
   c.globalAlpha *= clamp(1-t);
   c.translate(x,y);
   c.scale(u*side,u*(reverse ? -1 : 1));
   c.rotate(-.12 + t*.26);
-  for (let i=0;i<6;i++) {
-    const k = i*.019;
+  const alt = overdrive ? GOLD : color === '#67f8ff' ? '#ff44cc' : '#5bfaff';
+  c.save();
+  c.globalCompositeOperation = 'lighter';
+  for (let i=0;i<7;i++) {
+    const k = i*.021;
     c.beginPath();
-    c.moveTo(-.429+k,.017+k*1.4);
-    c.bezierCurveTo(-.42,.19+k,.18,.028+k,.31,-.087+k);
-    c.quadraticCurveTo(-.14,.18+k+(i===2 ? .122 : .017),-.429+k,.017+k*1.4);
-    c.fillStyle = i===2 ? color : i===4 ? WHITE : color+'b3';
+    c.moveTo(-.47+k,.02+k*1.4);
+    c.bezierCurveTo(-.43,.22+k,.21,.035+k,.38,-.11+k);
+    c.quadraticCurveTo(-.14,.21+k+(i===2 ? .145 : .02),-.47+k,.02+k*1.4);
+    c.fillStyle = i===0 ? alt+'88' : i===2 ? color : i===4 ? WHITE : i===6 ? alt+'cc' : color+'b8';
     c.fill();
   }
+  c.restore();
   c.restore();
 }
 
@@ -361,26 +366,28 @@ function tagWave(c,s,{w,y,u},color,reduced,player) {
 }
 
 function callout(c,e,t,{w,y,u},reduced) {
-  const hurt = e.type==='hurt', miss = e.type==='miss';
-  const text = hurt ? 'OUCH!' : miss ? 'MISS' : e.perfect ? 'PERFECT!' : '+'+e.points;
-  const color = hurt ? '#ff664e' : miss ? '#f8c1b4' : e.perfect ? GOLD : WHITE;
+  const hurt = e.type==='hurt', miss = e.type==='miss', od = e.type==='overdrive';
+  const text = od ? 'ECHO DRIVE · 2×!' : hurt ? 'OUCH!' : miss ? 'MISS' :
+    e.overdrive ? 'PHANTOM!' : e.perfect ? (e.driveStreak >= 3 ? 'PERFECT ×' + e.driveStreak + '!' : 'PERFECT!') : '+'+e.points;
+  const color = od ? '#ff5ee6' : hurt ? '#ff664e' : miss ? '#f8c1b4' : e.perfect || e.overdrive ? GOLD : WHITE;
   const k = Math.min(w/515,u/188,1.74);
-  const x = .5*w + e.side*Math.min(.314*w,1.31*u);
+  const x = od ? .5*w : .5*w + e.side*Math.min(.314*w,1.31*u);
   const p = clamp(t/.67);
   c.save();
   c.globalAlpha = clamp((1-p)*2.75);
-  c.translate(x,y-u*(1.201+(reduced ? .12 : .352*p)));
-  c.rotate(e.side*.127);
+  c.translate(x,y-u*(od ? 1.46 : 1.201+(reduced ? .12 : .352*p)));
+  c.rotate((e.side || -1)*.11);
   const size = k*(reduced ? 1 : 1+clamp(1-p*5)*.22);
   c.scale(size,size);
-  lettering(c,comic(e.perfect ? 37 : 31),text,color,0,0,'center',5);
-  if (e.perfect) lettering(c,comic(22),'+'+e.points,WHITE,0,25,'center',4);
+  lettering(c,comic(od ? 42 : e.perfect ? 37 : 31),text,color,0,0,'center',5);
+  if ((e.perfect || e.overdrive) && e.points) lettering(c,comic(22),'+'+e.points,WHITE,0,25,'center',4);
   c.restore();
 }
 
 export function createRenderer({ reduced=false, demo=false } = {}) {
   const art = {}, cast = makeCast(art), train = scenery();
-  let loaded = false;
+  const flash = new Flash();
+  let loaded = false, lastTime = 0;
   const ready = Promise.all([
     vistaReady,
     ...Object.entries(sheets).map(async ([key,path])=>{
@@ -394,16 +401,24 @@ export function createRenderer({ reduced=false, demo=false } = {}) {
   ]).then(()=>{ loaded = true; });
   let events = [];
   function event(e,s) {
-    if (e.type==='hit' || e.type==='hurt' || e.type==='miss') events.push({...e, at:s.clock});
+    if (e.type==='hit' || e.type==='hurt' || e.type==='miss' || e.type==='overdrive') events.push({...e, at:s.clock});
+    if (e.type==='overdrive') flash.trigger('#ff42c8', .44, .26);
+    else if (e.type==='tag') flash.trigger(tint(s.hero), .36, .22);
+    else if (e.type==='hit' && e.perfect) flash.trigger(e.overdrive ? '#ff5ee6' : GOLD, .18, .12);
+    else if (e.type==='hurt') flash.trigger('#ff3c2e', .28, .18);
   }
   let previous = null;
-  function reset() { events=[]; previous=null; }
+  function reset() { events=[]; previous=null; lastTime=0; flash.clear(); }
 
   function draw(c,s,w,h) {
     if (!loaded || !w || !h) return;
+    const dt = Math.max(0, Math.min(.1, s.time - lastTime));
+    lastTime = s.time;
+    flash.update(dt);
     events = events.filter(e=>e.at<=s.clock && s.clock-e.at<.67);
     const stage = layout(w,h);
     const { y,u } = stage, color = tint(s.hero), a = s.action;
+    const overdrive = s.overdrive > 0, rush = s.relayRush > 0;
     const player = hero(cast,s,stage,reduced);
     const foes = s.enemies.map(e=>passenger(cast,e,stage,reduced)).sort((a,b)=>b.e.distance-a.e.distance);
     if (s.boss && !reduced) {
@@ -423,6 +438,12 @@ export function createRenderer({ reduced=false, demo=false } = {}) {
       c.translate(-w*.5,-y);
     }
     train(c,s,stage,reduced);
+    if (overdrive && !reduced) {
+      drawSpeedLines(c, w, h, s.clock * 1.9, '#ff48c8', .62);
+      drawSpeedLines(c, w, h, s.clock * 1.9 + .5, '#59f8ff', .38);
+    } else if (rush && !reduced) {
+      drawSpeedLines(c, w, h, s.clock * 1.4, color, .26);
+    }
     for (const side of [-1,1]) gate(c,stage,side,s.enemies.find(e=>e.side===side && e.inRange));
     if (a.kind==='tag') tagWave(c,s,stage,color,reduced,player);
     if (a.kind==='hurt') {
@@ -432,6 +453,8 @@ export function createRenderer({ reduced=false, demo=false } = {}) {
       c.restore();
     }
     light(c,color+'56',player.x,y-.43*u,.65*u,.64*u);
+    if (overdrive) drawGlow(c, player.x, y - .46 * u, u * .95, '#ff48c8', .48);
+    else if (rush) drawGlow(c, player.x, y - .46 * u, u * .78, color, .34);
     shadow(c,player,y,u);
     for (const v of foes) {
       shadow(c,v,y,u);
@@ -444,11 +467,14 @@ export function createRenderer({ reduced=false, demo=false } = {}) {
       }
       if (v.e.phase!=='attack') ink(c,v,v.alpha);
     }
-    if (!reduced && a.kind==='hit' && a.age<.14) {
-      ink(c,{...player,x:player.x-a.side*.166*u},.18);
-      ink(c,{...player,x:player.x-a.side*.083*u},.33);
+    if (!reduced && a.kind==='hit' && a.age<.17) {
+      const phantom = overdrive || rush || s.driveStreak >= 2;
+      const ghosts = phantom ? 3 : 2;
+      for (let g = ghosts; g >= 1; g--) {
+        ink(c, { ...player, x: player.x - a.side * (.088 * g) * u }, phantom ? (.42 / g) : (.34 / g));
+      }
     }
-    if (s.echo===100) charged(c,player,s.clock,color,reduced);
+    if (s.echo===100 || overdrive) charged(c,player,s.clock,overdrive ? '#ff5ee6' : color,reduced);
     ink(c,player);
     for (const v of foes) if (v.e.phase==='attack') ink(c,v,v.alpha);
     if (!reduced && (a.kind==='hit' || a.kind==='miss')) spray(c,player,a.side,a.age/.244);
@@ -456,10 +482,11 @@ export function createRenderer({ reduced=false, demo=false } = {}) {
       const hit = a.kind==='hit';
       const t = hit ? a.age/.25 : (a.age/a.duration-.225)*2.8;
       if (t>=0 && t<1) swipe(c,hit ? w*.5+a.side*stage.distance(a.contact) : player.x+a.side*.5*u,
-        y-u*(a.stage===3 ? .81 : .702),u,a.side,hit ? color : '#8998be',t,a.stage===2);
+        y-u*(a.stage===3 ? .81 : .702),u,a.side,hit ? color : '#8998be',t,a.stage===2,overdrive || rush);
     }
-    for (const e of events) if (e.type!=='miss') burst(c,stage,e,s.clock-e.at,reduced,color);
+    for (const e of events) if (e.type!=='miss' && e.type!=='overdrive') burst(c,stage,e,s.clock-e.at,reduced,color);
     if (a.kind==='tag') tagPanel(c,s,stage,art,reduced);
+    flash.draw(c, w, h);
     c.restore();
     c.save();
     if (a.kind!=='tag' && !s.interlude) {

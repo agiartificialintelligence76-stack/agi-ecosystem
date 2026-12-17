@@ -10,17 +10,23 @@
 }
 .ts-sky {
   position: absolute; inset: 0;
-  background: linear-gradient(#05062595, #09051d07 30%, #10072b11 60%,#080722ce),
+  background: linear-gradient(#05062568, #09051d05 32%, #10072b0c 64%, #080722c2),
     url('./festival.webp') center / cover no-repeat;
+  transition: filter .35s ease;
 }
+.ts-storm .ts-sky { filter: saturate(1.22) brightness(1.08); }
 .ts-sky::before, .ts-sky::after { content: ''; position: absolute; inset: 0; pointer-events: none; }
 .ts-sky::before {
-  background: radial-gradient(ellipse 80% 60% at 52% 50%,#1712508c,transparent),
-    linear-gradient(0deg,#08061d, transparent 19%);
+  background: radial-gradient(ellipse 76% 58% at 52% 50%, #17125042, transparent),
+    linear-gradient(0deg, #08061d, transparent 17%);
 }
 .ts-sky::after {
   opacity: 0;
   background: radial-gradient(ellipse 80% 90% at 74% 14%, #64ddff88, transparent);
+}
+.ts-storm .ts-sky::after {
+  opacity: .55;
+  background: radial-gradient(ellipse 74% 72% at 50% 24%, #ffcf3355, #3ef2ff22 52%, transparent 78%);
 }
 .ts-bonus .ts-sky::after {
   opacity: 1;
@@ -127,9 +133,33 @@
   box-shadow: inset 0 0 6cqw #071a20aa;
 }
 .ts-reels::before {
-  content: ''; position: absolute; inset: 0; opacity: .09;
+  content: ''; position: absolute; inset: 0; opacity: .09; pointer-events: none;
   background: repeating-radial-gradient(circle at 50% 100%,#e9fac9 0 1px,transparent 1.5px 5px) 0 0 / 36px 18px;
 }
+.ts-reels canvas.ts-sealable { cursor: pointer; }
+.ts-powers {
+  margin-inline: 1.8cqw; height: 5.4cqw; padding: 0 2.4cqw;
+  display: flex; align-items: center; justify-content: space-between;
+  background: linear-gradient(#26101c, #170a18) padding-box, var(--ts-gold) border-box;
+  border-inline: .56cqw solid transparent; border-bottom: 1px solid #d48d4966;
+  font-size: 2.2cqw; font-weight: 850; letter-spacing: .06em; text-transform: uppercase;
+}
+.ts-storm-gauge { display: flex; align-items: center; gap: 1.4cqw; color: #ffdf73; }
+.ts-orbs { display: flex; gap: .9cqw; }
+.ts-orb {
+  width: 2.3cqw; aspect-ratio: 1; border-radius: 50%;
+  background: #3a1a2d; border: .3cqw solid #a96d38;
+  transition: transform .2s ease, background .2s ease, box-shadow .2s ease;
+}
+.ts-orb.ts-lit {
+  background: radial-gradient(circle at 35% 30%, #fffbe0, #ffd43b 48%, #ff7b1c);
+  border-color: #fff6b8; box-shadow: 0 0 1.4cqw #ffcf33; transform: scale(1.12);
+}
+.ts-powers.ts-storm-hot .ts-storm-txt { color: #67f8ff; text-shadow: 0 0 1.1cqw #45e8ff; }
+.ts-seal-txt { color: #b9a4bc; }
+.ts-seal-txt.ts-seal-ready { color: #68ffe4; text-shadow: 0 0 .9cqw #28f0cb88; }
+.ts-seal-txt.ts-seal-locked { color: #ffe26a; text-shadow: 0 0 1cqw #ffbe2699; }
+.ts-storm .ts-rim { box-shadow: 0 0 0 3px #ffd456, 0 0 36px #ffcf33aa, 0 0 54px #45e8ff66; }
 .ts-scores {
   margin-inline: 1.8cqw; height: 9cqw; border-top: none; border-radius: 0 0 5cqw 5cqw;
   display: flex; align-items: center; justify-content: space-evenly;
@@ -257,4 +287,4 @@
 }
 .ak[data-ak-game="scatter"][data-ak-demo] .ts-house { inset: 0; place-items: center; }
 [data-ak-demo] .ts-deck, [data-ak-demo] .ts-foot, [data-ak-demo] .ts-wings { display: none; }
-[data-ak-demo] .ts-cabinet { width: min(97cqw,78.5cqh); }
+[data-ak-demo] .ts-cabinet { width: min(97cqw,72cqh); }

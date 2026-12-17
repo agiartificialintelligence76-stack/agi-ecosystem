@@ -42,6 +42,21 @@ export function createSound(audio) {
       audio.noise({ dur: 0.9, vol: 0.05, filter: 5200, type: 'highpass', at: 0.02 });
     },
     perfect() { [0, 4, 7, 12].forEach((s, i) => audio.tone({ freq: hz(84 + s), type: 'sine', dur: 0.22, vol: 0.06, at: 0.5 + i * 0.07 })); },
+    chime(c, count = 1) {
+      audio.comboChime(count, { base: 440, vol: 0.14 });
+      audio.tone({ freq: hz(72 + (c % 5) * 2), type: 'triangle', dur: 0.24, vol: 0.08, at: 0.03 });
+    },
+    polyphony(voices = [], streak = 1) {
+      audio.comboChime(streak + voices.length + 1, { base: 440, vol: 0.17 });
+      const freqs = [523.25, 659.25, 783.99, 1046.5].slice(0, Math.min(4, 2 + voices.length));
+      audio.chord(freqs, { type: 'triangle', dur: 0.52, vol: 0.09, strum: 0.035 });
+      audio.sfx('shimmer', { pitch: 1.12 });
+    },
+    virtuoso(streak = 1) {
+      audio.comboChime(streak + 3, { base: 523.25, vol: 0.16 });
+      audio.chord([523.25, 659.25, 783.99, 1046.5, 1318.5], { type: 'sine', dur: 0.65, vol: 0.065, strum: 0.04 });
+    },
+    fanfare(rank = 'S') { audio.fanfare(rank); },
     tick() { audio.sfx('tick', { pitch: 1.1 }); },
     whoosh() { audio.sfx('whoosh', { pitch: 1.3 }); },
     select() { audio.sfx('select'); },

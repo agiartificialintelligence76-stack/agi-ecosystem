@@ -3,7 +3,8 @@
 // violet; every object an ink-outlined sticker with a hard shadow to the bottom right; ropes are honey cables with an
 // ink edge; the cookie a sugar cookie with pink sprinkles (no chocolate: it's for a cat); the pixels mint squares.
 // Page units throughout (the page is 600 × 900); the static parts are drawn once into offscreen canvases.
-import { roundRect, star } from '../kit/fx.js';
+import { drawRimPanel, roundRect, star } from '../kit/fx.js';
+import { REWORK } from '../kit/env.js';
 import { POP_R, BUG_R, TAB_R, COOKIE_R, PIXEL_R } from './physics.js';
 
 export const C = {
@@ -339,23 +340,39 @@ export function windowLayer(site, scale, dpr) {
   g.scale(k, k);
   g.translate(pad - WIN.l, pad - WIN.t);
   g.lineJoin = 'round'; g.lineCap = 'round';
-  // the frame and its hard shadow
-  roundRect(g, WIN.l + 9, WIN.t + 11, WIN_W, WIN_H, 28); g.fillStyle = 'rgba(8,3,24,0.55)'; g.fill();
-  roundRect(g, WIN.l, WIN.t, WIN_W, WIN_H, 28); g.fillStyle = C.lav; g.fill();
+  // the frame and its hard shadow — upgraded into a warm gilded patisserie frame in Sugar Spring!
+  roundRect(g, WIN.l + 9, WIN.t + 11, WIN_W, WIN_H, 28); g.fillStyle = 'rgba(22,8,28,0.52)'; g.fill();
+  if (REWORK) {
+    drawRimPanel(g, WIN.l, WIN.t, WIN_W, WIN_H, 28, {
+      fill: '#f9e3be', border: '#e5a83e', glow: '#ffc933', bevel: true,
+    });
+    // Warm gilded inner filigree rim
+    roundRect(g, WIN.l + 6, WIN.t + 6, WIN_W - 12, WIN_H - 12, 23);
+    g.strokeStyle = 'rgba(255, 250, 230, 0.85)'; g.lineWidth = 2; g.stroke();
+  } else {
+    roundRect(g, WIN.l, WIN.t, WIN_W, WIN_H, 28); g.fillStyle = C.lav; g.fill();
+  }
   // the address row
   g.save(); roundRect(g, WIN.l, WIN.t, WIN_W, WIN_H, 28); g.clip();
-  g.fillStyle = C.paper; g.fillRect(WIN.l, -46, WIN_W, 46);
+  g.fillStyle = REWORK ? '#fff7e8' : C.paper; g.fillRect(WIN.l, -46, WIN_W, 46);
   g.restore();
   // the page
   roundRect(g, 0, 0, 600, 900, 12);
   g.fillStyle = C.page; g.fill();
   g.save(); roundRect(g, 0, 0, 600, 900, 12); g.clip(); bakery(g, site.key); g.globalAlpha = .16; doodles(g, site.key); g.restore();
-  // ink lines
-  g.lineWidth = 3; g.strokeStyle = C.ink;
+  // ink lines & gilded accents
+  g.lineWidth = 3; g.strokeStyle = REWORK ? '#6e3b1f' : C.ink;
   roundRect(g, 0, 0, 600, 900, 12); g.stroke();
   g.beginPath(); g.moveTo(WIN.l, -46); g.lineTo(WIN.r, -46); g.stroke();
-  g.lineWidth = 5;
+  g.lineWidth = REWORK ? 4.5 : 5;
+  g.strokeStyle = REWORK ? '#8c4c1c' : C.ink;
   roundRect(g, WIN.l, WIN.t, WIN_W, WIN_H, 28); g.stroke();
+  if (REWORK) {
+    for (const [cx, cy] of [[WIN.l + 14, WIN.t + 14], [WIN.r - 14, WIN.t + 14], [WIN.l + 14, WIN.b - 14], [WIN.r - 14, WIN.b - 14]]) {
+      g.fillStyle = '#fff5cc'; g.beginPath(); g.arc(cx, cy, 4.5, 0, TAU); g.fill();
+      g.strokeStyle = '#c47b1e'; g.lineWidth = 1.6; g.stroke();
+    }
+  }
   // three dots
   [[C.pink, 6], [C.honey, 30], [C.mint, 54]].forEach(([col, x]) => {
     g.beginPath(); g.arc(x, -65, 8, 0, TAU); g.fillStyle = col; g.fill(); g.lineWidth = 3; g.strokeStyle = C.ink; g.stroke();

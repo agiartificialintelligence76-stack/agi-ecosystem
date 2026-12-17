@@ -49,6 +49,11 @@ export function createSound(audio) {
     morning() { for (let i = 0; i < 3; i++) a.tone({ freq: [784, 988, 1175][i], type: 'triangle', dur: 0.14, vol: 0.05, at: i * 0.12 }); },
     bell() { for (const [m, v] of [[1, 0.1], [2.76, 0.05], [5.4, 0.03]]) { a.tone({ freq: 523 * m, type: 'sine', dur: 1.4, vol: v }); a.tone({ freq: 523 * m, type: 'sine', dur: 1.4, vol: v, at: 0.55 }); } },
     sticker() { for (let i = 0; i < 5; i++) a.tone({ freq: 1046.5 * (1 + i * 0.12), type: 'sine', dur: 0.09, vol: 0.05, at: i * 0.05 }); },
+    hybrid(mult = 1.5) {
+      a.comboChime(mult >= 2 ? 6 : 4, { base: 440, vol: 0.15 });
+      a.sfx('shimmer', { pitch: mult >= 2 ? 1.24 : 1.1 });
+      if (mult >= 2) a.fever(true);
+    },
     tap() { a.tone({ freq: 1200, type: 'sine', dur: 0.03, vol: 0.03 }); },
   };
 

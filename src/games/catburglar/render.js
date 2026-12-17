@@ -1,9 +1,15 @@
 import { mirror } from './inside.js';
 import { hot, x, y, legal, canLeap, SIZE } from './rules.js';
-import { rng } from '../kit/fx.js';
+import {
+  rng, Particles, Shake, FloatText, Flash, Callouts, AmbientMotes,
+  drawGlow, drawStarburst, drawVignette, drawSpeedLines, drawRimPanel, rgba, fmt,
+} from '../kit/fx.js';
 import { cast } from '../kit/cast.js';
+import { backdrop } from '../kit/backdrop.js';
+import { REWORK } from '../kit/env.js';
 
 const thieves = cast('catburglar');
+const museum = backdrop('/images/games/scenes/catburglar.webp');
 
 const ink = '#141329', black = '#0b0a1b', gold = '#ffbd45', cream = '#fff2c8', coral = '#ff4549';
 const TAU = Math.PI * 2;
@@ -185,15 +191,49 @@ function cat(c, u, v, scale, time, trophy, poster = false) {
   c.restore();
 }
 
-function exhibit(c, i) {
-  oval(c,'#15122b70',3,24,39,14);
+function exhibit(c, i, t = 0) {
+  oval(c,'#0d0a1e88',3,26,40,14);
+  // Polished inlaid marble pedestal
   rect(c,'#19132d',-36,-28,72,63,8);
-  rect(c,'#544361',-35,-35,70,56,6);
-  rect(c,'#342949',-31,-30,62,47,4);
-  rect(c,'#9381a0',-24,24,48,3);
+  const ped = c.createLinearGradient(-35, -35, 35, 22);
+  ped.addColorStop(0, '#5a496f');
+  ped.addColorStop(0.5, '#3b2e52');
+  ped.addColorStop(1, '#261e38');
+  rect(c, ped, -35, -35, 70, 56, 6);
+  rect(c,'#241c38',-31,-30,62,47,4);
+  // Gilded brass trim strip on pedestal
+  rect(c,'#f0c46c',-28,22,56,3,1);
+  // Crimson velvet rope barrier & brass stanchions along front edge
+  for (const sx of [-35, 35]) {
+    rect(c, '#8c6222', sx - 4, 10, 8, 22, 3);
+    rect(c, '#ffd880', sx - 3, 9, 6, 18, 2);
+    oval(c, '#fff3c4', sx, 8, 5, 5);
+  }
+  c.save();
+  c.strokeStyle = '#6c0d24';
+  c.lineWidth = 7;
+  c.lineCap = 'round';
+  c.beginPath();
+  c.moveTo(-34, 15);
+  c.quadraticCurveTo(0, 29 + Math.sin(t * 2 + i) * 1.2, 34, 15);
+  c.stroke();
+  c.strokeStyle = '#c81c42';
+  c.lineWidth = 4.5;
+  c.beginPath();
+  c.moveTo(-34, 14);
+  c.quadraticCurveTo(0, 28 + Math.sin(t * 2 + i) * 1.2, 34, 14);
+  c.stroke();
+  c.strokeStyle = '#ff6b8688';
+  c.lineWidth = 1.4;
+  c.beginPath();
+  c.moveTo(-31, 13);
+  c.quadraticCurveTo(0, 25 + Math.sin(t * 2 + i) * 1.2, 31, 13);
+  c.stroke();
+  c.restore();
+
   if (i%3) {
     // Art deco urn.
-    if (thieves.draw(c, 8, 0, -14, 64)) return;
+    if (thieves.draw(c, 8, 0, -16, 64)) return;
     oval(c,'#18142e',0,5,21,13);
     oval(c,'#a28fac',0,-9,18,22);
     oval(c,'#d5c5cf',-5,-11,12,17);
@@ -208,16 +248,23 @@ function exhibit(c, i) {
   }
 }
 
-function jewel(c) {
-  if (thieves.draw(c, 7, 0, 0, 65)) {
-    spark(c, 19, -19, 11);
+function jewel(c, t = 0) {
+  const pulse = 0.72 + 0.28 * Math.sin(t * 4.5);
+  drawGlow(c, 0, 0, 44 * pulse, '#59e4ff', 0.42);
+  if (thieves.draw(c, 7, 0, Math.sin(t * 3.4) * 2.5, 66)) {
+    spark(c, 19, -19, 10 + 5 * Math.sin(t * 6.2), '#e8ffff');
+    spark(c, -18, 12, 6 + 3 * Math.cos(t * 5.1), '#75f6ff');
     return;
   }
+  c.save();
+  c.translate(0, Math.sin(t * 3.4) * 2.5);
   shape(c,'#40d0ff',-29,-7,-14,-21,14,-21,29,-7,0,25);
   shape(c,'#4369dc',-29,-7,29,-7,0,25);
   shape(c,'#75f6ff',-14,-7,14,-7,0,25);
   shape(c,'#e8ffff',-14,-7,0,-21,14,-7);
-  spark(c,19,-19,11);
+  spark(c,19,-19,10 + 5 * Math.sin(t * 6.2),'#ffffff');
+  spark(c,-17,11,6 + 3 * Math.cos(t * 5.3),'#8ff9ff');
+  c.restore();
 }
 
 function door(c, open) {
@@ -283,60 +330,93 @@ function board(c, run, event, age, t, hint, hover, reduced) {
   const scene = event && (event.room !== run.room || event.type === 'caught' || event.type === 'timeout' || moving) ? event : run;
   const { room, turn, fish: stolen, gem } = scene;
   const catPos = event ? event.to : run.pos;
-  rect(c,black,-4,-4,624,631,23);
+  const isCloaked = Boolean(run.cloaked || (moving && event?.cloaked));
+  // Rich museum inlaid gilded ebony frame
+  drawRimPanel(c, -6, -6, 628, 632, 24, {
+    fill: 'rgba(13, 10, 28, 0.88)',
+    border: isCloaked ? '#caa2ff' : '#ffd784',
+    glow: isCloaked ? '#9f6bff' : '#d69738',
+    bevel: true,
+  });
   const [floor, glow] = [
-    ['#2a494d','#406166'],['#4b294e','#754b66'],['#222f58','#3a5180']
+    ['#1d3640','#2c4e59'],['#391f42','#57325c'],['#1b254a','#2d3d6d']
   ][(scene.level-1)%3];
-  rect(c,'#a46340',0,0,616,616,21);
-  rect(c,'#ffd18a',0,0,616,610,21);
-  rect(c,ink,6,6,604,600,17);
+  rect(c,'#7d4a2b',0,0,616,616,21);
+  rect(c,'#f5c97a',0,0,616,610,21);
+  rect(c,'#110f24',6,6,604,600,17);
   for (let i = 0; i < SIZE * SIZE; i++) {
     c.save();
     c.translate(coord(x(i)),coord(y(i)));
     const lit = hot(room,i,turn), pad = room.pads[i] !== null;
     const dark = (x(i)+y(i))%2;
-    rect(c,lit?'#8e1837':'#1e213f',-46,-44,92,93,8);
-    rect(c,lit?'#d62446':dark?floor:glow,-46,-46,92,89,8);
-    rect(c,lit?'#ff5761':dark?'#65799b':'#7388a9',-38,-44,76,2);
+    rect(c,lit?'#7c1230':'#161830',-46,-44,92,93,8);
+    // Glossy inlaid slate-and-gold marble parquet base
+    const tileGrad = c.createLinearGradient(-46, -46, 46, 46);
+    if (lit) {
+      tileGrad.addColorStop(0, isCloaked ? '#7c348c' : '#e0284e');
+      tileGrad.addColorStop(1, isCloaked ? '#481a5c' : '#9c1434');
+    } else {
+      tileGrad.addColorStop(0, dark ? floor : glow);
+      tileGrad.addColorStop(1, dark ? '#14232d' : '#1f2e3e');
+    }
+    rect(c,tileGrad,-46,-46,92,89,8);
+    // Specular marble sheen + diagonal veining
+    rect(c,lit?'#ff707c':dark?'#90a9c866':'#b8d0ec55',-38,-44,76,2.5);
+    if (!lit && !pad) {
+      c.save();
+      c.strokeStyle = dark ? 'rgba(255,227,168,0.12)' : 'rgba(255,244,214,0.16)';
+      c.lineWidth = 1.4;
+      c.beginPath();
+      c.moveTo(-36, -24 + (i % 3) * 8);
+      c.bezierCurveTo(-10, -8, 12, 16, 36, 22 - (i % 2) * 10);
+      c.stroke();
+      c.restore();
+    }
     if (pad) {
-      rect(c,lit?'#ff5552':'#252644',-40,-36,80,70,5);
+      rect(c,lit?(isCloaked?'#9a5eff':'#ff5552'):'#21203d',-40,-36,80,70,5);
       for (let j = -1; j <= 1; j++) {
         const v = j * 23;
-        stripe(c,lit?'#a41a36':'#433353',12,-37,v,37,v);
-        if (lit) stripe(c,'#ffc8a3',3,-36,v,36,v);
+        stripe(c,lit?(isCloaked?'#55238c':'#a41a36'):'#3e2e52',12,-37,v,37,v);
+        if (lit) stripe(c,isCloaked?'#e2caff':'#ffc8a3',3,-36,v,36,v);
         for(const u of [-36,36]) oval(c,lit?'#fff4bd':'#fc6f6d',u,v,4);
       }
       if (lit) {
-        oval(c,'#a21333',0,0,18);
+        oval(c,isCloaked?'#5e2fa3':'#a21333',0,0,18);
         for (const k of [-1,1]) stripe(c,cream,5,-7,k*7,7,-k*7);
       }
     } else {
+      // Gold inlaid parquet corner filigree
       for (let j=0;j<4;j++) {
-        stripe(c,'#ffe1b155',2,-31,-41,-41,-41,-41,-30);
+        stripe(c,'#ffd98c6e',2,-31,-41,-41,-41,-41,-30);
         c.rotate(TAU/4);
       }
-      shape(c,'#ffffff10',-34,0,0,-34,34,0,0,34);
-      shape(c,'#06153224',-25,0,0,-25,25,0,0,25);
-      if (room.walls.includes(i) && i!==room.camera) exhibit(c,i);
+      shape(c,'#ffffff14',-34,0,0,-34,34,0,0,34);
+      shape(c,'#06153226',-25,0,0,-25,25,0,0,25);
+      if (room.walls.includes(i) && i!==room.camera) exhibit(c,i,t);
       if (room.key === i) {
         rect(c,'#004951',-39,-39,78,78,16);
         rect(c,'#239688',-36,-36,72,68,14);
+        if (stolen) drawGlow(c, 0, 0, 42, '#5effd5', 0.32 + 0.14 * Math.sin(t * 5));
         oval(c,cream,0,9,19,13);
         for (let j=-1;j<2;j++) oval(c,cream,17*j,-14+5*Math.abs(j),6.7,9);
       }
-      if (room.exit === i) door(c,stolen);
+      if (room.exit === i) {
+        if (stolen) drawGlow(c, 0, 0, 46, '#5effb8', 0.35 + 0.16 * Math.sin(t * 5));
+        door(c,stolen);
+      }
       if (room.fish === i && !stolen) {
+        drawGlow(c, 0, 0, 42, '#ffcf54', 0.35 + 0.12 * Math.sin(t * 4));
         oval(c,'#34172f66',0,19,33,11);
         fish(c,0,-2+Math.sin(t*3)*3,1.09,-.16);
         spark(c,26,-30,11+Math.sin(t*5)*3);
       }
-      if (room.gem === i && !gem) jewel(c);
+      if (room.gem === i && !gem) jewel(c, t);
     }
     if (room.scan[(turn+1)%4].includes(i)) {
       for (let j=-1;j<=1;j++) oval(c,gold,j*14,-35,4);
     }
     if (lit && !pad) {
-      oval(c,'#9c1c3b',0,0,20);
+      oval(c,isCloaked?'#6c39b5':'#9c1c3b',0,0,20);
       for (const k of [-1,1]) stripe(c,cream,6,-9,k*9,9,-k*9);
     }
     if (!event && canLeap(run,i) && !lit) {
@@ -352,27 +432,44 @@ function board(c, run, event, age, t, hint, hover, reduced) {
       c.restore();
     }
     const other = run.duo ? mirror(room,catPos,run.pal,i) : null;
-    if (!event && i !== catPos && legal(room, catPos, i) && !lit && (!run.duo || (other!=null && !hot(room,other,turn)))) {
+    const stepSafe = !lit && (!run.duo || (other != null && !hot(room, other, turn)));
+    const cloakWalk = isCloaked && run.duo && other != null && !stepSafe;
+    if (!event && i !== catPos && legal(room, catPos, i) && (stepSafe || cloakWalk)) {
       c.lineWidth = hover === i ? 6 : 3;
-      c.strokeStyle = hover === i ? '#fff4c5' : '#b2ffdfb0';
+      c.strokeStyle = cloakWalk ? (hover === i ? '#f4d9ff' : '#c08dffcc') : (hover === i ? '#fff4c5' : '#b2ffdfb0');
+      if (cloakWalk) c.setLineDash([8, 5]);
       c.beginPath(); c.roundRect(-42,-42,84,81,8); c.stroke();
+      c.setLineDash([]);
       if (i !== room.exit && (i !== room.gem || gem) && (i !== room.fish || stolen)) {
         c.rotate(Math.atan2(y(i)-y(catPos),x(i)-x(catPos)));
-        stripe(c,'#c2ffe8',6,-7,-10,5,0,-7,10);
+        stripe(c,cloakWalk?'#e8c7ff':'#c2ffe8',6,-7,-10,5,0,-7,10);
       }
     }
     c.restore();
   }
+  // Volumetric sweeping crimson/gold camera spotlight cone with glowing dust motes
   c.save();
   c.translate(coord(x(room.camera)),coord(y(room.camera)));
   c.rotate(turn%4*TAU/4);
   const reach = room.scan[turn%4].length*96;
   if (reach) {
-    shape(c,'#ff634878',20,-6,reach+38,-43,reach+38,43,20,6);
-    stripe(c,'#ffbd96',2,22,-4,reach+38,-43);
-    stripe(c,'#ffbd96',2,22,4,reach+38,43);
-    const sweep = t*49%70-35;
-    stripe(c,'#fff6af9a',3,22,0,reach+38,sweep);
+    const beam = c.createLinearGradient(20, 0, reach + 42, 0);
+    beam.addColorStop(0, isCloaked ? 'rgba(182, 114, 255, 0.56)' : 'rgba(255, 210, 110, 0.62)');
+    beam.addColorStop(0.45, isCloaked ? 'rgba(142, 72, 240, 0.36)' : 'rgba(255, 68, 86, 0.48)');
+    beam.addColorStop(1, isCloaked ? 'rgba(104, 48, 200, 0.08)' : 'rgba(220, 26, 62, 0.14)');
+    shape(c, beam, 20, -7, reach+40, -47, reach+40, 47, 20, 7);
+    stripe(c, isCloaked ? '#dfbeff' : '#ffd29a', 2, 22, -5, reach+38, -45);
+    stripe(c, isCloaked ? '#dfbeff' : '#ffd29a', 2, 22, 5, reach+38, 45);
+    const sweep = (t*58)%74 - 37;
+    stripe(c, '#fff6c2aa', 2.8, 22, 0, reach+38, sweep);
+    // Glowing dust motes floating inside the spotlight beam
+    for (let m = 0; m < 7; m++) {
+      const f = ((m * 0.17 + t * 0.18) % 1);
+      const mx = 28 + f * (reach + 6);
+      const half = 8 + f * 34;
+      const my = Math.sin(t * 2.3 + m * 2.1) * half * 0.78;
+      oval(c, 'rgba(255, 246, 198, 0.72)', mx, my, 2.2 + (m % 2));
+    }
   }
   oval(c,ink,0,0,37);
   if (thieves.draw(c, 9, 0, 2, 82)) {
@@ -405,24 +502,36 @@ function board(c, run, event, age, t, hint, hover, reduced) {
     if (!event && (hint!=null || hover!=null)) {
       const landing = mirror(room,catPos,after,hint ?? hover);
       if (landing!=null) {
-        c.strokeStyle=hot(room,landing,turn)?coral:'#ffb762'; c.lineWidth=6;
+        c.strokeStyle = hot(room,landing,turn) ? (isCloaked ? '#d7adff' : coral) : '#ffb762';
+        c.lineWidth=6;
         c.beginPath(); c.roundRect(coord(x(landing))-42,coord(y(landing))-42,84,84,10); c.stroke();
       }
     }
     const stepping = moving && after !== before;
     oval(c,'#10112d70',gx,gy+29,37,11);
+    if (isCloaked) {
+      drawGlow(c, gx, gy - (stepping ? jump : 0), 54, '#a66bff', 0.45 + 0.14 * Math.sin(t * 7));
+      c.save();
+      c.globalAlpha = 0.78;
+    }
     if (!thief(c, gx, gy-(stepping ? jump : 0), true, stepping, x(after) < x(before),
         after === room.key || event?.type === 'escape', t, k)) {
       ginger(c,gx,gy+1-jump,t);
     }
+    if (isCloaked) c.restore();
     if (catPos===room.key || after===room.key) spark(c,coord(x(room.key))+32,coord(y(room.key))-31,16,'#99ffe6');
   }
-  oval(c,run.leap?'#87f6ff':cream,u,v+1-jump,44,41);
+  if (isCloaked) {
+    drawGlow(c, u, v - jump, 58, '#b47bff', 0.5 + 0.15 * Math.sin(t * 7));
+  }
+  oval(c,isCloaked?'#d8b3ff':run.leap?'#87f6ff':cream,u,v+1-jump,44,41);
   const stepping = moving && event.from !== catPos;
+  if (isCloaked) { c.save(); c.globalAlpha = 0.82; }
   if (!run.duo || !thief(c, u, v-jump, false, stepping, stepping && x(catPos) < x(event.from),
       stolen || event?.type === 'escape', t, k)) {
     cat(c,u,v+5-jump,.34,t,stolen);
   }
+  if (isCloaked) c.restore();
   if (hint != null) {
     c.strokeStyle = gold;
     c.lineWidth = 6;
@@ -440,7 +549,17 @@ function board(c, run, event, age, t, hint, hover, reduced) {
 export function createRenderer(canvas) {
   const c = canvas.getContext('2d',{ alpha: false });
   const back = document.createElement('canvas');
+  const parts = new Particles(420);
+  const pops = new FloatText();
+  const flash = new Flash();
+  const callouts = new Callouts();
+  const shake = new Shake({ max: 14, decay: 2.6 });
+  const motes = new AmbientMotes(30, { style: 'dust', colors: ['#fff4cf', '#ffd36c', '#c69eff'], seed: 404 });
   let w, h, dpr, box, title, hx, hy, size;
+  const tileToScreen = idx => ({
+    x: (box?.left || 0) + (coord(x(idx)) * (box?.width || 616)) / 616,
+    y: (box?.top || 0) + (coord(y(idx)) * (box?.width || 616)) / 616,
+  });
   function layout(isTitle, rect) {
     box = rect;
     const ratio = Math.min(devicePixelRatio || 1,2,3000 / Math.max(canvas.clientWidth,1));
@@ -464,13 +583,89 @@ export function createRenderer(canvas) {
     const j = Math.floor(((p.y-box.top)*616/box.width-20)/96);
     return i<0 || j<0 || i>=SIZE || j>=SIZE ? -1 : i+SIZE*j;
   }
+  function updateFx(dt, run) {
+    parts.update(dt);
+    pops.update(dt);
+    flash.update(dt);
+    callouts.update(dt);
+    shake.update(dt);
+    motes.update(dt, run?.cloaked ? 1.85 : 1);
+  }
+  function clearFx() {
+    parts.clear();
+    pops.clear();
+    flash.clear();
+    callouts.clear();
+  }
+  function onCloak(run) {
+    if (!run || !box?.width) return;
+    flash.trigger('#a976ff', 0.24, 0.2);
+    const p1 = tileToScreen(run.pos);
+    const p2 = tileToScreen(run.pal);
+    for (const p of [p1, p2]) {
+      parts.burst({ x: p.x, y: p.y, count: 16, speed: [55, 160], life: [0.35, 0.7], size: [3, 6], colors: ['#d6adff', '#9c6bff', '#ffe79c'], shape: 'spark' });
+      parts.burst({ x: p.x, y: p.y, count: 2, speed: [0, 1], life: [0.32, 0.45], size: [26, 36], colors: ['#c89cff'], shape: 'ring' });
+    }
+    callouts.show('SHADOW CLOAK', { color: '#d7b2ff', sub: 'SLIP THROUGH ONE SPOTLIGHT', life: 0.95, size: 28, yRatio: 0.2 });
+  }
+  function onAction(ev, run) {
+    if (!ev || !box?.width) return;
+    const p1 = tileToScreen(ev.to);
+    const p2 = ev.next != null ? tileToScreen(ev.next) : null;
+    if (ev.cloakDodge) {
+      flash.trigger('#c58eff', 0.36, 0.24);
+      shake.kick(0.3);
+      for (const p of [p1, p2].filter(Boolean)) {
+        parts.burst({ x: p.x, y: p.y, count: 24, speed: [80, 240], life: [0.4, 0.85], size: [3, 7], colors: ['#e3c6ff', '#a86bff', '#ffd86b'], shape: 'star', spin: 4 });
+      }
+      pops.add({ x: p1.x, y: p1.y - 26, text: '+120 PHANTOM SLIP', color: '#e2c2ff', size: 22 });
+      callouts.show('PHANTOM DODGE!', { color: '#d9b5ff', sub: '+120 SHADOW CLOAK', life: 1.05, size: 32, yRatio: 0.22 });
+    }
+    if (ev.type === 'gem') {
+      flash.trigger('#59e4ff', 0.24, 0.18);
+      parts.burst({ x: p1.x, y: p1.y, count: 22, speed: [70, 220], life: [0.4, 0.8], size: [3, 7], colors: ['#75f6ff', '#ffffff', '#ffd36c'], shape: 'star', spin: 5 });
+      pops.add({ x: p1.x, y: p1.y - 18, text: ev.cloakEarned ? 'DIAMOND · CLOAK +1' : 'DIAMOND +350', color: '#8ef7ff', size: 22 });
+    } else if (ev.type === 'fish') {
+      parts.burst({ x: p1.x, y: p1.y, count: 16, speed: [60, 180], life: [0.35, 0.7], size: [3, 6], colors: ['#ffd36c', '#fff4cc', '#ff9b45'], shape: 'spark' });
+      pops.add({ x: p1.x, y: p1.y - 18, text: ev.heistFlow ? 'HEIST FLOW FULL!' : 'FISH STOLEN!', color: '#ffd36c', size: 21 });
+    } else if (ev.type === 'escape') {
+      flash.trigger('#ffd466', 0.36, 0.26);
+      shake.kick(0.36);
+      for (const p of [p1, p2].filter(Boolean)) {
+        parts.burst({ x: p.x, y: p.y, count: 28, speed: [90, 270], life: [0.45, 0.95], size: [4, 8], colors: ['#ffd466', '#5effc6', '#fffaf0', '#c89cff'], shape: 'star', gravity: 240, spin: 5 });
+      }
+      const multTag = ev.mult > 1 ? ` · ×${ev.mult.toFixed(2).replace(/\.00$/, '')}` : '';
+      const label = ev.streak >= 3 ? 'MASTER THIEF!' : ev.streak >= 2 ? `PHANTOM STREAK ×${ev.streak}` : 'CLEAN GETAWAY!';
+      callouts.show(label, { color: '#ffc933', sub: `+${fmt(ev.points)}${multTag}${ev.cloakEarned ? ' · CLOAK +1' : ''}`, life: 1.15, size: 32, yRatio: 0.22 });
+    } else if (ev.type === 'caught' || ev.type === 'timeout') {
+      flash.trigger('#ff3b5c', 0.36, 0.22);
+      shake.kick(0.5);
+      parts.burst({ x: p1.x, y: p1.y, count: 20, speed: [70, 210], life: [0.35, 0.7], size: [3, 6], colors: ['#ff4f6a', '#ffd36c', '#fff2c8'], shape: 'spark' });
+    }
+  }
   function draw(run, event, age, t, hint, hover, reduced) {
     if (!w || !h) return;
     c.setTransform(1,0,0,1,0,0);
     c.drawImage(back,0,0);
     c.scale(dpr,dpr);
     if (reduced) t = 1;
+    // Render the moonlit Grand Museum marble gallery backdrop in rework mode
+    if (REWORK && museum.draw(c, 0, 0, w, h, 0.5, 0.5)) {
+      const scrim = c.createLinearGradient(0, 0, 0, h);
+      if (title) {
+        scrim.addColorStop(0, 'rgba(12, 10, 26, 0.58)');
+        scrim.addColorStop(0.55, 'rgba(18, 12, 36, 0.42)');
+        scrim.addColorStop(1, 'rgba(10, 8, 22, 0.78)');
+      } else {
+        scrim.addColorStop(0, 'rgba(10, 8, 24, 0.48)');
+        scrim.addColorStop(0.5, 'rgba(14, 10, 30, 0.32)');
+        scrim.addColorStop(1, 'rgba(8, 6, 20, 0.56)');
+      }
+      rect(c, scrim, 0, 0, w, h);
+      drawVignette(c, w, h, '#09061a', 0.54);
+    }
     if (title) {
+      motes.draw(c, w, h, 0.52);
       const scale = size/315;
       c.translate(hx,hy);
       c.scale(scale,scale);
@@ -489,15 +684,30 @@ export function createRenderer(canvas) {
       rect(c,gold,-158,143,318,5,2);
       for (let j = 0; j < 5; j++) spark(c,[-142,122,142,-105,61][j],[-17,-107,67,95,-136][j],10+Math.sin(j+t*2)*4);
     } else if (run && box.width) {
+      // Sweeping gallery spotlights across the moonlit hall
       for (const s of [-1,1]) {
-        const px = w*(s===1?.9:.1), end = px + Math.sin(t*.47+s)*w*.28;
-        shape(c,'#ffdb9d1c',px,h,end-w*.145,0,end+w*.145,0);
-        oval(c,'#f7ce9550',end,0,w*.145,12);
+        const px = w*(s===1?.88:.12), end = px + Math.sin(t*.47+s)*w*.26;
+        const beamGrad = c.createLinearGradient(px, h, end, 0);
+        beamGrad.addColorStop(0, run.cloaked ? 'rgba(164, 114, 255, 0.16)' : 'rgba(255, 215, 130, 0.14)');
+        beamGrad.addColorStop(1, 'rgba(255, 224, 155, 0.02)');
+        shape(c, beamGrad, px, h, end - w*.145, 0, end + w*.145, 0);
+        oval(c, run.cloaked ? '#c498ff45' : '#f7ce9542', end, 0, w*.145, 12);
       }
+      if (run.cloaked || (run.streak || 0) >= 3) {
+        drawSpeedLines(c, w, h, t, run.cloaked ? '#c496ff' : '#ffd26a', run.cloaked ? 0.42 : 0.25);
+      }
+      motes.draw(c, w, h, 0.56);
+      c.save();
+      shake.apply(c, w * 0.5, h * 0.5);
       c.translate(box.left,box.top);
       c.scale(box.width/616,box.width/616);
       board(c,run,event,age,t,hint,hover,reduced);
+      c.restore();
+      parts.draw(c);
+      pops.draw(c);
+      flash.draw(c, w, h);
+      callouts.draw(c, w, h);
     }
   }
-  return { layout, at, draw };
+  return { layout, at, draw, updateFx, clearFx, onAction, onCloak };
 }

@@ -1,7 +1,7 @@
 // HOTFIX: the picture. The bugs up top (drawn in code: round bodies, wiggly legs, antennae, eyes that follow her chips,
 // their HP, countdowns and what they're weak to), her uptime bar, and the 6 × 5 board of chips below: glossy sticker
 // orbs with an icon each, falling into place, popping in groups, the held one under the finger.
-import { Particles, FloatText, Shake, roundRect, star, clamp, rgba, shade, TAU } from '../kit/fx.js';
+import { Particles, FloatText, Shake, Hitstop, Flash, Callouts, AmbientMotes, drawGlow, drawStarburst, drawRimPanel, drawVignette, roundRect, star, clamp, rgba, shade, TAU, ease } from '../kit/fx.js';
 import { transport, casing } from './tape.js';
 import { REDUCED } from '../kit/env.js';
 import { ALL_BUGS, KINDS, W, H, JUNK, xy } from './rules.js';
@@ -10,13 +10,21 @@ import { backdrop } from '../kit/backdrop.js';
 
 const critters = cast('hotfix');
 const studio = backdrop('/images/games/scenes/hotfix-stage.webp');
+const cathedral = backdrop('/images/games/scenes/hotfix.webp');
 
 const INK = '#170a36', PAPER = '#fffaf0';
 const DISPLAY = "'AK Display', 'Arial Black', system-ui, sans-serif";
 const MONO = "'AK Mono', ui-monospace, monospace";
 
 export function createRenderer(canvas) {
-  return { canvas, ctx: canvas.getContext('2d'), L: null, vis: new Map(), pops: [], parts: new Particles(700), floats: new FloatText(), shake: new Shake({ max: 12 }), flash: 0, flashColor: '#ff5a5f', lunge: new Map(), hurt: new Map() };
+  return {
+    canvas, ctx: canvas.getContext('2d'), L: null, vis: new Map(), pops: [],
+    parts: new Particles(760), floats: new FloatText(), shake: new Shake({ max: 12 }),
+    hitstop: new Hitstop(), hitFlash: new Flash(), callouts: new Callouts(),
+    motes: new AmbientMotes(28, { style: 'embers', colors: ['#59c8ff', '#ffc933', '#3ff0c3', '#ff4da6'], seed: 7319 }),
+    lasers: [], bursts: [],
+    flash: 0, flashColor: '#ff5a5f', lunge: new Map(), hurt: new Map(),
+  };
 }
 
 // the bugs' zone, her row, the board
@@ -71,23 +79,31 @@ function icon(ctx, t, x, y, r) {
 }
 export function chip(ctx, t, x, y, r, { lock = 0, glow = 0 } = {}) {
   const color = KINDS[t].color;
-  const corner = t === 0 ? .25 : t === 1 ? .45 : t === 4 ? .22 : .9;
+  const corner = t === 0 ? .26 : t === 1 ? .42 : t === 4 ? .24 : .65;
+  // Tactile arcade keycap 3D skirt & beveled rim
   ctx.fillStyle = INK;
-  roundRect(ctx,x-r,y-r*.84,r*2,r*2,r*corner);
+  roundRect(ctx, x - r, y - r * 0.78, r * 2, r * 2.02, r * corner);
   ctx.fill();
-  const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.1, x, y, r);
-  g.addColorStop(0, shade(color, 0.5)); g.addColorStop(0.55, color); g.addColorStop(1, shade(color, -0.2));
+  ctx.fillStyle = shade(color, -0.42);
+  roundRect(ctx, x - r * 0.96, y - r * 0.88, r * 1.92, r * 1.96, r * corner * 0.94);
+  ctx.fill();
+  const g = ctx.createRadialGradient(x - r * 0.32, y - r * 0.42, r * 0.1, x, y, r * 1.05);
+  g.addColorStop(0, shade(color, 0.52)); g.addColorStop(0.55, color); g.addColorStop(1, shade(color, -0.22));
   ctx.fillStyle = g;
-  roundRect(ctx,x-r,y-r,r*2,r*2,r*corner);
+  roundRect(ctx, x - r * 0.94, y - r * 0.96, r * 1.88, r * 1.76, r * corner * 0.88);
   ctx.fill();
   ctx.lineWidth = Math.max(1.5, r * 0.09); ctx.strokeStyle = INK; ctx.stroke();
-  ctx.lineWidth = 1.6;
-  ctx.strokeStyle = '#ffffff9c';
-  roundRect(ctx,x-r*.83,y-r*.85,r*1.66,r*1.6,r*corner*.75);
+  // Illuminated chamfered bevel highlight along keycap lip
+  ctx.lineWidth = 1.8;
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.68)';
+  roundRect(ctx, x - r * 0.8, y - r * 0.84, r * 1.6, r * 1.48, r * corner * 0.72);
   ctx.stroke();
-  icon(ctx, t, x, y + r * 0.04, r * 0.54);
-  ctx.fillStyle = 'rgba(255,255,255,.55)'; ctx.beginPath(); ctx.ellipse(x - r * 0.38, y - r * 0.5, r * 0.22, r * 0.12, -0.6, 0, TAU); ctx.fill();
-  if (glow) { ctx.globalAlpha = glow; ctx.lineWidth = 3; ctx.strokeStyle = PAPER; ctx.beginPath(); ctx.arc(x, y, r + 4, 0, TAU); ctx.stroke(); ctx.globalAlpha = 1; }
+  icon(ctx, t, x, y - r * 0.02, r * 0.52);
+  ctx.fillStyle = 'rgba(255,255,255,.58)'; ctx.beginPath(); ctx.ellipse(x - r * 0.36, y - r * 0.54, r * 0.24, r * 0.11, -0.45, 0, TAU); ctx.fill();
+  if (glow) {
+    drawGlow(ctx, x, y, r * 1.65, color, glow * 0.55);
+    ctx.globalAlpha = glow; ctx.lineWidth = 3; ctx.strokeStyle = PAPER; ctx.beginPath(); ctx.arc(x, y, r + 4, 0, TAU); ctx.stroke(); ctx.globalAlpha = 1;
+  }
   if (lock) {
     ctx.strokeStyle = INK; ctx.lineWidth = Math.max(2, r * 0.12);
     ctx.beginPath(); ctx.moveTo(x - r * 0.9, y - r * 0.9); ctx.lineTo(x + r * 0.9, y + r * 0.9); ctx.moveTo(x + r * 0.9, y - r * 0.9); ctx.lineTo(x - r * 0.9, y + r * 0.9); ctx.stroke();
@@ -321,14 +337,18 @@ export function draw(R, run, cells, dt, { time = 0, shift, held = null, wiring =
   ctx.setTransform(L.dpr, 0, 0, L.dpr, 0, 0);
   if (REDUCED) time=0;
   const g = ctx.createLinearGradient(0, 0, 0, L.h);
-  g.addColorStop(0, run.deck ? '#462639' : '#0d132b'); g.addColorStop(1, run.deck ? '#211d21' : '#17254b');
+  g.addColorStop(0, run.deck ? '#341e38' : '#0d132b'); g.addColorStop(1, run.deck ? '#14111c' : '#17254b');
   ctx.fillStyle = g; ctx.fillRect(0, 0, L.w, L.h);
-  if (run.deck && studio.draw(ctx, 0, 0, L.w, L.h, L.w < L.h ? .1 : .5)) {
-    ctx.fillStyle = '#12081c63';
+  const painted = studio.draw(ctx, 0, 0, L.w, L.h, L.w < L.h ? 0.15 : 0.5) || cathedral.draw(ctx, 0, 0, L.w, L.h, 0.5);
+  if (painted) {
+    ctx.fillStyle = 'rgba(14, 8, 28, 0.38)';
     ctx.fillRect(0, 0, L.w, L.h);
+    drawVignette(ctx, L.w, L.h, '#090418', 0.48);
   }
-  chamber(ctx,L,run,time);
-  if (run.deck && !studio.image?.naturalHeight) casing(ctx,L,time);
+  const clockHot = (run.overclock || 0) >= 0.65 || combo >= 3;
+  R.motes.draw(ctx, L.w, L.h, clockHot ? 0.78 : 0.5);
+  chamber(ctx, L, run, time);
+  if (run.deck) casing(ctx, L, time, clockHot);
   ctx.save();
   R.shake.apply(ctx, L.w / 2, L.h / 2);
 
@@ -381,12 +401,16 @@ export function draw(R, run, cells, dt, { time = 0, shift, held = null, wiring =
   }
   if (timer != null) bar(ctx, bx2, B.y + B.h * 0.5 + 18, bw2, 7, timer, timer < 0.25 ? '#ff4da6' : '#ffc933');
 
-  // the board
+  // the board (sculpted tape deck console frame)
   const { bx, by, bw, bh, cell } = L;
-  ctx.fillStyle = INK; roundRect(ctx, bx - 6, by - 6 + 6, bw + 12, bh + 12, 18); ctx.fill();
-  ctx.fillStyle = run.deck ? '#181719' : '#2a1660'; roundRect(ctx, bx - 6, by - 6, bw + 12, bh + 12, 18); ctx.fill();
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { ctx.fillStyle = run.deck ? ((x+y)%2 ? '#31262d' : '#4a3833') : (x + y) % 2 ? '#13324f' : '#16385a'; ctx.fillRect(bx + x * cell, by + y * cell, cell, cell); }
-  ctx.lineWidth = 3; ctx.strokeStyle = INK; roundRect(ctx, bx - 6, by - 6, bw + 12, bh + 12, 18); ctx.stroke();
+  ctx.fillStyle = INK; roundRect(ctx, bx - 7, by - 7 + 7, bw + 14, bh + 14, 18); ctx.fill();
+  drawRimPanel(ctx, bx - 7, by - 7, bw + 14, bh + 14, 18, {
+    fill: run.deck ? 'rgba(20, 16, 28, 0.94)' : 'rgba(26, 16, 64, 0.92)',
+    border: clockHot ? '#ffc933' : run.deck ? '#d89b4c' : '#59c8ff',
+    glow: clockHot ? '#ffc933' : '#59c8ff',
+    bevel: true,
+  });
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { ctx.fillStyle = run.deck ? ((x+y)%2 ? '#291f2a' : '#3d2e33') : (x + y) % 2 ? '#13324f' : '#16385a'; ctx.fillRect(bx + x * cell, by + y * cell, cell, cell); }
   const k = 1 - Math.exp(-dt * 16);
   const seen = new Set();
   const r = cell * 0.41;
@@ -413,7 +437,7 @@ export function draw(R, run, cells, dt, { time = 0, shift, held = null, wiring =
   });
   ctx.restore();
   for (const id of R.vis.keys()) if (!seen.has(id)) R.vis.delete(id);
-  if (run.deck) transport(ctx,L,run.deck,time,shift,matches);
+  if (run.deck) transport(ctx, L, run.deck, time, shift, matches, clockHot);
   // Only the lines already present under the finger. Cascades stay a surprise.
   if (matches?.length) {
     ctx.strokeStyle = '#6bffdc';
@@ -435,10 +459,57 @@ export function draw(R, run, cells, dt, { time = 0, shift, held = null, wiring =
     ctx.lineJoin = 'round'; ctx.lineWidth = 7; ctx.strokeStyle = INK; ctx.strokeText(`${combo} COMBO`, bx + bw / 2, by + bh * 0.5);
     ctx.fillStyle = combo >= 6 ? '#ff4da6' : combo >= 4 ? '#ffc933' : PAPER; ctx.fillText(`${combo} COMBO`, bx + bw / 2, by + bh * 0.5);
   }
+  // Electric cyan/gold compile laser beams & golden chain lightning arcing into bugs
+  if (R.lasers.length) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineCap = 'round';
+    for (const bm of R.lasers) {
+      const k = clamp(1 - bm.t / bm.dur, 0, 1);
+      if (k <= 0) continue;
+      const dx = bm.tx - bm.fx, dy = bm.ty - bm.fy, len = Math.hypot(dx, dy) || 1;
+      const nx = -dy / len, ny = dx / len;
+      const segs = bm.lightning ? 9 : 6;
+      const amp = bm.lightning ? 14 : 6;
+      ctx.globalAlpha = k * 0.55;
+      ctx.strokeStyle = bm.color;
+      ctx.lineWidth = (bm.lightning ? 11 : 8) * k;
+      ctx.beginPath();
+      for (let i = 0; i <= segs; i++) {
+        const f = i / segs;
+        const jitter = (i === 0 || i === segs || REDUCED) ? 0 : Math.sin(bm.seed + i * 3.7 + time * 42) * amp * Math.sin(f * Math.PI);
+        const px = bm.fx + dx * f + nx * jitter, py = bm.fy + dy * f + ny * jitter;
+        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+      ctx.globalAlpha = k;
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = (bm.lightning ? 3.5 : 2.5) * k;
+      ctx.stroke();
+      drawGlow(ctx, bm.tx, bm.ty, (bm.lightning ? 46 : 30) * k, bm.color, k * 0.65);
+    }
+    ctx.restore();
+  }
+  // Multi-axis compile starbursts
+  if (R.bursts.length) {
+    for (const b of R.bursts) {
+      const k = clamp(b.t / b.dur, 0, 1), e = ease.outQuart(k);
+      const rad = b.r0 + (b.r1 - b.r0) * e;
+      ctx.save();
+      ctx.globalAlpha = (1 - k) * 0.8;
+      drawGlow(ctx, b.x, b.y, rad * 1.4, b.color, (1 - k) * 0.5);
+      drawStarburst(ctx, b.x, b.y, rad, b.rays || 12, b.color, INK, b.rot + k * 0.9);
+      ctx.restore();
+    }
+  }
   R.parts.draw(ctx);
   R.floats.draw(ctx);
   ctx.restore();
   if (attract) { ctx.fillStyle = 'rgba(15, 8, 38, .5)'; ctx.fillRect(0, 0, L.w, L.h); }
+  if (!attract) {
+    R.hitFlash.draw(ctx, L.w, L.h);
+    R.callouts.draw(ctx, L.w, L.h);
+  }
   if (R.flash > 0 && !REDUCED) { ctx.globalAlpha = Math.min(0.4, R.flash); ctx.fillStyle = R.flashColor; ctx.fillRect(0, 0, L.w, L.h); ctx.globalAlpha = 1; }
 }
 
@@ -451,12 +522,28 @@ export const fx = {
   },
   junk(R, cells) { for (const i of cells) { const p = cellCenter(R, i); R.parts.burst({ x: p.x, y: p.y, count: 10, speed: [80, 260], life: [0.3, 0.7], size: [2, 6], colors: ['#8f88a6', PAPER], shape: 'square', gravity: 500, spin: 10 }); } },
   hit(R, slot, h) {
-    const color = KINDS[h.t]?.color || PAPER;
-    R.parts.burst({ x: slot.x, y: slot.y, count: h.weak ? 16 : 8, speed: [80, 300], life: [0.3, 0.6], size: [3, 8], colors: [color, PAPER], shape: 'spark' });
-    R.floats.add({ x: slot.x + (Math.random() - 0.5) * slot.s * 0.6, y: slot.y - slot.s * 0.3, text: `${h.amount}${h.weak ? '!' : ''}`, color: h.weak ? '#ffc933' : h.resist ? '#cdb8ff' : color, size: h.weak ? 30 : h.resist ? 18 : 24, life: 0.9, rise: 50, font: FONT });
+    const color = h.lightning ? '#ffc933' : KINDS[h.t]?.color || PAPER;
+    const fx0 = R.L.bx + R.L.bw * (0.25 + ((h.t * 17 + h.amount) % 50) / 100);
+    const fy0 = R.L.by + R.L.cell * 0.5;
+    R.lasers.push({ fx: fx0, fy: fy0, tx: slot.x, ty: slot.y, color: h.lightning || h.overclock ? '#ffc933' : '#59c8ff', lightning: Boolean(h.lightning), seed: h.amount * 1.3, t: 0, dur: h.lightning ? 0.42 : 0.28 });
+    R.parts.burst({ x: slot.x, y: slot.y, count: h.lightning ? 22 : h.weak ? 16 : 9, speed: [80, 320], life: [0.3, 0.65], size: [3, 8], colors: [color, '#ffc933', PAPER], shape: 'spark' });
+    R.floats.add({ x: slot.x + (Math.random() - 0.5) * slot.s * 0.6, y: slot.y - slot.s * 0.3, text: `${h.amount}${h.lightning ? '⚡' : h.weak ? '!' : ''}`, color: h.lightning || h.weak ? '#ffc933' : h.resist ? '#cdb8ff' : color, size: h.lightning ? 32 : h.weak ? 30 : h.resist ? 18 : 24, life: 0.95, rise: 52, font: FONT });
+  },
+  overclock(R, { crossAxis = false, surgeTier = 1 } = {}) {
+    R.hitstop.hit(surgeTier >= 2 ? 0.062 : 0.044);
+    R.hitFlash.trigger('#ffc933', surgeTier >= 2 ? 0.36 : 0.24, 0.22);
+    R.shake.kick(surgeTier >= 2 ? 0.5 : 0.32);
+    const cx = R.L.bx + R.L.bw * 0.5, cy = R.L.by + R.L.bh * 0.5;
+    R.bursts.push({ x: cx, y: cy, r0: 24, r1: Math.min(R.L.bw, R.L.bh) * 0.62, rays: surgeTier >= 2 ? 14 : 10, color: '#ffc933', rot: 0.3, t: 0, dur: 0.5 });
+    R.callouts.show(surgeTier >= 2 ? 'GOLD PATCH SURGE!' : 'ZERO-DAY OVERCLOCK!', {
+      color: '#ffc933',
+      sub: crossAxis ? `CROSS-AXIS ×${surgeTier >= 2 ? '2' : '1.5'} · CHAIN LIGHTNING` : `×${surgeTier >= 2 ? '2' : '1.5'} COMPILE + UPTIME`,
+      size: 30, yRatio: 0.24,
+    });
   },
   kill(R, slot) {
     R.parts.burst({ x: slot.x, y: slot.y, count: 30, speed: [120, 420], life: [0.5, 1.1], size: [4, 10], colors: ['#ffc933', '#ff4da6', '#3ff0c3', PAPER], shape: 'star', spin: 8, drag: 2 });
+    R.bursts.push({ x: slot.x, y: slot.y, r0: 14, r1: slot.s * 0.95, rays: 12, color: '#3ff0c3', rot: 0.5, t: 0, dur: 0.42 });
     R.floats.add({ x: slot.x, y: slot.y - slot.s * 0.6, text: 'SQUASHED', color: '#3ff0c3', size: 24, life: 1.1, rise: 40, font: FONT });
     R.shake.kick(0.25);
   },
@@ -464,9 +551,14 @@ export const fx = {
   bite(R, n) { R.floats.add({ x: R.L.bar.x + R.L.bar.w * 0.7, y: R.L.bar.y, text: `−${n}`, color: '#ff5a5f', size: 26, life: 1, rise: 30, font: FONT }); R.shake.kick(0.45); R.flash = 0.3; R.flashColor = '#ff5a5f'; },
   mark(R, cells, color) { for (const i of cells) { const p = cellCenter(R, i); R.parts.burst({ x: p.x, y: p.y, count: 12, speed: [40, 160], life: [0.3, 0.7], size: [3, 6], colors: [color, PAPER], shape: 'ring', grow: 30 }); } },
   update(R, dt) {
+    R.motes.update(dt, 1);
+    R.hitFlash.update(dt);
+    R.callouts.update(dt);
+    for (let i = R.lasers.length - 1; i >= 0; i--) { R.lasers[i].t += dt; if (R.lasers[i].t >= R.lasers[i].dur) R.lasers.splice(i, 1); }
+    for (let i = R.bursts.length - 1; i >= 0; i--) { R.bursts[i].t += dt; if (R.bursts[i].t >= R.bursts[i].dur) R.bursts.splice(i, 1); }
     R.parts.update(dt); R.floats.update(dt); R.shake.update(dt);
     R.flash = Math.max(0, R.flash - dt * 2);
     for (const m of [R.lunge, R.hurt]) for (const [id, v] of m) { const n = v - dt * 2.5; if (n <= 0) m.delete(id); else m.set(id, n); }
   },
-  reset(R) { R.vis.clear(); R.parts.clear(); R.floats.clear(); R.flash = 0; R.lunge.clear(); R.hurt.clear(); },
+  reset(R) { R.vis.clear(); R.parts.clear(); R.floats.clear(); R.lasers.length = 0; R.bursts.length = 0; R.hitstop.clear(); R.hitFlash.clear(); R.callouts.clear(); R.flash = 0; R.lunge.clear(); R.hurt.clear(); },
 };

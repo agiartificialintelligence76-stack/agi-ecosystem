@@ -1,55 +1,74 @@
 // WEB SCRAPER: the picture. A little city seen from above at a slant (its streets and blocks drawn once into a map, its
 // things drawn every frame as small extruded stickers), the portals as glowing swirls in the ground, things tipping in
 // and spinning down as they fall, names and sizes over the portals, arrows at the screen's edge pointing at rivals.
-import { Particles, FloatText, Shake, roundRect, clamp, rgba, shade, TAU } from '../kit/fx.js';
+import { Particles, FloatText, Shake, Hitstop, Flash, Callouts, AmbientMotes, drawGlow, drawVignette, drawSpeedLines, roundRect, clamp, rgba, shade, TAU } from '../kit/fx.js';
+import { backdrop } from '../kit/backdrop.js';
 import { cast } from '../kit/cast.js';
 import { network } from './spindle.js';
 import { DEMO, REDUCED } from '../kit/env.js';
 import { TYPES, canSwallow } from './rules.js';
 
 const weaver = cast('webscraper');
-const INK = '#170a36', PAPER = '#fffaf0';
+const conservatory = backdrop('/images/games/scenes/webscraper.webp');
+const INK = '#170a36', PAPER = '#fffaf0', GOLD = '#ffd24a', MINT = '#3ff0c3', ROSE = '#ff68b3';
 const DISPLAY = "'AK Display', 'Arial Black', system-ui, sans-serif";
 const PX = 14;   // the map's pixels per metre
 
 export function createRenderer(canvas) {
-  return { canvas, ctx: canvas.getContext('2d'), L: null, map: null, mapFor: null, cam: { x: 38, y: 38, view: 16 }, parts: new Particles(600), floats: new FloatText(), shake: new Shake({ max: 10 }), flash: 0 };
+  return {
+    canvas, ctx: canvas.getContext('2d'), L: null, map: null, mapFor: null,
+    cam: { x: 38, y: 38, view: 16 },
+    parts: new Particles(800), floats: new FloatText(), shake: new Shake({ max: 12 }),
+    hitstop: new Hitstop(), flashFx: new Flash(), callouts: new Callouts(),
+    motes: new AmbientMotes(44, { style: 'dust', colors: ['#7ef9d6', '#ffd966', '#d8a6ff', '#fff8d6'], seed: 4040 }),
+    flash: 0,
+  };
 }
 export function layout(R, { w, h, dpr, top }) { R.L = { w, h, dpr, top }; return R.L; }
 
-// the streets and blocks, drawn once per city
+// the conservatory floor & stained-glass blocks, drawn once per city with luminous translucency
 function mapOf(R, city) {
   if (R.mapFor === city && R.map) return R.map;
   const c = document.createElement('canvas');
   c.width = c.height = city.size * PX;
   const g = c.getContext('2d');
   g.scale(PX, PX);
-  g.fillStyle = '#090f26'; g.fillRect(0, 0, city.size, city.size);
-  // lane dashes
-  g.strokeStyle = 'rgba(255, 250, 240, .35)'; g.lineWidth = 0.12; g.setLineDash([0.8, 0.8]);
+  // Translucent midnight glasshouse walkway so the moonlit Victorian conservatory backdrop shines through
+  g.fillStyle = 'rgba(8, 16, 36, 0.56)'; g.fillRect(0, 0, city.size, city.size);
+  // gilded conservatory walkway filigree
+  g.strokeStyle = 'rgba(255, 232, 160, 0.34)'; g.lineWidth = 0.12; g.setLineDash([0.85, 0.75]);
   for (let k = 0; k <= city.size; k += city.block) {
     g.beginPath(); g.moveTo(0, k + city.road / 2); g.lineTo(city.size, k + city.road / 2); g.moveTo(k + city.road / 2, 0); g.lineTo(k + city.road / 2, city.size); g.stroke();
   }
   g.setLineDash([]);
-  const fill = { park: '#184443', houses: '#27386b', downtown: '#372968', plaza: '#523159' };
+  const fill = {
+    park: 'rgba(18, 74, 68, 0.74)',
+    houses: 'rgba(28, 52, 108, 0.74)',
+    downtown: 'rgba(48, 34, 102, 0.76)',
+    plaza: 'rgba(84, 38, 90, 0.74)',
+  };
   for (const b of city.blocks) {
-    const neon = { park: '#47ebac', houses: '#3fc1ff', downtown: '#a994ff', plaza: '#ff68b3' }[b.kind];
-    g.shadowColor = neon; g.shadowBlur = 18;
-    g.fillStyle = neon; roundRect(g, b.x - 0.35, b.y - 0.35, b.w + 0.7, b.h + 0.7, 0.8); g.fill();
+    const neon = { park: '#4ef5b8', houses: '#57ccff', downtown: '#b89eff', plaza: '#ff7ec0' }[b.kind];
+    g.shadowColor = neon; g.shadowBlur = 16;
+    g.fillStyle = rgba(neon, 0.85); roundRect(g, b.x - 0.34, b.y - 0.34, b.w + 0.68, b.h + 0.68, 0.8); g.fill();
     g.shadowBlur = 0;
-    g.fillStyle = '#101630'; roundRect(g, b.x - .21, b.y - .21, b.w + .42, b.h + .42, .7); g.fill();
-    g.fillStyle = fill[b.kind] || '#cfe9b0'; roundRect(g, b.x, b.y, b.w, b.h, 0.6); g.fill();
-    g.fillStyle = '#f1ffff26';
+    g.fillStyle = 'rgba(16, 20, 48, 0.86)'; roundRect(g, b.x - .2, b.y - .2, b.w + .4, b.h + .4, .7); g.fill();
+    g.fillStyle = fill[b.kind] || 'rgba(56, 94, 88, 0.75)'; roundRect(g, b.x, b.y, b.w, b.h, 0.6); g.fill();
+    // Victorian gilded conservatory border trim
+    g.strokeStyle = 'rgba(255, 224, 130, 0.45)'; g.lineWidth = 0.08;
+    roundRect(g, b.x + 0.06, b.y + 0.06, b.w - 0.12, b.h - 0.12, 0.54); g.stroke();
+    // Stained-glass mullion pane grid
+    g.fillStyle = 'rgba(232, 255, 255, 0.18)';
     for (let i = 0; i < 8; i++) {
       g.fillRect(b.x + .5, b.y + i + 1, 8, .06);
       g.fillRect(b.x + i + 1, b.y + .5, .06, 8);
     }
-    if (b.kind === 'park') { g.fillStyle = 'rgba(255,255,255,.18)'; for (let i = 0; i < 14; i++) g.fillRect(b.x + ((i * 3.7) % b.w), b.y + ((i * 5.3) % b.h), 0.12, 0.12); }
-    if (b.kind === 'plaza') { g.strokeStyle = 'rgba(23,10,54,.12)'; g.lineWidth = 0.06; for (let x = b.x + 1; x < b.x + b.w; x += 1) { g.beginPath(); g.moveTo(x, b.y); g.lineTo(x, b.y + b.h); g.stroke(); } }
-    if (b.kind === 'downtown') { g.fillStyle = 'rgba(23,10,54,.08)'; g.fillRect(b.x + 0.6, b.y + 0.6, b.w - 1.2, b.h - 1.2); }
+    if (b.kind === 'park') { g.fillStyle = 'rgba(180,255,220,.22)'; for (let i = 0; i < 14; i++) g.fillRect(b.x + ((i * 3.7) % b.w), b.y + ((i * 5.3) % b.h), 0.14, 0.14); }
+    if (b.kind === 'plaza') { g.strokeStyle = 'rgba(255, 232, 160, 0.16)'; g.lineWidth = 0.06; for (let x = b.x + 1; x < b.x + b.w; x += 1) { g.beginPath(); g.moveTo(x, b.y); g.lineTo(x, b.y + b.h); g.stroke(); } }
+    if (b.kind === 'downtown') { g.fillStyle = 'rgba(23,10,54,.12)'; g.fillRect(b.x + 0.6, b.y + 0.6, b.w - 1.2, b.h - 1.2); }
   }
-  // crossings
-  g.fillStyle = 'rgba(255, 250, 240, .55)';
+  // gilded crossings
+  g.fillStyle = 'rgba(255, 244, 210, 0.48)';
   for (let y = 0; y < city.size; y += city.block) for (let x = 0; x < city.size; x += city.block) for (let i = 0; i < 4; i++) g.fillRect(x + city.road + 0.2 + i * 0.5, y + 0.4, 0.25, city.road - 0.8);
   R.map = c; R.mapFor = city;
   return c;
@@ -187,13 +206,18 @@ export function draw(R, S, dt, { time = 0, rim = '#3ff0c3', attract = false } = 
   R.cam.y = S.size > hh * 2 ? clamp(R.cam.y, hh, S.size - hh) : S.size / 2;
   const ox = L.w / 2 - R.cam.x * s, oy = L.top + playH / 2 - R.cam.y * s;
   const toS = (x, y) => ({ x: ox + x * s, y: oy + y * s });
+  const over = Boolean(S.silk?.overdrive?.active);
   ctx.setTransform(L.dpr, 0, 0, L.dpr, 0, 0);
-  ctx.fillStyle = '#1b1040'; ctx.fillRect(0, 0, L.w, L.h);
+  ctx.fillStyle = '#0c132a'; ctx.fillRect(0, 0, L.w, L.h);
+  // Showcase the moonlit Victorian glass conservatory backdrop behind the translucent stained-glass floor
+  if (conservatory.draw(ctx, 0, 0, L.w, L.h, 0.5, 0.5)) {
+    drawGlow(ctx, L.w * 0.5, L.h * 0.28, Math.max(L.w, L.h) * 0.5, over ? GOLD : '#6cf7d6', over ? 0.26 : 0.16);
+  }
   ctx.save();
   R.shake.apply(ctx, L.w / 2, L.h / 2);
   ctx.imageSmoothingEnabled = true;
   ctx.drawImage(mapOf(R, S.city), ox, oy, S.size * s, S.size * s);
-  ctx.lineWidth = 4; ctx.strokeStyle = INK; ctx.strokeRect(ox, oy, S.size * s, S.size * s);
+  ctx.lineWidth = 4; ctx.strokeStyle = over ? GOLD : '#3e2d6b'; ctx.strokeRect(ox, oy, S.size * s, S.size * s);
   // portals in the ground
   const live = S.holes.filter((h) => h.dead <= 0);
   for (const h of live) { const p = toS(h.x, h.y); portal(ctx, p.x, p.y, h.r * s, h.you ? rim : h.color, time, h.you); }
@@ -222,10 +246,25 @@ export function draw(R, S, dt, { time = 0, rim = '#3ff0c3', attract = false } = 
     if (near) ctx.globalAlpha = 1;
   }
   if (!REDUCED) {
-    ctx.beginPath(); ctx.strokeStyle = '#cffcff47'; ctx.lineWidth = 1;
-    for (let i = 0; i < 90; i++) {
-      const y = (i * 173.2 + time * 510) % L.h, x = (i * 71.7 + L.w - y / 5) % L.w;
-      ctx.moveTo(x, y); ctx.lineTo(x - 2, y + 10);
+    // Soft moonlit conservatory glasshouse shafts & mist droplets
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 3; i++) {
+      const bx = L.w * (0.18 + i * 0.32) + Math.sin(time * 0.35 + i) * 28;
+      const beam = ctx.createLinearGradient(bx, 0, bx + 90, L.h);
+      beam.addColorStop(0, over ? 'rgba(255, 226, 120, 0.085)' : 'rgba(138, 245, 232, 0.065)');
+      beam.addColorStop(1, 'rgba(138, 245, 232, 0)');
+      ctx.fillStyle = beam;
+      ctx.beginPath();
+      ctx.moveTo(bx - 42, 0); ctx.lineTo(bx + 42, 0);
+      ctx.lineTo(bx + 140, L.h); ctx.lineTo(bx + 20, L.h);
+      ctx.closePath(); ctx.fill();
+    }
+    ctx.restore();
+    ctx.beginPath(); ctx.strokeStyle = 'rgba(207, 252, 255, 0.16)'; ctx.lineWidth = 1;
+    for (let i = 0; i < 45; i++) {
+      const y = (i * 173.2 + time * 420) % L.h, x = (i * 71.7 + L.w - y / 5) % L.w;
+      ctx.moveTo(x, y); ctx.lineTo(x - 2, y + 9);
     }
     ctx.stroke();
   }
@@ -289,7 +328,11 @@ export function draw(R, S, dt, { time = 0, rim = '#3ff0c3', attract = false } = 
     }
   }
   R.parts.draw(ctx);
+  if (!REDUCED) R.motes.draw(ctx, L.w, L.h, over ? 0.72 : 0.52);
   R.floats.draw(ctx);
+  if (over && !attract) drawSpeedLines(ctx, L.w, L.h, time * 1.8, GOLD, 0.56);
+  drawVignette(ctx, L.w, L.h, over ? '#2b1b04' : '#050b1e', over ? 0.44 : 0.36);
+  R.callouts.draw(ctx, L.w, L.h);
   ctx.restore();
   // rivals off the screen: arrows at the edge
   if (!attract) for (const h of live) {
@@ -318,6 +361,7 @@ export function draw(R, S, dt, { time = 0, rim = '#3ff0c3', attract = false } = 
     tag(ctx, L.w / 2, L.top + playH / 2, `BACK IN ${Math.ceil(me.dead)}`, '#ff4da6', 20);
   }
   if (attract) { ctx.fillStyle = 'rgba(15, 8, 38, .4)'; ctx.fillRect(0, 0, L.w, L.h); }
+  if (!REDUCED) R.flashFx.draw(ctx, L.w, L.h);
   if (R.flash > 0 && !REDUCED) { ctx.globalAlpha = Math.min(0.4, R.flash); ctx.fillStyle = '#ff4da6'; ctx.fillRect(0, 0, L.w, L.h); ctx.globalAlpha = 1; }
   R.toS = toS; R.scale = s;
 }
@@ -325,6 +369,45 @@ export function draw(R, S, dt, { time = 0, rim = '#3ff0c3', attract = false } = 
 // ---------- effects ----------
 const FONT = `900 1em ${DISPLAY}`;
 export const fx = {
+  silk(R, e) {
+    if (!R.toS) return;
+    const p = R.toS(e.x, e.y);
+    const cols = e.grand ? [GOLD, '#fff8cc', MINT, ROSE] : [MINT, '#d8a6ff', PAPER];
+    R.parts.burst({ x: p.x, y: p.y, count: e.grand ? 44 : 20, speed: [80, e.grand ? 420 : 240], life: [0.35, 0.95], size: [3, e.grand ? 9 : 6], colors: cols, shape: 'star', spin: 8, drag: 2.5 });
+    if (e.grand) {
+      R.hitstop.hit(0.065);
+      R.shake.kick(0.36);
+      R.flashFx.trigger(GOLD, 0.26, 0.22);
+      const title = e.chain > 1 ? `GRAND TAPESTRY ×${e.chain}!` : 'GRAND TAPESTRY!';
+      const bits = [];
+      if (e.n >= 2) bits.push(`${e.n} CELLS CAPTURED`);
+      if (e.stunned) bits.push(`RIVAL ENSNARED`);
+      if (e.count >= 10) bits.push(`${e.count} OBJECTS SWEPT`);
+      if (e.odMult > 1) bits.push('2× GOLDEN SILK');
+      R.callouts.show(title, { sub: bits.join(' · ') || 'SILK CHAIN SURGE', color: GOLD, size: 32, life: 1.15 });
+    } else if (e.n) {
+      R.shake.kick(0.2);
+      R.floats.add({ x: p.x, y: p.y - 24, text: `+${1000 * Math.max(1, e.chain) * (e.odMult || 1)}`, color: GOLD, size: 24, life: 0.95, rise: 46, font: FONT });
+    }
+  },
+  overdrive(R, e) {
+    if (!R.toS) return;
+    const p = R.toS(e.x, e.y);
+    R.hitstop.hit(0.095);
+    R.shake.kick(0.55);
+    R.flashFx.trigger(GOLD, 0.4, 0.3);
+    R.parts.burst({ x: p.x, y: p.y, count: 58, speed: [120, 520], life: [0.45, 1.1], size: [4, 11], colors: [GOLD, '#fff8cc', MINT, PAPER], shape: 'star', spin: 10, drag: 2 });
+    R.callouts.show('GOLDEN SILK OVERDRIVE!', { sub: 'SHIELD AURA · HYPER WEAVE · 2× SCORE', color: GOLD, size: 36, life: 1.4 });
+  },
+  shield(R, e) {
+    if (!R.toS) return;
+    const p = R.toS(e.x, e.y);
+    R.hitstop.hit(0.055);
+    R.shake.kick(0.32);
+    R.flashFx.trigger(MINT, 0.25, 0.18);
+    R.parts.burst({ x: p.x, y: p.y, count: 32, speed: [100, 360], life: [0.3, 0.75], size: [3, 8], colors: [GOLD, MINT, PAPER], shape: 'star' });
+    R.callouts.show('SILK SHIELD DEFLECT!', { sub: `${e.who} WEBBED · +300`, color: MINT, size: 26, life: 1.0 });
+  },
   courier(R, e) {
     if (!R.toS) return;
     const p = R.toS(e.x, e.y);
@@ -346,6 +429,11 @@ export const fx = {
     R.shake.kick(e.you || e.victimYou ? 0.5 : 0.15);
     if (e.victimYou) R.flash = 0.4;
   },
-  update(R, dt) { R.parts.update(dt); R.floats.update(dt); R.shake.update(dt); R.flash = Math.max(0, R.flash - dt * 2); },
-  reset(R) { R.parts.clear(); R.floats.clear(); R.flash = 0; },
+  update(R, dt, boost = 1) {
+    R.parts.update(dt); R.floats.update(dt); R.shake.update(dt);
+    R.flashFx.update(dt); R.callouts.update(dt);
+    R.motes.update(dt, boost);
+    R.flash = Math.max(0, R.flash - dt * 2);
+  },
+  reset(R) { R.parts.clear(); R.floats.clear(); R.callouts.clear(); R.hitstop.clear(); R.flash = 0; },
 };

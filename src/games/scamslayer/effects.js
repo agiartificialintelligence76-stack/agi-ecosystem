@@ -2,7 +2,7 @@
 // apart, shards and sparks, paint splats on the wall, floating points and combo words, banners, flashes, the rug's
 // carpet-unroll explosion, the shields cracking, AGI-1's face reacting and her speech bubble. World things are in world
 // units (drawn under the world's scale), screen things (banners, flashes, the HUD's animations) in CSS pixels.
-import { Particles, Shake, ease } from '../kit/fx.js';
+import { Particles, Shake, ease, Hitstop, Flash, Callouts, drawStarburst } from '../kit/fx.js';
 import { REDUCED } from '../kit/env.js';
 import { KINDS } from './kinds.js';
 
@@ -10,11 +10,14 @@ const MAX_PIECES = 34, MAX_SPLATS = 14, MAX_FLOATS = 24;
 
 export function createEffects() {
   const fx = {
-    pieces: [], splats: [], floats: [], rings: [], banners: [],
+    pieces: [], splats: [], floats: [], rings: [], banners: [], bursts: [],
     tags: [],                             // first-time labels riding on a sticker: { o, text, color, t, life, ghost }
-    parts: new Particles(520),
-    top: new Particles(140),             // sparks drawn over everything (crits, golden)
+    parts: new Particles(580),
+    top: new Particles(180),             // sparks drawn over everything (crits, golden, blossoms)
     shake: new Shake({ max: 16, decay: 2.2 }),
+    hitstop: new Hitstop(),
+    hitFlash: new Flash(),
+    callouts: new Callouts(),
     flash: { a: 0, color: '#ffffff' },
     rug: null,                            // the rug's explosion: { x, y, r, t, final, dir }
     avatar: { mood: 'idle', t: 0, hold: 0, bump: 0 },
@@ -24,8 +27,9 @@ export function createEffects() {
     time: 0,
     reset() {
       for (const p of fx.pieces) fx.halves?.release(p.cv);
-      fx.pieces.length = 0; fx.splats.length = 0; fx.floats.length = 0; fx.rings.length = 0; fx.banners.length = 0; fx.tags.length = 0;
+      fx.pieces.length = 0; fx.splats.length = 0; fx.floats.length = 0; fx.rings.length = 0; fx.banners.length = 0; fx.tags.length = 0; fx.bursts.length = 0;
       fx.parts.clear(); fx.top.clear();
+      fx.hitstop.clear(); fx.hitFlash.clear(); fx.callouts.clear();
       fx.flash.a = 0; fx.rug = null; fx.bubble = null;
       fx.avatar.mood = 'idle'; fx.avatar.hold = 0; fx.shields = [0, 0, 0];
     },
@@ -59,11 +63,18 @@ export function createEffects() {
     fx.splats.push({ x, y, color, r, i: (Math.random() * 4) | 0, rot: Math.random() * Math.PI * 2, t: 0, life: 2.4, s: 0.9 + Math.random() * 0.35 });
   };
 
-  fx.shards = (o, ang, n = 14) => {
+  fx.shards = (o, ang, n = 14, hot = false) => {
     const c = KINDS[o.kind].colors;
-    fx.parts.burst({ x: o.x, y: o.y, count: n, speed: [180, 620], life: [0.45, 0.95], size: [7, 15], colors: [c[0], c[1], c[0]], gravity: 1500, drag: 1.4, shape: 'square', spin: 14, stroke: '#170a36' });
-    // sparks thrown along the blade
-    fx.parts.burst({ x: o.x, y: o.y, count: 8, speed: [500, 1100], angle: [ang - 0.35, ang + 0.35], life: [0.18, 0.34], size: [4, 7], colors: ['#fffaf0', '#ffe28a'], gravity: 0, drag: 3, shape: 'spark' });
+    fx.parts.burst({ x: o.x, y: o.y, count: n, speed: [180, 640], life: [0.45, 0.95], size: [7, 15], colors: [c[0], c[1], '#ffc933'], gravity: 1500, drag: 1.4, shape: 'square', spin: 14, stroke: '#170a36' });
+    // Cherry-blossom petal explosion on cuts
+    fx.parts.burst({ x: o.x, y: o.y, count: hot ? 14 : 7, speed: [120, 420], life: [0.55, 1.15], size: [6, 12], colors: hot ? ['#ffc933', '#ffb3cf', '#fff0c2'] : ['#ffb8d2', '#ff82b2', '#fff0f6'], gravity: 240, drag: 2.6, shape: 'square', spin: 9 });
+    // Sparks thrown along the blade
+    fx.parts.burst({ x: o.x, y: o.y, count: hot ? 14 : 9, speed: [500, 1180], angle: [ang - 0.35, ang + 0.35], life: [0.18, 0.36], size: [4, 7], colors: hot ? ['#fffbe6', '#ffc933', '#ff6d1f'] : ['#fffaf0', '#ffe28a'], gravity: 0, drag: 3, shape: 'spark' });
+  };
+
+  fx.starburst = (x, y, r = 68, color = '#ffc933', life = 0.24) => {
+    if (fx.bursts.length >= 12) fx.bursts.shift();
+    fx.bursts.push({ x, y, r, color, t: 0, life, rot: (fx.bursts.length * 0.7) % 6.28 });
   };
 
   // floating words; a big one (a combo, the golden scam) replaces the big one before it, so they never pile up
@@ -129,11 +140,14 @@ export function createEffects() {
       f.life -= dt; if (f.life <= 0) fx.floats.splice(i, 1);
     }
     for (let i = fx.rings.length - 1; i >= 0; i--) { const r = fx.rings[i]; r.t += dt; if (r.t >= r.life) fx.rings.splice(i, 1); }
+    for (let i = fx.bursts.length - 1; i >= 0; i--) { const b = fx.bursts[i]; b.t += dt; if (b.t >= b.life) fx.bursts.splice(i, 1); }
     for (let i = fx.banners.length - 1; i >= 0; i--) { const b = fx.banners[i]; b.t += dt; if (b.t >= b.life) fx.banners.splice(i, 1); }
     for (let i = fx.tags.length - 1; i >= 0; i--) { const g = fx.tags[i]; g.t += dt; if (g.t >= g.life || g.o.dead) fx.tags.splice(i, 1); }
     fx.parts.update(sdt);
     fx.top.update(dt);
     fx.shake.update(dt);
+    fx.hitFlash.update(dt);
+    fx.callouts.update(dt);
     fx.flash.a = Math.max(0, fx.flash.a - dt * 3.2);
     if (fx.rug) { fx.rug.t += dt; if (fx.rug.t > 2.2) fx.rug = null; }
     const a = fx.avatar;
@@ -183,6 +197,14 @@ export function createEffects() {
       ctx.beginPath(); ctx.arc(r.x, r.y, r.max * e, 0, Math.PI * 2); ctx.stroke();
       ctx.lineWidth = Math.max(1, (r.width * (1 - k) + 2) * 0.55);
       ctx.strokeStyle = r.color; ctx.stroke();
+    }
+    for (const b of fx.bursts) {
+      const k = b.t / b.life;
+      const rad = b.r * (0.45 + 0.85 * ease.outCubic(k));
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, (1 - k) * 0.92);
+      drawStarburst(ctx, b.x, b.y, rad, 10, b.color, '#170a36', b.rot + k * 0.6);
+      ctx.restore();
     }
     ctx.globalAlpha = 1;
   };

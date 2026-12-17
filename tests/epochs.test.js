@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseLevel, initWorld, tick, Run, playSolution, codeOf, toCodes, toWords, keyOf, SYMBOLS,
-  PLAY, WON, ZAPPED, WALL, DOOR, PLATE, TOGGLE, TIMER, EMIT, EXIT } from '../src/games/epochs/engine.js';
+  beamCells, nearHazard, chronoScore, PLAY, WON, ZAPPED, WALL, DOOR, PLATE, TOGGLE, TIMER, EMIT, EXIT } from '../src/games/epochs/engine.js';
 import { LEVELS, WORLDS, levelById } from '../src/games/epochs/levels.js';
 import { SOLVED, PERFECT, ZAPPED as ZAP_LINES, OUT, WORLD, START } from '../src/games/epochs/lines.js';
 
@@ -357,4 +357,52 @@ test('both hourglasses can be banked in each of the 30 rooms, even with the cloc
     run.restartLevel();
     if (recovered(run, def.id).length) throw Error('reset');
   }
+});
+
+test('GOTY Paradox Blink Zero-Second Swap next to an active laser beam triggers Chrono-Sync and Temporal Mastery Streak', () => {
+  // Build a laser room with two rift spirals: spiral 0 is right next to an active laser beam
+  const map = [
+    '#######',
+    '#S....#',
+    '>.....#',
+    '#....X#',
+    '#######',
+  ];
+  const L = parseLevel({ name: 'sync', T: 15, K: 2, map, rift: [at({ w: 7 }, 2, 1), at({ w: 7 }, 4, 1)], flip: true });
+  const run = new Run(L);
+  // Epoch 1: walk right to spiral 1 (4, 1) and wait
+  for (const ch of 'RRRWW') run.step(codeOf(ch));
+  assert.ok(run.newEpoch());
+  // Epoch 2: walk right 1 cell to spiral 0 (2, 1) — directly above active laser beam row 2 — and wait until echo reaches (4, 1)
+  run.step(codeOf('R'));
+  run.step(codeOf('W'));
+  run.step(codeOf('W'));
+  // Active beam spans row 2 (cells (1,2)..(5,2))
+  const beams = beamCells(L, run.world);
+  assert.ok(beams.has(at(L, 2, 2)), 'laser beam runs directly beneath spiral 0');
+  assert.equal(nearHazard(L, run.world, at(L, 2, 1)).beam, true);
+  // Execute Zero-Second Paradox Swap ('B')
+  const ev = run.step(codeOf('B'));
+  const riftEv = ev.find((e) => e.type === 'rift');
+  assert.ok(riftEv, 'rift swap fired');
+  assert.equal(riftEv.chronoSync, true, 'adjacent active beam triggers Chrono-Sync');
+  assert.equal(riftEv.beamSync, true);
+  assert.equal(run.world.chronoSync, 1);
+
+  // Undo cleanly rewinds Chrono-Sync state
+  assert.equal(run.undo(), true);
+  assert.equal(run.world.chronoSync || 0, 0);
+
+  // Chrono-Sync hourglass scoring & Temporal Mastery Streak scaling
+  const cs1 = chronoScore({ stars: 3, chronoSync: 1, diamond: true, streak: 0, ticks: 10, parTicks: 10 });
+  assert.equal(cs1.syncBonus, 250);
+  assert.equal(cs1.nextStreak, 1);
+  assert.ok(cs1.score >= 1450);
+  assert.equal(cs1.rank, 'S+');
+  const cs2 = chronoScore({ stars: 3, chronoSync: 1, diamond: false, streak: 2, ticks: 10, parTicks: 10 });
+  assert.equal(cs2.nextStreak, 3);
+  assert.ok(cs2.mult > cs1.mult);
+  assert.equal(cs2.chronoMeter, 1);
+  const csReset = chronoScore({ stars: 1, chronoSync: 0, diamond: false, streak: 3, ticks: 16, parTicks: 10 });
+  assert.equal(csReset.nextStreak, 0, '1-star clear resets Temporal Mastery streak');
 });

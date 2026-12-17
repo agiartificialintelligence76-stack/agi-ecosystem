@@ -1,6 +1,6 @@
 import { trajectory } from './moon.js';
 import { REDUCED } from '../kit/env.js';
-import { TAU, roundRect, star } from '../kit/fx.js';
+import { TAU, roundRect, star, drawGlow, rgba } from '../kit/fx.js';
 import { lightOf } from './art.js';
 
 const ink='#36224c',cream='#fff8de',yellow='#ffcb55';
@@ -41,11 +41,33 @@ function sleeper(g,t,charged) {
 export function billiards(R,S,o) {
   const {ctx:g,L,time}=R;
   const t=REDUCED ? 0 : time, s=L.sc,m=S.moon;
+  const lucidHot = (m.lucidT || 0) > 0;
   g.save();g.translate(L.fx,L.fy);g.scale(s,s);
   g.lineJoin='round';g.lineCap='round';
-  g.setLineDash([.09,.27]);g.lineWidth=.079;
-  g.strokeStyle=m.ready?'#76ffd9':'#fff8db70';
+  // Velvety celestial billiard table cushion rail
+  g.setLineDash([.11,.26]);g.lineWidth=lucidHot ? .11 : .082;
+  g.strokeStyle=lucidHot ? '#ffe066cc' : m.ready?'#76ffd9':'#fff8db78';
   roundRect(g,.22,.22,S.W-.44,S.H-.44,.9);g.stroke();g.setLineDash([]);
+  // Luminous constellation arcs linking cleared thoughts
+  if (m.arcs?.length) {
+    g.save();
+    g.globalCompositeOperation = 'lighter';
+    for (const arc of m.arcs) {
+      const a = Math.max(0, Math.min(1, arc.life / arc.max));
+      const col = arc.gold ? '#ffe169' : '#9eeeff';
+      g.strokeStyle = rgba(col, 0.32 * a);
+      g.lineWidth = 0.28;
+      g.beginPath(); g.moveTo(arc.x1, arc.y1); g.lineTo(arc.x2, arc.y2); g.stroke();
+      g.strokeStyle = rgba('#fffaf0', 0.85 * a);
+      g.lineWidth = 0.08;
+      g.beginPath(); g.moveTo(arc.x1, arc.y1); g.lineTo(arc.x2, arc.y2); g.stroke();
+      for (const [px, py] of [[arc.x1, arc.y1], [arc.x2, arc.y2]]) {
+        g.fillStyle = rgba(col, 0.9 * a);
+        star(g, px, py, 0.34 * a, 0.14 * a, 4, t * 2); g.fill();
+      }
+    }
+    g.restore();
+  }
   for(const b of m.balls) {
     const trail=b.trail;
     for(let i=1;i<trail.length;i++) {
@@ -54,39 +76,61 @@ export function billiards(R,S,o) {
       const palette=o.colors;
       g.globalAlpha=.87*u;
       g.beginPath();g.moveTo(trail[i-1].x,trail[i-1].y);g.lineTo(v.x,v.y);
-      g.strokeStyle=b.kind?lightOf(b.kind):palette[i%palette.length]||yellow;g.lineWidth=1.1*u;g.stroke();
-      g.strokeStyle=cream;g.lineWidth=.32*u;g.stroke();
+      g.strokeStyle=lucidHot || (b.bounced || 0) > 0 ? '#ffe066' : b.kind?lightOf(b.kind):palette[i%palette.length]||yellow;
+      g.lineWidth=(lucidHot ? 1.35 : 1.1)*u;g.stroke();
+      g.strokeStyle=cream;g.lineWidth=.34*u;g.stroke();
     }
   }
   g.globalAlpha=1;
+  // Glowing dotted lunar trajectory sightline with bounce prediction sparkle
   const preview=trajectory(S);
   if(preview.length) {
     g.save();
-    g.setLineDash([.11,.39]);g.lineDashOffset=-t*2;
-    g.strokeStyle=cream;g.lineWidth=.13;
-    g.beginPath();for(const p of preview) g.lineTo(p.x,p.y);g.stroke();
+    for (let i = 1; i < preview.length; i++) {
+      const p0 = preview[i - 1], p1 = preview[i];
+      const bankedSeg = i >= 2;
+      g.save();
+      g.globalCompositeOperation = 'lighter';
+      g.setLineDash([.14, .34]); g.lineDashOffset = -t * 2.4;
+      g.strokeStyle = bankedSeg ? 'rgba(255, 224, 102, 0.45)' : 'rgba(176, 226, 255, 0.34)';
+      g.lineWidth = bankedSeg ? .34 : .26;
+      g.beginPath(); g.moveTo(p0.x, p0.y); g.lineTo(p1.x, p1.y); g.stroke();
+      g.restore();
+      g.setLineDash([.12, .36]); g.lineDashOffset = -t * 2.4;
+      g.strokeStyle = bankedSeg ? '#ffe26a' : cream;
+      g.lineWidth = bankedSeg ? .14 : .12;
+      g.beginPath(); g.moveTo(p0.x, p0.y); g.lineTo(p1.x, p1.y); g.stroke();
+    }
     g.setLineDash([]);
-    for(const p of preview.slice(1)){
-      g.fillStyle=yellow;star(g,p.x,p.y,.48,.21,5);g.fill();
+    for (let i = 1; i < preview.length; i++) {
+      const p = preview[i];
+      const isBounce = i < preview.length - 1;
+      drawGlow(g, p.x, p.y, isBounce ? 1.35 : 0.9, isBounce ? '#ffe066' : '#a8e8ff', isBounce ? 0.55 : 0.38);
+      g.fillStyle = isBounce ? '#ffe266' : '#d6f4ff';
+      star(g, p.x, p.y, isBounce ? .58 + .08 * Math.sin(t * 7 + i) : .42, isBounce ? .24 : .18, 5, t * (isBounce ? 1.6 : 0.8)); g.fill();
+      if (isBounce) {
+        g.fillStyle = '#ffffff';
+        star(g, p.x, p.y, .28, .1, 4, -t * 2.2); g.fill();
+      }
     }
     g.restore();
   }
   for(const b of m.balls.length ? m.balls : [m]) {
     g.save();g.translate(b.x,b.y);
-    const aura=g.createRadialGradient(0,0,.8,0,0,2.2);
-    aura.addColorStop(0,'#ffd491ad');aura.addColorStop(1,'#ffe69100');
-    dot(g,0,0,2.2,aura);
+    const aura=g.createRadialGradient(0,0,.8,0,0,lucidHot ? 2.8 : 2.2);
+    aura.addColorStop(0,lucidHot ? '#ffe878d0' : '#ffd491ad');aura.addColorStop(1,'#ffe69100');
+    dot(g,0,0,lucidHot ? 2.8 : 2.2,aura);
     if(b.kind)dot(g,0,0,1.19,lightOf(b.kind));
     if (!m.balls.length) {
       for(let j=0;j<3;j++){
-        const a=t+j*TAU/3;g.fillStyle=m.ready?'#64ffd0':cream;
-        star(g,1.59*Math.cos(a),1.59*Math.sin(a),.26,.11,4);g.fill();
+        const a=t+j*TAU/3;g.fillStyle=lucidHot ? '#ffe066' : m.ready?'#64ffd0':cream;
+        star(g,1.59*Math.cos(a),1.59*Math.sin(a),.28,.12,4);g.fill();
       }
       g.rotate(Math.sin(t*2)*.14);
     } else g.rotate(.2*b.vx*Math.sin(t*9));
     // Centre the painted disc on the physics ball. The pom extends
     // beyond the edge of the disc, and never counts as a collision.
-    const charged = m.ready || m.balls.length > 1;
+    const charged = lucidHot || m.ready || m.balls.length > 1;
     const awake = m.aim || m.balls.length;
     const frame = charged ? (awake ? 2 : 3) : awake ? 1 : 0;
     if (!luna.draw(g, frame, .31, -.24, 2.68)) sleeper(g,t,charged);

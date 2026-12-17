@@ -11,7 +11,10 @@ import { createShell } from '../kit/shell.js';
 import { createLoop } from '../kit/loop.js';
 import { fitCanvas } from '../kit/canvas.js';
 import { pointer } from '../kit/input.js';
-import { Shake, FloatText, rng, fmt } from '../kit/fx.js';
+import {
+  Shake, FloatText, Hitstop, Flash, Callouts, AmbientMotes,
+  drawStarburst, drawSpeedLines, drawVignette, gradeOf, rng, fmt,
+} from '../kit/fx.js';
 import { escort, whistle } from './flock.js';
 import { REWORK, DEMO, SEED, REDUCED, TOUCH } from '../kit/env.js';
 import { cast } from '../kit/cast.js';
@@ -32,8 +35,8 @@ const shell = createShell({
     intro: 'Take three ducklings to the next striped crossing. They copy every hop a beat late.',
     steps: [
       ['Lead the flock','Tap forward and swipe to turn. Allow extra room for the duck at the back.'],
-      ['Blow the whistle','Protect everyone from traffic and trains for 1.5 seconds. It refills over time and instantly with a heart.'],
-      ['Find shelter','A striped gate banks two hearts per duck and gives you a new flock. Lose all three before the gate and the run ends.'],
+      ['Blow the whistle','Protect everyone from traffic and trains for 1.5 seconds. Clutch dodges refill it faster and score bonus points.'],
+      ['Royal Parade','Bank all 3 ducks at a striped gate to ignite Royal Parade Fever for 2x score and a golden sakura breeze.'],
       ['Keep moving','Hop on rafts to cross rivers. Stay ahead of the drone.'],
     ],
     touch:[['Tap','Hop'],['Swipe','Turn or go back'],['Whistle','Cross safely']],
@@ -87,6 +90,7 @@ const heartsChip = shell.chip('', 0);
 heartsChip.node.classList.add('jw-chip');
 heartsChip.node.prepend(heartIcon());
 heartsChip.node.setAttribute('aria-label', 'Hearts this run');
+const paradeMeter = REWORK ? shell.meter('Parade', { tone: 'gold' }) : null;
 
 let view = null;
 try {
@@ -114,7 +118,21 @@ sized();
 const sound = createSound(shell.audio);
 const music = createMusic();
 const shake = new Shake({ max: 9, decay: 2.2 });
+const hitstop = new Hitstop();
+const flash = new Flash();
+const callouts = new Callouts();
 const pops = new FloatText();
+const petals = new AmbientMotes(REDUCED ? 10 : 34, {
+  style: 'petals',
+  colors: ['#ffd1e6', '#ff9ec7', '#fff4f9', '#ffe07d'],
+  seed: 4109,
+});
+const goldenPetals = new AmbientMotes(REDUCED ? 8 : 26, {
+  style: 'petals',
+  colors: ['#ffe26a', '#fff3b0', '#ffb7d5', '#ffffff'],
+  seed: 7717,
+});
+const bursts = [];
 const seedOf = () => (SEED || ((Math.random() * 2 ** 31) >>> 0) || 1);
 const demoRng = rng(SEED || 7);
 
@@ -159,6 +177,11 @@ function newRun() {
   fresh = false;
   mode = 'play';
   deadFor = 0; freeze = 0; heartStreak = 0; pilotWait = DEMO ? 0.35 : 0; pilotBest = 0; pilotAt = run.t;
+  bursts.length = 0;
+  hitstop.clear();
+  callouts.clear();
+  paradeMeter?.set(0);
+  music.setIntensity(0);
   heartsChip.set(0);
   hud.set(0);
   touches.clear();
@@ -186,6 +209,9 @@ const DEATH_TITLE = { flock:'Flock scattered!', car: 'Flattened!', splash: 'Spla
 function endRun() {
   mode = 'over';
   const rows = scoreOf(run);
+  const rank = gradeOf(rows, [12, 28, 55, 95]);
+  music.setIntensity(0);
+  if (!DEMO && (rank === 'S+' || rank === 'S')) sound.fanfare(rank);
   const before = bestNow();
   store(bank(readSave(), run.hearts));
   const s = looksOf(save);
@@ -195,12 +221,12 @@ function endRun() {
   if (ready) extra = shell.el('p', 'jw-over-note', heartIcon(), `${ready.name} is ready to unlock on the menu`);
   else if (goal && run.hearts > 0) extra = shell.el('p', 'jw-over-note', heartIcon(), `${goal.need} more hearts for ${goal.char.name}`);
   shell.over({
-    score: rows, label: rows === 1 ? 'Row' : 'Rows', title: DEATH_TITLE[run.death?.kind] || 'Game over',
+    score: rows, label: rows === 1 ? 'Score' : 'Score', title: DEATH_TITLE[run.death?.kind] || 'Game over', rank,
     stats: [
       ['Hearts', `+${run.hearts}`],
       ['Total hearts', fmt(s.hearts)], REWORK ? ['Ducks saved',run.flock.saved] : ['Parcels', run.delivered.size],
-      ['Close calls', String(run.near)],
-      ['Hops', fmt(run.hops)],
+      ['Clutch dodges', String(run.clutches || run.near)],
+      REWORK ? ['Royal streak', String(run.flock.bestCrown || 0)] : ['Hops', fmt(run.hops)],
       ['Character', charOf(s.look).name, { wide: true }],
     ],
     line: lineFor({ kind: run.death?.kind || 'car', rows, isBest }),
@@ -306,8 +332,46 @@ function onEvents() {
         if (!DEMO) award('jaywalk');
         sound.milestone(); shell.haptic([12,24,12]);
         heartsChip.set(run.hearts,{pop:true}); hud.hearts(run.hearts);
-        float(e.n+' SAFE!',run.x,1.4,-run.row,{color:'#55ffd1',size:27});
+        float(e.royal ? `${e.n} SAFE! ROYAL!` : `${e.n} SAFE!`, run.x, 1.4, -run.row, { color: e.royal ? '#ffe26a' : '#55ffd1', size: e.royal ? 29 : 27 });
+        if (e.royal) {
+          const pt = at3(run.x, 1.0, -run.row);
+          bursts.push({ x: pt.x, y: pt.y, t: 0, life: 0.55, r: 58, color: '#ffe26a', core: '#ffffff' });
+        }
         break;
+      case 'clutch': {
+        sound.clutch(run.clutches);
+        hitstop.hit(0.042);
+        flash.trigger('#ffe07d', 0.26, 0.16);
+        shake.kick(0.28);
+        hud.set(scoreOf(run), { pop: true });
+        const top = TOP[w.row(e.row).type] ?? 0;
+        const pt = at3(e.x, top + 0.65, -e.row);
+        bursts.push({ x: pt.x, y: pt.y, t: 0, life: 0.42, r: e.train ? 64 : 46, color: '#ffe26a', core: '#fffdf2' });
+        view?.burst({ x: e.x, y: top + 0.45, z: -e.row, n: 14, speed: [1.2, 3.6], up: [1.5, 4.0], colors: ['#ffe26a', '#55ffd1', '#ffffff', '#ffb7d5'], size: [0.05, 0.1], life: [0.3, 0.65], gravity: 6 });
+        float(`CLUTCH! +${e.bonus}`, e.x, top + 1.55, -e.row, { color: '#ffe26a', size: e.train ? 28 : 24, rise: 58, life: 0.92 });
+        break;
+      }
+      case 'parade': {
+        sound.parade(e.on);
+        music.setIntensity(e.on ? 1 : 0);
+        if (e.on) {
+          hitstop.hit(0.05);
+          flash.trigger('#ffd670', 0.34, 0.26);
+          hud.set(scoreOf(run), { pop: true });
+          callouts.show('ROYAL PARADE!', {
+            sub: e.streak > 1 ? `${e.streak}x CROWN · 2x SCORE` : '2x SCORE · GOLDEN SAKURA',
+            color: '#ffe26a',
+            life: 1.5,
+          });
+          const p = view?.pose;
+          if (p) {
+            view.burst({ x: p.x, y: p.y + 0.9, z: p.z, n: 36, speed: [1.6, 4.4], up: [2.5, 6.2], colors: ['#ffe26a', '#ffb7d5', '#55ffd1', '#ffffff'], size: [0.06, 0.12], life: [0.6, 1.2], gravity: 6 });
+            const pt = at3(p.x, p.y + 0.9, p.z);
+            bursts.push({ x: pt.x, y: pt.y, t: 0, life: 0.65, r: 84, color: '#ffe26a', core: '#ffffff' });
+          }
+        }
+        break;
+      }
       case 'hop': {
         sound.hop(e.dir);
         const from = w.row(e.from);
@@ -322,7 +386,7 @@ function onEvents() {
         break;
       }
       case 'bump': sound.bump(); shell.haptic(8); break;
-      case 'row': hud.set(e.row, { pop: e.row % 5 === 0 }); break;
+      case 'row': hud.set(scoreOf(run), { pop: e.row % 5 === 0 }); break;
       case 'parcel':
         if (!DEMO) shell.toast('Hop to a pink mailbox', 'good');
         sound.heart(false, 0); shell.haptic(8);
@@ -345,8 +409,10 @@ function onEvents() {
       }
       case 'near': {
         sound.near(e.train);
-        const top = TOP[w.row(e.row).type] ?? 0;
-        float(e.train ? 'WHOA!' : 'CLOSE!', run.x, top + 1.3, -run.lane, { color: '#3ff0c3', size: e.train ? 26 : 21, rise: 44, life: 0.75 });
+        if (!REWORK) {
+          const top = TOP[w.row(e.row).type] ?? 0;
+          float(e.train ? 'WHOA!' : 'CLOSE!', run.x, top + 1.3, -run.lane, { color: '#3ff0c3', size: e.train ? 26 : 21, rise: 44, life: 0.75 });
+        }
         break;
       }
       case 'milestone': {
@@ -452,6 +518,7 @@ createLoop({
   update(dt) {
     if (!run || mode !== 'play') return;
     if (freeze > 0) { freeze -= dt; return; }
+    if (hitstop.step(dt)) return;
     if (DEMO) { pilot(dt); if (REWORK && run.row>0 && !isSafe(world.row(run.row+1).type)) whistle(run); }
     step(run, dt);
     if (run.events.length) onEvents();
@@ -503,10 +570,43 @@ createLoop({
       if (!REDUCED) captain.style.setProperty('--bob',(-3*Math.max(0,Math.sin(run.t*(f.shield?16:6)))).toFixed(1)+'px');
       if (call.textContent!==label) call.textContent=label;
       call.classList.toggle('ready',f.power>=1 || f.shield>0);
+      paradeMeter?.set(run.parade?.ratio || 0, {
+        hot: Boolean(run.parade?.active),
+        text: run.parade?.active ? '2x ROYAL' : f.crownStreak ? `${f.crownStreak}x CROWN` : '',
+      });
     }
     const ctx = fx.begin();
     pops.update(dt);
-    if (ctx) pops.draw(ctx);
+    callouts.update(dt);
+    flash.update(dt);
+    if (ctx) {
+      const feverOn = Boolean(run.parade?.active);
+      if (REWORK) {
+        // Drifting cherry blossom petals & Royal Parade golden sakura breeze
+        petals.update(dt, feverOn ? 1.45 : 1);
+        petals.draw(ctx, fx.w, fx.h, feverOn ? 0.72 : 0.56);
+        if (feverOn) {
+          goldenPetals.update(dt, 1.85);
+          goldenPetals.draw(ctx, fx.w, fx.h, 0.75);
+          drawSpeedLines(ctx, fx.w, fx.h, run.t, '#ffe26a', 0.34);
+          drawVignette(ctx, fx.w, fx.h, '#ffc933', 0.2);
+        }
+      }
+      for (let i = bursts.length - 1; i >= 0; i--) {
+        const b = bursts[i];
+        b.t += dt;
+        if (b.t >= b.life) { bursts.splice(i, 1); continue; }
+        const k = b.t / b.life;
+        ctx.save();
+        ctx.globalAlpha = (1 - k) * 0.92;
+        drawStarburst(ctx, b.x, b.y, b.r * (0.45 + k * 0.85), 10, b.color, '#170a36', k * 0.8);
+        drawStarburst(ctx, b.x, b.y, b.r * (0.24 + k * 0.38), 10, b.core, '', -k * 1.1);
+        ctx.restore();
+      }
+      pops.draw(ctx);
+      callouts.draw(ctx, fx.w, fx.h);
+      flash.draw(ctx, fx.w, fx.h);
+    }
   },
   paused: () => shell.state !== 'play' && !DEMO,
 }).start();

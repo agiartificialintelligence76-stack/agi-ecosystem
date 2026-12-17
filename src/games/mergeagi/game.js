@@ -11,11 +11,11 @@ import { award } from '../trophies.js';
 import { fitCanvas } from '../kit/canvas.js';
 import { createLoop } from '../kit/loop.js';
 import { pointer, keyboard } from '../kit/input.js';
-import { Particles, Shake, FloatText, rng, fmt, fmtTime, clamp, approach } from '../kit/fx.js';
+import { Particles, Shake, FloatText, Hitstop, Flash, Callouts, gradeOf, rng, fmt, fmtTime, clamp, approach } from '../kit/fx.js';
 import { DEMO, SEED, REDUCED, QUERY, TOUCH } from '../kit/env.js';
 import { RADII, COLORS, ACCENTS, NAMES, MAX_TIER, SINGULARITY, nameOf } from './tiers.js';
 import { JAR, TICK } from './physics.js';
-import { createGame, drop, step, tilt, canDrop, clampX, COOLDOWN, OVER_T } from './rules.js';
+import { createGame, drop, step, tilt, nudge, canDrop, clampX, COOLDOWN, OVER_T, NOVA_TICKS } from './rules.js';
 import { createAuto, autoTick, prefill } from './ai.js';
 import { createRenderer } from './render.js';
 import { icon, loadPortrait, familiars, INK, PAPER, LAV, LAV2, PINK, HONEY, MINT } from './art.js';
@@ -41,17 +41,17 @@ const shell = createShell({
         ['Double ignition','Fuse both cores before the next launch to kick the pile inward and fill the gravity bar. Tap the parked orb or press Z to unpin.']
       ] : [[ 'Aim and drop', 'Slide along the top of the jar and let go. The landing ring previews the next orb on a match. A pink warning means it could stack above MAX.']]),
       ['Match to merge', 'Two of the same orb touching fuse into the next tier: BIT, BYTE, TOKEN… up to AGI-1 herself.'],
-      ['Lunar tides', 'Tap either side of the gold base or press Q / E to tilt gravity. Each tide costs four merges. The first one is free.'],
-      ['Chain them', 'A merge that sets off another is a chain, and each step multiplies its points.'],
+      ['Quantum Nudge & Nova', 'Chain 3+ merges or ignite twin stars to charge Quantum Nudge (Q / Shift or tap NUDGE) and trigger Supernova Fever for 2× merge points.'],
+      ['Lunar tides', 'Tap either wing of the gold base (or press Q / E) to tilt gravity. Each tide costs four merges.'],
       ['Mind the MAX line', 'If an orb stays above the red line for 2 seconds, the run is over.'],
     ],
-    touch: [['Drag', 'Aim anywhere on the screen'], ['Let go', 'Drop']],
-    keys: [['Mouse', 'Aim, click to drop'], ['← → / A D', 'Aim (hold to go faster)'], ['Shift', 'Hold for fine aim'], ['Space / ↓ / Enter', 'Drop'], ['Esc / P', 'Pause']],
+    touch: [['Drag', 'Aim anywhere on the screen'], ['Let go', 'Drop'], ['Tap NUDGE', 'Quantum Nudge']],
+    keys: [['Mouse', 'Aim, click to drop'], ['← → / A D', 'Aim (hold Shift for fine aim)'], ['Q / Shift', 'Quantum Nudge (or Tide)'], ['Space / ↓ / Enter', 'Drop'], ['Esc / P', 'Pause']],
   },
   onRestart: () => newRun(),
   onQuit: () => toTitle(),
   onPause: () => sound.music(false),
-  onResume: () => { if (mode === 'play') sound.music(true, warn > 0); },
+  onResume: () => { if (mode === 'play') sound.music(true, warn > 0, (game?.novaTicks || 0) > 0); },
 });
 const sound = createSound(shell.audio);
 
@@ -65,6 +65,7 @@ let R = null;
 const view = fitCanvas(canvas, { maxDpr: 2, onResize: () => relayout() });
 R = createRenderer(view);
 const scoreChip = shell.chip('Score', 0);
+const novaMeter = shell.meter('Nova', { tone: 'gold' });
 const bestChip = shell.chip('Best', shell.store.best() ?? 0);
 
 function barHeight() {
@@ -85,6 +86,7 @@ function relayout() {
   // a narrow top bar has room for one number: the best goes on the jar's honey plate instead
   narrow = !compact && view.w < 440;
   scoreChip.hide(compact);
+  novaMeter.hide(compact);
   bestChip.hide(compact || narrow);
 }
 let narrow = false;
@@ -105,9 +107,11 @@ let stripFlash = null;
 let hint = null, lastWay = TOUCH ? 'touch' : 'mouse';
 const HINTS = { touch: 'drag to aim · let go to drop', mouse: 'move to aim · click to drop', key: '← → to aim · space to drop' };
 
+const hitstop = new Hitstop();
 const fx = {
-  parts: new Particles(520), floats: new FloatText(), shake: new Shake({ max: 15, decay: 1.9 }),
-  rings: [], ghosts: [], hearts: [], banner: null, say: null, flash: null,
+  parts: new Particles(560), floats: new FloatText(), shake: new Shake({ max: 15, decay: 1.9 }),
+  hitFlash: new Flash(), callouts: new Callouts(),
+  rings: [], bursts: [], ghosts: [], hearts: [], banner: null, say: null, flash: null,
 };
 const scene = {
   game: null, alpha: 0, time: 0, mode: 'boot', aimX: aim, aimV: 0, inflate: 1, nextPop: 1, cooling: false, guide: false,
@@ -136,6 +140,20 @@ function pull(dir) {
   shell.haptic(18);
   announce(dir < 0 ? 'Gravity pulls left.' : 'Gravity pulls right.');
 }
+function doNudge() {
+  if (!game || !nudge(game)) {
+    shell.toast(game?.world.orbs.length ? 'Chain 3+ or ignite twins to charge Nudge' : 'Drop orbs first');
+    return;
+  }
+  sound.nudge();
+  fx.shake.kick(0.32);
+  fx.hitFlash.trigger('#3ff0c3', 0.22, 0.16);
+  fx.callouts.show('QUANTUM NUDGE!', { color: '#3ff0c3', sub: 'ORBS JOLTED', size: 28, yRatio: 0.25 });
+  fx.rings.push({ x: JAR.W / 2, y: JAR.H - 40, r0: 30, r1: 380, t: 0, dur: 0.45, color: '#3ff0c3', lw: 7, a: 0.85 });
+  fx.parts.burst({ x: JAR.W / 2, y: JAR.H - 30, count: 24, speed: [160, 420], angle: [-Math.PI * 0.9, -Math.PI * 0.1], life: [0.4, 0.8], size: [3, 7], colors: ['#3ff0c3', HONEY, PAPER], gravity: 380, drag: 2.0, shape: 'star', spin: 6 });
+  shell.haptic([16, 20, 16]);
+  announce('Quantum nudge activated.');
+}
 pointer(canvas, {
   down(p) {
     if (!playing()) return;
@@ -144,7 +162,8 @@ pointer(canvas, {
     const parked = game.binary?.pin;
     if (parked && point.y < -29 && Math.abs(point.x-parked.x) < 42) { unpin(game); sound.drop(2); return; }
     if (point.y > JAR.H + 3 && point.y < JAR.H + 59 && Math.abs(point.x - JAR.W / 2) < 242) {
-      pull(point.x < JAR.W / 2 ? -1 : 1);
+      if (Math.abs(point.x - JAR.W / 2) <= 68) doNudge();
+      else pull(point.x < JAR.W / 2 ? -1 : 1);
       return;
     }
     pointerId = p.id;
@@ -169,7 +188,9 @@ const keys = keyboard({
   down(name) {
     lastWay = 'key';
     if (name === 'undo' && REWORK) unpin(game);
-    else if (name === 'west' || name === 'east') pull(name === 'west' ? -1 : 1);
+    else if (name === 'west') { if (game?.nudgeCharge > 0) doNudge(); else pull(-1); }
+    else if (name === 'east') pull(1);
+    else if (name === 'fine') { if (game?.nudgeCharge > 0 && !keys.held('left') && !keys.held('right')) doNudge(); }
     else if (name === 'drop') { if (performance.now() - runAt > 260) requestDrop(); }
     else keyHold = 0;
   },
@@ -209,10 +230,14 @@ const loop = createLoop({
     if (shell.state === 'pause') return;
     time += dt;
     fx.shake.update(dt);
-    const fxDt = dt * (slowmo > 0 ? 0.4 : 1) * (hitStop > 0 ? 0.3 : 1);
+    fx.hitFlash.update(dt);
+    fx.callouts.update(dt);
+    const frozen = hitstop.active || hitStop > 0;
+    const fxDt = dt * (slowmo > 0 ? 0.4 : 1) * (frozen ? 0.3 : 1);
     fx.parts.update(fxDt);
     fx.floats.update(fxDt);
     ageAll(fx.rings, fxDt);
+    ageAll(fx.bursts, fxDt);
     ageAll(fx.ghosts, fxDt);
     for (const h of fx.hearts) { h.vx *= Math.exp(-1.6 * fxDt); h.vy = h.vy * Math.exp(-1.6 * fxDt) - 120 * fxDt; h.x += h.vx * fxDt; h.y += h.vy * fxDt; h.rot += h.spin * fxDt; }
     ageAll(fx.hearts, fxDt);
@@ -230,7 +255,7 @@ const loop = createLoop({
   },
   render(kitAlpha) {
     const g = active();
-    const ts = hitStop > 0 ? 0 : slowmo > 0 ? 0.3 : 1;
+    const ts = (hitstop.active || hitStop > 0) ? 0 : slowmo > 0 ? 0.3 : 1;
     scene.game = g;
     scene.alpha = clamp((physAcc + kitAlpha * TICK * ts) / TICK, 0, 1);
     scene.time = time;
@@ -284,7 +309,9 @@ function runPlay(dt) {
   near = Number.isFinite(game.near) ? clamp(1 - game.near / 70, 0, 1) : 0;
   if (warn > 0) sound.tick(warn);
   if (warn > 0.3 && !dangerSaid) { dangerSaid = true; say(pick(LINES.DANGER)); announce('Careful: the jar is almost full.'); }
-  sound.music(true, warn > 0 || near > 0.5);
+  const novaOn = game.novaTicks > 0;
+  novaMeter.set(novaOn ? game.novaTicks / NOVA_TICKS : game.nova, { hot: novaOn, text: novaOn ? 'NOVA 2×' : 'Nova' });
+  sound.music(true, warn > 0 || near > 0.5, novaOn);
 }
 
 // the demo's or the title screen's player
@@ -318,6 +345,7 @@ function autoDecide(a) {
 }
 
 function advance(dt, g, a) {
+  if (hitstop.step(dt)) return;
   if (hitStop > 0) { hitStop -= dt; return; }
   const ts = slowmo > 0 ? 0.3 : 1;
   if (slowmo > 0) slowmo -= dt;
@@ -329,7 +357,7 @@ function advance(dt, g, a) {
     step(g);
     animate(g);
     handle(g);
-    if (hitStop > 0 || g.over) { if (g.over) physAcc = 0; break; }
+    if (hitstop.active || hitStop > 0 || g.over) { if (g.over) physAcc = 0; break; }
   }
   if (physAcc < 0) physAcc = 0;
 }
@@ -357,7 +385,18 @@ function handle(g) {
   for (const e of g.events) {
     if (e.type === 'binary' && !quiet) {
       fx.floats.add({ x:200, y:170, text:'IGNITION +'+e.bonus, color:HONEY, size:fsz(23,18), rise:52, life:1.1 });
-      if (mode==='play') { sound.merge(5,2); shell.haptic(25); }
+      fx.bursts.push({ x: 200, y: 200, r0: 24, r1: 115, rays: 12, color: HONEY, rot: time, t: 0, dur: 0.45 });
+      fx.hitFlash.trigger(HONEY, 0.24, 0.16);
+      if (mode==='play') { sound.merge(5,2); shell.audio.comboChime(4, { base: 440 }); shell.haptic(25); }
+    } else if (e.type === 'nova' && !quiet) {
+      fx.hitFlash.trigger(HONEY, 0.36, 0.24);
+      hitstop.hit(0.055);
+      fx.shake.kick(0.45);
+      fx.bursts.push({ x: JAR.W / 2, y: JAR.H * 0.42, r0: 36, r1: 220, rays: 14, color: HONEY, rot: 0, t: 0, dur: 0.6 });
+      fx.callouts.show('SUPERNOVA FEVER!', { color: HONEY, sub: '2× MERGE POINTS · +1 NUDGE', size: 32, yRatio: 0.24 });
+      if (mode === 'play') { sound.nova(true); shell.haptic([24, 24, 40]); }
+    } else if (e.type === 'novaEnd' && !quiet) {
+      if (mode === 'play') sound.nova(false);
     } else if (e.type === 'merge') onMerge(e, g, quiet);
     else if (e.type === 'singularity') onSingularity(e, g, quiet);
     else if (e.type === 'impact') onImpact(e, quiet);
@@ -388,10 +427,19 @@ function onMerge(e, g, quiet) {
   // sparks in both tiers' colors, fast enough to clear the new orb at once (it pops in under them)
   fx.parts.burst({ x, y, count: 8 + t * 2, speed: [170 + r * 2, 300 + t * 24 + r * 2], life: [0.35, 0.75], size: [4, 6 + t * 0.7],
     colors: [COLORS[t - 1], COLORS[t], ACCENTS[t]], gravity: 760, drag: 2.6, stroke: INK });
-  if (t >= 6) fx.parts.burst({ x, y, count: 2 + Math.round(t * 0.6), speed: [220 + r * 2, 300 + t * 16 + r * 2], life: [0.5, 0.9], size: [7, 11], colors: [PAPER, ACCENTS[t]], gravity: 300, drag: 2.2, shape: 'star', spin: 6, stroke: INK });
+  if (t >= 6) {
+    fx.parts.burst({ x, y, count: 2 + Math.round(t * 0.6), speed: [220 + r * 2, 300 + t * 16 + r * 2], life: [0.5, 0.9], size: [7, 11], colors: [PAPER, ACCENTS[t]], gravity: 300, drag: 2.2, shape: 'star', spin: 6, stroke: INK });
+    fx.bursts.push({ x, y, r0: r * 0.6, r1: r * 2.1, rays: t >= 9 ? 14 : 10, color: e.nova ? HONEY : ACCENTS[t], rot: t * 0.7, t: 0, dur: 0.44 });
+  }
   if (quiet) return;
   scorePop(e, x, y, r);
-  if (t >= 7) hitStop = Math.max(hitStop, Math.min(0.06, 0.03 + (t - 7) * 0.008));
+  if (e.chain >= 3) {
+    hitstop.hit(Math.min(0.065, 0.038 + e.chain * 0.007));
+    fx.hitFlash.trigger(e.chain >= 4 ? PINK : HONEY, 0.28, 0.18);
+    fx.bursts.push({ x, y, r0: r * 0.5, r1: r * 2.4, rays: 12, color: e.chain >= 4 ? PINK : HONEY, rot: time, t: 0, dur: 0.48 });
+    fx.callouts.show(`CHAIN ×${e.chain}!`, { color: e.chain >= 4 ? PINK : HONEY, sub: e.nova ? 'SUPERNOVA 2× · +1 NUDGE' : '+1 QUANTUM NUDGE', size: 30, yRatio: 0.24 });
+  }
+  if (t >= 7) hitstop.hit(Math.min(0.06, 0.03 + (t - 7) * 0.008));
   fx.shake.kick(Math.min(0.75, 0.05 + (t - 1) * 0.034 + (e.chain - 1) * 0.05));
   if (mode === 'play') {
     if (e.chain >= 3) award('mergeagi');
@@ -528,12 +576,13 @@ function newRun() {
     w.add(t, JAR.W / 2 - R0 - 1, 200); w.add(t, JAR.W / 2 + R0 + 1, 120);
   }
   mode = 'play';
-  physAcc = 0; hitStop = 0; slowmo = 0; dyingT = 0; warn = 0; near = 0;
+  physAcc = 0; hitStop = 0; hitstop.clear(); slowmo = 0; dyingT = 0; warn = 0; near = 0;
   aim = aimTarget = JAR.W / 2; aimV = 0; inflate = 1; nextPop = 1; dropBuffer = 0; pointerId = null; holding = false;
-  fx.say = null; fx.banner = null; fx.flash = null; stripFlash = null;
+  fx.say = null; fx.banner = null; fx.flash = null; fx.hitFlash.clear(); fx.callouts.clear(); fx.bursts.length = 0; stripFlash = null;
   bestAtStart = shell.store.best() ?? 0;
   newBestShown = false; dangerSaid = false; chainSaid = -99;
   scoreChip.set(0);
+  novaMeter.set(0, { hot: false, text: 'Nova' });
   bestChip.set(bestAtStart);
   runAt = performance.now();
   hint = (Number(shell.store.read().runs) || 0) < 3 ? 'on' : null;
@@ -569,8 +618,11 @@ function finishRun() {
   const stats = short
     ? [['Merges', fmt(g.merges)], ['Longest chain', chain], ['Time', fmtTime(g.time)], ['Drops', fmt(g.drops)]]
     : [['Biggest merge', biggest], ['Merges', fmt(g.merges)], ['Longest chain', chain], ['Time', fmtTime(g.time)]];
+  const rank = gradeOf(g.score, [800, 2200, 5000, 9500]);
+  if (rank === 'S+' || rank === 'S' || rank === 'A') shell.audio.fanfare(rank);
   shell.over({
     score: g.score,
+    rank,
     label: short && g.biggest ? `Score · biggest merge ${biggest}` : 'Score',
     best: KEEP ? undefined : null,
     stats,
@@ -612,8 +664,8 @@ function startDemo() {
 function toTitle() {
   mode = 'title';
   sound.music(false);
-  warn = 0; near = 0; hitStop = 0; slowmo = 0;
-  fx.say = null; fx.banner = null; fx.flash = null; stripFlash = null;
+  warn = 0; near = 0; hitStop = 0; hitstop.clear(); slowmo = 0;
+  fx.say = null; fx.banner = null; fx.flash = null; fx.hitFlash.clear(); fx.callouts.clear(); fx.bursts.length = 0; stripFlash = null;
   if (!attract || attract.g.over) attract = makeAuto((Math.random() * 2 ** 31) >>> 0 || 1);
   physAcc = 0;
   shell.title({

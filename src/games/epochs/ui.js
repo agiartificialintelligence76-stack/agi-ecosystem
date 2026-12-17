@@ -175,9 +175,11 @@ export function levelSelect({ worlds, levels, progress, unlocked, current, onPic
 }
 
 // ---------- a level solved ----------
-export function solvedCard({ def, diamond, stars, epochs, ticks, par, best, line, worldDone, allDone, next, share, onNext, onRetry, onLevels, face }) {
+export function solvedCard({ def, diamond, stars, epochs, ticks, par, best, line, worldDone, allDone, next, share, onNext, onRetry, onLevels, face, rank, chrono }) {
   const card = el('div', 'ak-card ep-done');
   const kicker = allDone ? 'All 30 solved' : worldDone ? `World ${def.world} complete` : `Level ${def.id} · solved`;
+  const rankTone = rank ? String(rank).toLowerCase().replace('+', 'plus') : '';
+  const rankBadge = rank ? el('p', `ak-rank is-rank-${rankTone}`, el('span', 'ak-rank-kicker', 'RANK'), el('b', null, String(rank))) : null;
   const starsEl = el('div', 'ep-bigstars', [0, 1, 2].map((i) => {
     const s = el('span', `ep-bigstar${i < stars ? ' is-on' : ''}`, ICON.star());
     s.style.setProperty('--d', `${0.18 + i * 0.22}s`);
@@ -188,6 +190,9 @@ export function solvedCard({ def, diamond, stars, epochs, ticks, par, best, line
     el('li', epochs <= par.epochs ? 'is-on' : '', ICON.star(epochs <= par.epochs ? 'is-on' : ''), el('span', null, `${par.epochs} epochs or fewer`), el('b', null, String(epochs))),
     el('li', ticks <= par.ticks ? 'is-on' : '', ICON.star(ticks <= par.ticks ? 'is-on' : ''), el('span', null, `${par.ticks} moves or fewer`), el('b', null, String(ticks))));
   goals.append(el('li', diamond ? 'is-on' : '', el('b', null, '◆'), el('span', null, diamond ? 'Both minutes recovered' : 'Find both hourglasses')));
+  if (chrono) {
+    goals.append(el('li', chrono.syncBonus > 0 ? 'is-on' : '', el('b', null, '✦'), el('span', null, chrono.syncBonus > 0 ? `Chrono-Sync +${chrono.syncBonus} (×${chrono.mult})` : `Chrono Score (×${chrono.mult})`), el('b', null, String(chrono.score))));
+  }
   const say = el('div', 'ak-say', el('img', { src: face, alt: '', width: 46, height: 46 }), el('p', null, el('span', 'ak-sr', 'AGI-1: '), line));
   const nextB = el('button', { class: 'ak-btn ak-btn-primary ak-btn-play', type: 'button', 'data-ak-first': true }, ICON.next(), next ? 'Next level' : 'Levels');
   nextB.addEventListener('click', () => onNext());
@@ -199,6 +204,7 @@ export function solvedCard({ def, diamond, stars, epochs, ticks, par, best, line
   card.append(
     el('div', 'ep-done-main',
       el('p', 'ak-card-kicker', kicker),
+      rankBadge,
       el('h2', 'ak-card-title', def.name),
       starsEl,
       best ? el('p', 'ak-newbest', best) : null,

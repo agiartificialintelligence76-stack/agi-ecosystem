@@ -8,7 +8,7 @@ import { createShell, el } from '../kit/shell.js';
 import { fitCanvas } from '../kit/canvas.js';
 import { createLoop } from '../kit/loop.js';
 import { pointer, keyboard } from '../kit/input.js';
-import { Shake, fmt, fmtTime } from '../kit/fx.js';
+import { Shake, fmt, fmtTime, Hitstop, Flash, Callouts, gradeOf } from '../kit/fx.js';
 import { voices, seize } from './choir.js';
 import { REWORK, DEMO, SEED, REDUCED, QUERY } from '../kit/env.js';
 import { award } from '../trophies.js';
@@ -57,7 +57,7 @@ const shell = createShell({
     steps: [
       ['Steal a body','Tap a marked bot or press Space to take the highlighted one. Cut through the crowd between you and wear its wings for six seconds.'],
       ['Pick a power','Gold chains lightning between bots. Mint freezes and repels. Pink gathers chips to heal you.'],
-      ['Build a choir','Link the three colors before your wings fade. All powers sing together and you recover 8 HP! The bar under your feet shows when you can jump again.'],
+      ['Build a choir & Phantom Reflex','Link the three colors for +8 HP, or chain possession leaps quickly for Phantom Reflex (cooldown refund + 1×→4× Choir Harmony). At full Choir Resonance, unleash Requiem Nova!'],
       ['Keep moving','Weapons fire automatically. Collect chips and choose upgrades. Elite and boss caches hold more upgrades.'],
       ['Win','Survive the bosses at minutes three, six and nine. Reach 10:00, then try overtime.'],
     ],
@@ -82,6 +82,7 @@ const shell = createShell({
 });
 const timeChip = shell.chip('Time', '0:00', { accent: true, fmtFn: (v) => String(v) });
 const killChip = shell.chip('Kills', 0);
+const choirMeter = REWORK ? shell.meter('Choir', { tone: 'gold' }) : null;
 
 const canvas = el('canvas', { class: 'lm-canvas', 'aria-label': 'LAST MODEL STANDING: AGI-1 on the server floor' });
 shell.stage.append(canvas);
@@ -94,6 +95,7 @@ const sound = createSound(shell.audio);
 const heroURL = introURL('air', 2);
 const fx = { px: new Pixels(900, 11), nums: new Numbers(56), marks: new Marks(110) };
 const shake = new Shake({ max: 9, decay: 2.4 });
+const hitstopFx = new Hitstop(), screenFlash = new Flash(), gotyCallouts = new Callouts();
 for (const f of ["900 40px 'AK Display'", "italic 18px 'AK Serif'", "700 14px 'AK Mono'"]) document.fonts?.load(f).catch(() => {});
 
 // ---------- state ----------
@@ -101,7 +103,7 @@ let sim = null, ai = null, mode = 'boot', runN = 0, clock = 0, timeScale = 1, hi
 let card = null, deadFor = 0, sayGap = 0, sayN = 0, milestone = 0, killBurst = 0, killBurstT = 0, lastLowSay = -99;
 const hud = {
   top: 70, safeL: 0, safeR: 0, safeB: 0, hurt: 0, low: 0, flash: 0, dim: 0, hideHud: false,
-  banner: null, say: null, stick: null, callouts: [],
+  banner: null, say: null, stick: null, callouts: [], screenFlash, gotyCallouts,
 };
 
 // the safe area (a phone's notch) and where the kit's bar ends
@@ -228,19 +230,44 @@ function events() {
     const e = ev[i];
     switch (e.type) {
       case EV.SHIFT: {
-        const voice=voices[e.a];
-        const choir=e.b===7;
-        if (choir && mode==='run' && !sim.auto) award('lastmodel');
-        if(choir) sound.nova(); else sound.zap();
-        fx.px.burst(e.x,e.y,choir?24:10,[voice.color,'#fffad1'],{speed:[25,145],life:[.18,.6],size:[1,3]});
-        if(!REDUCED) shake.kick(choir?.24:.08);
-        if(!sim.auto) {
-          callout(choir?'FULL CHOIR  +8 HP':voice.name.toUpperCase(),voice.color);
-          buzz(choir?[10,30,30]:8);
-          if(choir) say([{t:'i contain multitudes.'}],{force:true});
+        const voice = voices[e.a];
+        const choir = e.b === 7;
+        if (choir && mode === 'run' && !sim.auto) award('lastmodel');
+        if (choir) sound.nova(); else sound.zap();
+        fx.px.burst(e.x, e.y, choir ? 30 : 14, [voice.color, '#fffad1'], { speed: [25, 165], life: [0.18, 0.65], size: [1, 3] });
+        fx.marks.add(choir ? 6 : 5, e.x, e.y - 6, choir ? 82 : 24, choir ? 0.55 : 0.28, 1);
+        hitstopFx.hit(choir ? 0.05 : 0.025);
+        screenFlash.trigger(voice.color, choir ? 0.28 : 0.12, choir ? 0.22 : 0.12);
+        if (!REDUCED) shake.kick(choir ? 0.3 : 0.11);
+        if (!sim.auto) {
+          callout(choir ? 'FULL CHOIR  +8 HP' : voice.name.toUpperCase(), voice.color);
+          buzz(choir ? [10, 30, 30] : 8);
+          if (choir) say([{ t: 'i contain multitudes.' }], { force: true });
         }
         break;
       }
+      case EV.REFLEX:
+        sound.reflex(e.a);
+        hitstopFx.hit(0.032);
+        screenFlash.trigger('#ffc933', 0.16, 0.14);
+        fx.px.burst(e.x, e.y, 18, ['#ffc933', '#70fff1', '#fffaf0'], { speed: [60, 190], life: [0.22, 0.52], size: [1, 3] });
+        if (!sim.auto) {
+          callout(`PHANTOM REFLEX ×${e.a}`, '#ffc933');
+          buzz(12);
+        }
+        break;
+      case EV.REQUIEM:
+        sound.requiem();
+        hitstopFx.hit(0.075);
+        screenFlash.trigger('#ffc933', 0.44, 0.32);
+        shake.kick(0.55);
+        fx.marks.add(7, e.x, e.y - 6, 220, 0.65);
+        fx.px.burst(e.x, e.y, 44, ['#ffc933', '#70fff1', '#ff71b3', '#fffaf0'], { speed: [90, 290], life: [0.35, 0.95], size: [2, 3], drag: 2.2 });
+        if (!sim.auto) {
+          gotyCallouts.show('REQUIEM NOVA!', { color: '#ffc933', sub: `HARMONY ×${e.a} · CATHEDRAL SHOCKWAVE`, life: 1.35, size: 32 });
+          buzz([20, 35, 45]);
+        }
+        break;
       case EV.RELAY: award('lastmodel'); break;
       case EV.HIT: {
         const crit = e.b & 1, tick = e.b & 2;
@@ -408,8 +435,21 @@ function frame(dt) {
   clock += dt;
   if (!sim) return;
   // hit-stop and slow motion run on real time
-  if (hitstop > 0) { hitstop -= dt; timeScale = 0.05; } else if (slowmo > 0) { slowmo -= dt; timeScale = 0.38; } else timeScale = 1;
+  if (hitstopFx.step(dt)) timeScale = 0.05;
+  else if (hitstop > 0) { hitstop -= dt; timeScale = 0.05; }
+  else if (slowmo > 0) { slowmo -= dt; timeScale = 0.38; }
+  else timeScale = 1;
   shake.update(dt);
+  screenFlash.update(dt);
+  gotyCallouts.update(dt);
+  if (choirMeter && sim.chorus) {
+    const ch = sim.chorus;
+    choirMeter.set(ch.resonance.ratio, {
+      hot: ch.resonance.active || ch.mask === 7,
+      text: ch.resonance.active ? 'REQUIEM!' : ch.harmony > 1 ? `Choir ×${ch.harmony}` : 'Choir',
+    });
+    sound.setIntensity(ch.resonance.active ? 1 : ch.mask === 7 ? 0.72 : ch.resonance.ratio * 0.55);
+  }
   hud.hurt = Math.max(0, hud.hurt - dt * 1.6);
   hud.flash = Math.max(0, hud.flash - dt * 2.4);
   sayGap = Math.max(0, sayGap - dt);
@@ -515,6 +555,8 @@ const metaNow = () => { const d = shell.store.read(); return { patches: d.patche
 function freshSeed() { const a = new Uint32Array(1); crypto.getRandomValues(a); return a[0] || 1; }
 function resetFx() {
   fx.px.clear(); fx.nums.clear(); fx.marks.clear();
+  hitstopFx.clear(); screenFlash.clear(); gotyCallouts.clear();
+  choirMeter?.set(0, { hot: false, text: 'Choir' });
   hud.banner = null; hud.say = null; sayNext = null; hud.callouts.length = 0; hud.hurt = hud.flash = 0;
   hitstop = slowmo = 0; timeScale = 1; deadFor = 0; killBurst = 0; killBurstT = 0; milestone = 0; sayGap = 0;
 }
@@ -608,10 +650,16 @@ function endRun() {
     if (typeof d.bestScore !== 'number' || score > d.bestScore) d.bestScore = score;
   });
   const top = topWeapon(sim);
+  const rank = gradeOf(score, [1200, 3200, 6500, 11000]);
+  sound.fanfare(rank);
   shell.over({
-    score: seconds, format: fmtTime, bestKey: 'bestTime', label: 'Survived',
+    score: seconds, rank, format: fmtTime, bestKey: 'bestTime', label: 'Survived',
     title: sim.won ? 'You won · last model standing' : sim.bossesDown ? `${sim.bossesDown} boss${sim.bossesDown === 1 ? '' : 'es'} down` : 'Offline',
-    stats: [['Score', fmt(score)], ['Kills', fmt(sim.kills)], ['Level', String(P.level)], ['Bosses', `${sim.bossesDown} / 3`], ['Top weapon', top ? WEAPON[top].name : '—', { wide: true }]],
+    stats: [
+      ['Score', fmt(score)], ['Kills', fmt(sim.kills)], ['Level', String(P.level)], ['Bosses', `${sim.bossesDown} / 3`],
+      ...(sim.chorus ? [['Reflex chains', String(sim.chorus.reflexes || 0)], ['Requiem Novas', String(sim.chorus.novas || 0)]] : []),
+      ['Top weapon', top ? WEAPON[top].name : '—', { wide: true }],
+    ],
     line: endLine({ seconds, won: sim.won, bosses: sim.bossesDown, isBest: isBest && seconds > 30, pick: sim.kills + runN }),
     share: `AGI-1 survived ${fmtTime(seconds)} against the bots in LAST MODEL STANDING on agi1.app 💜 ${fmt(sim.kills)} bots down`,
     extra: patchesStrip({ earned, total: data.patches || 0 }),

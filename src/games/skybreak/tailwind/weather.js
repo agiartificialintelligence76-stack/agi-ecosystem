@@ -128,12 +128,56 @@ export function weather(scene) {
     vertexShader:vertex,fragmentShader:sky,uniforms:u,side:T.BackSide,depthWrite:false
   }));
   dome.renderOrder=-100;
+  // Panoramic floating dragon sky-islands horizon ring integrated seamlessly into the sky dome!
+  const horizonUniforms = {
+    horizonMap: { value: null },
+    tint: { value: new T.Color('#ffffff') },
+    opacity: { value: 0 },
+  };
+  const horizonRing = new T.Mesh(
+    new T.CylinderGeometry(410, 410, 210, 48, 1, true),
+    new T.ShaderMaterial({
+      uniforms: horizonUniforms,
+      side: T.BackSide,
+      transparent: true,
+      depthWrite: false,
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform sampler2D horizonMap;
+        uniform vec3 tint;
+        uniform float opacity;
+        varying vec2 vUv;
+        void main() {
+          vec2 uv = vec2(fract(vUv.x * 2.0), clamp(vUv.y, 0.0, 1.0));
+          vec4 tex = texture2D(horizonMap, uv);
+          float fadeBottom = smoothstep(0.0, 0.22, vUv.y);
+          float fadeTop = 1.0 - smoothstep(0.68, 1.0, vUv.y);
+          gl_FragColor = vec4(tex.rgb * tint, tex.a * fadeBottom * fadeTop * opacity);
+          #include <colorspace_fragment>
+        }
+      `,
+    })
+  );
+  horizonRing.renderOrder = -85;
+  new T.TextureLoader().load('/images/skybreak/tailwind/horizon.webp', tex => {
+    tex.colorSpace = T.SRGBColorSpace;
+    tex.wrapS = T.RepeatWrapping;
+    tex.wrapT = T.ClampToEdgeWrapping;
+    horizonUniforms.horizonMap.value = tex;
+    horizonUniforms.opacity.value = .68;
+  });
   const ocean=new T.Mesh(new T.PlaneGeometry(1450,1450),new T.ShaderMaterial({vertexShader:vertex,fragmentShader:sea,uniforms:u}));
   ocean.rotation.x=-Math.PI/2;
   const ambient=new T.HemisphereLight(0xfffaf0,0xaaa1e8,2.05);
   const key=new T.DirectionalLight(0xfff8dc,2.04);
   key.position.set(-6,10,4);
-  scene.add(dome,ocean,ambient,key);
+  scene.add(dome,horizonRing,ocean,ambient,key);
   scene.fog=new T.Fog(0xb0e0f8,59,268);
   const cloudMaps=[cumulus(42),cumulus(129),cumulus(809)];
   const bank=[];
@@ -159,6 +203,12 @@ export function weather(scene) {
     ambient.color.copy(u.cloud.value).lerp(u.sun.value,.24);
     ambient.intensity=2.18+phase*.35;
     dome.position.copy(cam.position);
+    horizonRing.position.set(cam.position.x, cam.position.y + 42, cam.position.z);
+    horizonRing.rotation.y = d * .00028 + t * .008;
+    horizonUniforms.tint.value.copy(u.cloud.value).lerp(u.sun.value, .35);
+    if (horizonUniforms.horizonMap.value) {
+      horizonUniforms.opacity.value = phase > 1.3 ? .46 : .72;
+    }
     for(const {sprite,x} of bank){
       sprite.material.color.copy(u.cloud.value).multiplyScalar(1.12-.23*phase);
       sprite.position.x=x+Math.sin(t*.017+x)*13;

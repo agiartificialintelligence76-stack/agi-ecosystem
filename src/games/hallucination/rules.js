@@ -8,7 +8,7 @@ export const RULES = Object.freeze({
   comboWindow: 2.5, comboMax: 5,                   // finds within 2.5 s of each other: ×2, ×3 … ×5
   findBase: 100, speedMax: 60, speedDecay: 6,      // a find: 100 + up to 60 for speed (6 less a second since the last one)
   hintedFind: 50,                                  // a find she confessed: 50, no combo
-  clearBase: 250, clearPerSecond: 15,              // a scene cleared: 250 + 15 a second left
+  clearBase: 250, clearPerSecond: 15, scoopBonus: 250, // a scene cleared + Front-Page Scoop zero-miss bonus
   hintsStart: 2, hintEvery: 3, hintsMax: 5,        // 2 hints, +1 every 3 scenes
   blinksStart: 2, blinkTime: 1.2,                  // 2 blinks a run, 1.2 s each
   tapRadiusPx: 26,                                 // the forgiving radius of a tap, in CSS px (at least 24)
@@ -20,7 +20,7 @@ export const sceneTime = (level) => Math.max(RULES.timeMin, RULES.timeBase - RUL
 // a run: mode 'endless' (scene after scene until a clock runs out) or 'daily' (one scene, timed: lower is better)
 export function createRun({ mode = 'endless', seed = 1 } = {}) {
   return {
-    mode, seed: seed >>> 0, level: 1, score: 0, found: 0, scenes: 0, wrongs: 0,
+    mode, seed: seed >>> 0, level: 1, score: 0, found: 0, scenes: 0, wrongs: 0, sceneWrongs: 0, scoops: 0,
     hints: mode === 'daily' ? 1 : RULES.hintsStart, hintsUsed: 0,
     blinks: mode === 'daily' ? 1 : RULES.blinksStart, blinksUsed: 0,
     combo: 0, bestCombo: 0, lastFind: -1e9,
@@ -37,6 +37,7 @@ export function startScene(run, nDiffs = 5) {
   run.hinted = -1;
   run.lastFind = -1e9;
   run.combo = 0;
+  run.sceneWrongs = 0;
   run.cleared = false;
   return run;
 }
@@ -69,6 +70,7 @@ export function tap(run, sc, x, y, rad, chosen = null) {
   if (h.hit >= 0) return find(run, h.hit);
   if (h.again != null) return { type: 'again', i: h.again };
   run.wrongs++;
+  run.sceneWrongs = (run.sceneWrongs || 0) + 1;
   run.combo = 0;
   if (run.mode === 'daily') run.elapsed += RULES.wrong;
   else run.timeLeft = Math.max(0, run.timeLeft - RULES.wrong);
@@ -96,15 +98,18 @@ export function find(run, i) {
   if (done) run.cleared = true;
   return { type: 'find', i, points, combo: run.combo, cleared: done };
 }
-// the scene is cleared: its bonus for the time left (endless), the next level, a hint every 3 scenes
+// the scene is cleared: its bonus for the time left (endless), Front-Page Scoop zero-miss mastery bonus, the next level, a hint every 3 scenes
 export function clearScene(run) {
-  const bonus = run.mode === 'daily' ? 0 : RULES.clearBase + Math.round(run.timeLeft * RULES.clearPerSecond);
+  const scoop = (run.sceneWrongs || 0) === 0 && allFound(run);
+  const scoopBonus = scoop && run.mode === 'endless' ? RULES.scoopBonus : 0;
+  const bonus = run.mode === 'daily' ? 0 : RULES.clearBase + Math.round(run.timeLeft * RULES.clearPerSecond) + scoopBonus;
+  if (scoop) run.scoops = (run.scoops || 0) + 1;
   run.score += bonus;
   run.scenes++;
   run.level++;
   let hint = false;
   if (run.mode === 'endless' && run.scenes % RULES.hintEvery === 0 && run.hints < RULES.hintsMax) { run.hints++; hint = true; }
-  return { bonus, hint };
+  return { bonus, scoop, scoopBonus, hint };
 }
 // "ask her": she confesses one she made up (the one with the least time spent near it: the first not found)
 export function useHint(run, pick = (list) => list[0]) {

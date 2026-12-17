@@ -77,6 +77,49 @@ export function searchBelt(_,cells,color,level,{seed=1,maxDepth=6,onDepth}={}) {
   return result;
 }
 
+export function isSlipstreamCascade(spin, dropRow = -1) {
+  if (!spin?.winner || !spin.line || !spin.from) return false;
+  for (const i of spin.line) {
+    const src = spin.from[i];
+    if (src < 0) continue;
+    const sc = src % 7, sr = (src / 7) | 0;
+    const dc = i % 7, dr = (i / 7) | 0;
+    if (dr !== sr) return true;
+    if (Math.abs(dc - sc) > 1) return true;
+    if (dropRow >= 0 && dr !== dropRow && dc !== sc) return true;
+  }
+  return false;
+}
+
+export function cascadeDrops(spin) {
+  if (!spin?.from) return 0;
+  let drops = 0;
+  for (let i = 0; i < 42; i++) {
+    const src = spin.from[i];
+    if (src >= 0 && ((src / 7) | 0) !== ((i / 7) | 0)) drops++;
+  }
+  return drops;
+}
+
+export function detectSlipstreamFork(cells, who) {
+  const threats = [];
+  const winCols = new Set();
+  for (let c = 0; c < 7; c++) {
+    const row = landing(cells, c);
+    if (row < 0) continue;
+    for (const dir of [1, -1]) {
+      const copy = cells.slice();
+      copy[at(c, row)] = who;
+      const r = shift(copy, row, dir, who, true);
+      if (r.winner === who) {
+        threats.push({ col: c, row, dir, line: r.line, cascade: isSlipstreamCascade(r, row) });
+        winCols.add(c);
+      }
+    }
+  }
+  return { isFork: winCols.size >= 2, count: winCols.size, threats };
+}
+
 export function beltArt(g,L,M,t) {
   const C=L.C, c=M.fall?.col ?? (M.hover<0 ? 3 : M.hover);
   const row=M.fall?.row ?? landing(M.cells,c);
@@ -84,24 +127,60 @@ export function beltArt(g,L,M,t) {
   for (let r=0;r<6;r++) {
     const on=r===row && M.phase!=='end';
     const dir = M.wind;
-    const color = on ? '#ffde53' : '#8a82ad';
+    const color = on ? '#ffe27a' : '#8e7c58';
     const y=L.cy(r);
     if (on) {
-      g.strokeStyle=color; g.lineWidth=.034*C;
-      g.setLineDash([C*.095,C*.12]); g.lineDashOffset=-dir*C*t*.38;
-      for (const side of [-1,1]) {
-        g.beginPath(); g.moveTo(L.cx(0)-C*.54,y+C*.463*side); g.lineTo(L.cx(6)+C*.54,y+C*.463*side); g.stroke();
+      // Soft golden astral slipstream band across the active row
+      const x0 = L.cx(0) - C * .54, x1 = L.cx(6) + C * .54;
+      const band = g.createLinearGradient(x0, y, x1, y);
+      band.addColorStop(0, 'rgba(255, 212, 92, 0.04)');
+      band.addColorStop(0.5, 'rgba(255, 212, 92, 0.16)');
+      band.addColorStop(1, 'rgba(255, 212, 92, 0.04)');
+      g.fillStyle = band;
+      g.fillRect(x0, y - C * .46, x1 - x0, C * .92);
+
+      // Glowing twin golden slipstream rails
+      g.save();
+      g.shadowColor = '#ffc933';
+      g.shadowBlur = C * .18;
+      g.strokeStyle = color; g.lineWidth = .04 * C;
+      g.setLineDash([C * .12, C * .11]); g.lineDashOffset = -dir * C * t * .55;
+      for (const side of [-1, 1]) {
+        g.beginPath(); g.moveTo(x0, y + C * .465 * side); g.lineTo(x1, y + C * .465 * side); g.stroke();
       }
       g.setLineDash([]);
+      g.restore();
+
+      // Animated luminous golden directional chevrons gliding along the row
+      g.save();
+      g.strokeStyle = '#fff3b8';
+      g.lineWidth = Math.max(1.8, C * .042);
+      g.lineCap = 'round'; g.lineJoin = 'round';
+      for (let k = 0; k < 6; k++) {
+        const phase = ((k / 6) + (t * .42 * dir) % 1 + 1) % 1;
+        const ax = x0 + (x1 - x0) * (0.06 + 0.88 * phase);
+        const edgeFade = Math.sin(phase * Math.PI);
+        g.globalAlpha = 0.22 + 0.42 * edgeFade;
+        g.beginPath();
+        g.moveTo(ax - dir * C * .08, y - C * .14);
+        g.lineTo(ax + dir * C * .08, y);
+        g.lineTo(ax - dir * C * .08, y + C * .14);
+        g.stroke();
+      }
+      g.restore();
     }
     for (const end of [0,6]) {
-      g.save(); g.translate(L.cx(end)+(end?1:-1)*C*.57,y); g.scale(C,C);
-      g.fillStyle='#241536'; g.strokeStyle=color; g.lineWidth=.031;
-      g.beginPath(); g.roundRect(-.16,-.356,.32,.712,.106); g.fill(); g.stroke();
-      g.strokeStyle=color; g.lineWidth=.043;
-      g.beginPath(); g.moveTo(-dir*.062,-.15); g.lineTo(dir*.062,0); g.lineTo(-dir*.062,.15); g.stroke();
-      g.fillStyle=color;
-      for (const dy of [-.25,.25]) { g.beginPath(); g.arc(0,dy,.033,0,Math.PI*2); g.fill(); }
+      g.save(); g.translate(L.cx(end)+(end?1:-1)*C*.58,y); g.scale(C,C);
+      if (on) { g.shadowColor = '#ffc933'; g.shadowBlur = C * .2; }
+      g.fillStyle = on ? '#1f1436' : '#161028';
+      g.strokeStyle = color; g.lineWidth = on ? .04 : .026;
+      g.beginPath(); g.roundRect(-.17,-.36,.34,.72,.11); g.fill(); g.stroke();
+      g.shadowBlur = 0;
+      g.strokeStyle = on ? '#fff5c4' : color; g.lineWidth = on ? .05 : .038;
+      g.lineCap = 'round'; g.lineJoin = 'round';
+      g.beginPath(); g.moveTo(-dir*.068,-.155); g.lineTo(dir*.072,0); g.lineTo(-dir*.068,.155); g.stroke();
+      g.fillStyle = color;
+      for (const dy of [-.255,.255]) { g.beginPath(); g.arc(0,dy,.034,0,Math.PI*2); g.fill(); }
       g.restore();
     }
   }

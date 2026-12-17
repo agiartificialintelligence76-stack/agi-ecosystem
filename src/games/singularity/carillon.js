@@ -99,12 +99,12 @@ function waltz(state) {
     function step(tick, time) {
       const bar = Math.floor(tick/6), beat = tick%6;
       const { harmony: h, melody: line } = SCORE[bar%SCORE.length];
-      const { stage, chain, frenzy } = state;
+      const { stage, chain, frenzy, syzygy } = state;
       const lowTide = bar%64 >= 32 && bar%64 < 48;
       const strong = beat%2 === 0;
       const answer = Math.floor(bar/64)%2;
-      const flow = frenzy || chain >= 3;
-      const lift = frenzy || chain >= 7;
+      const flow = frenzy || syzygy || chain >= 3;
+      const lift = frenzy || syzygy || chain >= 7;
       const n = NOTES[line[beat]];
       if (n) {
         let beats = 1;
@@ -141,8 +141,10 @@ function waltz(state) {
       }
       if ((stage===5 || lift) && bar%4===3 && beat>=3)
         note(right,celesta,h[beat-2]+24,time,.78,.021);
-      if (frenzy && !strong)
+      if ((frenzy || syzygy) && !strong)
         note(left,harp,h[1]+12,time+EIGHTH/2,.19,.027);
+      if (syzygy && beat%3===0)
+        note(right,celesta,h[2]+24,time+EIGHTH/3,.28,.024);
     }
 
     let next=ctx.currentTime+.05, tick=0;
@@ -175,7 +177,7 @@ function waltz(state) {
 const CRYSTAL = [72,74,76,79,81];
 const STEPS = [60,64,67,69,72,74,76,79];
 export function createCarillon(audio) {
-  const state = { stage:0, chain:0, frenzy:false };
+  const state = { stage:0, chain:0, frenzy:false, syzygy:false };
   const music = waltz(state);
   let quietMiss = false;
   const tone = opts => audio.tone(opts);
@@ -223,10 +225,11 @@ export function createCarillon(audio) {
 
   return {
     music,impact,
-    setState({stage,chain,frenzy}) {
+    setState({stage,chain,frenzy,syzygy=false}) {
       state.stage=stage;
       state.chain=chain;
       state.frenzy=frenzy>0;
+      state.syzygy=Boolean(syzygy);
     },
     tap(streak=0) { mallet(STEPS[Math.min(7,streak)],.07,0,.095); },
     build(tier,many=false) {

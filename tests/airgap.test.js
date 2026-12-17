@@ -11,6 +11,7 @@ import { createBrain, think, PERSONAS, project, timeTo } from '../src/games/airg
 import { SETTINGS, TOP, readSave, recordMatch, starsFor } from '../src/games/airgap/ladder.js';
 import { fitTable, toScreen, toTable, dirToTable, dirToScreen, sideOfTouch, touchTarget } from '../src/games/airgap/layout.js';
 import { createDemo, rigTick, demoSeed, DEMO_SEEDS, DEMO_LEVELS } from '../src/games/airgap/demo.js';
+import { siege, chargePlasma } from '../src/games/airgap/siege.js';
 import { dexp, dlog, dsin, dcos, len } from '../src/games/airgap/dmath.js';
 import { LINES } from '../src/games/airgap/lines.js';
 
@@ -560,4 +561,54 @@ test('air gap / curved rails spring a banked shot and assign credit to the strik
   Object.assign(p, { x: W / 2, y: -PUCK_R - 3, vx: 0, vy: -900 });
   stepMatch(M, 1 / 120);
   assert.ok(M.ev.some(e => e.type === 'goal' && e.bank));
+});
+
+test('Icebreakers GOTY: Curve-Slap imparts Magnus spin bending puck trajectory and Plasma Overdrive ignites on 2 wall hits or 4 fast volleys for 2x ice cleave', () => {
+  // 1. Magnus spin curves puck trajectory sideways relative to zero-spin baseline
+  const straight = makePuck(1, W / 2, 760, 0, -1400);
+  const curved = makePuck(2, W / 2, 760, 0, -1400);
+  curved.spin = 1.8;
+  const s1 = world([straight]), s2 = world([curved]);
+  for (let i = 0; i < 45; i++) { stepPhysics(s1, DT); stepPhysics(s2, DT); }
+  assert.ok(Math.abs(straight.x - W / 2) < 1e-6);
+  assert.ok(curved.x - W / 2 > 30, `expected Magnus curve > 30px right, got ${(curved.x - W / 2).toFixed(1)}`);
+
+  // 2. Lateral paddle velocity during caught release imparts Curve-Slap spin
+  const M = createMatch({ seed: 11, powerups: false });
+  siege(M);
+  M.phase = 'play';
+  const m0 = M.mallets[0];
+  m0.x = m0.px = m0.tx = 280; m0.y = m0.py = m0.ty = 760;
+  M.pucks = [makePuck(10, 280, 720, 0, 0)];
+  M.ice[0].catch = true;
+  stepMatch(M, DT);
+  assert.equal(M.ice[0].held, M.pucks[0]);
+  // Slide paddle right while holding, then release
+  m0.tx = 520;
+  for (let i = 0; i < 18; i++) stepMatch(M, DT);
+  M.ice[0].catch = false;
+  M.ev.length = 0;
+  stepMatch(M, DT);
+  assert.ok(Math.abs(M.pucks[0].spin) >= 0.25, `expected spin on lateral release, got ${M.pucks[0].spin}`);
+  assert.ok(M.ev.some((e) => e.type === 'curve'));
+
+  // 3. Plasma Overdrive ignites via fast volleys / wall hits and blasts 2x ice damage (cleaving neighbor block)
+  const P = createMatch({ seed: 12, powerups: false });
+  siege(P);
+  P.phase = 'play';
+  P.mallets[0] = parked(0); P.mallets[1] = parked(1);
+  // Charge via 4 fast volley equivalents -> auto-ignites Plasma Overdrive
+  assert.equal(P.plasma.active, false);
+  for (let i = 0; i < 4; i++) chargePlasma(P, 0.26, 0, W / 2, MID);
+  assert.equal(P.plasma.active, true);
+  assert.equal(P.plasmaCount, 1);
+  // Shoot plasma puck into center ice block of side 1 -> shatters 2 blocks at once!
+  const plasmaPuck = makePuck(20, W / 2, 160, 0, -1600);
+  plasmaPuck.plasma = true; plasmaPuck.hot = true;
+  P.pucks = [plasmaPuck];
+  P.ev.length = 0;
+  for (let i = 0; i < 20 && !P.ev.some((e) => e.type === 'shatter'); i++) stepMatch(P, DT);
+  const broken = P.ice[1].blocks.filter((b) => b.hp === 0).length;
+  assert.ok(broken >= 2 && P.ice[1].shattered >= 2, `expected 2x plasma ice cleave, shattered ${broken} blocks`);
+  assert.ok(P.ev.some((e) => e.type === 'shatter' && e.cleave));
 });

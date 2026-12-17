@@ -328,3 +328,52 @@ test('the gold trail follows remaining changes and grants a Blink once per tripl
   }
   assert.equal(trail.target, -1);
 });
+
+test('Eureka Snap-Chain scales 1x -> 2x -> 3x with timer grace, and zero-miss cases award Front-Page Scoop', async () => {
+  const { createEureka, eurekaSnap, eurekaBreak, eurekaState } = await import('../src/games/hallucination/case.js');
+  const run = startScene(createRun({ mode: 'endless', seed: 91 }));
+  tick(run, 10);
+  const tBefore = run.timeLeft;
+  const eu = createEureka();
+
+  // First snap primes chain (1x)
+  const s1 = eurekaSnap(eu, run, 10);
+  assert.equal(s1.chain, 1);
+  assert.equal(s1.mult, 1);
+  assert.equal(s1.active, false);
+  assert.equal(s1.bonus, 0);
+
+  // Rapid 2nd snap ignites Eureka Flow (2x + timer grace)
+  const s2 = eurekaSnap(eu, run, 12);
+  assert.equal(s2.chain, 2);
+  assert.equal(s2.mult, 2);
+  assert.equal(s2.active, true);
+  assert.equal(s2.bonus, 75);
+  assert.equal(s2.grace, 1.5);
+  assert.equal(run.timeLeft, tBefore + 1.5);
+  assert.equal(eurekaState(eu, 12.5).hot, true);
+
+  // 3rd & 4th rapid snaps escalate to 3x Eureka Flow
+  eurekaSnap(eu, run, 14);
+  const s4 = eurekaSnap(eu, run, 15.5);
+  assert.equal(s4.chain, 4);
+  assert.equal(s4.mult, 3);
+  assert.equal(s4.bonus, 150);
+  assert.equal(s4.grace, 2.0);
+  assert.equal(eurekaState(eu, 16).text, 'EUREKA ×3!');
+
+  // Breaking the chain resets cleanly
+  eurekaBreak(eu);
+  assert.equal(eu.chain, 0);
+  assert.equal(eurekaState(eu, 17).hot, false);
+
+  // Clearing a scene with zero misses earns a Front-Page Scoop mastery bonus
+  const scoopRun = startScene(createRun({ mode: 'endless', seed: 101 }));
+  for (let i = 0; i < 5; i++) find(scoopRun, i);
+  const beforeScore = scoopRun.score;
+  const res = clearScene(scoopRun);
+  assert.equal(res.scoop, true);
+  assert.equal(res.scoopBonus, RULES.scoopBonus);
+  assert.equal(scoopRun.scoops, 1);
+  assert.equal(scoopRun.score, beforeScore + res.bonus);
+});

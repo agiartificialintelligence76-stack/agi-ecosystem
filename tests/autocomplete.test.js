@@ -11,8 +11,9 @@ import { solve, predict, lockLength, surpriseOf, typedPath, stepPath, adjacent, 
 import { newBoard, refill, checkBoard, GUARANTEE } from '../src/games/autocomplete/board.js';
 import {
   scoreWord, scorePath, lengthMult, letterSum, CONTEXT, drainAt, refillFor, newContext, drainContext, addContext, GLITCH, newGlitch, glitchDue,
-  startGlitch, glitchAfterWord, pickGlitchCell, dayKey, daySeed, DAILY, newTally, tallyWord,
+  startGlitch, glitchAfterWord, pickGlitchCell, dayKey, daySeed, DAILY, newTally, tallyWord, newQuill, applyQuill,
 } from '../src/games/autocomplete/rules.js';
+import { newFront, invade, BLUE, RED } from '../src/games/autocomplete/ink.js';
 import { LINES, say, endLine, shareText } from '../src/games/autocomplete/lines.js';
 import { rng } from '../src/games/kit/fx.js';
 
@@ -279,4 +280,46 @@ test('air mail routes are playable and bounded, with no bonus on a revealed word
   if (path[0] !== 1 || path.at(-1) !== 3) throw Error('route');
   if (scorePath(tiles,path,'cat',null,null,route,6).postage !== 100) throw Error('streak cap');
   if (scorePath(tiles,path,'cat',null,{word:'cat'},route,3).postage) throw Error('hint');
+});
+
+test('GOTY Poet\'s Ink-Wave territory splash and Golden Quill Masterpiece Word boost', () => {
+  // 5+ letter word triggers Ink Tidal Surge and splashes deterministic extra BLUE ink tiles
+  const f1 = newFront();
+  const res1 = invade(f1, [20, 15, 10, 11, 12], { wordLen: 5, surge: true });
+  assert.equal(res1.surge, true);
+  assert.ok(res1.splashed.length >= 1, '5-letter word splashes extra territory');
+  assert.ok(res1.splashed.every((c) => f1.map[c] === BLUE));
+  assert.ok(res1.surgeBonus >= 35);
+
+  // Flipping enemy RED anchor tile triggers surge even on a 3-letter word
+  const f2 = newFront();
+  f2.map[12] = RED;
+  const res2 = invade(f2, [17, 12, 13], { wordLen: 3, surge: true });
+  assert.equal(res2.flippedRed, 1);
+  assert.equal(res2.surge, true);
+  assert.ok(res2.surgeBonus >= 20);
+
+  // Deterministic Golden Quill charge -> ready -> Masterpiece 2x boost
+  const q = newQuill();
+  const s1 = applyQuill(q, { wordLen: 5, flippedRed: 1, points: 100 });
+  assert.equal(s1.surge, true);
+  assert.equal(s1.masterpiece, false);
+  assert.ok(s1.points > 100 && s1.points % 5 === 0);
+  assert.ok(q.charge > 0.5);
+  const s2 = applyQuill(q, { wordLen: 6, flippedRed: 0, points: 120 });
+  assert.equal(s2.becameReady, true);
+  assert.equal(q.ready, true);
+  const m1 = applyQuill(q, { wordLen: 4, flippedRed: 0, points: 150 });
+  assert.equal(m1.masterpiece, true);
+  assert.equal(m1.points, 300, 'Masterpiece Word doubles points');
+  assert.equal(q.ready, false);
+  assert.equal(q.masterpieces, 1);
+
+  // Hinted words never trigger surge or consume Golden Quill
+  q.ready = true; q.charge = 1;
+  const h = applyQuill(q, { wordLen: 7, flippedRed: 2, points: 50, hinted: true });
+  assert.equal(h.masterpiece, false);
+  assert.equal(h.surge, false);
+  assert.equal(h.points, 50);
+  assert.equal(q.ready, true);
 });

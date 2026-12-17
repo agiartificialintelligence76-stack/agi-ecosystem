@@ -24,7 +24,7 @@ export function sequence(result, old, fast = false) {
     cues.push({ type, step, combo, won, rate, seconds, ...extra });
   };
   for (const [index, step] of result.steps.entries()) {
-    if (!index) cue('roll', step, fast ? .34 : .78, { old });
+    if (!index) cue('roll', step, fast ? .34 : .78, { old, sealedIndex: result.sealedIndex ?? -1, stormColumn: result.stormColumn ?? -1 });
     else cue('drop', step, fast ? .19 : .43, { distance: falls(result.steps[index - 1]) });
     if (!step.wins.length) continue;
     combo++;

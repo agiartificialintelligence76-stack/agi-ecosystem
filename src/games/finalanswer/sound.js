@@ -223,9 +223,27 @@ export function createSound(audio) {
 
     // Stage Fever ignite
     fever() {
+      audio.fever(true);
       [523, 659, 784, 1047, 1319].forEach((f, i) => {
         audio.tone({ freq: f, type: 'sawtooth', dur: 0.12, vol: 0.07, filter: 2600, at: i * 0.04 });
       });
+    },
+
+    // Prime-Time Heat escalating combo chime
+    comboChime(streak = 2) {
+      audio.comboChime(streak, { base: 440 });
+    },
+
+    // Spotlight Double-Down dramatic brass zoom sting
+    doubleDown() {
+      audio.impact(0.75);
+      audio.chord([220, 330, 440, 554.37], { type: 'sawtooth', dur: 0.42, vol: 0.09, filter: 1600, strum: 0.03 });
+      audio.tone({ freq: 880, slide: 1318.5, type: 'triangle', dur: 0.24, vol: 0.14, at: 0.08 });
+    },
+
+    // Grand show fanfare for exposing liars on Double-Down / milestones / high ranks
+    fanfare(rank = 'S') {
+      audio.fanfare(rank);
     },
 
     // Countdown urgency tick

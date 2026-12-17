@@ -1,5 +1,6 @@
-// Enamel signs, letter wagons and a tiny red steam engine with a gold whistle.
+// Enamel signs, letter wagons, warm station lanterns, electrified rail wake, and a tiny red steam engine.
 import { cast } from '../kit/cast.js';
+import { drawGlow, rgba } from '../kit/fx.js';
 const train = cast('packetloss');
 const ink='#21143e', paper='#fff6cf', red='#ff4668', mint='#46ffe0', gold='#ffbc37';
 function box(c,x,y,w,h,r,color,l=1.35){
@@ -11,8 +12,57 @@ function wheel(c,x,y,r,color){
 }
 export function railArt(c,S,X,Y,s,still){
   const f=S.express, t=still?0:S.clock;
+  // Electrified neon rail wake left behind during Bullet Express Overdrive
+  if (f.wake?.length) {
+    c.save();
+    c.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < f.wake.length; i++) {
+      const w = f.wake[i];
+      const frac = Math.max(0, w.life / (w.max || 3));
+      const wx = X(w.x), wy = Y(w.y);
+      drawGlow(c, wx, wy, s * (0.95 + 0.25 * Math.sin(t * 14 + i)), i % 2 ? mint : gold, 0.42 * frac);
+      if (i > 0) {
+        const prev = f.wake[i - 1];
+        if (Math.abs(prev.x - w.x) < 2 && Math.abs(prev.y - w.y) < 2) {
+          const px = X(prev.x), py = Y(prev.y);
+          const jitter = still ? 0 : Math.sin(t * 28 + i * 2.3) * s * 0.14;
+          c.strokeStyle = rgba(mint, 0.78 * frac);
+          c.lineWidth = Math.max(1.8, s * 0.14 * frac);
+          c.beginPath();
+          c.moveTo(px, py);
+          c.lineTo((px + wx) * 0.5 + jitter, (py + wy) * 0.5 - jitter);
+          c.lineTo(wx, wy);
+          c.stroke();
+          c.strokeStyle = rgba(paper, 0.75 * frac);
+          c.lineWidth = Math.max(1, s * 0.055 * frac);
+          c.stroke();
+        }
+      }
+    }
+    c.restore();
+  }
+  // Animated spark-trail wake behind the express locomotive and cars
+  if (!still && S.player.moving && f.history.length > 3) {
+    const hot = f.bullet > 0 || f.rush > 0;
+    const len = Math.min(f.history.length - 1, hot ? 18 : 10);
+    c.save();
+    c.globalCompositeOperation = 'lighter';
+    for (let i = 1; i <= len; i++) {
+      const p = f.history[i];
+      const a = (1 - i / (len + 1)) * (hot ? 0.85 : 0.42);
+      const spx = X(p.x) + Math.sin(t * 22 + i * 1.9) * s * 0.14;
+      const spy = Y(p.y) + Math.cos(t * 19 + i * 2.1) * s * 0.14;
+      c.fillStyle = rgba(f.bullet > 0 ? mint : gold, a);
+      c.beginPath(); c.arc(spx, spy, s * (hot ? 0.12 : 0.075) * (1 - i / (len + 2)), 0, Math.PI * 2); c.fill();
+    }
+    c.restore();
+  }
   for(const [i,st] of f.stops.entries()){
-    c.save();c.translate(X(st.x),Y(st.y));c.scale(s/20,s/20);
+    const sx = X(st.x), sy = Y(st.y);
+    // Warm station lantern halo (amber gold unserved, glowing mint when served)
+    const pulse = still ? 0 : Math.sin(t * 4.5 + i * 1.3) * 0.14;
+    drawGlow(c, sx, sy, s * (st.served ? 1.05 : 1.55 + pulse), st.served ? mint : gold, st.served ? 0.25 : (f.cars >= 2 ? 0.5 : 0.34));
+    c.save();c.translate(sx,sy);c.scale(s/20,s/20);
     if(st.served)c.globalAlpha=.68;
     box(c,-8,-10,3.5,19,1.5,paper);
     box(c,-10,6,17,4,1.5,st.served?mint:gold);
@@ -22,7 +72,7 @@ export function railArt(c,S,X,Y,s,still){
     c.textAlign='center';c.textBaseline='middle';
     c.fillText(st.served?'✓':String(i+1),3,-7);
     if(!st.served&&f.cars>=2){
-      c.strokeStyle=gold;c.lineWidth=2;c.beginPath();c.arc(1,-3,16+Math.sin(t*6)*1.7,0,Math.PI*2);c.stroke();
+      c.strokeStyle=gold;c.lineWidth=2.2;c.beginPath();c.arc(1,-3,16+Math.sin(t*6)*1.9,0,Math.PI*2);c.stroke();
     }
     c.restore();
   }
@@ -43,10 +93,14 @@ export function railArt(c,S,X,Y,s,still){
 }
 export function wheels(c,S,x,y,s,still){
   const f=S.express, p=S.player, t=still?0:S.clock;
+  const bullet = f.bullet > 0;
+  if (bullet || f.rush || f.steam >= 1) {
+    drawGlow(c, x, y, s * (bullet ? 1.65 : 1.15), bullet ? mint : gold, bullet ? 0.52 : 0.34);
+  }
   c.save();c.translate(x,y);c.scale(s/20,s/20);
   if(p.inv && !still) c.globalAlpha=.74+.26*Math.cos(t*14);
-  if(f.rush || S.enc){
-    c.lineWidth=3;c.strokeStyle=f.rush?gold:mint;c.beginPath();c.arc(0,0,16,0,Math.PI*2);c.stroke();
+  if(bullet || f.rush || S.enc){
+    c.lineWidth=bullet ? 3.8 : 3;c.strokeStyle=bullet?mint:f.rush?gold:mint;c.beginPath();c.arc(0,0,bullet?18:16,0,Math.PI*2);c.stroke();
   }
   if(p.dir===3)c.scale(-1,1);
   else if(p.dir!==1)c.rotate((p.dir-1)*Math.PI/2);

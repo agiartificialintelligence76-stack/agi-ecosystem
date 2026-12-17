@@ -4,8 +4,8 @@
 // AGI-1's lines, the end of the run. The player, the demo's player (./bot.js) and the title's little board each drive
 // one; ./render.js draws it. Its clock is the game loop's (paused with it); sounds, buzzes and lines go out through hooks.
 import { PIECES, N, CELLS, fits } from './rules.js';
-import { createGame, play, room, inTray, resolvePlacement } from './run.js';
-import { Particles, Shake, FloatText, ease, clamp, lerp } from '../kit/fx.js';
+import { createGame, play, holdPiece, room, inTray, resolvePlacement } from './run.js';
+import { Particles, Shake, FloatText, Hitstop, Flash, Callouts, ease, clamp, lerp } from '../kit/fx.js';
 import { REDUCED } from '../kit/env.js';
 import { HEX, PAPER, DISPLAY } from './art.js';
 import { say as lineOf } from './lines.js';
@@ -42,8 +42,11 @@ export class Session {
     this.beams = [];
     this.labels = [];
     this.floats = new FloatText();
-    this.parts = new Particles(720);
+    this.parts = new Particles(760);
     this.shake = new Shake({ max: 11, decay: 2.4 });
+    this.hitstop = new Hitstop();
+    this.hitFlash = new Flash();
+    this.callouts = new Callouts();
     this.tray = [0, 1, 2].map((k) => ({ enter: -k * T.dealStagger, back: null, shake: -9 }));
     this.drag = null;
     this.kb = null;
@@ -88,8 +91,11 @@ export class Session {
 
   // ---------- the clock ----------
   update(dt) {
+    this.hitFlash.update(dt);
+    this.callouts.update(dt);
     let vdt = dt;
-    if (this.freeze > 0) { this.freeze -= dt; vdt = dt * 0.08; }
+    if (this.hitstop.step(dt)) vdt = dt * 0.08;
+    else if (this.freeze > 0) { this.freeze -= dt; vdt = dt * 0.08; }
     this.time += vdt;
     for (let i = this.timers.length - 1; i >= 0; i--) {
       if (this.time >= this.timers[i].at) { const t = this.timers[i]; this.timers.splice(i, 1); t.fn(); }
@@ -186,12 +192,50 @@ export class Session {
       this.confetti(this.L.slots[slot].cx, this.L.slots[slot].cy, 28);
       this.sfx('chainUp', 3);
     }
+    if (r.veinTriggered) {
+      this.hitstop.hit(0.055);
+      this.hitFlash.trigger(HEX[0], 0.34, 0.24);
+      this.callouts.show('VEIN OVERLOAD!', { color: HEX[0], sub: '2× GEM & CLEAR VALUE', size: 32, yRatio: 0.24 });
+      this.shake.kick(0.45);
+      this.sfx('vein');
+      this.haptic([20, 22, 36]);
+    }
     this.hooks.drop?.(r);
     if (r.dealt) this.dealt();
     this.checkBest();
     if (r.over) this.startOver();
     else this.checkDanger();
     return r;
+  }
+
+  // Tactical Hold/Swap piece (slot optional: defaults to selected keyboard slot or first available)
+  hold(slot = null) {
+    if (this.busy || this.drag) return null;
+    const target = slot ?? this.kb?.slot ?? this.s.tray.findIndex((v) => v >= 0);
+    const res = holdPiece(this.s, target);
+    if (!res) { this.sfx('nope'); return null; }
+    this.sfx('hold');
+    this.haptic(10);
+    if (this.L?.hold) {
+      this.parts.burst({
+        x: this.L.hold.cx, y: this.L.hold.cy, count: 16,
+        speed: [50, 160], life: [0.3, 0.6], size: [3, 6],
+        colors: [HEX[0], HEX[2], PAPER], shape: 'star', spin: 8, drag: 2.5,
+      });
+    }
+    if (res.dealt) this.dealt();
+    else if (res.trayPiece >= 0) this.tray[res.slot].enter = this.time - T.deal * 0.45;
+    if (this.kb) {
+      if (this.s.tray[res.slot] >= 0) this.pickKey(res.slot);
+      else {
+        const next = [0, 1, 2].find((sl) => this.s.tray[sl] >= 0);
+        if (next != null) this.pickKey(next);
+        else { this.kb = null; this.ghost = null; }
+      }
+    }
+    if (res.over) this.startOver();
+    else this.checkDanger();
+    return res;
   }
 
   onClear(r, p, cx, cy, landing, dx, dy) {
@@ -236,7 +280,11 @@ export class Session {
     this.sfx('clear', r.lines, r.chain);
     if (r.chain > r.chainBefore && r.chain >= 2) this.after(0.12, () => this.sfx('chainUp', r.chain));
     this.haptic(r.lines >= 2 ? [14, 30, 22] : 16);
-    if (r.lines >= 2) this.shake.kick(Math.min(0.62, 0.2 + (r.lines - 2) * 0.14));
+    if (r.lines >= 2) {
+      this.shake.kick(Math.min(0.62, 0.2 + (r.lines - 2) * 0.14));
+      this.hitstop.hit(Math.min(0.065, 0.036 + (r.lines - 2) * 0.012));
+      this.hitFlash.trigger(r.veinActive ? HEX[0] : color, 0.24, 0.16);
+    }
     if (r.lines >= 3 && !REDUCED) this.freeze = 0.07;
     this.disp.glow = now;
     this.disp.glowColor = color;
@@ -270,11 +318,12 @@ export class Session {
     if (tg) this.parts.burst({ x: tg.cx, y: tg.cy, count: 14, speed: [80 * this.C / 40, 220 * this.C / 40], life: [0.3, 0.6], size: [this.C * 0.06, this.C * 0.14], colors: [HEX[5], PAPER], gravity: 600, shape: 'square', spin: 10 });
   }
 
-  // one cleared block bursts into small squares
+  // one cleared crystal gem shatters into faceted shards & sparkles
   burstCell(e) {
     const x = this.cellX(e.i), y = this.cellY(e.i), C = this.C, hex = HEX[e.c] || PAPER;
     const k = C / 40;
-    this.parts.burst({ x, y, count: 6, speed: [70 * k, 300 * k], life: [0.35, 0.85], size: [C * 0.1, C * 0.24], colors: [hex, hex, PAPER], gravity: 900 * k, drag: 2.4, shape: 'square', spin: 9, vy: -60 * k });
+    this.parts.burst({ x, y, count: 7, speed: [80 * k, 320 * k], life: [0.35, 0.85], size: [C * 0.1, C * 0.24], colors: [hex, hex, HEX[0], PAPER], gravity: 900 * k, drag: 2.3, shape: 'square', spin: 11, vy: -75 * k });
+    this.parts.burst({ x, y, count: 3, speed: [90 * k, 240 * k], life: [0.25, 0.55], size: [C * 0.09, C * 0.18], colors: [PAPER, HEX[0]], gravity: 320 * k, drag: 2.8, shape: 'star', spin: 9 });
   }
 
   confetti(x, y, count = 70) {
@@ -397,7 +446,7 @@ export class Session {
     let rows = 0, cols = 0, gain = 0, breaksChain = false;
     const cells = new Set();
     if (ok) {
-      const { a, pts, ch } = resolvePlacement(this.s.board.slice(), p, x, y, this.s.chain, this.s.misses, this.s.mine && { ...this.s.mine });
+      const { a, pts, ch } = resolvePlacement(this.s.board.slice(), p, x, y, this.s.chain, this.s.misses, this.s.mine && { ...this.s.mine }, this.s.veinMoves > 0);
       gain = pts.total;
       breaksChain = ch.broke;
       rows = a.rows; cols = a.cols;

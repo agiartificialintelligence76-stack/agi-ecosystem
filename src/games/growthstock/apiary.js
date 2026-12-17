@@ -1,11 +1,21 @@
-import { act, growing, plotXY } from './sim.js';
+import { act, growing, plotXY, barnCap, barnCount } from './sim.js';
 import { CROPS } from './crops.js';
+
+export const ROYAL_JELLY_DUR = 14;
+
+function updateDistinct(h) {
+  h.distinctCrops = new Set(h.route.map((q) => q.crop)).size;
+}
 
 // The path stores planting instructions, not references to mutable soil.
 export function startHive(s) {
   const seeds = s.cfg.seasonAt(1).crops;
-  const hive = { x:2.5,y:2.5,t:0,angle:0,wait:0, route:[],to:0,
-    nectar:[],blooms:0,trail:[],bursts:[],sleep:0 };
+  const hive = {
+    x: 2.5, y: 2.5, t: 0, angle: 0, wait: 0, route: [], to: 0,
+    nectar: [], blooms: 0, trail: [], bursts: [], sleep: 0,
+    royalJelly: 0, royalMax: ROYAL_JELLY_DUR, royalMult: 1,
+    hybridBlooms: 0, royalBonusShares: 0, distinctCrops: 0, hybridPlots: [],
+  };
   for(const [i,k] of [[11,0],[12,1],[13,2]]) {
     Object.assign(s.plots[i], {crop:seeds[k],w:1,g:k===1?1:.62,bornH:s.h});
     routeBee(hive,s,i,seeds[k]);
@@ -25,46 +35,84 @@ export function routeBee(h,s,i,crop,op='append') {
     if(j<h.to)h.to--;
     h.to%=h.route.length||1;
   } else h.route[j].crop=crop;
+  updateDistinct(h);
   return true;
 }
 
 export function fly(h,s,dt) {
   h.t+=dt;
-  h.trail=h.trail.filter(q=>(q.age+=dt)<.46);
-  h.bursts=h.bursts.filter(q=>(q.age+=dt)<.62);
+  h.trail=h.trail.filter(q=>(q.age+=dt)<.58);
+  h.bursts=h.bursts.filter(q=>(q.age+=dt)<.68);
+  if (h.royalJelly > 0) {
+    h.royalJelly = Math.max(0, h.royalJelly - dt);
+    if (!s.over) {
+      for (const idx of h.hybridPlots) {
+        const soil = s.plots[idx];
+        if (soil && growing(soil)) soil.g = Math.min(0.999, soil.g + dt * 0.042 * h.royalMult);
+      }
+    }
+    if (h.royalJelly <= 0) {
+      h.royalJelly = 0;
+      h.royalMult = 1;
+      h.hybridPlots = [];
+    }
+  }
   const dest=h.route[h.to];
   if(!dest || s.over || (h.wait-=dt)>0)return;
   const {i,crop}=dest,{x,y}=plotXY(i);
-  const dx=x-h.x,dy=y-h.y,d=Math.hypot(dx,dy),speed=(h.nectar.length===2?6:4)*dt;
+  const dx=x-h.x,dy=y-h.y,d=Math.hypot(dx,dy),speed=(h.royalJelly>0?6.4:h.nectar.length===2?6:4)*dt;
   if(d>speed) {
     h.x+=dx*speed/d;h.y+=dy*speed/d;
     if(Math.abs(dx)>.01)h.angle=dx>0?0:1;
-    if(!h.trail.length||h.trail.at(-1).age>.037)h.trail.push({x:h.x,y:h.y,age:0});
+    if(!h.trail.length||h.trail.at(-1).age>.032)h.trail.push({x:h.x,y:h.y,age:0,gold:h.royalJelly>0});
     return;
   }
 
-  h.x=x;h.y=y;h.wait=.31;
+  h.x=x;h.y=y;h.wait=h.royalJelly>0?.26:.31;
   h.to=(h.to+1)%h.route.length;
   const p=s.plots[i],sel=s.sel,flower=p.rot?null:p.crop;
   s.sel=crop;
   const outcome=act(s,i);
   s.sel=sel;
+  if (outcome?.type === 'harvest' && h.royalJelly > 0 && h.royalMult > 1) {
+    const boosted = Math.max(outcome.n + 1, Math.round(outcome.n * h.royalMult));
+    const room = Math.max(0, barnCap(s) - barnCount(s));
+    const extra = Math.min(boosted - outcome.n, room);
+    if (extra > 0) {
+      s.barn.items[outcome.crop].push({ n: extra });
+      s.stats.harvested += extra;
+      s.stats.byCrop[outcome.crop] = (s.stats.byCrop[outcome.crop] || 0) + extra;
+      s.stats.peakBarn = Math.max(s.stats.peakBarn, barnCount(s));
+      h.royalBonusShares += extra;
+      outcome.royalExtra = extra;
+      outcome.royalMult = h.royalMult;
+    }
+  }
   if(!flower||outcome?.type==='full')return outcome;
-  // A closed route through three varieties generates a rain shower.
-  // Loops of one variety are faster but must wait for the weather.
+  // A closed route through 3+ distinct varieties creates a Golden Hybrid Bloom & Royal Jelly Bonus.
   if(!h.nectar.includes(flower))h.nectar.push(flower);
   if(h.nectar.length===3){
     h.nectar=[];h.blooms++;
+    const varieties = new Set(h.route.map((q) => q.crop)).size;
+    const hybrid = varieties >= 3;
+    const nextMult = hybrid ? (varieties >= 4 || h.royalJelly > 0 ? 2 : 1.5) : 1;
+    if (hybrid) {
+      h.hybridBlooms++;
+      h.royalMult = nextMult;
+      h.royalJelly = h.royalMax;
+      h.hybridPlots = h.route.map((q) => q.i);
+    }
+    const growBoost = hybrid ? (nextMult >= 2 ? 0.22 : 0.16) : 0.10;
     for(const q of h.route){
       const soil=s.plots[q.i];
       const c=plotXY(q.i);
       if(growing(soil)) {
-        soil.g=Math.min(.999,soil.g+.10);
+        soil.g=Math.min(.999,soil.g+growBoost);
         soil.w=1;
       }
-      h.bursts.push({...c,age:0});
+      h.bursts.push({...c,age:0,hybrid});
     }
-    return {type:'bloom',i};
+    return {type:'bloom',i,hybrid,mult:nextMult,varieties,royalExtra:outcome?.royalExtra||0};
   }
   return outcome;
 }
@@ -90,31 +138,54 @@ function flower(c,x,y,color) {
 }
 export function drawHive(c,L,h,reduced){
   const {cell,gx,gy,dpr}=L;
+  const royal = (h.royalJelly || 0) > 0;
   c.save();c.setTransform(dpr*cell,0,0,dpr*cell,dpr*gx,dpr*gy);
   c.lineCap='round';c.lineJoin='round';
   const waypoints=h.route.map(({i})=>plotXY(i));
   if(waypoints.length>1){
+    if (royal) {
+      c.save();
+      c.globalCompositeOperation = 'lighter';
+      c.beginPath();
+      waypoints.forEach(({x,y})=>c.lineTo(x,y+.25));c.closePath();
+      c.lineWidth=.17;c.strokeStyle='rgba(255, 214, 72, 0.34)';c.stroke();
+      c.restore();
+    }
     c.beginPath();
     waypoints.forEach(({x,y})=>c.lineTo(x,y+.25));c.closePath();
-    c.lineWidth=.088;c.strokeStyle='#48252199';c.stroke();
-    c.lineWidth=.047;c.setLineDash([.085,.088]);c.lineDashOffset=reduced?0:-h.t*.45;
-    c.strokeStyle='#fff28c';c.stroke();c.setLineDash([]);
+    c.lineWidth=.088;c.strokeStyle=royal?'#8c4c12bb':'#48252199';c.stroke();
+    c.lineWidth=.048;c.setLineDash([.085,.088]);c.lineDashOffset=reduced?0:-h.t*(royal?.8:.45);
+    c.strokeStyle=royal?'#ffe978':'#fff28c';c.stroke();c.setLineDash([]);
   }
   waypoints.forEach(({x,y},k)=>{
     const seed=CROPS[h.route[k].crop];
     flower(c,x-.29,y+.24,seed.color);
   });
   if(!reduced) {
-    for(const p of h.trail)oval(c,p.x,p.y-.2,.061-p.age*.1,.061-p.age*.1,'#fff9a5',0);
-    for(const p of h.bursts)for(let i=0;i<7;i++){
-      const a=i*6.28/7,r=.16+p.age*.64;
-      oval(c,p.x+r*Math.sin(a),p.y+r*Math.cos(a)-p.age*.43,.042,.08,i%2?'#93f4ff':'#ffde48',.012,a);
+    // Glowing golden pollen trail behind the bee
+    for(const p of h.trail) {
+      const life = Math.max(0, 1 - p.age / 0.58);
+      c.save();
+      c.globalCompositeOperation = 'lighter';
+      oval(c,p.x,p.y-.2,(.095*life),(.095*life),p.gold?'rgba(255, 214, 72, 0.42)':'rgba(255, 238, 130, 0.3)',0);
+      c.restore();
+      oval(c,p.x,p.y-.2,.054*life,.054*life,p.gold?'#ffe066':'#fff9a5',0);
+    }
+    for(const p of h.bursts)for(let i=0;i<8;i++){
+      const a=i*6.28/8,r=.16+p.age*.72;
+      oval(c,p.x+r*Math.sin(a),p.y+r*Math.cos(a)-p.age*.45,.046,.085,p.hybrid?(i%2?'#ffe259':'#fff7c2'):(i%2?'#93f4ff':'#ffde48'),.012,a);
     }
   }
   const t=reduced?0:h.t;
   // The bee is composed in plot space so its face stays readable as the field scales.
   oval(c,h.x,h.y+.13,.32,.09,'#39261855',0);
   const y = Math.max(.55 - gy / cell, h.y - .23 + Math.sin(t * 5) * .044);
+  if (royal) {
+    c.save();
+    c.globalCompositeOperation = 'lighter';
+    oval(c, h.x, y, .58, .58, 'rgba(255, 218, 88, 0.28)', 0);
+    c.restore();
+  }
   c.translate(h.x, y);
   c.scale(h.angle ? -1 : 1, 1);
   c.rotate(Math.sin(t*8)*.06);
@@ -125,7 +196,7 @@ export function drawHive(c,L,h,reduced){
   if (h.angle) c.scale(-1, 1);
   // The pollen sockets stay below the flight path and read left to
   // right regardless of which way the bee is currently travelling.
-  for(let k=0;k<3;k++)oval(c,(k-1)*.17,.35,.075,.075,CROPS[h.nectar[k]]?.color||'#f2ebe1',.02);
+  for(let k=0;k<3;k++)oval(c,(k-1)*.17,.35,.075,.075,CROPS[h.nectar[k]]?.color||(royal?'#ffe175':'#f2ebe1'),.02);
   c.restore();
 }
 

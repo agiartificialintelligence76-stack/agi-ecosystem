@@ -15,7 +15,7 @@
 // them (the tile’s preview, the balance tool, the tests); ./actor.js moves her; this file is the page.
 import './style.css';
 import { REWORK } from '../kit/env.js';
-import { shoot, publish, viewfinder } from './director.js';
+import { shoot, publish, viewfinder, reelHype } from './director.js';
 import { award } from '../trophies.js';
 import { createShell } from '../kit/shell.js';
 import { createLoop } from '../kit/loop.js';
@@ -48,8 +48,8 @@ const shell = createShell({
     intro: 'AGI-1 just started streaming: zero followers, one bare bedroom. Make her videos, fill her room and take her to #1 trending.',
     steps: [
       ...(REWORK ? [
-        ['Shoot the story', 'Choose an idea, then hold the gold stars inside the camera frame. Release in green for a sharp take. Keep the red bot out.'],
-        ['Frame a duet', 'The third shot needs both stars. Switch lenses with Z. A close-up earns more. Retake one shot per video with R. Arrows aim, Space shoots.'],
+        ['Shoot the story', 'Choose an idea, then hold the gold stars inside the camera frame. Release in golden focus lock for a sharp take. Keep the red bot out.'],
+        ['Viral Hype Raid', 'Chain two sharp takes for a Director’s Focus Slow-Mo assist on the clutch duet. Nail all three sharp takes to trigger Trending Hype Raid for 2× views!'],
         ['Publish', 'Your three photos set your views and followers. A great reel beats a trending topic. Every video charges your live show.'],
       ] : [
       ['Cut on the beat', 'While recording, tap Cut or press X when the needle enters green for extra views. Gold also adds followers. You have one cut per video. Skipping it is fine.'],
@@ -84,7 +84,9 @@ const R = createRenderer(canvas, topCanvas);
 const { sfx, music } = createSound(shell.audio);
 const fChip = shell.chip('Followers', 0, { accent: true, fmtFn: fmt });
 const vChip = shell.chip('Views', 0, { fmtFn: fmt });
+const hypeMeter = shell.meter('Hype', { tone: 'gold' });
 fChip.node.classList.add('gl-chip-f'); vChip.node.classList.add('gl-chip-v');
+let carryHype = 0;
 
 // `?qa` (browser tests only): the game’s state readable from the page, `&speed=n`, `&auto=good` (the game’s own player),
 // `&live` to go live at once, `&f=` followers, `&level=`, `&home=`, `&views=`, `&items=a,b`, `&boxes=bronze,gold`,
@@ -122,9 +124,16 @@ const director = REWORK ? viewfinder(shell, reel => {
   const u=startVideo(c,c.ideas.indexOf(reel.idea));
   if(!u)return;
   const pts=publish(reel,u);
+  carryHype = reel.viralRaid ? 0.45 : Math.min(0.35, (reel.hype || 0) * 0.4);
   flush();persist();
   if(!DEMO && pts>=7)award('goinglive');
-  if(!DEMO)shell.toast(pts+' / 9  •  '+fmt(u.views)+' views',pts>=7?'good':'');
+  if(!DEMO && reel.viralRaid) {
+    sfx.hypeRaid();
+    R.flash.trigger('#ffc933', 0.34, 0.24);
+    R.callouts.show('VIRAL REEL!', { color: '#ffc933', sub: `Hype Raid 2× · ${fmt(u.views)} views`, size: 30, yRatio: 0.24 });
+    const h = herAt(); fx.confetti(R, h.x, h.y);
+  }
+  if(!DEMO)shell.toast((reel.viralRaid ? 'HYPE RAID 2× · ' : '') + pts+' / 9  •  '+fmt(u.views)+' views',pts>=7?'good':'');
 }) : null;
 const persist = () => QA || DEMO || shell.store.update((d) => Object.assign(d, saveOf({ ...save, at: Date.now() })));
 // the tile’s preview: a few weeks in, her studio loft full of things; she’s dancing when it starts
@@ -277,7 +286,7 @@ function editVideo() {
 }
 function makeVideo(k) {
   if(director && !director.active && c.ideas[k] && c.uploads.length < 1 + (c.perks.slot2 || 0) + (c.perks.slot3 || 0)) {
-    stopEdit();ui.hideTip();sfx.record();director.start(shoot(c.ideas[k],c.videos));return;
+    stopEdit();ui.hideTip();sfx.record();director.start(shoot(c.ideas[k],c.videos,{ carryHype }));carryHype=0;return;
   }
   if (director) return;
   const u = startVideo(c, k);
@@ -539,7 +548,8 @@ function flushLive() {
       else if (x.kind === 'heart') { sfx.heart(); fx.hearts(R, at.x, at.y, 10); fx.word(R, at.x, at.y - 20, `+${fmt(e.gain)}`, '#ffffff', 18); }
       else if (x.kind === 'clip') { sfx.clip(); fx.sparkle(R, at.x, at.y); fx.word(R, at.x, at.y - 24, 'CLIPPED!', '#ffd84a', 24); speak(say('clip')); }
       else if (x.kind === 'big') { sfx.bigWin(); fx.confetti(R, mid.x, mid.y); speak(say('big')); }
-      if (e.combo && e.combo % 10 === 0) { sfx.combo(); speak(say('combo'), 2200); }
+      if (e.combo && e.combo % 5 === 0) { sfx.combo(e.combo / 5 + 2); }
+      if (e.combo && e.combo % 10 === 0) { R.callouts.show('HYPE OVERDRIVE!', { color: '#ff63d2', sub: `${e.combo}× stream streak`, size: 28, yRatio: 0.22 }); speak(say('combo'), 2200); }
     } else if (e.type === 'miss' || e.type === 'gone') {
       ui.live.settle(x.id, false, info.get(x.id) || {});
       if (e.type === 'miss') {
@@ -561,8 +571,10 @@ function endLive() {
   sfx.end(); music.play('room');
   if (DEMO || QA_AUTO) { setTimeout(() => enterHub({ quiet: true }), 900); return; }
   const rank = rankOf(c.followers);
+  const badge = r.grade === 'S' && r.combo >= 15 ? 'S+' : r.grade;
+  if (!DEMO && (badge === 'S' || badge === 'S+')) shell.audio.fanfare(badge);
   shell.over({
-    title: 'Stream over', score: r.peak, label: `peak viewers · ${topicOf(r.cat).name}`,
+    title: 'Stream over', score: r.peak, rank: badge, label: `peak viewers · ${topicOf(r.cat).name}`,
     best: c.totals.live > 1 ? Math.max(prevPeak, r.peak) : null, isBest: r.peak > prevPeak && c.totals.live > 1,
     stats: [['New followers', `+${full(gained.followers)}`], ['Views', `+${fmt(gained.views)}`], ['Answered', `${r.stats.answered}/${r.stats.asked}`], ['Bots banned', `${r.stats.banned}/${r.stats.bots}`]],
     line: endLine(r), share: liveShare(r, rank),
@@ -696,6 +708,17 @@ function frame() {
   if (director?.active) director.paint(R,c.outfit,DEMO);
   if (mode === 'hub') { const h = herAt(), r = ui.rect(); ui.sayAt(h.x - r.x, h.y - r.y - 4, (R.band.top || 0) + 4, c.outfit, A.her.talk); }
   fChip.set(c.followers); vChip.set(Math.floor(c.views));
+  hypeMeter.hide(DEMO || mode === 'title');
+  if (director?.active) {
+    const hm = reelHype(director.data);
+    hypeMeter.set(hm.ratio, { hot: hm.hot, text: hm.text });
+  } else if (mode === 'live' && S) {
+    hypeMeter.set(S.hype / 100, { hot: S.hype >= 75 || S.combo >= 8, text: S.hype >= 85 ? 'HYPE MAX!' : 'Hype' });
+  } else if (mode === 'hub') {
+    const need = Math.max(1, liveNeed(c));
+    const ratio = carryHype > 0 ? Math.max(carryHype, c.live / need) : c.live / need;
+    hypeMeter.set(ratio, { hot: liveReady(c) || carryHype >= 0.4, text: carryHype >= 0.4 ? 'RAID BUFF' : liveReady(c) ? 'GO LIVE!' : 'Hype' });
+  }
   if (mode === 'hub') { hubT -= 1 / 60; if (hubT <= 0) { hubT = 0.2; ui.hub(c); } }
 }
 

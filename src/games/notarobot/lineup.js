@@ -1,6 +1,14 @@
 // Customs has a second desk. Its independent random stream never
 // changes which microgames are pulled out of the original bag.
 import { cast } from '../kit/cast.js';
+import { drawGlow } from '../kit/fx.js';
+
+export function shiftMeterState(run) {
+  if (!run) return { ratio: 0, hot: false, text: 'Shift' };
+  if (run.shiftCharge >= 1) return { ratio: 1, hot: true, text: 'BYPASS [B]' };
+  if (run.syncStreak >= 1) return { ratio: run.shiftCharge, hot: true, text: `SYNC ×${run.syncStreak}` };
+  return { ratio: run.shiftCharge || 0, hot: Boolean(run.cur?.turbo), text: run.cur?.turbo ? 'TURBO!' : 'Shift' };
+}
 
 const bots = cast('notarobot');
 const jobs=[
@@ -96,9 +104,24 @@ export function parade(c,z,a,t,reduced){
   const {x,y,w,h}=z;
   const done=a.selected>=0,correct=a.selected===a.target,step=w*.68/3;
   c.save();c.translate(x,y);
+  // Glossy glowing CRT arcade monitor bezel around the secondary inspection console
+  const glowColor = done ? (correct ? '#3ff0c3' : '#ff4f81') : a.waiting ? '#ffaa2b' : '#ffc947';
+  drawGlow(c, w / 2, h / 2, Math.max(w, h) * 0.56, glowColor, a.waiting ? 0.34 : 0.2);
+  c.save();
+  c.shadowColor = glowColor;
+  c.shadowBlur = a.waiting ? 18 : 10;
   c.lineWidth=3;c.strokeStyle=ink;
   c.beginPath();c.roundRect(0,0,w,h,14);
   c.fillStyle=done?(correct?mint:pink):a.waiting?pink:yellow;c.fill();c.stroke();
+  c.restore();
+  // Glossy CRT top reflection strip
+  c.save();
+  c.beginPath(); c.roundRect(2, 2, w - 4, h * 0.34, 12);
+  const gloss = c.createLinearGradient(0, 0, 0, h * 0.34);
+  gloss.addColorStop(0, 'rgba(255,255,255,0.28)');
+  gloss.addColorStop(1, 'rgba(255,255,255,0)');
+  c.fillStyle = gloss; c.fill();
+  c.restore();
   c.fillStyle=ink;c.textAlign='center';c.textBaseline='middle';
   c.font='900 '+Math.min(14,h*.15)+'px "AK Mono", monospace';
   c.fillText(done?'ID CHECK':a.waiting?'HURRY!':'ALSO TAP',w*.16,h*.27,w*.29);
@@ -114,9 +137,16 @@ export function parade(c,z,a,t,reduced){
     c.save();c.translate(w*.32+step*(i+.5),h/2);
     c.beginPath();c.roundRect(-step*.478,-h*.456,step*.956,h*.912,11);
     c.fillStyle=done&&i===a.target?'#cafbad':'#f9f1de';c.fill();c.stroke();
+    // Crisp subtle CRT scanlines on each lineup mini-monitor
+    c.save();
+    c.clip();
     if(done&&i!==a.target)c.globalAlpha=.28;
     const scale=Math.min(h*.0086,step*.009);
-    c.scale(scale,scale);face(c,f,i,reduced?0:t);c.restore();
+    c.save(); c.scale(scale,scale); face(c,f,i,reduced?0:t); c.restore();
+    c.fillStyle = 'rgba(18, 22, 60, 0.06)';
+    for (let sy = -h * 0.45; sy < h * 0.45; sy += 4) c.fillRect(-step * 0.48, sy, step * 0.96, 1);
+    c.restore();
+    c.restore();
   });
   c.restore();
 }

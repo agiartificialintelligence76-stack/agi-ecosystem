@@ -2,8 +2,11 @@
 // weather, day and night, the bear and the bull) on the canvas under the page; the bits that fly (shares into the
 // market, gold into the bar, the sparks and the words) on a second canvas over it. The background is drawn once per
 // size and hour and kept.
-import { Particles, FloatText, Shake, ease, clamp } from '../kit/fx.js';
-import { REDUCED } from '../kit/env.js';
+import {
+  Particles, FloatText, Shake, Hitstop, Flash, Callouts, AmbientMotes,
+  drawGlow, drawSpeedLines, ease, clamp,
+} from '../kit/fx.js';
+import { REDUCED, REWORK } from '../kit/env.js';
 import { cropSprite, produceSprite, drawPlot, drawDrop, drawBear, drawBull, drawTuft, INK, rgba, mix } from './art.js';
 import { colony, COLS, ROWS, plotXY, ripe, thirsty, growing, TUNE } from './sim.js';
 import { clockOf } from './seasons.js';
@@ -13,7 +16,9 @@ const TAU = Math.PI * 2;
 export function createRenderer(canvas, top) {
   return {
     canvas, c: canvas.getContext('2d'), top, t: top.getContext('2d'), L: null, time: 0,
-    parts: new Particles(500), floats: new FloatText(), flies: [], shake: new Shake({ max: 10 }), flash: new Map(),
+    parts: new Particles(560), floats: new FloatText(), flies: [], shake: new Shake({ max: 10 }), flash: new Map(),
+    hitstop: new Hitstop(), flashFx: new Flash(), callouts: new Callouts(),
+    pollen: new AmbientMotes(28, { style: 'dust', colors: ['#ffe26a', '#fff6c2', '#ffb84d'], seed: 616 }),
     bg: null, bgKey: '', bull: null, rain: [], snow: [], bugs: [], words: [], topDirty: true,
   };
 }
@@ -47,10 +52,11 @@ export function darkness(hod) {
 
 import { backdrop } from '../kit/backdrop.js';
 import meadowUrl from './meadow.webp';
+const greenhouse = backdrop('/images/games/scenes/growthstock.webp');
 const meadow = backdrop(meadowUrl);
 
 function background(R, S) {
-  const L = R.L, c0 = clockOf(S.h), key = `${L.w}x${L.h}:${L.dpr}:${Math.floor(c0.hod * 2)}:${S.weather}:${meadow.image?.naturalWidth}`;
+  const L = R.L, c0 = clockOf(S.h), key = `${L.w}x${L.h}:${L.dpr}:${Math.floor(c0.hod * 2)}:${S.weather}:${greenhouse.image?.naturalWidth}:${meadow.image?.naturalWidth}`;
   if (R.bg && R.bgKey === key) return R.bg;
   const cv = R.bg || document.createElement('canvas');
   cv.width = Math.round(L.w * L.dpr); cv.height = Math.round(L.h * L.dpr);
@@ -97,9 +103,8 @@ function background(R, S) {
     c.fillStyle = j % 2 ? '#ffbf65' : '#fff3b5';
     c.beginPath(); c.arc(0, 0, r * .57, 0, TAU); c.fill(); c.restore();
   }
-  // Paint the terrain under the terrace, then let the weather and
-  // daylight layers shade both the hives and the crops together.
-  meadow.draw(c, 0, 0, L.w, L.h);
+  // Paint the sunlit honey-gold botanical greenhouse valley under the terrace
+  if (!greenhouse.draw(c, 0, 0, L.w, L.h, 0.5, 0.45)) meadow.draw(c, 0, 0, L.w, L.h);
   // the fence round the field
   const fx0 = L.gx - L.cell * 0.18, fy0 = L.gy - L.cell * 0.18, fw = L.cell * (COLS + 0.36), fh = L.cell * (ROWS + 0.36);
   c.fillStyle = 'rgba(0,0,0,0.08)'; c.beginPath(); c.roundRect(fx0 + 4, fy0 + 6, fw, fh, L.cell * 0.2); c.fill();
@@ -132,8 +137,14 @@ export function draw(R, S, o = {}) {
       const sign = !p.open && (o.confirm?.i === i || o.signs?.has(i));
       drawPlot(c, x, y, L.cell, {
         open: p.open, w: p.w, cost: sign ? o.plotCost : null,
-        hover: o.hover === i || o.keySel === i || o.confirm?.i === i, flash: fl ? { color: fl.color, a: fl.t / fl.max * 0.5 } : null, comp: p.comp && growing(p), night: dark,
+        hover: o.hover === i || o.keySel === i || o.confirm?.i === i,
+        flash: fl ? { color: fl.color, a: fl.t / fl.max * 0.5 } : null,
+        comp: p.comp && growing(p), night: dark,
+        hybrid: Boolean(o.hybridSet?.has(i)),
       });
+      if (o.hybridSet?.has(i)) {
+        drawGlow(c, x + L.cell * 0.5, y + L.cell * 0.5, L.cell * 0.62, '#ffd84d', 0.24 + 0.08 * Math.sin(t * 5 + i));
+      }
       if (!p.open) {
         // Daisies on the meadow edges.
         for (let f = 0; f < 3; f++) {
@@ -202,6 +213,19 @@ export function draw(R, S, o = {}) {
     }
   }
   c.restore();
+  // Rich sunrise-to-golden-hour warm sunlit botanical glow + floating golden pollen motes
+  const goldenHour = (cl.hod >= 5.5 && cl.hod <= 9.5)
+    ? Math.sin(((cl.hod - 5.5) / 4) * Math.PI) * 0.22
+    : (cl.hod >= 16 && cl.hod <= 20.5)
+      ? Math.sin(((cl.hod - 16) / 4.5) * Math.PI) * 0.26
+      : 0.08;
+  if (REWORK && goldenHour > 0.01) {
+    drawGlow(c, L.w * 0.78, L.h * 0.14, Math.max(L.w, L.h) * 0.62, '#ffd36b', goldenHour + (o.royal ? 0.12 : 0));
+  }
+  if (o.royal) {
+    drawSpeedLines(c, L.w, L.h, t, '#ffdd66', 0.28);
+  }
+  if (REWORK) R.pollen.draw(c, L.w, L.h, o.royal ? 0.75 : 0.48);
   // the weather and the dark
   weather(R, S, dark);
   // the bull runs across the whole farm
@@ -296,7 +320,7 @@ function weather(R, S, dark) {
 export function drawTop(R) {
   const { t: c, L } = R;
   if (!L) return;
-  const busy = R.parts.count || R.floats.items.length || R.flies.length;
+  const busy = R.parts.count || R.floats.items.length || R.flies.length || R.flashFx.life > 0 || R.callouts.items.length > 0;
   if (!busy && !R.topDirty) return;
   c.setTransform(L.dpr, 0, 0, L.dpr, 0, 0);
   c.clearRect(0, 0, L.w, L.h);
@@ -313,6 +337,8 @@ export function drawTop(R) {
     c.drawImage(sp.canvas, x - s / 2, y - s / 2, s, s);
   }
   R.floats.draw(c);
+  R.flashFx.draw(c, L.w, L.h);
+  R.callouts.draw(c, L.w, L.h);
 }
 function coin(c, x, y, r) {
   c.beginPath(); c.arc(x, y, r, 0, TAU); c.fillStyle = '#ffc933'; c.fill(); c.lineWidth = Math.max(1.2, r * 0.22); c.strokeStyle = INK; c.stroke();
@@ -322,6 +348,7 @@ function coin(c, x, y, r) {
 export function update(R, dt) {
   R.time += dt; R.dt = dt;
   R.parts.update(dt); R.floats.update(dt); R.shake.update(dt);
+  R.flashFx.update(dt); R.callouts.update(dt); R.pollen.update(dt, 1);
   for (const [k, f] of R.flash) { f.t -= dt; if (f.t <= 0) R.flash.delete(k); }
   for (let i = R.flies.length - 1; i >= 0; i--) {
     const f = R.flies[i];
@@ -339,11 +366,30 @@ export const fx = {
   // shares from a plot into its chip on the market
   harvest(R, i, id, n, to, bump) {
     const L = R.L, q = plotXY(i), x = sx(L, q.x), y = sy(L, q.y - 0.1);
-    R.parts.burst({ x, y, count: bump ? 22 : 12, speed: [80, 260], angle: [-Math.PI * 0.95, -Math.PI * 0.05], life: [0.35, 0.7], size: [3, 7], colors: bump ? ['#fff6b0', '#ffd84a', '#ffffff'] : ['#ffffff', '#b8f0a8'], gravity: 500, drag: 1.4, shape: bump ? 'star' : 'circle' });
+    R.parts.burst({ x, y, count: bump ? 24 : 15, speed: [80, 260], angle: [-Math.PI * 0.95, -Math.PI * 0.05], life: [0.35, 0.78], size: [3, 8], colors: bump ? ['#fff6b0', '#ffd84a', '#ffaa33', '#ffffff'] : ['#ffe270', '#fff7cc', '#b8f0a8'], gravity: 480, drag: 1.4, shape: 'star', spin: 5 });
     for (let k = 0; k < Math.min(n, 4); k++) {
       R.flies.push({ id, x0: x + (k - 1.5) * L.cell * 0.12, y0: y, x1: to ? to.x : x, y1: to ? to.y : y - 80, r: L.cell * 0.17, t: 0, dur: 0.55 + k * 0.06, delay: k * 0.07, arc: L.cell * 0.9 });
     }
     R.floats.add({ x, y: y - L.cell * 0.25, text: bump ? `+${n} BUMPER` : `+${n}`, color: bump ? '#ffd84a' : '#ffffff', size: Math.max(14, L.cell * (bump ? 0.24 : 0.28)), life: 0.9, rise: L.cell * 0.6 });
+    R.topDirty = true;
+  },
+  hybridBloom(R, i, mult = 1.5, varieties = 3) {
+    const L = R.L, q = plotXY(i), x = sx(L, q.x), y = sy(L, q.y);
+    R.hitstop.hit(0.055);
+    R.flashFx.trigger('#ffd954', 0.28, 0.22);
+    R.shake.kick(0.28);
+    R.parts.burst({ x, y, count: 32, speed: [90, 300], life: [0.45, 0.95], size: [4, 9], colors: ['#ffe159', '#ffaa33', '#fff8d4', '#6cf5c1'], shape: 'star', gravity: 220, spin: 5 });
+    R.callouts.show(mult >= 2 ? 'ROYAL JELLY ×2!' : 'GOLDEN HYBRID BLOOM!', {
+      color: '#ffd954',
+      sub: `${varieties} VARIETIES · ${mult}× HARVEST YIELD!`,
+      life: 1.15, size: 30, yRatio: 0.22,
+    });
+    R.topDirty = true;
+  },
+  royalExtra(R, i, extra, mult) {
+    const L = R.L, q = plotXY(i), x = sx(L, q.x), y = sy(L, q.y - 0.35);
+    R.parts.burst({ x, y, count: 16, speed: [60, 200], life: [0.35, 0.7], size: [4, 8], colors: ['#ffe259', '#fff8cc', '#ffae38'], shape: 'star', spin: 6 });
+    R.floats.add({ x, y, text: `ROYAL +${extra} (×${mult})`, color: '#ffe159', size: Math.max(15, L.cell * 0.24), life: 1.05, rise: L.cell * 0.7 });
     R.topDirty = true;
   },
   plant(R, i) {

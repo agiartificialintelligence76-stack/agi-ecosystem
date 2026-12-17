@@ -131,13 +131,24 @@ export function createSound(a = createAudio()) {
       case 'flip':
         brush(0, .19, true);
         brush(.09, .15, false);
+        a.sfx('crit', { pitch: 1.05 });
         bell(NOTES[8], .09, .067);
         bell(NOTES[10], .155, .06);
         break;
       case 'win':
         combo = Math.min(6, combo + 1);
+        a.comboChime(combo, { base: 392, vol: .11 });
         bell(NOTES[combo], 0, .073);
         bell(NOTES[combo + 2], .062, .065);
+        break;
+      case 'seal':
+        a.sfx('shimmer', { pitch: 1.08 });
+        bell(NOTES[7], 0, .09);
+        break;
+      case 'storm':
+        a.sfx('fever', { pitch: 1.02 });
+        a.noise({ filter: 4200, slideFilter: 640, dur: .42, vol: .26 });
+        drum(82, .02, .82);
         break;
       case 'pop':
         a.noise({ filter: 2600, slideFilter: 6000, dur: .18, vol: .15 });

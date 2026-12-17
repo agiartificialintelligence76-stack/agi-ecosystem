@@ -333,3 +333,52 @@ test('edge scan spends only that answer’s speed bonus', () => {
   assert.equal(first.pts, 100);
   assert.equal(R.answer(r, call(PICTURES[1]), 0).pts, 200);
 });
+
+test('Par-Splice Forensic Loupe unlocks inspection cue and scales Eagle-Eye Streak 1x -> 2x -> 3x', async () => {
+  const { splice, slide, nextCut, forensicCue, focusState } = await import('../src/games/realorai/film.js');
+  const picWithClue = PICTURES.find((p) => p.clues?.length) || PICTURES[0];
+  // Restore at par -> unlocks Forensic Loupe & inspection cue
+  const f = splice(picWithClue.id, 2);
+  assert.equal(forensicCue(f, picWithClue), null);
+  for (let j = 0; j < f.swaps; j++) {
+    slide(f, nextCut(f));
+    slide(f, nextCut(f));
+  }
+  assert.equal(f.done, true);
+  assert.equal(f.parClear, true);
+  const cue = forensicCue(f, picWithClue);
+  assert.ok(cue && cue.x >= 0 && cue.x <= 1 && cue.y >= 0 && cue.y <= 1 && cue.r > 0);
+
+  // Over-par splice does not unlock Forensic Loupe
+  const fLate = splice(picWithClue.id, 0);
+  // Make one wasted swap first
+  const a = 0, b = fLate.order.length - 1;
+  slide(fLate, a); slide(fLate, b);
+  slide(fLate, a); slide(fLate, b);
+  while (!fLate.done) { slide(fLate, nextCut(fLate)); slide(fLate, nextCut(fLate)); }
+  assert.equal(fLate.parClear, false);
+  assert.equal(forensicCue(fLate, picWithClue), null);
+
+  // Eagle-Eye Streak escalates 1x -> 2x -> 3x and awards Master Editor bonus
+  const run = R.createRun({ deck: PICTURES.slice(0, 5) });
+  const call = (p) => (p.ai ? 'ai' : 'real');
+  const a1 = R.answer(run, call(PICTURES[0]), 2, false, true);
+  assert.equal(a1.eagleStreak, 1);
+  assert.equal(a1.eagleMult, 1);
+  assert.equal(a1.editorBonus, 50);
+  const a2 = R.answer(run, call(PICTURES[1]), 2, false, true);
+  assert.equal(a2.eagleStreak, 2);
+  assert.equal(a2.eagleMult, 2);
+  assert.equal(a2.editorBonus, 100);
+  assert.equal(focusState(run, f).hot, true);
+  const a3 = R.answer(run, call(PICTURES[2]), 2, false, true);
+  assert.equal(a3.eagleStreak, 3);
+  assert.equal(a3.eagleMult, 3);
+  assert.equal(a3.editorBonus, 150);
+  assert.equal(run.parSplices, 3);
+  assert.equal(run.editorBonus, 300);
+  // Wrong call resets Eagle-Eye Streak
+  const miss = R.answer(run, call(PICTURES[3]) === 'ai' ? 'real' : 'ai', 2, false, true);
+  assert.equal(miss.correct, false);
+  assert.equal(run.eagleStreak, 0);
+});

@@ -6,9 +6,10 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { createSearcher, hasFour, bitsOf, WIN, MATE, CELL_WEIGHT } from '../src/games/beattheagi/engine.js';
 import { LEVELS, TOP, decide, attention, verdict, BOOK_FIRST, BOOK_REPLY } from '../src/games/beattheagi/levels.js';
 import {
-  emptyBoard, landing, nextColumn, drop, legalCols, isFull, findFour, lineThrough, threatsNow, winningCells, fromPicture, toPicture,
+  emptyBoard, landing, nextColumn, drop, legalCols, isFull, findFour, lineThrough, threatsNow, winningCells, detectFork, grandmasterBonus, fromPicture, toPicture,
   readSave, recordResult, firstMover, record, PINK, MINT, other, at, count,
 } from '../src/games/beattheagi/rules.js';
+import { shift, isSlipstreamCascade, detectSlipstreamFork } from '../src/games/beattheagi/belt.js';
 import { Match } from '../src/games/beattheagi/match.js';
 import { createBrain } from '../src/games/beattheagi/brain.js';
 import { DEMO_OPENINGS, DEMO_LEVELS, DEMO_THINK_AT, ATTRACT_OPENINGS, demoClock } from '../src/games/beattheagi/demo.js';
@@ -478,4 +479,68 @@ test('Encore match handles a forced sequence, a missed drop and the results call
   missed.tryDrop(0);
   missed.advance(5);
   if (result !== 'loss' || !missed.outOfDrops) throw Error('drop budget');
+});
+
+test('GOTY Slipstream Fork, Gravity Cascade detection, Grandmaster Flash, and Tactical Overdrive streak', () => {
+  // Classic Double-Threat Fork detection
+  const forkBoard = fromPicture(['.......', '.......', '.......', '.......', '.......', '..xxx..']);
+  const f1 = detectFork(forkBoard, PINK);
+  assert.equal(f1.isFork, true);
+  assert.equal(f1.count, 2);
+
+  // Slipstream Gravity Cascade win detection (a stone wraps or collapses vertically into a winning 4-in-a-row)
+  const cascadeBoard = emptyBoard();
+  // Row 0: x at cols 0, 1, 2; Row 1: x at col 2, o at col 3 (Wait: if row 0 shifts +1, x moves 0->1, 1->2, 2->3 and drop at col 6 wraps to col 0!)
+  cascadeBoard[at(0, 0)] = PINK;
+  cascadeBoard[at(1, 0)] = PINK;
+  cascadeBoard[at(2, 0)] = PINK;
+  cascadeBoard[at(6, 0)] = PINK; // dropping col 6 and rolling +1 wraps col 6 -> col 0, making cols 0,1,2,3!
+  const spin = shift(cascadeBoard, 0, 1, PINK, true);
+  assert.equal(spin.winner, PINK);
+  assert.equal(isSlipstreamCascade(spin, 0), true, 'edge-wrap 4-in-a-row counts as Slipstream Cascade');
+
+  // Slipstream Fork detection across distinct columns
+  const slipForkBoard = emptyBoard();
+  slipForkBoard[at(1, 0)] = PINK;
+  slipForkBoard[at(2, 0)] = PINK;
+  slipForkBoard[at(3, 0)] = PINK;
+  const sf = detectSlipstreamFork(slipForkBoard, PINK);
+  assert.equal(sf.isFork, true);
+  assert.ok(sf.count >= 2);
+
+  // Grandmaster Flash fired inside Match on a Slipstream Cascade win
+  const flashes = [];
+  const winSetup = emptyBoard();
+  winSetup[at(0, 0)] = PINK;
+  winSetup[at(1, 0)] = PINK;
+  winSetup[at(2, 0)] = PINK;
+  const m = new Match({
+    mode: 'pp', belt: true, cells: winSetup, turn: PINK,
+    hooks: { grandmaster: (ev) => flashes.push(ev), line: () => null },
+  });
+  m.start();
+  m.wind = 1;
+  assert.equal(m.tryDrop(6), true);
+  m.advance(1.5);
+  assert.equal(m.winner, PINK);
+  assert.equal(m.cascade, true);
+  assert.ok(flashes.some((e) => e.kind === 'cascade'));
+
+  // Grandmaster Bonus & Tactical Overdrive persistence across ladder matches
+  const gm0 = grandmasterBonus({ forks: 1, cascade: true, level: 2, streak: 2, result: 'win', mastery: 0.7 });
+  assert.ok(gm0.crownBonus > 400);
+  assert.equal(gm0.overdrive, true);
+  assert.equal(gm0.nextStreak, 3);
+  assert.equal(gm0.nextMastery, 1);
+  assert.ok(['S', 'S+'].includes(gm0.rank));
+
+  let s = readSave(null);
+  const r1 = recordResult(s, 1, 'win', { forks: 1, cascade: true });
+  assert.ok(r1.save.crown > 0);
+  assert.ok(r1.save.mastery > 0.5);
+  assert.equal(r1.save.gmStreak, 1);
+  const r2 = recordResult(r1.save, 2, 'win', { forks: 1, cascade: false });
+  assert.equal(r2.save.gmStreak, 2);
+  assert.equal(r2.save.mastery, 1);
+  assert.ok(r2.gm.mult > r1.gm.mult);
 });

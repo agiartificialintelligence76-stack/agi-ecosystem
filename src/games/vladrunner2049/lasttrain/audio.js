@@ -66,7 +66,7 @@ function arrange({ master, wave, seat, note, brush }, step) {
     const bass = chord[0], loop = bar % 4;
     const boss = !!s.boss;
     const train = bar >= 32 && bar < 40 && !boss;
-    const lift = s.chain >= 6 || boss;
+    const lift = s.chain >= 6 || boss || s.overdrive > 0 || s.relayRush > 0;
     const chorus = bar >= 16 && bar < 32;
     const down = i % 4 === 0;
     const fill = bar % 8 === 7;
@@ -177,6 +177,7 @@ function effects(audio, dust) {
       const n = [64,67,69,71,74,76,79,81][Math.min(7,e.chain-1)];
       chime(n,.014,.072,.27);
       chime(n+12,.065,.034,.34);
+      if (e.driveStreak >= 2 || e.overdrive) audio.comboChime((e.driveStreak || 1) + 1, { base: 440, vol: .11 });
       dust(7100,3500,.182,.063,.01,'highpass');
     }
   }
@@ -198,6 +199,18 @@ function effects(audio, dust) {
         break;
       case 'ready':
         burst([71,76,83],.058,.075);
+        break;
+      case 'driveReady':
+        audio.sfx('shimmer', { pitch: 1.06 });
+        burst([69,76,81,88],.048,.065);
+        break;
+      case 'overdrive':
+        audio.sfx('fever');
+        audio.impact(1.45);
+        burst([64,71,76,83,88],.038,.085);
+        break;
+      case 'overdriveEnd':
+        audio.fever(false);
         break;
       case 'tag':
         // Reverse sweep followed by a near-unison octave hit.

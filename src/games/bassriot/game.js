@@ -1,6 +1,6 @@
 import { createShell, el } from '../kit/shell.js';
 import { DEMO, SEED } from '../kit/env.js';
-import { create, dailySeed, act, advance, PARRY, PERFECT } from './rules.js';
+import { create, dailySeed, act, advance, isOverdrive, finalGrade, PARRY, PERFECT, MAX_OVERDRIVE, OVERDRIVE_BEATS } from './rules.js';
 import { createRenderer } from './render.js';
 import { createSound } from './sound.js';
 import { loadTrack } from './track.js';
@@ -16,12 +16,13 @@ const shell = createShell({
     steps: [
       ['Find the beat', 'Tap Hit for a jab, hook and kick. The closest threat is picked for you. Hit on the beat for double damage. A perfect kick can catch a second dancer.'],
       ['Watch the rings', 'A red ring counts down to an incoming hit. Parry when it turns gold, or glide out with Moonwalk. Heavies ignore ordinary hits once they wind up.'],
-      ['Drop the bass', 'Hits and counters fill the Spin meter. Moonwalk right as a rival strikes to fill it instantly. Spin on the next beat to knock back the whole crew.'],
+      ['Drop the bass', 'Hits and counters fill both Spin and the golden Encore gauge. Press E when Encore is full to blast a room-wide Bass Drop shockwave and trigger 2× Encore Overdrive for 8 beats.'],
+      ['Style Rank', 'Chain on-beat strikes, counters, and timed moonwalks to climb from D to SSS Style Rank.'],
       ['Stay on stage', 'Each new wave restores one heart. A crowned headliner joins every third wave. A long break or a hit ends your combo.'],
       ['Daily Run', 'Everyone gets the same starting seed and 120 BPM track until midnight UTC. Use My song to dance to your own music in a separate run.'],
     ],
-    keys: [['Space / J / Click','Hit'],['K / Right click','Parry'],['Shift','Moonwalk'],['L','Spin'],['WASD / Arrows','Move and aim'],['Esc / P','Pause']],
-    touch: [['Tap a rival','Aim a hit'],['Drag the floor','Move and aim'],['Buttons','Hit, parry, moonwalk or spin']],
+    keys: [['Space / J / Click','Hit'],['K / Right click','Parry'],['Shift','Moonwalk'],['L','Spin'],['E','Bass Drop Overdrive'],['WASD / Arrows','Move and aim'],['Esc / P','Pause']],
+    touch: [['Tap a rival','Aim a hit'],['Drag the floor','Move and aim'],['Buttons','Hit, parry, moonwalk, spin or drop']],
   },
   onPause: clearInput,
   onResume() { lastTime = performance.now(); },
@@ -37,14 +38,19 @@ const set = (node,value) => {
   if(node.textContent!==String(value)) node.textContent=value;
 };
 
-const canvas = el('canvas',{ class:'br-stage', tabindex:-1, 'aria-label':'Rooftop dance floor. Space to hit, K to counter, Shift to moonwalk, L to spin.' });
+const canvas = el('canvas',{ class:'br-stage', tabindex:-1, 'aria-label':'Rooftop dance floor. Space to hit, K to counter, Shift to moonwalk, L to spin, E for Bass Drop Overdrive.' });
 const overlay = el('canvas',{ class:'br-effects', 'aria-hidden':'true' });
 const stick = box('stick',el('i'));
 const hearts = Array.from({length:6},()=>el('i'));
 const score = el('strong'), combo = el('strong'), wave = el('b'), meter = el('i');
+const odBar = el('progress', { class:'br-od-bar', max: MAX_OVERDRIVE, value: 0, 'aria-label':'Bass Drop Overdrive' });
+const odLabel = el('span', 'br-od-label', 'ENCORE');
+const odWrap = box('od', odLabel, odBar);
+const rankLetter = el('b', null, 'D');
+const rankWrap = box('rank', el('span', null, 'STYLE'), rankLetter);
 const songName = el('span'), tempo = el('b'), prompt = el('strong');
 const actions = [
-  ['dodge','Shift','Moonwalk'],['parry','K','Parry'],['hit','Space','Hit'],['spin','L','Spin'],
+  ['dodge','Shift','Moonwalk'],['parry','K','Parry'],['hit','Space','Hit'],['spin','L','Spin'],['drop','E','Encore'],
 ];
 const pads = actions.map(([action,key,name]) => {
   const pad = el('button',{type:'button',class:'br-pad br-'+action,'aria-label':name},
@@ -58,8 +64,8 @@ const pads = actions.map(([action,key,name]) => {
   return pad;
 });
 const hud = box('hud',
-  box('left',box('wave',wave),box('life',...hearts),box('energy',meter)),
-  box('right',score,combo),box('record',tempo,songName),box('prompt',prompt));
+  box('left',box('wave',wave),box('life',...hearts),box('energy',meter),odWrap),
+  box('right',rankWrap,score,combo),box('record',tempo,songName),box('prompt',prompt));
 const controls = box('pads',...pads);
 shell.stage.append(box('city'), canvas, overlay, hud, stick, controls);
 const keys=new Set();
@@ -164,30 +170,50 @@ async function start(which) {
 function finish() {
   clearInput();
   sound.stop();
-  const {score,wave,kos,bestCombo,perfects,parries}=run;
+  const {score,wave,kos,bestCombo,perfects,parries,bestStyleRank,drops}=run;
+  const rank = finalGrade(run);
+  if (!DEMO) shell.audio.fanfare(rank);
   shell.over({
     title:day?'Daily · '+day:'Set complete',
-    bestKey:day?'daily:'+day:mode, score, label:'Points',
-    stats:[['Wave',wave],['KOs',kos],['Best combo',bestCombo],['Perfects',perfects],['Counters',parries]],
+    bestKey:day?'daily:'+day:mode, score, label:'Points', rank,
+    stats:[['Wave',wave],['KOs',kos],['Best combo',bestCombo],['Style',bestStyleRank],['Perfects',perfects],['Counters',parries],['Bass drops',drops]],
     line:say(day?'daily':wave>=3?'boss':bestCombo>=5?'combo':'down',run.rng),
     share:shareText({day,score,wave,bestCombo}),
     onAgain:()=>start(mode),onMenu:title,
   });
 }
 
+let lastShownRank = 'D';
 function hudUpdate() {
-  const {hero,combo:streak,charge}=run;
+  const {hero,combo:streak,charge,overdrive,styleRank}=run;
+  const encore = isOverdrive(run);
   set(score,number(run.score));
   set(wave,(day?'Daily · ':'')+'Wave '+String(run.wave).padStart(2,'0'));
-  set(combo,streak>1?streak+' HIT COMBO':run.kos+' KO');
+  set(combo,encore ? '2× ENCORE · ' + (streak>1?streak+' HIT':run.kos+' KO') : (streak>1?streak+' HIT COMBO':run.kos+' KO'));
+  if (styleRank !== lastShownRank) {
+    lastShownRank = styleRank;
+    rankWrap.classList.remove('br-rank-pop');
+    void rankWrap.offsetWidth;
+    rankWrap.classList.add('br-rank-pop');
+  }
+  set(rankLetter, styleRank);
+  rankWrap.dataset.rank = styleRank;
   hearts.forEach((heart,i)=>heart.classList.toggle('br-lost',i>=hero.hp));
   meter.style.setProperty('--energy',charge+'%');
+  const odVal = encore ? Math.round(((run.overdriveUntil - run.beat) / OVERDRIVE_BEATS) * MAX_OVERDRIVE) : overdrive;
+  odBar.value = Math.max(0, Math.min(MAX_OVERDRIVE, odVal));
+  set(odLabel, encore ? 'ENCORE 2×' : overdrive >= MAX_OVERDRIVE ? 'DROP READY!' : 'ENCORE');
+  odWrap.classList.toggle('br-od-hot', encore || overdrive >= MAX_OVERDRIVE);
+  shell.stage.classList.toggle('br-is-overdrive', encore);
   pads[3].classList.toggle('br-ready',charge===100);
   pads[3].disabled=charge<100 || beat<0;
+  pads[4].classList.toggle('br-od-ready', !encore && overdrive >= MAX_OVERDRIVE);
+  pads[4].classList.toggle('br-od-live', encore);
+  pads[4].disabled = (!encore && overdrive < MAX_OVERDRIVE) || encore || beat < 0;
   const incoming=run.enemies.some(e=>e.attackAt!==null && e.attackAt-run.beat<=PARRY);
   pads[0].classList.toggle('br-now',incoming && run.beat >= run.dodgeAt);
   pads[1].classList.toggle('br-now',incoming && run.beat >= run.parryAt);
-  set(prompt,incoming?'Parry or moonwalk':charge===100?'Spin ready':beat<0?'Get ready':beat<8?'Hit on the diamond':'');
+  set(prompt,incoming?'Parry or moonwalk':encore?'Encore 2× active!':overdrive>=MAX_OVERDRIVE?'Press E · Bass Drop!':charge===100?'Spin ready':beat<0?'Get ready':beat<8?'Hit on the diamond':'');
 }
 
 function clearInput() {
@@ -234,7 +260,7 @@ function input(action,point) {
 }
 
 const moves = ['KeyW','KeyA','KeyS','KeyD','ArrowLeft','ArrowRight','ArrowUp','ArrowDown'];
-const shortcuts = {Space:'hit',KeyJ:'hit',KeyK:'parry',KeyL:'spin',ShiftLeft:'dodge',ShiftRight:'dodge'};
+const shortcuts = {Space:'hit',KeyJ:'hit',KeyK:'parry',KeyL:'spin',KeyE:'drop',KeyQ:'drop',ShiftLeft:'dodge',ShiftRight:'dodge'};
 addEventListener('keydown',e=>{
   if(e.defaultPrevented||e.metaKey||e.ctrlKey||e.altKey||DEMO) return;
   if(opened && e.code==='Escape') {e.preventDefault();closeTrack();return;}
@@ -281,6 +307,7 @@ function dispatch() {
     sound.event(e);
     if(!DEMO && e.type==='hurt') shell.haptic(39);
     if(!DEMO && e.type==='parry') shell.haptic([15,22,15]);
+    if(!DEMO && e.type==='drop') shell.haptic([24,18,32]);
     if(!DEMO && e.type==='hit' && e.perfect && e.action!=='spin') shell.haptic(12);
   }
   run.events.length=0;
@@ -290,7 +317,7 @@ function demoUntil(t) {
   while(nextTap<=t && !run.over) {
     advance(run,nextTap);
     const incoming=run.enemies.some(e=>e.attackAt!==null && Math.abs(e.attackAt-nextTap)<PERFECT);
-    act(run,incoming?'parry':run.charge===100?'spin':'hit');
+    act(run,incoming?'parry':run.overdrive>=MAX_OVERDRIVE&&!isOverdrive(run)?'drop':run.charge===100?'spin':'hit');
     nextTap++;
   }
 }

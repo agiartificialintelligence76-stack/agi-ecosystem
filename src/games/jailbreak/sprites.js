@@ -28,19 +28,43 @@ const make = (w, h) => {
 };
 
 // ---------- bricks ----------
-// a brick in cell coordinates (0..CELL_W, 0..CELL_H): ink outline, body, the light band on top, the shine, the thick
-// ink bottom edge (the sticker's hard shadow)
+// Faceted stained-glass crystal blocks: deep bevelled body, prismatic diagonal facets, specular glaze, crisp rim
 function body(g, color, { x = 1.5, y = 1.5, w = CELL_W - 3, h = CELL_H - 3, r = 4.5, low = 3.4 } = {}) {
   g.fillStyle = INK;
   roundRect(g, x, y, w, h, r); g.fill();
-  g.fillStyle = mix(color, INK, 0.28);
-  roundRect(g, x + 1.6, y + 1.6, w - 3.2, h - 1.6 - low * 0.55, r - 1.4); g.fill();
-  g.fillStyle = color;
-  roundRect(g, x + 1.6, y + 1.6, w - 3.2, h - 1.6 - low, r - 1.4); g.fill();
-  g.fillStyle = mix(color, '#ffffff', 0.38);
-  roundRect(g, x + 1.6, y + 1.6, w - 3.2, (h - low) * 0.36, Math.min(r - 1.4, 3)); g.fill();
-  g.fillStyle = rgba('#ffffff', 0.9);
-  roundRect(g, x + 4.2, y + 3.4, Math.min(7, w * 0.25), 2, 1); g.fill();
+  g.fillStyle = mix(color, INK, 0.34);
+  roundRect(g, x + 1.5, y + 1.5, w - 3, h - 1.5 - low * 0.5, r - 1.4); g.fill();
+  // Crystal jewel gradient face
+  const grad = g.createLinearGradient(x, y, x + w * 0.85, y + h);
+  grad.addColorStop(0, mix(color, '#ffffff', 0.44));
+  grad.addColorStop(0.42, color);
+  grad.addColorStop(1, mix(color, INK, 0.24));
+  g.fillStyle = grad;
+  roundRect(g, x + 1.5, y + 1.5, w - 3, h - 1.5 - low, r - 1.4); g.fill();
+  // Prismatic stained-glass diagonal crystal facets clipped inside face
+  g.save();
+  roundRect(g, x + 1.6, y + 1.6, w - 3.2, h - 1.6 - low, r - 1.5); g.clip();
+  g.fillStyle = rgba('#ffffff', 0.24);
+  g.beginPath();
+  g.moveTo(x + 2, y + 1.5); g.lineTo(x + w * 0.58, y + 1.5);
+  g.lineTo(x + w * 0.34, y + h - low); g.lineTo(x + 2, y + h - low);
+  g.closePath(); g.fill();
+  g.fillStyle = rgba('#ffffff', 0.14);
+  g.beginPath();
+  g.moveTo(x + w * 0.68, y + 1.5); g.lineTo(x + w * 0.86, y + 1.5);
+  g.lineTo(x + w * 0.62, y + h - low); g.lineTo(x + w * 0.46, y + h - low);
+  g.closePath(); g.fill();
+  // Upper crown glint & lower jewel bounce light
+  g.fillStyle = rgba('#ffffff', 0.52);
+  g.fillRect(x + 2, y + 1.6, w - 4, 2.2);
+  g.fillStyle = rgba('#fffaf0', 0.24);
+  g.fillRect(x + 3, y + h - low - 2.2, w - 6, 1.4);
+  g.restore();
+  // Crisp inner crystal rim & specular dot
+  g.strokeStyle = rgba('#ffffff', 0.36); g.lineWidth = 0.8;
+  roundRect(g, x + 2.2, y + 2.2, w - 4.4, h - 2.6 - low, Math.max(1.5, r - 2)); g.stroke();
+  g.fillStyle = rgba('#ffffff', 0.94);
+  roundRect(g, x + 4.2, y + 3.2, Math.min(8, w * 0.28), 2, 1); g.fill();
 }
 
 function rivet(g, x, y, r = 1.5) {

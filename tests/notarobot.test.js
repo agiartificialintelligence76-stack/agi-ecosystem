@@ -292,3 +292,52 @@ test('three successful Turbo passes repair one light. A miss resets the chain.',
   assert.equal(r.sus, 1);
   assert.ok(r.last.repaired);
 });
+
+test('Synchronized Shift awards double Shift charge and Auto-Verify Bypass Stamp clears both active desks instantly', async () => {
+  const { shiftMeterState } = await import('../src/games/notarobot/lineup.js');
+  const checks = Array.from({ length: 5 }, (_, i) => ({
+    id: `sync${i}`, command: 'GO!', hint: 'tap', keys: ['SPACE'], time: 1,
+    setup: () => ({}),
+    update(st) { if (st.t >= 0.4) st.done = 'pass'; },
+    draw() {}, bot() {},
+  }));
+  const r = new Run({ seed: 13, checks, split: true });
+
+  // Shift 1: clear lineup then main quickly within syncWindow -> Synchronized Shift (+0.5 charge)
+  r.next(); r.setPhase('play');
+  assert.equal(r.canBypass, false);
+  assert.equal(r.bypass(), false);
+  r.update(0.2);
+  assert.ok(r.inspect(r.cur.lineup.target));
+  r.update(0.25);
+  assert.equal(r.phase, 'result');
+  assert.equal(r.last.synced, true);
+  assert.equal(r.syncStreak, 1);
+  assert.equal(r.syncCount, 1);
+  assert.equal(r.shiftCharge, 0.5);
+  assert.equal(shiftMeterState(r).hot, true);
+
+  // Shift 2: clear main first, then lineup quickly during grace -> 2nd Synchronized Shift fills Bypass Stamp to 1.0!
+  r.next(); r.setPhase('play');
+  r.update(0.45);
+  assert.equal(r.cur.lineup.waiting, true);
+  r.update(0.3);
+  assert.ok(r.inspect(r.cur.lineup.target));
+  assert.equal(r.phase, 'result');
+  assert.equal(r.last.synced, true);
+  assert.equal(r.syncStreak, 2);
+  assert.equal(r.shiftCharge, 1);
+  assert.equal(shiftMeterState(r).text, 'BYPASS [B]');
+
+  // Shift 3: fire Auto-Verify Bypass Stamp -> clears both main desk & lineup desk instantly!
+  r.next(); r.setPhase('play');
+  assert.equal(r.canBypass, true);
+  assert.equal(r.bypass(), true);
+  assert.equal(r.phase, 'result');
+  assert.equal(r.last.pass, true);
+  assert.equal(r.last.bypassed, true);
+  assert.equal(r.cur.lineup.selected, r.cur.lineup.target);
+  assert.equal(r.shiftCharge, 0);
+  assert.equal(r.bypasses, 1);
+  assert.equal(r.canBypass, false);
+});

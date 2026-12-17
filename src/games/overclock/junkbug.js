@@ -1,4 +1,5 @@
 import { cast } from '../kit/cast.js';
+import { drawGlow, ease, rgba } from '../kit/fx.js';
 import { BUGS } from './swarm.js';
 import { MID } from './table.js';
 
@@ -77,25 +78,66 @@ function fallback(c,g,t,tone,hi) {
     c.fillStyle=ink; c.fillRect(i*7-2,22,4,9);
   }
 }
-function bot(c,g,t,bug) {
+function bot(c, g, t, bug) {
   const tone = g.blink ? paper : bug.tone;
+  const dmgRatio = 1 - g.hp / Math.max(1, bug.hp);
   c.save(); c.translate(g.x, g.y);
   c.lineJoin = 'round'; c.lineCap = 'round';
+  // Dynamic boss core aura & fracture glow scaling with missing HP
+  drawGlow(c, 0, 0, 92 + dmgRatio * 48, g.stagger > 0 ? '#ffc933' : bug.tone, 0.28 + dmgRatio * 0.28);
+  if (g.stagger > 0) {
+    c.save();
+    c.strokeStyle = '#ffc933'; c.lineWidth = 4; c.setLineDash([12, 10]);
+    c.rotate(t * 5);
+    c.beginPath(); c.arc(0, 0, 68, 0, TAU); c.stroke();
+    c.setLineDash([]);
+    c.restore();
+  }
   if (!invader(c, g, t, bug)) fallback(c, g, t, tone, bug.accent);
-  c.translate(0,-85);
-  c.fillStyle=ink; c.beginPath(); c.roundRect(-66,-17,132,35,9); c.fill();
-  c.fillStyle=paper; c.textAlign='center'; c.font="900 15px 'AK Mono',monospace";
-  c.fillText(bug.name,0,0);
-  for(let i=0;i<bug.hp;i++) {
-    c.fillStyle=i<g.hp?tone:'#41305c';
-    c.fillRect(-56+i*112/bug.hp,6,112/bug.hp-2,6);
+  // Glowing boss core fracture seams when damaged
+  if (dmgRatio > 0.05) {
+    c.save();
+    c.globalCompositeOperation = 'lighter';
+    c.strokeStyle = g.stagger > 0 ? '#fff5a8' : '#ffc933';
+    c.lineWidth = 2.5 + dmgRatio * 2.5;
+    const rays = Math.min(6, 2 + Math.ceil(dmgRatio * 4));
+    for (let i = 0; i < rays; i++) {
+      const a = i * (TAU / rays) + 0.4;
+      const len = 18 + dmgRatio * 28;
+      c.beginPath();
+      c.moveTo(0, 0);
+      c.lineTo(Math.cos(a - 0.15) * len * 0.55, Math.sin(a - 0.15) * len * 0.55);
+      c.lineTo(Math.cos(a) * len, Math.sin(a) * len);
+      c.stroke();
+    }
+    drawGlow(c, 0, 0, 26 + dmgRatio * 20, '#fff5b8', 0.45 + dmgRatio * 0.3);
+    c.restore();
+  }
+  c.translate(0, -85);
+  c.fillStyle = ink; c.beginPath(); c.roundRect(-68, -18, 136, 37, 10); c.fill();
+  c.strokeStyle = g.stagger > 0 ? '#ffc933' : bug.accent; c.lineWidth = 2; c.stroke();
+  c.fillStyle = paper; c.textAlign = 'center'; c.font = "900 15px 'AK Mono',monospace";
+  c.fillText(g.stagger > 0 ? 'STAGGERED!' : bug.name, 0, 0);
+  for (let i = 0; i < bug.hp; i++) {
+    c.fillStyle = i < g.hp ? tone : '#41305c';
+    c.fillRect(-56 + (i * 112) / bug.hp, 6, 112 / bug.hp - 2, 6);
   }
   c.restore();
 }
-export function insects(c,S,reduced) {
-  const g=S.swarm,bug=BUGS[g.stage], t=reduced?0:S.t;
+export function insects(c, S, reduced) {
+  const g = S.swarm, bug = BUGS[g.stage], t = reduced ? 0 : S.t;
   c.save();
-  if (g.hp) bot(c,g,t,bug);
+  // Boss shockwave rings
+  for (const w of g.waves || []) {
+    const k = Math.min(1, w.t / w.life), e = ease.outCubic(k);
+    c.save();
+    c.globalCompositeOperation = 'lighter';
+    c.strokeStyle = rgba(w.color, (1 - k) * 0.85);
+    c.lineWidth = 10 * (1 - k) + 2;
+    c.beginPath(); c.arc(w.x, w.y, 24 + w.max * e, 0, TAU); c.stroke();
+    c.restore();
+  }
+  if (g.hp) bot(c, g, t, bug);
   else if (g.wait > .42) {
     const k = (1.12 - g.wait) / .7;
     c.save(); c.translate(g.x, g.y);
@@ -126,8 +168,10 @@ export function insects(c,S,reduced) {
     dot(c,0,0,9,paper); dot(c,1,2,5,ink);
     c.restore();
   }
-  for(const b of S.balls) if (b.live && b.bolt>0) {
-    c.strokeStyle='#68fff1'; c.lineWidth=4; c.beginPath(); c.arc(b.x,b.y,18,0,TAU); c.stroke();
+  for (const b of S.balls) if (b.live && (b.bolt > 0 || b.phantom)) {
+    drawGlow(c, b.x, b.y, b.phantom ? 44 : 32, b.phantom ? '#ffc933' : '#68fff1', 0.52);
+    c.strokeStyle = b.phantom ? '#ffc933' : '#68fff1'; c.lineWidth = 4;
+    c.beginPath(); c.arc(b.x, b.y, b.phantom ? 20 : 18, 0, TAU); c.stroke();
   }
   if (g.hp) {
     c.translate(MID,795);

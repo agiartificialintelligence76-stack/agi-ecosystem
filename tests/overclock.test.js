@@ -363,6 +363,7 @@ test('the launch cue uses the calibrated plunger bands including their exact bou
 });
 
 import { lightCore, repel } from '../src/games/overclock/orbit.js';
+import { invade, chargeSwarm } from '../src/games/overclock/swarm.js';
 test('three distinct satellite cores arm a single magnetic save in the middle gap', () => {
   const orbit = { mask: 0, saves: 0 };
   for (const n of [2, 0, 2]) assert.equal(lightCore(orbit, n), false);
@@ -373,4 +374,42 @@ test('three distinct satellite cores arm a single magnetic save in the middle ga
   assert.ok(ball.vy < 0 && ball.y < 995);
   assert.equal(orbit.mask, 0);
   assert.equal(orbit.saves, 1);
+});
+
+test('Bug Hunt GOTY: chaining parries & skill-shot rails triggers Overclock Surge Multiball with Phantom Ball, stagger and 2x boss damage', () => {
+  const S = createSim({ seed: 19 });
+  invade(S);
+  S.phase = 'play';
+  S.balls[0].mode = 'play'; S.balls[0].live = true; S.balls[0].x = 240; S.balls[0].y = 850;
+  // Skill-shot rail chain awards escalating rail chain bonus and charges Overclock Surge
+  chargeSwarm(S, 'orbit', 100, 400);
+  chargeSwarm(S, 'ramp', 200, 420);
+  assert.equal(S.swarm.railChain, 2);
+  assert.ok(S.ev.some((e) => e.type === 'railChain' && e.chain === 2));
+
+  // Chaining 3 parries fills & ignites Overclock Surge Multiball
+  const P = createSim({ seed: 29 });
+  invade(P);
+  P.phase = 'play';
+  P.balls[0].mode = 'play'; P.balls[0].live = true; P.balls[0].x = 260; P.balls[0].y = 820;
+  assert.equal(P.swarm.surge.active, false);
+  chargeSwarm(P, 'parry', 220, 900);
+  chargeSwarm(P, 'parry', 380, 900);
+  assert.equal(P.swarm.surge.active, false);
+  const triggered = chargeSwarm(P, 'parry', 220, 900);
+  assert.equal(triggered, true);
+  assert.equal(P.swarm.surge.active, true);
+  assert.equal(P.swarm.surges, 1);
+  assert.ok(P.swarm.stagger > 2, 'boss is staggered on Overclock Surge');
+  assert.ok(P.R.overclock >= 9, '2x Score Overdrive activated');
+  assert.equal(P.R.multiball, true, 'multiball active');
+  const phantom = P.balls.find((b) => b.phantom);
+  assert.ok(phantom, 'Phantom Bonus Ball launched from socket');
+  assert.ok(P.ev.some((e) => e.type === 'overclockSurge'));
+
+  // Boss takes 2x damage while Overclock Surge is active
+  const hp0 = P.swarm.hp;
+  phantom.x = P.swarm.x; phantom.y = P.swarm.y + 40; phantom.vx = 0; phantom.vy = -600;
+  stepSim(P, DT);
+  assert.equal(P.swarm.hp, Math.max(0, hp0 - 2), 'Overclock Surge deals 2x boss damage');
 });

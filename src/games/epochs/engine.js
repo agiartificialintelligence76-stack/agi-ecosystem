@@ -113,7 +113,7 @@ export function initWorld(L, bodies) {
 
 export function cloneWorld(W) {
   return {
-    t: W.t, n: W.n, status: W.status, ...(W.linked && { linked: true }),
+    t: W.t, n: W.n, status: W.status, ...(W.linked && { linked: true }), ...(W.chronoSync && { chronoSync: W.chronoSync }),
     bp: W.bp.slice(), bd: W.bd.slice(), bs: W.bs.slice(), boxes: W.boxes.slice(), base: W.base,
     timers: W.timers.slice(), open: W.open.slice(), pressed: W.pressed.slice(), beams: W.beams.map((b) => ({ ...b })),
   };
@@ -130,6 +130,49 @@ function enterable(L, W, q, a) {
   if (k === DOOR) return W.open[q] === 1;
   if (k === ARROW) return L.arg[q] === a;
   return true;
+}
+
+// Active laser beam cells on the board right now (for Chrono-Sync paradox detection).
+export function beamCells(L, W) {
+  const cells = new Set();
+  for (const bm of W.beams || []) {
+    let q = neighbor(L, bm.from, bm.dir);
+    while (q >= 0) {
+      if (q === bm.end) { if (bm.hit) cells.add(q); break; }
+      cells.add(q);
+      if (q === bm.to) break;
+      q = neighbor(L, q, bm.dir);
+    }
+  }
+  return cells;
+}
+
+// Check whether cell `p` is adjacent (Manhattan <= 1) to an active laser beam/emitter or hazard gate.
+export function nearHazard(L, W, p) {
+  const beams = beamCells(L, W);
+  let beamClose = beams.has(p);
+  let gateClose = L.kind[p] === DOOR || L.kind[p] === TIMER;
+  for (let d = 0; d < 4; d++) {
+    const q = neighbor(L, p, d);
+    if (q < 0) continue;
+    if (beams.has(q) || L.kind[q] === EMIT) beamClose = true;
+    if (L.kind[q] === DOOR || L.kind[q] === TIMER || L.kind[q] === TOGGLE) gateClose = true;
+  }
+  return { hazard: beamClose || gateClose, beam: beamClose, gate: gateClose };
+}
+
+// Pure deterministic Chrono-Sync & Temporal Mastery Streak calculator.
+export function chronoScore({ stars = 0, chronoSync = 0, diamond = false, streak = 0, ticks = 0, parTicks = 10 } = {}) {
+  const syncs = Math.max(0, Math.floor(chronoSync));
+  const nextStreak = stars >= 2 ? Math.max(0, Math.floor(streak)) + 1 : 0;
+  const mult = +(1 + Math.min(2, nextStreak * 0.25 + (syncs > 0 ? 0.4 : 0))).toFixed(2);
+  const base = stars * 200 + Math.max(0, parTicks - ticks) * 30;
+  const syncBonus = syncs * 250;
+  const diamondBonus = diamond ? 200 : 0;
+  const score = Math.round((base + syncBonus + diamondBonus) * mult);
+  const chronoMeter = Math.min(1, +(nextStreak * 0.25 + syncs * 0.4 + (diamond ? 0.25 : 0)).toFixed(3));
+  const rank = score >= 1450 ? 'S+' : score >= 950 ? 'S' : score >= 550 ? 'A' : score >= 250 ? 'B' : 'C';
+  return { score, syncBonus, nextStreak, mult, chronoMeter, rank };
 }
 
 // A temporal bridge requires two living bodies, one on each end.
@@ -150,9 +193,14 @@ export function tick(L, W, inputs, ev = null) {
   let flips = 0, timed = 0;
   const mate = inputs[live] === -2 ? partner(L, W) : -1;
   if (mate >= 0) {
+    const hLive = nearHazard(L, W, W.bp[live]);
+    const hMate = nearHazard(L, W, W.bp[mate]);
+    const chronoSync = hLive.hazard || hMate.hazard;
+    const beamSync = hLive.beam || hMate.beam;
     if (L.def.flip) [W.bp[live], W.bp[mate]] = [W.bp[mate], W.bp[live]];
     W.linked = true;
-    ev?.push({ type: 'rift', i: mate });
+    if (chronoSync) W.chronoSync = (W.chronoSync || 0) + 1;
+    ev?.push({ type: 'rift', i: mate, chronoSync, beamSync });
   }
   const liveFrom = W.bp[live];
   const enter = (q, who) => {

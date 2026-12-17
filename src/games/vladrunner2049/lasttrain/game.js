@@ -90,8 +90,8 @@ function select(track) {
   return row;
 }
 
-let impulse = null, tag;
-const commands = { ArrowLeft: -1, KeyA: -1, ArrowRight: 1, KeyD: 1, Space: 'tag', KeyQ: 'tag' };
+let impulse = null, tag, drive;
+const commands = { ArrowLeft: -1, KeyA: -1, ArrowRight: 1, KeyD: 1, Space: 'tag', KeyQ: 'tag', KeyE: 'surge', ShiftLeft: 'surge', ShiftRight: 'surge' };
 const controls = {
   bind(canvas, pad, playing) {
     const press = (e, cmd) => {
@@ -106,7 +106,9 @@ const controls = {
         el('span', null, word), !TOUCH && el('kbd', null, hint));
     }
     tag = key('tag', 'Tag', 'Space');
-    pad.append(key(-1, '◀ Left', 'A'), tag, key(1, 'Right ▶', 'D'));
+    drive = key('surge', 'Drive', 'E');
+    drive.classList.add('lt-drive');
+    pad.append(key(-1, '◀ Left', 'A'), tag, drive, key(1, 'Right ▶', 'D'));
   },
   reset() { impulse = null; },
   key(code, repeat) {
@@ -116,15 +118,26 @@ const controls = {
   },
   read() { const cmd = impulse; impulse = null; return cmd; },
   paint(s) {
-    if (tag.dataset.energy === String(s.echo)) return;
-    tag.dataset.energy = s.echo;
-    tag.style.setProperty('--charge', s.echo + '%');
-    tag.setAttribute('aria-disabled', String(s.echo < 100));
-    tag.firstChild.textContent = s.echo === 100 ? 'Tag in!' : 'Tag';
+    if (tag.dataset.energy !== String(s.echo)) {
+      tag.dataset.energy = s.echo;
+      tag.style.setProperty('--charge', s.echo + '%');
+      tag.setAttribute('aria-disabled', String(s.echo < 100));
+      tag.firstChild.textContent = s.echo === 100 ? 'Tag in!' : 'Tag';
+    }
+    const odPct = s.overdrive > 0 ? Math.round((s.overdrive / rules.OVERDRIVE_DURATION) * 100) : (s.afterimage || 0);
+    const key = (s.overdrive > 0 ? 'live:' : '') + odPct;
+    if (drive.dataset.drive !== key) {
+      drive.dataset.drive = key;
+      drive.dataset.ready = s.afterimage === 100 && s.overdrive <= 0 ? '1' : '0';
+      drive.dataset.live = s.overdrive > 0 ? '1' : '0';
+      drive.style.setProperty('--charge', odPct + '%');
+      drive.setAttribute('aria-disabled', String(s.afterimage < 100 || s.overdrive > 0));
+      drive.firstChild.textContent = s.overdrive > 0 ? 'Drive 2×' : s.afterimage === 100 ? 'Drive!' : 'Drive';
+    }
   },
 };
-const hint = TOUCH ? 'Tap the enemy’s half when STRIKE turns gold. Tap TAG at full energy.'
-  : 'Press ← or → on gold, or click that half of the screen. Space tags in your partner.';
+const hint = TOUCH ? 'Tap the enemy’s half when STRIKE turns gold. Tap TAG at full energy or DRIVE for Phantom Overdrive.'
+  : 'Press ← or → on gold, or click that half. Space tags your partner; E unleashes Phantom Echo Drive.';
 launch({
   id: 'vladrunner2049', edition: 'lasttrain', name: 'Vlad Runner 2049 · Last Train to the Spire',
   loading: 'Boarding…', rules, createRenderer, createScore, scene, controls, select, hero: () => hero,
@@ -139,11 +152,12 @@ launch({
   hint, guide: [
     ['Strike.', hint],
     ['Wait for white.', 'A last-second hit is perfect. Brutes take two hits. A missed swing breaks your chain.'],
-    ['Tag in.', 'A full gauge lets your partner sweep both sides. Save it for a crowd or a boss.'],
+    ['Tag in.', 'A full gauge lets your partner sweep both sides and ignites Relay Rush (1.25× points). Save it for a crowd or a boss.'],
+    ['Echo Drive.', 'Chain consecutive perfects or Tag Relays to fill the Phantom Drive bar, then press E for 2× Phantom Overdrive and wider perfect timing.'],
     ['Make it home.', 'Beat the three bosses in Story. Endless and Daily Run keep going. Everyone gets the same daily train at midnight UTC.'],
   ],
   previous: ['mixtape', 'Mixtape'], location: s => rules.DISTRICTS[s.district].name,
-  stats: s => [s.kills + ' KOs', s.perfects + ' perfect', s.bestChain + ' chain'],
+  stats: s => ['Rank ' + rules.styleGrade(s), s.kills + ' KOs', s.perfects + ' perfect', s.bestChain + ' chain'],
   star: e => e.type === 'tag',
   line: s => s.status === 'won' ? 'we saved everyone’s memories. including the waiter’s. you still owe him for dinner.'
     : s.boss ? 'the big one looked smaller on the security feed.' : s.tags ? 'my turn to carry you. literally.' : 'the next train’s in twelve seconds. stretch.',

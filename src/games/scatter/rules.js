@@ -1,7 +1,7 @@
 // Thunder Scatter. One seed determines every deal, flip and refill.
 export const COLS = 5, ROWS = 4, SCATTER = 8, WILD = 9, GOLD = 10;
 export const NAMES = ['Diamond', 'Club', 'Heart', 'Spade', 'Jack', 'Queen', 'King', 'Ace'];
-export const BONUS_LIMIT = 20;
+export const BONUS_LIMIT = 20, STORM_MAX = 3, SEAL_COOLDOWN = 4;
 
 // Points per way for matching 3, 4 or 5 columns from the left.
 export const PAY = [
@@ -21,8 +21,46 @@ export function dailySeed(date = new Date()) {
 }
 
 export function create(seed = 1) {
-  return { seed: seed >>> 0, rng: seed >>> 0, spins: 0, total: 0,
-    free: 0, bonusTotal: 0, bonusLength: 0 };
+  return {
+    seed: seed >>> 0, rng: seed >>> 0, spins: 0, total: 0,
+    free: 0, bonusTotal: 0, bonusLength: 0,
+    stormCharge: 0, stormColumn: -1, stormTriggers: 0,
+    sealCooldown: 0, sealedIndex: -1, sealedCard: null, sealsUsed: 0,
+    lastBoard: null,
+  };
+}
+
+export function canSeal(state) {
+  return Boolean(state && !state.free && state.sealCooldown === 0);
+}
+
+// Tactically hold one card on the board for the next normal deal (once per 4 normal deals).
+export function seal(state, index, board = state?.lastBoard) {
+  if (!canSeal(state)) return false;
+  if (index === null || index === -1 || index === state.sealedIndex) {
+    state.sealedIndex = -1;
+    state.sealedCard = null;
+    return false;
+  }
+  if (!Number.isInteger(index) || index < 0 || index >= COLS * ROWS) return false;
+  if (!Array.isArray(board) || board[index] == null) return false;
+  state.sealedIndex = index;
+  state.sealedCard = board[index];
+  return true;
+}
+
+export function clearSeal(state) {
+  if (!state) return;
+  state.sealedIndex = -1;
+  state.sealedCard = null;
+}
+
+export function scatterGrade(total) {
+  if (total >= 12000) return 'S+';
+  if (total >= 6000) return 'S';
+  if (total >= 2600) return 'A';
+  if (total >= 1000) return 'B';
+  return 'C';
 }
 
 // Mulberry32, keeping the cursor in the plain game state for exact replays.
@@ -79,7 +117,7 @@ export function score(board) {
 
 // Flip winning gold in place, then apply gravity to all surviving cards.
 // Keep snapshots intact for the renderer and deal only the gaps at the top.
-function refill(state, bonus, last) {
+function refill(state, bonus, last, opts = null) {
   const board = Array(COLS * ROWS).fill(null);
   if (last) {
     for (let col = 0; col < COLS; col++) {
@@ -90,29 +128,53 @@ function refill(state, bonus, last) {
         bottom -= COLS;
       }
     }
+  } else if (opts && opts.sealedIndex >= 0 && opts.sealedCard != null) {
+    board[opts.sealedIndex] = opts.sealedCard;
   }
   const arrivals = [];
+  const crownCol = !last && opts ? opts.stormColumn : -1;
   for (let i = 0; i < board.length; i++) {
     if (board[i] !== null) continue;
     arrivals.push(i);
-    board[i] = draw(state, bonus, i % COLS);
+    let card = draw(state, bonus, i % COLS);
+    if (crownCol >= 1 && crownCol < COLS - 1 && i % COLS === crownCol && card < NAMES.length) {
+      card = GOLD + card;
+    }
+    board[i] = card;
   }
   return { board, arrivals, ...score(board) };
 }
 
 export function spin(state) {
   const bonus = state.free > 0;
+  let sealedIndex = -1, sealedCard = null, stormColumn = -1;
   if (bonus) state.free--;
   else {
     state.spins++;
     state.bonusTotal = 0;
     state.bonusLength = 0;
+    if (state.sealedIndex >= 0 && state.sealedCard != null && state.sealCooldown === 0) {
+      sealedIndex = state.sealedIndex;
+      sealedCard = state.sealedCard;
+      state.sealedIndex = -1;
+      state.sealedCard = null;
+      state.sealCooldown = SEAL_COOLDOWN;
+      state.sealsUsed++;
+    } else if (state.sealCooldown > 0) {
+      state.sealCooldown--;
+    }
+    if (state.stormColumn >= 1 && state.stormColumn < COLS - 1) {
+      stormColumn = state.stormColumn;
+      state.stormColumn = -1;
+      state.stormCharge = 0;
+      state.stormTriggers++;
+    }
   }
 
   const steps = [], levels = ladder(bonus);
   let last, base = 0, points = 0, mult = levels[0];
   do {
-    last = refill(state, bonus, last);
+    last = refill(state, bonus, last, last ? null : { sealedIndex, sealedCard, stormColumn });
     last.mult = levels[Math.min(steps.length, levels.length - 1)];
     last.points = last.base * last.mult;
     steps.push(last);
@@ -123,6 +185,18 @@ export function spin(state) {
 
   state.total += points;
   if (bonus) state.bonusTotal += points;
+  state.lastBoard = last.board.slice();
+
+  // Every 2+ tumble cascade chain charges the Raijin Storm Crown for the next normal deal.
+  const cascades = steps.length - 1;
+  let stormCharged = false;
+  if (cascades >= 2 && stormColumn < 0 && state.stormColumn < 0) {
+    state.stormCharge = Math.min(STORM_MAX, state.stormCharge + 1);
+    stormCharged = true;
+    if (state.stormCharge >= STORM_MAX) {
+      state.stormColumn = 1 + ((state.spins + state.stormTriggers) % 3);
+    }
+  }
 
   // Scatters survive every tumble. Count them once after the last refill.
   const scatters = last.board.filter(id => id === SCATTER).length;
@@ -131,6 +205,10 @@ export function spin(state) {
   state.bonusLength += awarded;
   state.free += awarded;
 
-  return { steps, points, base, mult, bonus, awarded, free: state.free,
-    bonusTotal: state.bonusTotal, scatters };
+  return {
+    steps, points, base, mult, bonus, awarded, free: state.free,
+    bonusTotal: state.bonusTotal, scatters,
+    sealedIndex, stormColumn, stormCharged,
+    stormCharge: state.stormCharge, nextStormColumn: state.stormColumn,
+  };
 }

@@ -235,7 +235,7 @@ export function produceIcon(id, px = 28) {
 
 // ---------- the soil ----------
 // a plot: its soil (dark when wet, pale and cracked when dry), furrows; locked plots are grass with a little sign
-export function drawPlot(c, x, y, s, { open, w, locked, cost, hover, flash, comp, night }) {
+export function drawPlot(c, x, y, s, { open, w, locked, cost, hover, flash, comp, night, hybrid = false }) {
   const r = s * 0.16, pad = s * 0.05;
   c.save(); c.translate(x, y);
   if (!open) {
@@ -259,14 +259,30 @@ export function drawPlot(c, x, y, s, { open, w, locked, cost, hover, flash, comp
   }
   const dry = 1 - Math.min(1, w * 1.3), wet = Math.max(0, (w - 0.55) / 0.45);
   const soil = mix(mix(mix('#6b4428', '#4b2c17', wet), '#b98a58', dry), '#2a2a52', night * 0.35);
+  // Warm timber raised planter bed frame with beveled oak sides and corner pegs
   c.beginPath(); c.roundRect(pad, pad, s - pad * 2, s - pad * 2, r);
-  c.fillStyle = '#713e37'; c.fill();
-  c.beginPath(); c.roundRect(pad, pad, s - pad * 2, s - pad * 3.6, r);
-  const bed = c.createLinearGradient(pad, pad, pad, s);
-  bed.addColorStop(0, wet > .2 ? '#976146' : '#e2a36b');
-  bed.addColorStop(.84, soil); bed.addColorStop(1, '#694436');
+  c.fillStyle = hybrid ? '#8f5217' : '#633722'; c.fill();
+  c.beginPath(); c.roundRect(pad, pad, s - pad * 2, s - pad * 3.1, r);
+  const timber = c.createLinearGradient(pad, pad, pad, s - pad);
+  timber.addColorStop(0, hybrid ? '#ffd86b' : '#d69959');
+  timber.addColorStop(0.5, hybrid ? '#d48d28' : '#a86939');
+  timber.addColorStop(1, '#754424');
+  c.fillStyle = timber; c.fill();
+  c.lineWidth = Math.max(1.4, s * 0.032); c.strokeStyle = hybrid ? '#ffe988' : INK; c.stroke();
+  // Corner wooden pegs
+  const peg = s * 0.034;
+  c.fillStyle = hybrid ? '#fff5c0' : '#f0c48a';
+  for (const [px, py] of [[pad + peg * 2.2, pad + peg * 2.2], [s - pad - peg * 2.2, pad + peg * 2.2], [pad + peg * 2.2, s - pad * 2.3 - peg], [s - pad - peg * 2.2, s - pad * 2.3 - peg]]) {
+    c.beginPath(); c.arc(px, py, peg, 0, TAU); c.fill();
+  }
+  // Inner soil trough
+  const ip = pad + s * 0.068;
+  c.beginPath(); c.roundRect(ip, ip, s - ip * 2, s - ip * 2 - pad * 1.1, r * 0.65);
+  const bed = c.createLinearGradient(ip, ip, ip, s - ip);
+  bed.addColorStop(0, wet > .2 ? '#7c4e36' : '#c98e5b');
+  bed.addColorStop(.82, soil); bed.addColorStop(1, '#4c2d1f');
   c.fillStyle = bed; c.fill();
-  c.lineWidth = Math.max(1.4, s * 0.034); c.strokeStyle = INK; c.stroke();
+  c.lineWidth = Math.max(1, s * 0.02); c.strokeStyle = rgba(INK, 0.55); c.stroke();
   c.save(); c.clip();
   c.strokeStyle = rgba('#2a160a', 0.28 - dry * 0.12); c.lineWidth = Math.max(1, s * 0.03);
   for (const k of [0.32, 0.5, 0.68]) { c.beginPath(); c.moveTo(s * 0.16, s * k); c.quadraticCurveTo(s * 0.5, s * (k - 0.03), s * 0.84, s * k); c.stroke(); }

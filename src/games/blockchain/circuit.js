@@ -42,15 +42,30 @@ export function sockets(g, L, se, t) {
   g.strokeStyle = '#65fdeb'; g.lineWidth = .045;
   g.strokeRect(-.04, -.04, 8.08, 8.08);
   if (se.s.sockets?.length === 2) {
-    const [a,b] = se.s.sockets;
-    g.save(); g.setLineDash([.14,.18]); g.lineDashOffset = -.8 * t;
-    g.strokeStyle = '#78fff4aa';
-    g.beginPath(); g.moveTo(a % 8 + .5, (a >> 3) + .5);
-    g.lineTo(a % 8 + .5, (b >> 3) + .5); g.lineTo(b % 8 + .5, (b >> 3) + .5);
-    g.stroke(); g.restore();
+    const [a, b] = se.s.sockets;
+    const ax = a % 8 + 0.5, ay = (a >> 3) + 0.5;
+    const bx = b % 8 + 0.5, by = (b >> 3) + 0.5;
+    // Luminous conduit beam linking both power sockets
+    g.save();
+    g.globalCompositeOperation = 'lighter';
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    g.strokeStyle = 'rgba(63, 240, 195, 0.35)';
+    g.lineWidth = 0.22;
+    g.beginPath(); g.moveTo(ax, ay); g.lineTo(ax, by); g.lineTo(bx, by); g.stroke();
+    g.setLineDash([0.22, 0.16]); g.lineDashOffset = -1.6 * t;
+    g.strokeStyle = '#fff495';
+    g.lineWidth = 0.08;
+    g.beginPath(); g.moveTo(ax, ay); g.lineTo(ax, by); g.lineTo(bx, by); g.stroke();
+    g.restore();
   }
   for (const i of se.s.sockets || []) {
     g.save(); g.translate(i % 8 + .5, (i >> 3) + .5);
+    const pulse = 0.5 + 0.5 * Math.sin(4.5 * t + i);
+    const grd = g.createRadialGradient(0, 0, 0, 0, 0, 0.62);
+    grd.addColorStop(0, `rgba(101, 253, 235, ${0.42 + pulse * 0.25})`);
+    grd.addColorStop(1, 'rgba(101, 253, 235, 0)');
+    g.fillStyle = grd;
+    g.beginPath(); g.arc(0, 0, 0.62, 0, Math.PI * 2); g.fill();
     g.fillStyle = '#146f82';
     g.beginPath(); g.arc(0, 0, .37 + .035 * Math.sin(4 * t), 0, Math.PI * 2); g.fill(); g.stroke();
     g.fillStyle = '#fff495';

@@ -36,6 +36,8 @@ function venue(scene) {
   };
   const dark = unlit({color:0x170e35}), blue = unlit({color:0x412a75});
   const pulse = unlit({color:mint}), stripe = unlit({color:pink});
+  const goldGlow = unlit({color:0xffce26, transparent:true, opacity:0, blending:T.AdditiveBlending, depthWrite:false});
+  const beatRingMat = unlit({color:0x36fff1, transparent:true, opacity:.45, blending:T.AdditiveBlending, depthWrite:false});
   box(dark,0,-.69,0,22,.72,14);
   prop(new T.CylinderGeometry(5.48,5.51,.32,96),blue,0,-.17);
   const disc = prop(new T.CircleGeometry(5.48,120),unlit({map:texture(1536,1536,vinyl)}));
@@ -45,6 +47,24 @@ function venue(scene) {
     const light = prop(new T.RingGeometry(r-w,r+w,128),m,0,.008);
     light.rotation.x = -Math.PI/2;
   }
+  // Beat-reactive expanding floor glow ring + Encore Overdrive golden aura ring
+  const beatRing = prop(new T.RingGeometry(4.65,5.38,96),beatRingMat,0,.014);
+  beatRing.rotation.x = -Math.PI/2;
+  const encoreRing = prop(new T.RingGeometry(2.1,5.58,96),goldGlow,0,.016);
+  encoreRing.rotation.x = -Math.PI/2;
+  // Sweeping rooftop stage spotlights
+  const beamGeo = new T.ConeGeometry(1.75, 11.5, 24, 1, true);
+  beamGeo.translate(0, -5.75, 0);
+  const spotMats = [
+    unlit({color:0x2ffafa, transparent:true, opacity:.11, side:T.DoubleSide, blending:T.AdditiveBlending, depthWrite:false}),
+    unlit({color:0xff2c7c, transparent:true, opacity:.11, side:T.DoubleSide, blending:T.AdditiveBlending, depthWrite:false}),
+  ];
+  const spots = [-1, 1].map((side, idx) => {
+    const beam = prop(beamGeo, spotMats[idx], side * 6.4, 7.6, -4.6);
+    beam.rotation.z = side * .46;
+    beam.rotation.x = .28;
+    return beam;
+  });
   const speakers = unlit({ map:texture(384,768,speaker) });
   const towers = [];
   for(const side of [-1,1]) {
@@ -69,15 +89,35 @@ function venue(scene) {
   const meters = new T.InstancedMesh(cube,pulse,42);
   scene.add(meters);
   const temp = new T.Object3D();
-  return beat => {
-    const kick = REDUCED ? 0 : Math.exp(-7*(beat - Math.floor(beat)));
-    fans.position.y = .45 + kick*.19;
-    pulse.color.setRGB(.06+kick*.4,.52+kick*.48,.68+kick*.32);
-    stripe.color.setRGB(.72+kick*.28,.02+kick*.17,.18+kick*.19);
-    towers.forEach(group=>{group.scale.y=1+kick*.023;});
+  return (beat, encore = false) => {
+    const frac = beat - Math.floor(beat);
+    const kick = REDUCED ? 0 : Math.exp(-7*frac);
+    fans.position.y = .45 + kick*(encore ? .26 : .19);
+    if (encore) {
+      pulse.color.setRGB(.95+kick*.05, .74+kick*.22, .12+kick*.26);
+      stripe.color.setRGB(.96, .14+kick*.28, .44+kick*.25);
+    } else {
+      pulse.color.setRGB(.06+kick*.4,.52+kick*.48,.68+kick*.32);
+      stripe.color.setRGB(.72+kick*.28,.02+kick*.17,.18+kick*.19);
+    }
+    const ringScale = REDUCED ? 1 : .76 + frac*.32;
+    beatRing.scale.set(ringScale, ringScale, 1);
+    beatRingMat.opacity = REDUCED ? .16 : (1 - frac) * (encore ? .52 : .34);
+    beatRingMat.color.setHex(encore ? 0xffce26 : 0x36fff1);
+    goldGlow.opacity = encore ? .22 + kick * .28 : 0;
+    encoreRing.rotation.z = REDUCED ? 0 : beat * .45;
+    spots.forEach((beam, idx) => {
+      const side = idx ? 1 : -1;
+      const sweep = REDUCED ? 0 : sin(beat * .65 + idx * 1.9) * .28;
+      beam.rotation.z = side * .44 + sweep;
+      beam.rotation.x = .26 + (REDUCED ? 0 : cos(beat * .48 + idx) * .12);
+      spotMats[idx].opacity = (encore ? .17 : .09) + kick * .07;
+      spotMats[idx].color.setHex(encore ? (idx ? 0xffce26 : 0xff2c7c) : (idx ? 0xff2c7c : 0x2ffafa));
+    });
+    towers.forEach(group=>{group.scale.y=1+kick*(encore ? .04 : .023);});
     const t = REDUCED ? 0 : beat;
     for (let i=0;i<42;i++) {
-      const h = .08 + .14*(1+sin(t*4+i*.48)*cos(i*11-t*3)) + kick*.33;
+      const h = .08 + .14*(1+sin(t*4+i*.48)*cos(i*11-t*3)) + kick*(encore ? .46 : .33);
       temp.position.set((i-20.5)*.177,.3+h*.5,-5.75);
       temp.scale.set(.12,h,.065); temp.updateMatrix();
       meters.setMatrixAt(i,temp.matrix);
@@ -142,7 +182,8 @@ export function createStage(canvas, context) {
     camera.updateProjectionMatrix();
     zoom *= Math.exp(-dt*8);
     shake *= Math.exp(-dt*15);
-    lightShow(beat);
+    const encore = state.overdriveUntil > 0 && state.beat < state.overdriveUntil;
+    lightShow(beat, encore);
     for(const [id,actor] of actors) {
       if (actor.kind==='hero' || state.enemies.some(e=>e.id===id && e.kind===actor.kind)) continue;
       scene.remove(actor.model.root, actor.ground);

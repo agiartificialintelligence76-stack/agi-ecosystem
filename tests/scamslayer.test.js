@@ -14,6 +14,7 @@ import {
   createWorld, stepWorld, bladeDown, bladeMove, bladeUp, place, RULES, comboBonus, slicePoints, summary, resizeWorld,
 } from '../src/games/scamslayer/engine.js';
 import { createBot } from '../src/games/scamslayer/demo.js';
+import { summon, mark, dash, stalk, overdrive } from '../src/games/scamslayer/fox.js';
 import { LINES, makeVoice, endKey, shareText } from '../src/games/scamslayer/lines.js';
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
@@ -631,4 +632,37 @@ test('directional slashes earn four seconds of double points after three seals',
     if (i === 0) assert.equal(w.seals, 0);
   }
   assert.deepEqual([w.seals, w.festivals, w.power.double], [0, 1, 4]);
+});
+
+test('Foxfire GOTY: Nine-Tail Ink-Flash Overdrive slows time to 0.45x, chains crit lightning and awards Perfect Corner Cuts', () => {
+  const w = quiet('classic', { W: 600, H: 600 });
+  summon(w);
+  // Sharp 90-degree turn across three scams awards a Perfect Corner Cut and charges Kitsune Overdrive
+  for (const [x, y] of [[150, 420], [150, 140], [450, 140]]) {
+    place(w, 'seed', x, y);
+    mark(w, 1, x, y);
+  }
+  dash(w);
+  for (let i = 0; i < 40; i++) { stalk(w, 1 / 60); stepWorld(w, 1 / 60); }
+  assert.ok(w.fox.corners >= 1, 'sharp turn mid-dash triggers Perfect Corner Cut');
+  assert.ok(w.fox.overdrive.ratio > 0.5, 'combo dash charges Kitsune Overdrive');
+  // Charge the gauge to full and trigger Nine-Tail Ink-Flash Overdrive
+  w.fox.overdrive.charge(1, { auto: false });
+  assert.equal(overdrive(w), true);
+  assert.equal(w.fox.overdrive.active, true);
+  // Time slows to 0.45x during Overdrive
+  for (let i = 0; i < 60; i++) { stalk(w, 1 / 60); stepWorld(w, 1 / 60); }
+  assert.ok(Math.abs(w.ts - 0.45) < 0.03, `expected ~0.45x slow-mo, got ${w.ts}`);
+  // Cutting a target in Overdrive deals a guaranteed 2x Crit and chains lightning to the nearest uncut scam
+  const primary = place(w, 'airdrop', 220, 320);
+  const neighbor = place(w, 'badge', 360, 320);
+  const rug = place(w, 'rug', 280, 320);
+  mark(w, 2, 220, 320);
+  dash(w);
+  for (let i = 0; i < 30; i++) { stalk(w, 1 / 60); stepWorld(w, 1 / 60); }
+  assert.equal(primary.dead, true);
+  assert.equal(neighbor.dead, true, 'lightning chains to nearest uncut scam');
+  assert.equal(rug.dead, false, 'golden foxfire aura grants safe passage past rugs');
+  assert.ok(w.fox.chains >= 1);
+  assert.ok(w.events.some((e) => e.type === 'chain'));
 });

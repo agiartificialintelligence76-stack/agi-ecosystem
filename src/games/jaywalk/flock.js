@@ -1,4 +1,5 @@
 import { hazardAt, isSafe } from './world.js';
+import { PARADE } from './rules.js';
 
 function arch(world, i) {
   let row = i + 6;
@@ -9,7 +10,7 @@ function hatch() {
   return Array.from({length:3},(_,i)=>({x:(i-1)*.82,row:-1.25,hop:0,alive:true,delay:(i+1)*.195}));
 }
 export function escort(run) {
-  run.flock = { ducks:hatch(), history:[], gate:arch(run.world,0), saved:0, power:1, shield:0, grace:.86, legs:0 };
+  run.flock = { ducks:hatch(), history:[], gate:arch(run.world,0), saved:0, power:1, shield:0, grace:.86, legs:0, crownStreak:0, bestCrown:0 };
 }
 
 export function whistle(run) {
@@ -59,7 +60,24 @@ export function shelter(run) {
   if (!n) return;
   f.saved+=n; f.legs++;
   run.hearts+=n*2;
-  run.events.push({type:'shelter',n});
+  if (n >= PARADE.needDucks) {
+    f.crownStreak = (f.crownStreak || 0) + 1;
+    f.bestCrown = Math.max(f.bestCrown || 0, f.crownStreak);
+    const pBonus = PARADE.bonusPts * f.crownStreak;
+    run.bonus = (run.bonus || 0) + pBonus;
+    run.hearts += PARADE.heartBonus;
+    if (run.parade) {
+      if (run.parade.active) run.parade.charge(0.6, { auto: false });
+      else { run.parade.value = 1; run.parade.trigger(); }
+    }
+    run.events.push({ type: 'parade', on: true, streak: f.crownStreak, bonus: pBonus, mult: PARADE.mult, n });
+  } else {
+    f.crownStreak = 0;
+    if (run.parade?.charge(n / PARADE.needDucks, { auto: true })) {
+      run.events.push({ type: 'parade', on: true, streak: 1, bonus: PARADE.bonusPts, mult: PARADE.mult, n });
+    }
+  }
+  run.events.push({type:'shelter',n,royal:n>=PARADE.needDucks,streak:f.crownStreak});
   f.gate=arch(run.world,run.row);
   f.power=1;
   f.grace=.75;

@@ -11,8 +11,11 @@ import { award } from '../trophies.js';
 import { createShell, el } from '../kit/shell.js';
 import { createLoop } from '../kit/loop.js';
 import { fitCanvas } from '../kit/canvas.js';
-import { Particles, FloatText, Shake, rng, clamp, approach, TAU } from '../kit/fx.js';
-import { seedGarden, target, tilt } from './bloom.js';
+import {
+  AmbientMotes, Callouts, Flash, FloatText, Hitstop, Particles, Shake,
+  TAU, approach, clamp, drawSpeedLines, drawStarburst, rng,
+} from '../kit/fx.js';
+import { gardenerRank, nectarRatio, onWallBump, seedGarden, target, tilt } from './bloom.js';
 import { drawGarden } from './garden.js';
 import { REWORK, DEMO, SEED, REDUCED, TOUCH, QUERY } from '../kit/env.js';
 import { COURSES, HOLES } from './holes.js';
@@ -37,6 +40,7 @@ const shell = createShell({
     steps: [
       ['Follow the arrow', 'Brush both blossoms in any order. Each one tops up your gold ring and becomes a checkpoint.'],
       ['Save power', 'The gold ring drains as you steer. When empty your next push costs a stroke. Let go to coast downhill for free.'],
+      ['Apex Drift-Bloom', 'Carve smoothly around turns without hitting walls to charge Nectar Momentum. Release out of a turn for a golden Petal Surge and Master Gardener Streak bonus!'],
       ['Coast home', 'Slow down and release just before the pin. A black hole costs one stroke. Beat par to score a birdie.'],
     ],
     touch: [['Hold or drag', 'Steer'], ['Release', 'Coast']],
@@ -65,6 +69,7 @@ const holeChip = shell.chip('Hole', '1/6');
 holeChip.node.classList.add('gd-chip-hole');
 const parChip = shell.chip('Par', 3);
 const strokeChip = shell.chip('Strokes', 0, { accent: true });
+const bloomMeter = REWORK ? shell.meter('Bloom', { tone: 'gold' }) : null;
 
 // ---------- the stage: the 3D canvas, a vignette, the effects canvas on top (it takes the pointer) ----------
 const glCanvas = el('canvas', { class: 'gd-gl', role: 'img', 'aria-label': 'A 3D loss landscape with a ball and a cup' });
@@ -77,6 +82,11 @@ const fxView = fitCanvas(fxCanvas, { maxDpr: 2 });
 const parts = new Particles(260);
 const floats = new FloatText();
 const shake = new Shake({ max: 7, decay: 2.2 });
+const hitstop = new Hitstop();
+const flash = new Flash();
+const callouts = new Callouts();
+const pollenMotes = new AmbientMotes(30, { style: 'petals', colors: ['#ffe577', '#ff9ec4', '#fffaf0', '#96ffc8'], seed: 303 });
+let cupBurstT = 0;
 const fontReady = document.fonts?.load?.("900 40px 'AK Display'").then(() => document.fonts.load("800 40px 'AK Mono'")).catch(() => {});
 
 // ---------- state ----------
@@ -287,6 +297,7 @@ function onEvent(e) {
   }
   if (e.e === 'rail' || e.e === 'post') {
     if (e.v < 0.5) return;
+    if (REWORK && garden) onWallBump(garden);
     if (!DEMO) sound.bounce(e.v, e.e === 'post');
     if (e.e === 'post') { scene.flashPost(e.i); shake.kick(Math.min(0.2, e.v * 0.02)); shell.haptic(8); }
     burstAtBall({ count: Math.min(12, 3 + Math.round(e.v)), colors: e.e === 'post' ? ['#ffc933', '#ff4da6', '#fffaf0'] : ['#e4d9ff', '#fffaf0'], speed: [40, 60 + e.v * 18] });
@@ -302,9 +313,26 @@ function onSink() {
   phase = 'sunk'; phaseT = 0;
   sinkFrom = [ball.x, ball.z];
   const res = resultOf(strokes, def.par);
+  if (REWORK && garden && run?.stats) {
+    run.stats.bloomBonus = (run.stats.bloomBonus || 0) + (garden.bonusPoints || 0);
+    run.stats.surges = (run.stats.surges || 0) + (garden.surges || 0);
+  }
   if (mode === 'play' && strokes < def.par) award('gradient');
   scene.ripple(1); scene.popPin();
-  if (!DEMO) { sound.sink(res.tier); shell.haptic(res.tier >= 2 ? [16, 40, 24] : 14); sound.stop(); }
+  cupBurstT = .85;
+  flash.trigger('#ffc933', .34, .24);
+  callouts.show(res.name, {
+    color: res.tier >= 2 ? '#ffc933' : '#7dffcf',
+    sub: REWORK && garden?.bonusPoints ? `+${garden.bonusPoints} BLOOM BONUS` : vsPar(strokes, def.par),
+    life: 1.25, size: 28, yRatio: .22,
+  });
+  if (!DEMO) {
+    hitstop.hit(.055);
+    sound.sink(res.tier);
+    if (res.tier >= 2) shell.audio.sfx('crit', { pitch: 1.08 });
+    shell.haptic(res.tier >= 2 ? [16, 40, 24] : 14);
+    sound.stop();
+  }
   ui.setStamp(res, run.kind === 'daily' ? `${strokes} stroke${strokes === 1 ? '' : 's'} · ${vsPar(strokes, def.par)}` : `${strokes} stroke${strokes === 1 ? '' : 's'} · par ${def.par}`);
   stampT = 0;
   const P = projectGround(hole.cup[0], hole.cup[1], 0.2);
@@ -358,7 +386,7 @@ function courseOf(n) { return COURSES[n - 1]; }
 function startCourse(n) {
   closeCard();
   const c = courseOf(n);
-  run = { kind: 'course', course: n, idx: 0, defs: c.holes.map((h) => ({ ...h, course: n, preview: h.preview ?? c.preview })), scores: [], stats: { aces: 0, birdies: 0, eagles: 0, pits: 0 } };
+  run = { kind: 'course', course: n, idx: 0, defs: c.holes.map((h) => ({ ...h, course: n, preview: h.preview ?? c.preview })), scores: [], stats: { aces: 0, birdies: 0, eagles: 0, pits: 0, bloomBonus: 0, surges: 0 } };
   mode = 'play';
   firstShot = n === 1 && !shell.store.read().played;
   hintT = 0;
@@ -369,7 +397,7 @@ function startCourse(n) {
 function startDaily() {
   closeCard();
   const d = dailyDef(dateKey());
-  run = { kind: 'daily', course: 0, idx: 0, defs: [d], scores: [], stats: { aces: 0, birdies: 0, eagles: 0, pits: 0 } };
+  run = { kind: 'daily', course: 0, idx: 0, defs: [d], scores: [], stats: { aces: 0, birdies: 0, eagles: 0, pits: 0, bloomBonus: 0, surges: 0 } };
   mode = 'play';
   firstShot = false;
   shell.started();
@@ -414,13 +442,17 @@ function endRun() {
   phase = 'end';
   const pars = run.defs.map((h) => h.par);
   const t = totals(run.scores, pars);
+  const rank = gardenerRank(t.diff, run.stats?.bloomBonus || 0);
+  if (!DEMO && (t.diff <= 0 || rank === 'S' || rank === 'S+')) shell.audio.fanfare(rank);
   if (run.kind === 'daily') {
     const key = `daily-${run.defs[0].key}`;
     const before = shell.store.best(key);
+    const stats = [['Par', String(t.par)], ['Vs par', t.text], ['NaN pits', String(run.stats.pits)], ['Hole', run.defs[0].name, { wide: false }]];
+    if (REWORK) stats.push(['Petal surges', String(run.stats.surges || 0)], ['Bloom bonus', String(run.stats.bloomBonus || 0)]);
     shell.over({
-      title: `Daily hole · ${run.defs[0].key}`, score: t.strokes, label: `Strokes · ${t.text === 'E' ? 'even par' : `${t.text} vs par`}`,
+      title: `Daily hole · ${run.defs[0].key}`, rank, score: t.strokes, label: `Strokes · ${t.text === 'E' ? 'even par' : `${t.text} vs par`}`,
       bestKey: key, lower: true,
-      stats: [['Par', String(t.par)], ['Vs par', t.text], ['NaN pits', String(run.stats.pits)], ['Hole', run.defs[0].name, { wide: false }]],
+      stats,
       line: before == null || t.strokes < before ? pick(LINES.daily) : pick(LINES.daily),
       share: `I converged in ${t.strokes} stroke${t.strokes === 1 ? '' : 's'} (${t.text === 'E' ? 'even' : t.text}) on today’s daily hole in GRADIENT DESCENT on agi1.app ⛳💜`,
       onAgain: () => startDaily(), onMenu: () => toTitle(), again: 'Play it again',
@@ -434,10 +466,12 @@ function endRun() {
   shell.store.update((d) => { d.unlocked = Math.max(Number(d.unlocked) || 1, Math.min(3, n + 1)); d.done = { ...(d.done || {}), [n]: true }; });
   const sc = scorecard({ holes: run.defs, scores: run.scores, compact: true });
   const opened = n < 3 && unlockedBefore < n + 1 ? el('p', 'gd-unlock', el('b', null, 'Unlocked'), ` ${courseOf(n + 1).name}`) : null;
+  const stats = [['Vs par', t.text === 'E' ? 'Even' : t.text], ['Hole-in-ones', String(run.stats.aces)], ['Birdies', String(run.stats.birdies + run.stats.eagles)], ['NaN pits', String(run.stats.pits)]];
+  if (REWORK) stats.push(['Petal surges', String(run.stats.surges || 0)], ['Bloom bonus', String(run.stats.bloomBonus || 0)]);
   shell.over({
-    title: `${c.name} · done`, score: t.strokes, label: `Strokes · ${t.text === 'E' ? 'even par' : `${t.text} vs par`}`,
+    title: `${c.name} · done`, rank, score: t.strokes, label: `Strokes · ${t.text === 'E' ? 'even par' : `${t.text} vs par`}`,
     bestKey: `c${n}`, lower: true,
-    stats: [['Vs par', t.text === 'E' ? 'Even' : t.text], ['Hole-in-ones', String(run.stats.aces)], ['Birdies', String(run.stats.birdies + run.stats.eagles)], ['NaN pits', String(run.stats.pits)]],
+    stats,
     line: courseLine({ diff: t.diff, isBest: isBest && before != null }, pick),
     share: `I converged in ${t.strokes} strokes (${t.text === 'E' ? 'even par' : t.text}) on ${c.name} in GRADIENT DESCENT on agi1.app ⛳💜`,
     extra: el('div', 'gd-over-extra', opened, sc.node),
@@ -780,9 +814,16 @@ function animateDom(dt) {
 // ---------- the effects canvas: the slingshot's band, the power, the grab ring, sparkles, the glitch ----------
 const NF = "800 15px 'AK Mono', ui-monospace, monospace";
 function drawFx(dt) {
+  const surging = Boolean(REWORK && garden?.surgeTimer > 0);
   parts.update(dt); floats.update(dt);
+  pollenMotes.update(dt, surging ? 2.2 : 1);
+  flash.update(dt);
+  callouts.update(dt);
+  if (cupBurstT > 0) cupBurstT = Math.max(0, cupBurstT - dt);
   const ctx = fxView.begin();
   if (!ctx) return;
+  pollenMotes.draw(ctx, fxView.w, fxView.h, surging ? .78 : .48);
+  if (surging && !REDUCED) drawSpeedLines(ctx, fxView.w, fxView.h, renderT, '#ffc933', .42);
   const b = mode === 'play' || mode === 'demo' ? ballScreen() : null;
   if (mode === 'play' && phase === 'aim' && !aim && ball.prism && !ball.prism.spent && bannerT > 2.95) {
     const txt = ball.prism.ready ? 'BRAKE READY' : '◇  CATCH A PRISM TO BRAKE';
@@ -841,7 +882,17 @@ function drawFx(dt) {
     ctx.restore();
   }
   parts.draw(ctx);
+  if (cupBurstT > 0 && hole && !REDUCED) {
+    const P = projectGround(hole.cup[0], hole.cup[1], .24);
+    const prog = 1 - cupBurstT / .85;
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, 1 - prog);
+    drawStarburst(ctx, P.x, P.y, 18 + prog * 56, 10, '#ffc933', '#170a36', prog * 2.2);
+    ctx.restore();
+  }
   floats.draw(ctx);
+  flash.draw(ctx, fxView.w, fxView.h);
+  callouts.draw(ctx, fxView.w, fxView.h);
   // a NaN pit: the picture tears into glitchy slices
   if (glitchT > 0 && !REDUCED) {
     glitchT -= dt;
@@ -875,18 +926,39 @@ function steer(dt) {
     const q = ballScreen();
     dx = (p.x - q.x)/85; dz = (p.y - q.y)/76;
   }
-  const { spend, petal } = tilt(garden,ball,hole,dx,dz,dt);
+  const { spend, petal, surgeTriggered, surgeBonus } = tilt(garden,ball,hole,dx,dz,dt);
   if (spend) {
     if (strokes >= MAX_STROKES) { pickUp(); return false; }
     strokeChip.set(++strokes,{pop:true});
     if (!DEMO) { sound.putt(.65); shell.haptic(12); }
     if (strokes > 1) floatAtBall('+1 STROKE','#fff3af');
   }
+  if (surgeTriggered) {
+    flashBall = 1;
+    flash.trigger('#ffc933', .28, .2);
+    callouts.show('PETAL SURGE!', {
+      color: '#ffc933',
+      sub: `GARDENER STREAK ×${garden.gardenerStreak}  +${surgeBonus}`,
+      life: 1.05, size: 28, yRatio: .22,
+    });
+    burstAtBall({ count: 24, colors: ['#ffe577', '#ff9ec4', '#7dffcf', '#fffaf0'], speed: [70, 220], gravity: 110 });
+    if (!DEMO) {
+      shell.audio.sfx('dash', { pitch: 1.15 });
+      shell.audio.comboChime(garden.gardenerStreak, { base: 523.25, vol: .13 });
+      shell.haptic([10, 18, 10]);
+    }
+  }
   if (petal) {
     lastSpot = [petal.x,petal.z];
     flashBall = 1;
     scene.ripple(.6);
-    if (!DEMO) { sound.respawn(); shell.haptic(20); }
+    flash.trigger('#a8ffbe', .22, .16);
+    if (!DEMO) {
+      sound.respawn();
+      shell.audio.comboChime(Math.max(1, garden.gardenerStreak + 1), { base: 587.33, vol: .13 });
+      shell.audio.sfx('shimmer', { pitch: 1.12 });
+      shell.haptic(20);
+    }
     floatAtBall(ball.sealed ? 'NECTAR +' : 'CUP OPEN', '#f6ffb4',22);
     burstAtBall({count:30,colors:['#fbff80','#ff709f','#afffa5'],gravity:100});
   }
@@ -894,6 +966,7 @@ function steer(dt) {
 }
 
 function update(dt) {
+  if (!DEMO && hitstop.step(dt)) return;
   simT += dt;
   if (mode !== 'play' && mode !== 'demo') return;
   phaseT += dt;
@@ -987,6 +1060,16 @@ function render(alpha, frameDt) {
   scene.setPin(lift);
   if (mode === 'play' && phase === 'roll' && !DEMO) sound.roll(Math.hypot(ball.vx, ball.vz), ball.sticky);
   scene.setTrailFade(phase === 'roll' || phase === 'sunk' || mode === 'title' ? 1 : Math.max(0, 1 - phaseT * 0.8));
+  if (REWORK && garden) {
+    const hot = garden.surgeTimer > 0;
+    const ratio = nectarRatio(garden);
+    bloomMeter?.set(ratio, { hot, text: hot ? 'Surge ×' + Math.max(1, garden.gardenerStreak) : 'Bloom' });
+    scene.setSurge(hot ? 1 : ratio * .55);
+    music.setIntensity(hot ? .85 : ratio * .45);
+  } else {
+    scene.setSurge(0);
+    music.setIntensity(0);
+  }
   stepCam(dt);
   scene.update(dt, renderT);
   scene.render();

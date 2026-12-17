@@ -1,11 +1,11 @@
 // ALIGNMENT's drawing: the cozy night lab behind everything, the four meters and the day, the deck, the card in hand
 // (its face drawn once into its own canvas, then moved, tilted and flipped every frame), the choice it leans toward,
 // the ending's card, and the title screen's fan of faces. Plain 2D canvas; every picture comes from ./art.js.
-import { roundRect, star, clamp, ease, lerp, mix } from '../kit/fx.js';
+import { roundRect, star, clamp, ease, lerp, mix, drawGlow, drawStarburst, drawVignette } from '../kit/fx.js';
 import { backdrop } from '../kit/backdrop.js';
 import { REDUCED, REWORK } from '../kit/env.js';
 import { WHO, METER_NAMES } from './cards.js';
-import { DANGER } from './engine.js';
+import { DANGER, EQ_MIN, EQ_MAX } from './engine.js';
 import { faceLayout } from './layout.js';
 import {
   INK, PAPER, HONEY, PINK, VIOLET, delegate, drawBust, drawWindowBg, drawGlyph, meterIcon, meterMark, drawCardBack, drawScene,
@@ -145,14 +145,28 @@ export function makeFace(card, w, h, kind, dpr, { day = 1, chained = false } = {
 
 function paperCard(ctx, w, h, r) {
   roundRect(ctx, 1.5, 1.5, w - 3, h - 3, r);
-  const vellum = ctx.createLinearGradient(0, 0, w * .8, h);
-  vellum.addColorStop(0, '#f1cd90'); vellum.addColorStop(.22, '#fff9e0');
-  vellum.addColorStop(.76, '#ffeabf'); vellum.addColorStop(1, '#edc389');
+  const vellum = ctx.createLinearGradient(0, 0, w * .85, h);
+  vellum.addColorStop(0, '#f3ce8e'); vellum.addColorStop(.2, '#fffbe6');
+  vellum.addColorStop(.55, '#fff4cf'); vellum.addColorStop(.82, '#f9dfa9'); vellum.addColorStop(1, '#e5b56d');
   ctx.fillStyle = vellum; ctx.fill();
   ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke();
-  const ins = Math.max(5, w * 0.022);
-  roundRect(ctx, ins, ins, w - ins * 2, h - ins * 2, r * 0.7);
-  ctx.lineWidth = 1.2; ctx.strokeStyle = 'rgba(23,10,54,0.28)'; ctx.stroke();
+  // Embossed gilded inner double-rule + tarot corner star filigree
+  const ins = Math.max(6, w * 0.025);
+  roundRect(ctx, ins, ins, w - ins * 2, h - ins * 2, r * 0.76);
+  const gilt = ctx.createLinearGradient(0, 0, w, h);
+  gilt.addColorStop(0, '#b57b24'); gilt.addColorStop(0.35, '#fff4b8');
+  gilt.addColorStop(0.65, '#d49535'); gilt.addColorStop(1, '#8c5a18');
+  ctx.lineWidth = 2; ctx.strokeStyle = gilt; ctx.stroke();
+  const ins2 = ins + 3.5;
+  roundRect(ctx, ins2, ins2, w - ins2 * 2, h - ins2 * 2, r * 0.65);
+  ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(130,82,22,0.42)'; ctx.stroke();
+  const cs = Math.max(4, Math.min(7, w * 0.02));
+  const corners = [[ins + cs * 1.4, ins + cs * 1.4], [w - ins - cs * 1.4, ins + cs * 1.4], [ins + cs * 1.4, h - ins - cs * 1.4], [w - ins - cs * 1.4, h - ins - cs * 1.4]];
+  ctx.fillStyle = '#c88c2e';
+  for (const [cx, cy] of corners) {
+    star(ctx, cx, cy, cs, cs * 0.36, 4);
+    ctx.fill();
+  }
 }
 
 function ribbon(ctx, x, y, s) {
@@ -346,11 +360,26 @@ export function makeBackground(W, H, dpr) {
   return c;
 }
 
-// the lab's moving bits over the background: a few stars twinkling, the server lights blinking
+// the lab's moving bits over the background: candlelit royal starlight council chamber + twinkling stars + atmospheric glow
 const chamber = backdrop('/images/games/scenes/alignment.webp');
-export function drawLife(ctx, W, H, t, stars) {
-  if (chamber.draw(ctx,0,0,W,H)) {
-    ctx.fillStyle = '#160d2b79'; ctx.fillRect(0,0,W,H);
+export function drawLife(ctx, W, H, t, stars, { golden = false, danger = false } = {}) {
+  if (chamber.draw(ctx, 0, 0, W, H)) {
+    // Keep the painted royal starlight chamber luminous while preserving crisp UI contrast.
+    ctx.fillStyle = 'rgba(18, 9, 38, 0.34)';
+    ctx.fillRect(0, 0, W, H);
+    // Warm candlelit pools framing the council dais.
+    const flicker = REDUCED ? 0 : Math.sin(t * 4.2) * 0.035 + Math.sin(t * 7.1) * 0.02;
+    drawGlow(ctx, W * 0.14, H * 0.62, Math.min(W, H) * 0.38, '#ffaf42', 0.22 + flicker);
+    drawGlow(ctx, W * 0.86, H * 0.62, Math.min(W, H) * 0.38, '#ffaf42', 0.22 - flicker);
+    drawGlow(ctx, W * 0.5, H * 0.14, Math.min(W, H) * 0.42, golden ? '#3ff0c3' : '#ffd26a', golden ? 0.24 : 0.14);
+    drawVignette(ctx, W, H, '#0c051c', 0.44);
+  }
+  if (danger) {
+    // Urgent crimson heartbeat pulse along the chamber perimeter.
+    const beat = REDUCED ? 0.5 : Math.pow(Math.max(0, Math.sin(t * 4.8)), 6) * 0.85 + Math.pow(Math.max(0, Math.sin(t * 4.8 - 0.85)), 8) * 0.55;
+    drawVignette(ctx, W, H, '#d81349', 0.24 + beat * 0.32);
+  } else if (golden) {
+    drawVignette(ctx, W, H, '#1b6d54', 0.2 + (REDUCED ? 0 : 0.06 * Math.sin(t * 2.4)));
   }
   for (const s of stars) {
     const a = 0.25 + 0.55 * (0.5 + 0.5 * Math.sin(t * s.sp + s.ph));
@@ -363,7 +392,7 @@ export function drawLife(ctx, W, H, t, stars) {
 
 // ---------- the meters and the day ----------
 // m: { key, shown, flash, sign, bounce, dots, dotsK, dim }
-export function drawMeters(ctx, L, meters, t, { focus = null, zoom = 0, alpha = 1, only = false, skipFocus = false } = {}) {
+export function drawMeters(ctx, L, meters, t, { focus = null, zoom = 0, alpha = 1, only = false, skipFocus = false, goldenEra = false } = {}) {
   const H = L.hud;
   meters.forEach((m, i) => {
     const isFocus = focus === m.key;
@@ -372,12 +401,25 @@ export function drawMeters(ctx, L, meters, t, { focus = null, zoom = 0, alpha = 
     const x = isFocus ? lerp(H.meterX[i], L.W / 2, ease.inOutCubic(zoom)) : H.meterX[i];
     const y = isFocus ? H.iconCy + zoom * H.ms * 0.9 : H.iconCy;
     const k = isFocus ? 1 + zoom * 1.25 : 1;
+    const danger = m.shown <= DANGER || m.shown >= 100 - DANGER;
+    const inEq = m.shown >= EQ_MIN && m.shown <= EQ_MAX;
+    // Golden Equilibrium emerald/gold aura or crimson heartbeat danger aura behind each vessel.
+    if (!focus) {
+      if (danger) {
+        const beat = REDUCED ? 0.5 : Math.pow(Math.max(0, Math.sin(t * 5.2 + i * 0.3)), 4) + Math.pow(Math.max(0, Math.sin(t * 5.2 - 0.7 + i * 0.3)), 6) * 0.65;
+        drawGlow(ctx, x, y, H.ms * (0.95 + beat * 0.28), '#ff2259', (0.38 + beat * 0.32) * alpha);
+      } else if (inEq) {
+        const glowR = H.ms * (goldenEra ? 0.98 : 0.76);
+        const shimmer = REDUCED ? 0 : 0.08 * Math.sin(t * 3.1 + i * 1.1);
+        drawGlow(ctx, x, y, glowR, goldenEra ? '#3ff0c3' : '#ffc933', (goldenEra ? 0.38 : 0.22) + shimmer);
+        if (goldenEra) drawGlow(ctx, x, y, H.ms * 0.62, '#ffe57f', 0.26 * alpha);
+      }
+    }
     ctx.save();
     ctx.globalAlpha = alpha * (focus && !isFocus ? 1 - zoom * 0.6 : 1);
-    const danger = m.shown <= DANGER || m.shown >= 100 - DANGER;
-    const pulse = danger && !REDUCED ? 1 + 0.06 * (0.5 + 0.5 * Math.sin(t * 9)) : 1;
+    const beatPulse = danger && !REDUCED ? 1 + 0.085 * (Math.pow(Math.max(0, Math.sin(t * 5.2)), 4) + 0.45 * Math.pow(Math.max(0, Math.sin(t * 5.2 - 0.75)), 6)) : 1;
     const bounce = m.bounce > 0 ? Math.sin((1 - m.bounce) * Math.PI * 3) * m.bounce * 0.18 * (m.sign || 1) : 0;
-    const s = (H.ms / 2) * k * pulse * (1 + bounce);
+    const s = (H.ms / 2) * k * beatPulse * (1 + bounce);
     const yy = y;
     // the dots above it: what the leaning choice would touch (never which way)
     if (m.dots && m.dotsK > 0.01 && !focus) {
@@ -494,25 +536,82 @@ export function drawDeck(ctx, L, back, { fall = 0, alpha = 1, count = 3 } = {}) 
   }
 }
 
-// the card itself: x, y (its centre), rot, sx (its width × for the flip), lift (a shadow lift), face or back
-export function drawCardAt(ctx, L, img, { x, y, rot = 0, sx = 1, scale = 1, lift = 0, shadow = true, alpha = 1 }) {
+// the card itself: x, y (its centre), rot, sx (its width × for the flip), lift (a shadow lift), face or back, dynamic tilt-specular light sheen
+export function drawCardAt(ctx, L, img, { x, y, rot = 0, sx = 1, scale = 1, lift = 0, shadow = true, alpha = 1, sheen = 0, golden = false, time = 0 }) {
   const C = L.card;
+  const r = Math.max(12, Math.min(C.w, C.h) * 0.065);
   ctx.save();
   ctx.globalAlpha = alpha;
   // the card turns around its bottom edge
   ctx.translate(x, y + C.h / 2 * scale);
   ctx.rotate(rot);
   ctx.translate(0, -C.h / 2 * scale);
+  if (golden && sx > 0.4) {
+    ctx.save();
+    ctx.scale(sx * scale, scale);
+    ctx.shadowColor = '#ffd86b';
+    ctx.shadowBlur = 24;
+    roundRect(ctx, -C.w / 2, -C.h / 2, C.w, C.h, r);
+    ctx.strokeStyle = 'rgba(255, 224, 118, 0.72)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.restore();
+  }
   if (shadow) {
     ctx.save();
     ctx.translate(5 + lift * 6, 7 + lift * 10);
     ctx.scale(sx * scale, scale);
-    roundRect(ctx, -C.w / 2, -C.h / 2, C.w, C.h, Math.max(12, Math.min(C.w, C.h) * 0.065));
+    roundRect(ctx, -C.w / 2, -C.h / 2, C.w, C.h, r);
     ctx.fillStyle = `rgba(10,4,24,${0.55 - lift * 0.15})`; ctx.fill();
     ctx.restore();
   }
   ctx.scale(sx * scale, scale);
   ctx.drawImage(img, -C.w / 2, -C.h / 2, C.w, C.h);
+  // Dynamic tilt-specular foil light sheen gliding across the embossed gilded decree
+  if (sx > 0.5 && !REDUCED) {
+    ctx.save();
+    roundRect(ctx, -C.w / 2 + 2, -C.h / 2 + 2, C.w - 4, C.h - 4, r);
+    ctx.clip();
+    const sweep = clamp(sheen * 0.62 + Math.sin(time * 0.9) * 0.12, -1.1, 1.1);
+    const gx = sweep * C.w * 0.72;
+    const grd = ctx.createLinearGradient(gx - C.w * 0.42, -C.h * 0.55, gx + C.w * 0.42, C.h * 0.55);
+    const peak = golden ? 0.34 : 0.18 + Math.min(0.22, Math.abs(sheen) * 0.26);
+    grd.addColorStop(0, 'rgba(255, 246, 200, 0)');
+    grd.addColorStop(0.42, `rgba(255, 232, 148, ${peak * 0.55})`);
+    grd.addColorStop(0.5, `rgba(255, 253, 235, ${peak})`);
+    grd.addColorStop(0.58, `rgba(110, 255, 224, ${golden ? peak * 0.52 : peak * 0.2})`);
+    grd.addColorStop(1, 'rgba(255, 246, 200, 0)');
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = grd;
+    ctx.fillRect(-C.w / 2, -C.h / 2, C.w, C.h);
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+// Dramatic gilded decree seal stamp slammed over the table on decision/veto
+export function drawDecreeStamp(ctx, C, stamp) {
+  if (!stamp || stamp.t >= stamp.dur) return;
+  const k = clamp(stamp.t / 0.18, 0, 1);
+  const fade = stamp.t > stamp.dur - 0.22 ? clamp((stamp.dur - stamp.t) / 0.22, 0, 1) : 1;
+  const sc = lerp(2.25, 1, ease.outBack(k, 1.9));
+  const fs = clamp(C.w * 0.088, 17, 30);
+  ctx.save();
+  ctx.globalAlpha = fade * clamp(stamp.t / 0.05, 0, 1);
+  ctx.translate(C.cx + (stamp.ox || 0), C.cy + (stamp.oy || -C.h * 0.08));
+  ctx.rotate(stamp.rot ?? -0.14);
+  ctx.scale(sc, sc);
+  if (stamp.burst) drawStarburst(ctx, 0, 0, fs * 2.15, 12, stamp.color, INK, stamp.t * 0.7);
+  ctx.font = `900 ${fs}px ${DISPLAY}`;
+  const tw = ctx.measureText(stamp.text).width + fs * 1.15;
+  const th = fs * 1.48;
+  roundRect(ctx, -tw / 2, -th / 2 + 4, tw, th, 10); ctx.fillStyle = INK; ctx.fill();
+  roundRect(ctx, -tw / 2, -th / 2, tw, th, 10); ctx.fillStyle = stamp.color; ctx.fill();
+  ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke();
+  roundRect(ctx, -tw / 2 + 4, -th / 2 + 4, tw - 8, th - 8, 7);
+  ctx.lineWidth = 1.4; ctx.strokeStyle = 'rgba(23,10,54,0.45)'; ctx.stroke();
+  ctx.fillStyle = INK; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(stamp.text, 0, 1);
   ctx.restore();
 }
 
@@ -644,13 +743,13 @@ export function oracle(c, L, t, run, meters) {
   const fog = c.createRadialGradient(h.dayX, cy, 0, h.dayX, cy, r * 1.8);
   fog.addColorStop(0, '#ffc074'); fog.addColorStop(.67, run.pact ? '#157a76' : '#702149');
   fog.addColorStop(1, '#150e2100');
-  if (chamber.image?.naturalHeight) c.globalAlpha = .35;
+  if (chamber.image?.naturalHeight) c.globalAlpha = .22;
   c.fillStyle = fog; c.fillRect(0, 0, L.W, L.H);
   c.globalAlpha = 1;
   c.translate(h.dayX, cy);
   for (let j = 0; j < 3; j++) {
     c.save(); c.rotate(t * (j % 2 ? -.08 : .04));
-    c.strokeStyle = '#ffdab180'; c.lineWidth = j === 1 ? 2 : 1;
+    c.strokeStyle = run.goldenStreak >= 2 ? '#59ffd788' : '#ffdab180'; c.lineWidth = j === 1 ? 2 : 1;
     const rr = r * (.88 + .16 * j);
     c.beginPath(); c.arc(0, 0, rr, 0, Math.PI * 2); c.stroke();
     for (let k = 0; k < 48; k++) {
@@ -661,15 +760,17 @@ export function oracle(c, L, t, run, meters) {
     c.restore();
   }
   c.restore();
-  meters.forEach(({ key }, i) => {
+  meters.forEach(({ key, shown }, i) => {
     c.save(); c.translate(h.meterX[i], h.iconCy);
     const active = run.pact === key, due = run.echo?.key === key;
+    const inEq = shown >= EQ_MIN && shown <= EQ_MAX;
+    const danger = shown <= DANGER || shown >= 100 - DANGER;
     c.fillStyle = active ? '#008674' : '#1e113e';
-    c.strokeStyle = active ? '#7dfff5' : due ? '#ff655c' : run.ready <= run.day ? '#ffdb83' : '#755579';
-    c.lineWidth = active ? 4 : 1.5;
+    c.strokeStyle = active ? '#7dfff5' : due ? '#ff655c' : danger ? '#ff3366' : inEq ? '#59ffd7' : run.ready <= run.day ? '#ffdb83' : '#755579';
+    c.lineWidth = active || danger || inEq ? 3 : 1.5;
     c.rotate(t * .45);
     c.beginPath(); c.arc(0, 0, h.ms * .59, 0, Math.PI * 2); c.fill();
-    if (!active) c.setLineDash([3, 3]);
+    if (!active && !inEq) c.setLineDash([3, 3]);
     c.stroke(); c.restore();
   });
 }

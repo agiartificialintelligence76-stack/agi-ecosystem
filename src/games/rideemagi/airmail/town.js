@@ -278,7 +278,9 @@ function canopy(c,r,t,target,spring,delivered) {
   guest(c,r.id,t,delivered);
   c.restore();
   c.save();
-  c.scale(1,1+spring*.13); c.translate(0,12*spring);
+  const squish = Math.sin(spring * Math.PI);
+  c.scale(1 + squish * .12, 1 - squish * .16 + spring * .08);
+  c.translate(0, 15 * spring);
   box(c,INK,l-4,-3,w+8,45,4);
   const bright=target ? .72+Math.sin(t*6)*.25 : .5;
   for(let j=0;j<n;j++){

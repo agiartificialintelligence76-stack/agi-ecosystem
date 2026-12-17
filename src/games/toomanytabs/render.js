@@ -1,8 +1,12 @@
 // TOO MANY TABS: the picture. Her wallpaper, a browser window holding the pile of tabs (each layer lifted a little, the
 // tabs under others dimmed, the deep ones face down on harder boards), her taskbar of seven slots at the bottom and the
 // shelf above it. Tabs fly where they go; three alike pop together.
-import { Particles, FloatText, Shake, roundRect, star, clamp, ease, rgba, approach, TAU } from '../kit/fx.js';
-import { REDUCED } from '../kit/env.js';
+import {
+  Particles, FloatText, Shake, Hitstop, Flash, Callouts, AmbientMotes,
+  drawGlow, drawStarburst, drawVignette, drawSpeedLines, drawRimPanel,
+  roundRect, star, clamp, lerp, ease, rgba, approach, TAU, fmt,
+} from '../kit/fx.js';
+import { REDUCED, REWORK } from '../kit/env.js';
 import { KINDS, TRAY, SHELF, GW, GH, TUNE, isFree } from './rules.js';
 import { pigeonholes } from './manifest.js';
 import { tab } from './art.js';
@@ -14,7 +18,11 @@ const MONO = "'AK Mono', ui-monospace, monospace";
 export function createRenderer(canvas) {
   return {
     canvas, ctx: canvas.getContext('2d'), L: null, vis: new Map(), pops: [], wobble: new Map(),
-    parts: new Particles(600), floats: new FloatText(), shake: new Shake({ max: 10 }), flash: 0, wall: null, wallId: '', cover: new Map(), hideDeep: false,
+    parts: new Particles(600), floats: new FloatText(), shake: new Shake({ max: 10 }),
+    hitstop: new Hitstop(), flashFx: new Flash(), callouts: new Callouts(),
+    motes: new AmbientMotes(26, { style: 'dust', colors: ['#fffaf0', '#ffe078', '#8ae9ff'], seed: 707 }),
+    seals: [], letters: [],
+    flash: 0, wall: null, wallId: '', cover: new Map(), hideDeep: false,
   };
 }
 
@@ -138,6 +146,7 @@ function wallpaper(R, id, time) {
 import { cast } from '../kit/cast.js';
 import { backdrop } from '../kit/backdrop.js';
 import portUrl from './port.webp';
+const rooftop = backdrop('/images/games/scenes/toomanytabs.webp');
 const port = backdrop(portUrl);
 const postdog = cast('toomanytabs');
 
@@ -292,28 +301,31 @@ function courier(c,L,S,time) {
 }
 
 // Airmail sleeves, torn edges and the brass cancellation mark.
-function postmark(ctx,R,mail,time) {
+function postmark(ctx,R,mail,time,fever=false) {
   const {tray,ss,gap}=R.L;
   ctx.save();
   ctx.beginPath(); roundRect(ctx,tray.x,tray.y,tray.w,tray.h,17);ctx.clip();
   for(let j=-2;j<tray.w/14+2;j++){
     for(const y of [tray.y, tray.y+tray.h-6]){
       const x=tray.x+j*14;
-      ctx.fillStyle=j%2?'#2982cc':'#dd2d51';
+      ctx.fillStyle=j%2?'#247bc9':'#e02b4f';
       ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+9,y);ctx.lineTo(x+5,y+6);ctx.lineTo(x-4,y+6);ctx.fill();
     }
   }
   const seam=tray.x+10+(ss+gap)*3-gap/2;
-  ctx.strokeStyle='#ad7663';ctx.lineWidth=2;ctx.setLineDash([3,3]);
+  ctx.strokeStyle=fever?'#e8a020':'#ad7663';ctx.lineWidth=2;ctx.setLineDash([3,3]);
   ctx.beginPath();ctx.moveTo(seam,tray.y);ctx.lineTo(seam,tray.y+tray.h);ctx.stroke();ctx.setLineDash([]);
   for(let j=0;j<3;j++) {
     const p=slotPos(R,j), kind=mail.order[j];
     if(kind==null||mail.slots[j]) continue;
+    if (fever) {
+      drawGlow(ctx, p.x, p.y, ss * 0.78, '#ffd84d', 0.42 + 0.14 * Math.sin(time * 6 + j));
+    }
     ctx.save();
     ctx.translate(p.x,p.y);
     ctx.rotate(.05*Math.sin(time*4+j));
     const z=ss*.48;
-    ctx.fillStyle='#164f78';
+    ctx.fillStyle=fever ? '#b56c18' : '#164f78';
     ctx.fillRect(-z,-z,2*z,2*z);
     for(let k=0;k<4;k++){
       ctx.rotate(Math.PI/2);
@@ -363,18 +375,60 @@ export function draw(R, S, dt, { time = 0, wallpaperId = 'grid', hover = null, g
   ctx.save();
   R.shake.apply(ctx, L.w / 2, L.h / 2);
 
-  // the browser window
+  // the browser window / vintage airmail wooden sorting cabinet
   const { win } = L;
+  const expressFever = Boolean(S.mail?.fever);
   if (S.mail) {
-    if (wallpaperId === 'grid') port.draw(ctx, 0, 0, L.w, L.h);
+    if (wallpaperId === 'grid') {
+      if (!rooftop.draw(ctx, 0, 0, L.w, L.h, 0.5, 0.45)) port.draw(ctx, 0, 0, L.w, L.h);
+      drawVignette(ctx, L.w, L.h, '#1c1230', 0.34);
+    }
+    if (expressFever && !attract) drawSpeedLines(ctx, L.w, L.h, time, '#ffd859', 0.36);
+    R.motes.draw(ctx, L.w, L.h, expressFever ? 0.72 : 0.46);
     courier(ctx,L,S,time);
   }
-  ctx.fillStyle = INK; roundRect(ctx, win.x, win.y + 6, win.w, win.h, 18); ctx.fill();
-  ctx.fillStyle = 'rgba(28, 16, 70, .94)'; roundRect(ctx, win.x, win.y, win.w, win.h, 18); ctx.fill();
-  desktop(ctx,L,REDUCED?0:time);
-  ctx.fillStyle = PAPER; roundRect(ctx, win.x, win.y, win.w, win.barH, 18); ctx.fill(); ctx.fillRect(win.x, win.y + win.barH - 10, win.w, 10);
-  ctx.lineWidth = 3; ctx.strokeStyle = INK; roundRect(ctx, win.x, win.y, win.w, win.h, 18); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(win.x, win.y + win.barH); ctx.lineTo(win.x + win.w, win.y + win.barH); ctx.stroke();
+  if (S.mail) {
+    // Charming warm vintage airmail wooden sorting cabinet
+    drawRimPanel(ctx, win.x - 4, win.y - 3, win.w + 8, win.h + 8, 20, {
+      fill: 'rgba(104, 58, 34, 0.94)',
+      border: expressFever ? '#ffe066' : '#f3c57b',
+      glow: expressFever ? '#ffc933' : '#b86832',
+      bevel: true,
+    });
+    // Warm honey-cedar wood backing inside the cabinet
+    const wood = ctx.createLinearGradient(win.x, win.y + win.barH, win.x, win.y + win.h);
+    wood.addColorStop(0, '#784428');
+    wood.addColorStop(0.5, '#5a321e');
+    wood.addColorStop(1, '#3d2115');
+    ctx.fillStyle = wood; roundRect(ctx, win.x + 2, win.y + win.barH, win.w - 4, win.h - win.barH - 2, 14); ctx.fill();
+    // Subtle wooden cubby slats
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255, 226, 174, 0.1)';
+    ctx.lineWidth = 1.5;
+    for (let k = 1; k <= 5; k++) {
+      const sy = win.y + win.barH + (win.h - win.barH) * (k / 6);
+      ctx.beginPath(); ctx.moveTo(win.x + 10, sy); ctx.lineTo(win.x + win.w - 10, sy); ctx.stroke();
+    }
+    ctx.restore();
+    // Cream airmail header band with red-white-blue stripes along the top lip
+    ctx.fillStyle = '#fff5df'; roundRect(ctx, win.x, win.y, win.w, win.barH, 16); ctx.fill(); ctx.fillRect(win.x, win.y + win.barH - 10, win.w, 10);
+    ctx.save();
+    ctx.beginPath(); roundRect(ctx, win.x, win.y, win.w, 7, 14); ctx.clip();
+    for (let sx = win.x - 16; sx < win.x + win.w + 16; sx += 16) {
+      ctx.fillStyle = ((sx / 16) | 0) % 2 ? '#237bc9' : '#e02d4f';
+      ctx.beginPath(); ctx.moveTo(sx, win.y); ctx.lineTo(sx + 10, win.y); ctx.lineTo(sx + 5, win.y + 7); ctx.lineTo(sx - 5, win.y + 7); ctx.fill();
+    }
+    ctx.restore();
+    ctx.lineWidth = 2.5; ctx.strokeStyle = '#3b1f12'; roundRect(ctx, win.x, win.y, win.w, win.h, 16); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(win.x, win.y + win.barH); ctx.lineTo(win.x + win.w, win.y + win.barH); ctx.stroke();
+  } else {
+    ctx.fillStyle = INK; roundRect(ctx, win.x, win.y + 6, win.w, win.h, 18); ctx.fill();
+    ctx.fillStyle = 'rgba(28, 16, 70, .94)'; roundRect(ctx, win.x, win.y, win.w, win.h, 18); ctx.fill();
+    desktop(ctx,L,REDUCED?0:time);
+    ctx.fillStyle = PAPER; roundRect(ctx, win.x, win.y, win.w, win.barH, 18); ctx.fill(); ctx.fillRect(win.x, win.y + win.barH - 10, win.w, 10);
+    ctx.lineWidth = 3; ctx.strokeStyle = INK; roundRect(ctx, win.x, win.y, win.w, win.h, 18); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(win.x, win.y + win.barH); ctx.lineTo(win.x + win.w, win.y + win.barH); ctx.stroke();
+  }
   ['#ff5a5f', '#ffc933', '#3ff0c3'].forEach((c, i) => { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(win.x + 16 + i * 15, win.y + win.barH / 2, win.barH * 0.2, 0, TAU); ctx.fill(); ctx.lineWidth = 1.5; ctx.stroke(); });
   if(S.mail && rush==null && win.w>255) {
     ctx.font='900 '+Math.round(win.barH*.47)+'px '+MONO;
@@ -400,7 +454,7 @@ export function draw(R, S, dt, { time = 0, wallpaperId = 'grid', hover = null, g
   const mail = S.mail ? pigeonholes(S) : null;
   const danger = mail ? mail.overflow.length>=3 : S.tray.length >= TRAY - 2;
   const pairs = new Set();
-  if (mail && (S.level<=2 || S.closed<2 || danger || attract)) mail.order.forEach((k,i)=>{if (!mail.slots[i]) pairs.add(k);});
+  if (mail && (S.level<=2 || S.closed<2 || danger || expressFever || attract)) mail.order.forEach((k,i)=>{if (!mail.slots[i]) pairs.add(k);});
   if (!mail && guides && danger && S.tray.length < TRAY) {
     const seen = new Set();
     for (const id of S.tray) {
@@ -430,22 +484,34 @@ export function draw(R, S, dt, { time = 0, wallpaperId = 'grid', hover = null, g
     const state = free ? 'free' : R.hideDeep && covered >= 2 ? 'hidden' : 'blocked';
     const wob = R.wobble.get(t.id);
     const ox = wob ? Math.sin(wob * 40) * wob * 18 : 0;
+    if (free && mail && expressFever && pairs.has(t.kind)) {
+      drawGlow(ctx, p.x, p.y, s * 0.85, '#ffd854', 0.36 + 0.12 * Math.sin(time * 6 + t.id));
+    }
     const glow = hover && hover.id === t.id && free ? 0.9 : 0;
     tab(ctx, t.kind, p.x + ox, p.y, s, { state, lift: Math.max(2, L.lift * 1.2), glow });
     if (free && pairs.has(t.kind)) check(p.x, p.y, s);
   }
 
-  // the taskbar
+  // the taskbar / airmail dispatch tray
   const { tray, ss, gap } = L;
-  ctx.fillStyle = INK; roundRect(ctx, tray.x, tray.y + 5, tray.w, tray.h, 18); ctx.fill();
-  ctx.fillStyle = danger ? '#ffe0ea' : PAPER; roundRect(ctx, tray.x, tray.y, tray.w, tray.h, 18); ctx.fill();
-  ctx.lineWidth = 3; ctx.strokeStyle = danger && (REDUCED || Math.floor(time * 4) % 2) ? '#ff4da6' : INK; ctx.stroke();
+  if (mail) {
+    drawRimPanel(ctx, tray.x - 2, tray.y - 2, tray.w + 4, tray.h + 4, 18, {
+      fill: danger ? '#ffe0ea' : expressFever ? '#fff6d6' : '#fff7e6',
+      border: danger && (REDUCED || Math.floor(time * 4) % 2) ? '#ff4da6' : expressFever ? '#ffd24a' : '#4a2916',
+      glow: expressFever ? '#ffcf38' : '#7a4522',
+      bevel: true,
+    });
+  } else {
+    ctx.fillStyle = INK; roundRect(ctx, tray.x, tray.y + 5, tray.w, tray.h, 18); ctx.fill();
+    ctx.fillStyle = danger ? '#ffe0ea' : PAPER; roundRect(ctx, tray.x, tray.y, tray.w, tray.h, 18); ctx.fill();
+    ctx.lineWidth = 3; ctx.strokeStyle = danger && (REDUCED || Math.floor(time * 4) % 2) ? '#ff4da6' : INK; ctx.stroke();
+  }
   for (let i = 0; i < TRAY; i++) {
     const p = slotPos(R, i);
     ctx.fillStyle = 'rgba(23, 10, 54, .08)'; roundRect(ctx, p.x - ss / 2, p.y - ss / 2, ss, ss, ss * 0.2); ctx.fill();
     ctx.setLineDash([4, 4]); ctx.lineWidth = 1.5; ctx.strokeStyle = 'rgba(23, 10, 54, .3)'; ctx.stroke(); ctx.setLineDash([]);
   }
-  if (mail) postmark(ctx,R,mail,REDUCED ? 0 : time);
+  if (mail) postmark(ctx,R,mail,REDUCED ? 0 : time,expressFever);
   if (guides) meter(ctx,L,S,REDUCED ? 0 : time);
   // the shelf (when tabs are parked on it)
   if (S.shelf.length) {
@@ -518,6 +584,7 @@ export function draw(R, S, dt, { time = 0, wallpaperId = 'grid', hover = null, g
     const p=R.fetch.age/.5;
     const u=R.fetch.x+(tray.x+tray.w/2-R.fetch.x)*p;
     const v=R.fetch.y+(tray.y-R.fetch.y)*p-Math.sin(p*Math.PI)*60;
+    drawGlow(ctx, u, v, ss * 0.9, '#8affd4', 0.45);
     if (S.mail) {
       ctx.save();
       ctx.translate(u, v);
@@ -527,10 +594,48 @@ export function draw(R, S, dt, { time = 0, wallpaperId = 'grid', hover = null, g
     } else puppy(ctx,u,v,ss/19,time,true);
     R.fetch.age += dt;
   }
+  // Fluttering paper airmail letters soaring out on delivery
+  for (const lt of R.letters) {
+    const prog = 1 - lt.life / lt.max;
+    const a = prog > 0.7 ? clamp(1 - (prog - 0.7) / 0.3, 0, 1) : 1;
+    ctx.save();
+    ctx.globalAlpha = a;
+    ctx.translate(lt.x, lt.y);
+    ctx.rotate(lt.rot + Math.sin(prog * 10 + lt.seed) * 0.28);
+    const w = lt.s, h = lt.s * 0.68;
+    ctx.fillStyle = '#fff9eb'; ctx.strokeStyle = INK; ctx.lineWidth = 2;
+    roundRect(ctx, -w / 2, -h / 2, w, h, 3); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-w / 2 + 2, -h / 2 + 2); ctx.lineTo(0, h * 0.08); ctx.lineTo(w / 2 - 2, -h / 2 + 2);
+    ctx.strokeStyle = '#d43652'; ctx.lineWidth = 1.6; ctx.stroke();
+    ctx.fillStyle = '#d43652'; ctx.beginPath(); ctx.arc(0, h * 0.08, 3.2, 0, TAU); ctx.fill();
+    ctx.restore();
+  }
+  // Animated crimson & gold wax-seal stamp slams
+  for (const sl of R.seals) {
+    const prog = 1 - sl.life / sl.max;
+    const sc = prog < 0.16 ? lerp(2.2, 0.94, ease.outCubic(prog / 0.16)) : prog < 0.28 ? lerp(0.94, 1, (prog - 0.16) / 0.12) : 1;
+    const a = prog > 0.68 ? clamp(1 - (prog - 0.68) / 0.32, 0, 1) : 1;
+    ctx.save();
+    ctx.globalAlpha = a;
+    ctx.translate(sl.x, sl.y);
+    ctx.rotate(sl.rot);
+    ctx.scale(sc, sc);
+    drawStarburst(ctx, 0, 0, sl.r, 12, sl.gold ? '#e8a01a' : '#c9233e', '#4d0c1a', prog * 0.25);
+    ctx.fillStyle = sl.gold ? '#ffd954' : '#e8344f';
+    ctx.beginPath(); ctx.arc(0, 0, sl.r * 0.64, 0, TAU); ctx.fill();
+    ctx.strokeStyle = '#fff5db'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = '#fffaf0';
+    ctx.font = `900 ${Math.round(sl.r * 0.56)}px ${DISPLAY}`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(sl.gold ? '★' : '✓', 0, 1);
+    ctx.restore();
+  }
   R.parts.draw(ctx);
   R.floats.draw(ctx);
   ctx.restore();
   if (attract) { ctx.fillStyle = 'rgba(15, 8, 38, .45)'; ctx.fillRect(0, 0, L.w, L.h); }
+  R.flashFx.draw(ctx, L.w, L.h);
+  R.callouts.draw(ctx, L.w, L.h);
   if (R.flash > 0 && !REDUCED) { ctx.globalAlpha = Math.min(0.45, R.flash); ctx.fillStyle = '#ff4da6'; ctx.fillRect(0, 0, L.w, L.h); ctx.globalAlpha = 1; }
 }
 
@@ -538,7 +643,7 @@ export function draw(R, S, dt, { time = 0, wallpaperId = 'grid', hover = null, g
 export const fx = {
   fetch(R,from) {
     R.fetch={x:from.x,y:from.y,age:0};
-    R.parts.burst({x:from.x,y:from.y,count:24,speed:[60,210],life:[.3,.6],size:[3,6],colors:['#6bfddd',PAPER],shape:'star'});
+    R.parts.burst({x:from.x,y:from.y,count:28,speed:[70,240],life:[.35,.7],size:[3,7],colors:['#6bfddd','#ffd954',PAPER],shape:'star',spin:5});
   },
   pick(R, S, e, from) {
     if (!R.vis.has(e.id) && from) R.vis.set(e.id, { x: from.x, y: from.y, s: R.L.ts * 0.94 });
@@ -549,6 +654,28 @@ export const fx = {
     for (const id of e.ids) R.vis.delete(id);
     const mid = from[1] || from[0];
     R.pops.push({ kind: e.kind, from: from.map((v,j) => ({ ...v, kind:e.kinds?.[j] })), cx: mid.x, cy: mid.y, t: 0, pts: e.pts, combo: e.combo });
+    if (REWORK && e.kinds) {
+      R.seals.push({ x: mid.x, y: mid.y, r: Math.max(24, R.L.ss * 0.56), rot: -0.18 + (e.combo % 3) * 0.14, gold: Boolean(e.expressFever), life: 0.95, max: 0.95 });
+      for (let k = 0; k < (e.expressFever ? 4 : 2); k++) {
+        R.letters.push({
+          x: mid.x + (k - 1) * 18, y: mid.y - 8,
+          vx: (k - 1.2) * 58 + (k % 2 ? 22 : -22), vy: -120 - k * 24,
+          rot: (k - 1) * 0.3, s: Math.max(22, R.L.ss * 0.52), seed: k * 2.1, life: 1.05, max: 1.05,
+        });
+      }
+      if (e.expressIgnited) {
+        R.hitstop.hit(0.065);
+        R.flashFx.trigger('#ffd954', 0.32, 0.24);
+        R.shake.kick(0.35);
+        R.callouts.show('EXPRESS DISPATCH!', { color: '#ffd954', sub: '2× PARCEL TIPS · INSTANT PUP FETCH!', life: 1.2, size: 32, yRatio: 0.22 });
+      } else if (e.expressFever) {
+        R.hitstop.hit(0.038);
+        R.flashFx.trigger('#ffe27a', 0.16, 0.15);
+        if (e.expressStreak >= 4) {
+          R.callouts.show(`PRIORITY ×${e.expressStreak}!`, { color: '#ffe066', sub: `+${fmt(e.pts)} EXPRESS PARCEL`, life: 0.95, size: 28, yRatio: 0.24 });
+        }
+      }
+    }
   },
   blocked(R, id) { R.wobble.set(id, 0.3); },
   full(R) { R.shake.kick(0.6); R.flash = 0.35; },
@@ -560,8 +687,25 @@ export const fx = {
   shuffle(R, S) { for (const t of S.tiles) if (t.where === 'board') R.wobble.set(t.id, 0.22); R.parts.burst({ x: R.L.bx + R.L.bw / 2, y: R.L.by + R.L.bh / 2, count: 30, speed: [100, 420], life: [0.4, 0.8], size: [3, 7], colors: ['#cdb8ff', PAPER], shape: 'spark' }); },
   update(R, dt) {
     R.parts.update(dt); R.floats.update(dt); R.shake.update(dt);
+    R.flashFx.update(dt); R.callouts.update(dt); R.motes.update(dt, 1);
+    for (let i = R.seals.length - 1; i >= 0; i--) {
+      R.seals[i].life -= dt;
+      if (R.seals[i].life <= 0) R.seals.splice(i, 1);
+    }
+    for (let i = R.letters.length - 1; i >= 0; i--) {
+      const lt = R.letters[i];
+      lt.life -= dt;
+      lt.x += lt.vx * dt;
+      lt.y += lt.vy * dt;
+      lt.vy += 60 * dt;
+      if (lt.life <= 0) R.letters.splice(i, 1);
+    }
     R.flash = Math.max(0, R.flash - dt * 2);
     for (const [id, v] of R.wobble) { const n = v - dt; if (n <= 0) R.wobble.delete(id); else R.wobble.set(id, n); }
   },
-  reset(R) { R.fetch=null; R.vis.clear(); R.pops.length = 0; R.parts.clear(); R.floats.clear(); R.wobble.clear(); R.flash = 0; },
+  reset(R) {
+    R.fetch=null; R.vis.clear(); R.pops.length = 0; R.parts.clear(); R.floats.clear();
+    R.flashFx.clear(); R.callouts.clear(); R.hitstop.clear(); R.seals.length = 0; R.letters.length = 0;
+    R.wobble.clear(); R.flash = 0;
+  },
 };

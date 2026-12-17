@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { checkLines } from './helpers/agi1-lines.js';
 import { LINES, say, shareText } from '../src/games/bassriot/lines.js';
-import { create, act, advance, target, dailySeed, MAX_CHARGE, RADIUS } from '../src/games/bassriot/rules.js';
+import { create, act, advance, target, dailySeed, rankForStyle, isOverdrive, finalGrade, MAX_CHARGE, MAX_OVERDRIVE, OVERDRIVE_BEATS, RADIUS } from '../src/games/bassriot/rules.js';
 
 const events = (s, type) => s.events.filter(e => e.type === type);
 
@@ -255,4 +255,75 @@ test('AGI-1 comments on the set, and the share text contains only run details', 
   const result = { day: '2026-12-16', score: 3210, wave: 7, bestCombo: 21 };
   assert.match(shareText(result), /BASS RIOT.*Daily 2026-12-16.*3,210 points.*Wave 7.*21 hit combo/);
   assert.doesNotMatch(shareText({ ...result, day: null }), /Daily/);
+});
+
+test('Style Rank climbs D through SSS on perfect streaks and decays on misses or hits taken', () => {
+  assert.equal(rankForStyle(0), 'D');
+  assert.equal(rankForStyle(25), 'C');
+  assert.equal(rankForStyle(55), 'B');
+  assert.equal(rankForStyle(80), 'A');
+  assert.equal(rankForStyle(110), 'S');
+  assert.equal(rankForStyle(140), 'SSS');
+
+  const s = create(11);
+  assert.equal(s.styleRank, 'D');
+  for (let b = 0; b < 14; b++) {
+    advance(s, b);
+    dance(s, b);
+  }
+  advance(s, 14.5);
+  assert.ok(['A', 'S', 'SSS'].includes(s.bestStyleRank));
+  assert.ok(events(s, 'rankUp').length >= 3);
+  assert.ok(['A', 'S', 'S+'].includes(finalGrade(s)));
+  advance(s, 16);
+  s.hero.x = -4.45;
+  s.enemies = [s.enemies.find(e => e.hp) || s.enemies[0]];
+  Object.assign(s.enemies[0], { x: 4.45, z: 0, hp: 5 });
+  const beforeMiss = s.style;
+  assert.equal(act(s, 'hit', 1, 0), true);
+  assert.ok(s.style < beforeMiss);
+});
+
+test('Bass Drop Overdrive blasts a room-wide stun shockwave, doubles hit points for 8 beats and stays deterministic', () => {
+  const s = create(7);
+  assert.equal(act(s, 'drop'), false);
+  // Charge overdrive via perfect rhythm chain
+  for (let b = 0; b < 14 && s.overdrive < MAX_OVERDRIVE; b++) {
+    advance(s, b);
+    dance(s, b);
+  }
+  advance(s, Math.floor(s.beat) + 2);
+  assert.equal(s.overdrive, MAX_OVERDRIVE);
+  assert.ok(events(s, 'overdriveReady').length >= 1);
+  // Ensure there is an incoming attack to verify shockwave stun cancels tells
+  const alive = s.enemies.filter(e => e.hp > 0);
+  assert.ok(alive.length > 0);
+  alive[0].attackAt = s.beat + 1;
+  alive[0].armor = true;
+  const startBeat = s.beat;
+  assert.equal(act(s, 'drop'), true);
+  assert.equal(s.overdrive, 0);
+  assert.equal(s.drops, 1);
+  assert.equal(isOverdrive(s), true);
+  assert.equal(s.overdriveUntil, startBeat + OVERDRIVE_BEATS);
+  assert.equal(alive[0].attackAt, null);
+  assert.equal(alive[0].armor, false);
+  assert.equal(alive[0].action, 'hurt');
+  // Cannot trigger a second drop while already in overdrive
+  assert.equal(act(s, 'drop'), false);
+  // Hit during overdrive earns 2x points and matches event points sum invariant
+  advance(s, startBeat + 1);
+  assert.equal(act(s, 'hit'), true);
+  advance(s, startBeat + 1.3);
+  const encoreHit = events(s, 'hit').at(-1);
+  assert.equal(encoreHit.encore, true);
+  assert.equal(s.score, s.events.reduce((sum, e) => sum + (e.points || 0), 0));
+  // Overdrive expires cleanly after OVERDRIVE_BEATS
+  advance(s, startBeat + OVERDRIVE_BEATS + .1);
+  assert.equal(isOverdrive(s), false);
+  assert.equal(events(s, 'overdriveEnd').length, 1);
+  // Defeat blocks drop
+  s.over = true;
+  s.overdrive = MAX_OVERDRIVE;
+  assert.equal(act(s, 'drop'), false);
 });

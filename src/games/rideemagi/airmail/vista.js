@@ -6,7 +6,14 @@ import { box, line, oval, poly, curve, shine, gradient, palette, stamp, TAU } fr
 import { panoramas } from '../../duet/panorama.js';
 
 const vistas = panoramas('rideemagi/airmail', ['port','orchard','pier']);
-export const vistaReady = vistas.ready;
+const skyVista = typeof Image !== 'undefined' ? (() => {
+  const img = new Image();
+  img.decoding = 'async';
+  img.src = '/images/rideemagi/airmail/sky-vista.webp';
+  return img;
+})() : null;
+const skyVistaReady = skyVista ? skyVista.decode().catch(() => {}) : Promise.resolve();
+export const vistaReady = Promise.all([vistas.ready, skyVistaReady]);
 const { sin, cos, abs, min, max, round, floor, pow } = Math;
 const mod = (v,n) => ((v % n) + n) % n;
 const paper = '#fffdda';
@@ -710,6 +717,31 @@ function paint(c,m,t,dist) {
   const night=route===2;
   const dx=-80-55*sin(dist*.00026);
   c.drawImage(distant,dx,0,W+160,H);
+  // Layer the sunlit Ghibli cloud-archipelago panorama across the upper sky with gentle golden parallax.
+  if (skyVista?.complete && skyVista.naturalWidth) {
+    const ratio = skyVista.naturalWidth / skyVista.naturalHeight;
+    const skyH = max(360, horizon + 46);
+    const skyW = max(W * 1.15, skyH * ratio);
+    const drift = mod(dist * .014 + t * 5, skyW);
+    c.save();
+    c.beginPath();
+    c.rect(0, 0, W, horizon + 34);
+    c.clip();
+    c.globalAlpha = night ? .26 : route === 1 ? .56 : .68;
+    if (night) c.globalCompositeOperation = 'screen';
+    for (let sx = -drift; sx < W; sx += skyW) {
+      c.drawImage(skyVista, sx, -14, skyW + 1, skyH);
+    }
+    // Soft horizon mist so the cloud sea melts seamlessly into the harbor/orchard skyline.
+    const mistFade = c.createLinearGradient(0, horizon - 72, 0, horizon + 34);
+    mistFade.addColorStop(0, 'rgba(255, 248, 220, 0)');
+    mistFade.addColorStop(1, night ? 'rgba(24, 34, 92, 0.72)' : route === 1 ? 'rgba(255, 214, 138, 0.66)' : 'rgba(220, 248, 255, 0.58)');
+    c.globalCompositeOperation = 'source-over';
+    c.globalAlpha = 1;
+    c.fillStyle = mistFade;
+    c.fillRect(0, horizon - 72, W, 106);
+    c.restore();
+  }
   c.translate(0,horizon);
   if(high)tile(c,high,-390,374,241+dist*.019,W);
   if(night)nightSky(c,W,H,t);

@@ -122,6 +122,41 @@
 }
 [data-ak-game="catburglar"] .ak-logo-line:first-child { font-size: min(12vw, 18vh, 187px); }
 .cb-hover { cursor: pointer; }
+.cb-actions {
+  display: flex;
+  gap: 6px;
+  flex: none;
+}
+.cb-cloak {
+  background: #332454;
+  color: #e9d9ff;
+  font: 750 13px var(--ak-display);
+  border: 1.5px solid #9e74ff88;
+  border-radius: 8px;
+  flex: none;
+  min-height: 40px;
+  cursor: pointer;
+  padding: 0 11px;
+  pointer-events: auto;
+  transition: transform .12s ease, background .15s ease, box-shadow .15s ease;
+}
+.cb-cloak:disabled {
+  opacity: .48;
+  cursor: default;
+}
+.cb-cloak.is-ready {
+  background: linear-gradient(135deg, #7f4bff, #b978ff);
+  color: #fffaf0;
+  border-color: #f0d7ff;
+  box-shadow: 0 0 14px #9d63ff80;
+}
+.cb-cloak.is-armed {
+  background: #ffd272;
+  color: #1c1030;
+  border-color: #fff6d9;
+  box-shadow: 0 0 16px #ffd27299;
+}
+.cb-cloak:not(:disabled):active { transform: translateY(2px); }
 .cb-hint {
   background: #ffd272;
   color: #21152c;

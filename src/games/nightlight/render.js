@@ -1,7 +1,10 @@
 import { DX, DY } from './rules.js';
 import { cast } from '../kit/cast.js';
+import { backdrop } from '../kit/backdrop.js';
+import { Particles, Hitstop, Flash, Callouts, AmbientMotes, drawGlow, drawStarburst, drawVignette, clamp, ease } from '../kit/fx.js';
 
 const garden = cast('nightlight');
+const willow = backdrop('/images/games/scenes/nightlight.webp');
 
 const TAU = Math.PI * 2;
 const beam = ['#ffc843', '#26f6e2', '#ff729f'];
@@ -373,7 +376,15 @@ export function createRenderer(canvas, box) {
   const c = canvas.getContext('2d', { alpha: false });
   const bg = document.createElement('canvas');
   let w, h, left, top, size, dpr, last;
-  const angles = [], blooms = [];
+  const angles = [], blooms = [], wasLit = [];
+  const pollen = [], bursts = [];
+  const parts = new Particles(420);
+  const hitstop = new Hitstop();
+  const flash = new Flash();
+  const callouts = new Callouts();
+  const fireflies = new AmbientMotes(36, { style: 'dust', colors: ['#feff9e', '#ffc933', '#3ff0c3', '#ffb3d9'], seed: 6411 });
+  willow.ready.then(ok => { if (ok) last = null; });
+
   function layout() {
     const outer = canvas.getBoundingClientRect(), inner = box.getBoundingClientRect();
     w = outer.width;
@@ -394,34 +405,76 @@ export function createRenderer(canvas, box) {
     if (run.firefly) return x+y*run.board.n;
     return run.board.mirrors.indexOf(x + y * run.board.n);
   }
+  function triggerFullMoon(run) {
+    if (!run || !size) return;
+    const n = run.board.n, unit = size / n;
+    const X = i => left + (i % n + 0.5) * unit;
+    const Y = i => top + (Math.floor(i / n) + 0.5) * unit;
+    hitstop.hit(0.055);
+    flash.trigger('#ffc933', 0.36, 0.28);
+    const endCell = run.board.end != null ? run.board.end : run.board.buds[0];
+    const ex = X(endCell), ey = Y(endCell);
+    bursts.push({ x: ex, y: ey, r0: unit * 0.4, r1: size * 0.58, rays: 14, color: '#ffc933', rot: 0.2, t: 0, dur: 0.65 });
+    // Cascading golden petal fireworks across every blooming moonflower
+    for (const cell of run.board.buds) {
+      const bx = X(cell), by = Y(cell);
+      parts.burst({ x: bx, y: by, count: 10, speed: [55, 190], life: [0.5, 1.1], size: [3.5, 7], colors: ['#ffc933', '#ff729f', '#3ff0c3', '#fffaf0'], gravity: 110, drag: 1.8, shape: 'star', spin: 7 });
+      pollen.push({ x: bx - left, y: by - top, r0: unit * 0.2, r1: unit * 1.4, color: '#ffc933', t: 0, dur: 0.55 });
+    }
+    const mult = run.moonMult > 1 ? `MOONBEAM ×${run.moonMult.toFixed(2).replace(/\.00$/, '')}` : 'UNBROKEN FLOW';
+    const sub = run.pulseEarned ? `${mult} · +1 FIREFLY PULSE` : mult;
+    callouts.show(run.moonStreak >= 2 ? `FULL MOON ×${run.moonStreak}!` : 'FULL MOON BLOOM!', { color: '#ffc933', sub, size: 30, yRatio: 0.22 });
+  }
+  function clearFx() {
+    pollen.length = 0; bursts.length = 0; parts.clear(); hitstop.clear(); flash.clear(); callouts.clear();
+  }
   function draw(run, focus, t, dt, reduced) {
     if (!w || !h) return;
+    const rawDt = Math.min(0.05, dt || 0);
+    const frozen = hitstop.step(rawDt);
+    const fdt = frozen ? rawDt * 0.15 : rawDt;
     if (reduced) t = 0;
+    fireflies.update(fdt, (run?.moonStreak || 0) >= 2 ? 1.7 : 1);
+    parts.update(fdt);
+    flash.update(rawDt);
+    callouts.update(rawDt);
+    for (let i = pollen.length - 1; i >= 0; i--) { pollen[i].t += fdt; if (pollen[i].t >= pollen[i].dur) pollen.splice(i, 1); }
+    for (let i = bursts.length - 1; i >= 0; i--) { bursts[i].t += fdt; if (bursts[i].t >= bursts[i].dur) bursts.splice(i, 1); }
     const n = run?.board.n;
     if (last !== (run?.board || 'hero')) {
       last = run?.board || 'hero';
       const layer = bg.getContext('2d');
       layer.setTransform(dpr, 0, 0, dpr, 0, 0);
-      glasshouse(layer, w, h);
-      if (run) {
-        moonrise(layer,w,h,run.level);
-        layer.translate(left, top);
-        frame(layer, n, size,run.level);
+      if (willow.draw(layer, 0, 0, w, h)) {
+        layer.fillStyle = run ? 'rgba(6, 14, 30, 0.34)' : 'rgba(6, 14, 30, 0.24)';
+        layer.fillRect(0, 0, w, h);
+        drawVignette(layer, w, h, '#040a1a', 0.48);
+      } else {
+        glasshouse(layer, w, h);
+        if (run) moonrise(layer, w, h, run.level);
       }
-      angles.length = blooms.length = 0;
+      if (run) {
+        layer.save();
+        layer.translate(left, top);
+        frame(layer, n, size, run.level);
+        layer.restore();
+      }
+      angles.length = blooms.length = wasLit.length = 0;
     }
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.drawImage(bg, 0, 0);
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
     c.lineCap = 'round';
-    for (let i = 0; i < 24; i++) {
+    fireflies.draw(c, w, h, 0.72);
+    for (let i = 0; i < 18; i++) {
       const x = (i * .237 % 1) * w + Math.cos(t * .6 + i) * 19;
       const y = (i * .826 % 1) * h + Math.sin(t * .7 + i) * 18;
       if (run && x > left && x < left + size && y > top && y < top + size) continue;
-      halo(c, x, y, 11, '#faff8070');
+      halo(c, x, y, 12, '#faff8070');
       disc(c, x, y, 1.6 + Math.cos(t + i), '#feff9e');
     }
     if (!run) return hero(c, w, h, t);
+    c.save();
     c.translate(left, top);
     const unit = size / n, r = unit * .4;
     const X = i => (i % n + .5) * unit;
@@ -434,20 +487,61 @@ export function createRenderer(canvas, box) {
         disc(c,X(i),Y(i),r*.11,'#63997e');
       }
       const x=X(run.board.end),y=Y(run.board.end);
-      halo(c,x,y,1.7*r,'#8dc6ff');
+      halo(c,x,y,1.9*r,run.fullMoon ? '#ffc933' : '#8dc6ff');
       disc(c,x,y,r*.78,'#fff7cd');
       disc(c,x+r*.27,y-r*.16,r*.65,'#182b53');
       star(c,x+r*.34,y,r*.32,'#f5faf9');
     }
-    for (const { from, to, d, color } of run.light.segments) {
+    // Radiant braided golden-silk firefly ribbon (or classic prism beams)
+    for (let si = 0; si < run.light.segments.length; si++) {
+      const { from, to, d, color } = run.light.segments[si];
       const x = X(from), y = Y(from), u = unit * (to < 0 ? .45 : 1);
       const a = x + DX[d] * u, b = y + DY[d] * u;
-      line(c, x, y, a, b, beam[color] + '24', unit * .23);
-      line(c, x, y, a, b, beam[color] + '66', unit * .115);
-      line(c, x, y, a, b, beam[color], unit * .061);
-      line(c, x, y, a, b, '#fffee3', unit * .022);
-      const p = (t * 1.7) % 1;
-      star(c, x + (a - x) * p, y + (b - y) * p, unit * .079, '#ffffff');
+      if (run.firefly) {
+        const nx = -DY[d], ny = DX[d];
+        const amp = unit * 0.085;
+        c.save();
+        c.globalCompositeOperation = 'lighter';
+        // Soft golden silk aura
+        line(c, x, y, a, b, run.unbroken ? 'rgba(255, 201, 51, 0.34)' : 'rgba(63, 240, 195, 0.28)', unit * 0.26);
+        // Two braided golden-silk ribbon strands weaving gently along the path
+        for (const strand of [-1, 1]) {
+          c.strokeStyle = strand > 0 ? '#ffc933' : '#ffe896';
+          c.lineWidth = unit * 0.055;
+          c.beginPath();
+          for (let s = 0; s <= 10; s++) {
+            const f = s / 10;
+            const wave = Math.sin(f * Math.PI * 2 + si * 1.4 - t * 4.5) * amp * strand * Math.sin(f * Math.PI);
+            const px = x + (a - x) * f + nx * wave, py = y + (b - y) * f + ny * wave;
+            if (s === 0) c.moveTo(px, py); else c.lineTo(px, py);
+          }
+          c.stroke();
+        }
+        // Pure starlight silk core
+        line(c, x, y, a, b, '#fffef0', unit * 0.025);
+        // Trailing firefly sparkles dancing along the golden ribbon
+        for (let sp = 0; sp < 2; sp++) {
+          const p = (t * 1.5 + si * 0.23 + sp * 0.5) % 1;
+          const sw = Math.sin(p * Math.PI * 2 - t * 5) * amp * 0.9;
+          star(c, x + (a - x) * p + nx * sw, y + (b - y) * p + ny * sw, unit * 0.085, sp ? '#fffaf0' : '#ffe680');
+        }
+        c.restore();
+      } else {
+        line(c, x, y, a, b, beam[color] + '24', unit * .23);
+        line(c, x, y, a, b, beam[color] + '66', unit * .115);
+        line(c, x, y, a, b, beam[color], unit * .061);
+        line(c, x, y, a, b, '#fffee3', unit * .022);
+        const p = (t * 1.7) % 1;
+        star(c, x + (a - x) * p, y + (b - y) * p, unit * .079, '#ffffff');
+      }
+    }
+    // Firefly Hint Pulse golden beacon ring
+    if (run.firefly && run.pulseCell >= 0) {
+      const px = X(run.pulseCell), py = Y(run.pulseCell);
+      const pr = r * (0.85 + 0.22 * Math.sin(t * 7));
+      drawGlow(c, px, py, r * 1.9, '#ffc933', 0.45);
+      ring(c, px, py, pr, '#ffc933', unit * 0.06);
+      ring(c, px, py, pr * 1.25, '#fffaf0', unit * 0.025);
     }
     for (const [pair,[a,b]] of run.board.gates.entries()) {
       const active = run.light.segments.find(s => s.jump === a || s.jump === b);
@@ -466,16 +560,24 @@ export function createRenderer(canvas, box) {
     }
     lantern(c, X(start), Y(start), r, dir);
     if (prism >= 0) gem(c, X(prism), Y(prism), r);
-    const ease = reduced ? 1 : 1 - Math.exp(-dt * 22);
+    const eStep = reduced ? 1 : 1 - Math.exp(-fdt * 22);
     mirrors.forEach((cell, i) => {
       const a = (run.mask & (1 << i) ? 1 : -1) * TAU / 8;
-      angles[i] = a + ((angles[i] ?? a) - a) * (1 - ease);
+      angles[i] = a + ((angles[i] ?? a) - a) * (1 - eStep);
       mirror(c, X(cell), Y(cell), r * .93, angles[i], !run.light.solved && i === focus);
     });
     buds.forEach((cell, i) => {
       const on = run.light.lit.includes(cell);
+      // Detect fresh moonflower connection -> burst bioluminescent pollen rings!
+      if (on && !wasLit[i]) {
+        const bx = X(cell), by = Y(cell);
+        pollen.push({ x: bx, y: by, r0: r * 0.35, r1: r * 2.15, color: '#ff8fd0', t: 0, dur: 0.52 });
+        pollen.push({ x: bx, y: by, r0: r * 0.2, r1: r * 1.55, color: '#3ff0c3', t: 0, dur: 0.4 });
+        parts.burst({ x: left + bx, y: top + by, count: 9, speed: [30, 110], life: [0.35, 0.75], size: [2.5, 5], colors: ['#ffc933', '#ff8fd0', '#3ff0c3', '#fffaf0'], gravity: -20, drag: 2.2, shape: 'star', spin: 6 });
+      }
+      wasLit[i] = on;
       const want = on ? 1 : 0;
-      blooms[i] = want + ((blooms[i] ?? want) - want) * (1 - ease * .76);
+      blooms[i] = want + ((blooms[i] ?? want) - want) * (1 - eStep * .76);
       const p = reduced ? 1 : blooms[i];
       const x = X(cell), y = Y(cell);
       flower(c, x, y, r * (on ? .6 + .48 * p : 1), on, t, p);
@@ -486,21 +588,46 @@ export function createRenderer(canvas, box) {
         }
       }
     });
+    // Bioluminescent pollen rings expanding from freshly bloomed moonflowers
+    for (const pr of pollen) {
+      const k = clamp(pr.t / pr.dur, 0, 1);
+      const rad = pr.r0 + (pr.r1 - pr.r0) * ease.outCubic(k);
+      c.save();
+      c.globalCompositeOperation = 'lighter';
+      c.globalAlpha = (1 - k) * 0.85;
+      ring(c, pr.x, pr.y, rad, pr.color, Math.max(1.5, unit * 0.07 * (1 - k * 0.6)));
+      c.restore();
+    }
     if (run.firefly) {
       const i=run.thread.at(-1), x=X(i), y=Y(i)-r*.31;
       const win = run.earned || run.thread.length === run.board.order.length - 1;
-      halo(c, x, y + r*.45, r*1.3, win ? '#ffe871' : '#a6ffcc');
-      if (firefly(c, x, y, r * 2.34, t, win) || run.earned) return;
-      const beat=.5+.22*Math.sin(15*t);
-      for (const side of [-1,1]) {
-        leaf(c,x,y,beat*side,r*.8,'#b0ffffc0','#ffffff');
-        line(c,x,y-.16*r,x+side*.18*r,y-.43*r,'#031c31',r*.05);
+      halo(c, x, y + r*.45, r*1.45, win ? '#ffe871' : '#a6ffcc');
+      if (!(firefly(c, x, y, r * 2.34, t, win) || run.earned)) {
+        const beat=.5+.22*Math.sin(15*t);
+        for (const side of [-1,1]) {
+          leaf(c,x,y,beat*side,r*.8,'#b0ffffc0','#ffffff');
+          line(c,x,y-.16*r,x+side*.18*r,y-.43*r,'#031c31',r*.05);
+        }
+        halo(c,x,y,r*.98,'#eeff55');
+        disc(c,x,y,r*.32,'#0c293f');
+        disc(c,x,y+.11*r,r*.21,'#efff72');
+        disc(c,x,y+.11*r,r*.11,'#fff');
       }
-      halo(c,x,y,r*.98,'#eeff55');
-      disc(c,x,y,r*.32,'#0c293f');
-      disc(c,x,y+.11*r,r*.21,'#efff72');
-      disc(c,x,y+.11*r,r*.11,'#fff');
     }
+    c.restore();
+    // Screen-space Full Moon starbursts, petal fireworks, Flash & Callouts
+    for (const b of bursts) {
+      const k = clamp(b.t / b.dur, 0, 1), e = ease.outQuart(k);
+      const rad = b.r0 + (b.r1 - b.r0) * e;
+      c.save();
+      c.globalAlpha = (1 - k) * 0.82;
+      drawGlow(c, b.x, b.y, rad * 1.4, b.color, (1 - k) * 0.55);
+      drawStarburst(c, b.x, b.y, rad, b.rays || 14, b.color, '#170a36', b.rot + k * 0.8);
+      c.restore();
+    }
+    parts.draw(c);
+    flash.draw(c, w, h);
+    callouts.draw(c, w, h);
   }
-  return { layout, pick, draw };
+  return { layout, pick, draw, triggerFullMoon, clearFx };
 }

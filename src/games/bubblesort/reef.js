@@ -5,13 +5,37 @@ const rainbow = ['#ff859e','#ffd74e','#7effb1','#60dbff','#b49aff','#ff76cc'];
 export function reef(g, L, st) {
   const t = REDUCED ? 0 : st.t;
   g.save();
-  g.translate(L.ux(0), L.uy(0)); g.scale(L.s,L.s);
-  g.fillStyle = '#79f6e512';
-  for (let i = 0; i < 5; i++) {
-    const x = i * 5 + Math.sin(t*.35+i);
-    g.beginPath(); g.moveTo(x,0); g.lineTo(x+1.4,0);
-    g.lineTo(x-5,27); g.lineTo(x-11,27); g.fill();
+  g.translate(L.ux(0), L.uy(0)); g.scale(L.s, L.s);
+  // Shimmering volumetric underwater sunbeam caustics streaming from the grotto surface
+  g.save();
+  g.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < 6; i++) {
+    const sway = Math.sin(t * 0.45 + i * 1.3) * 1.2;
+    const x = i * 4.2 + sway - 1;
+    const wTop = 1.1 + 0.5 * Math.sin(t * 0.7 + i * 2.1);
+    const beam = g.createLinearGradient(x, 0, x - 5, 25);
+    beam.addColorStop(0, i % 2 ? 'rgba(121, 246, 229, 0.16)' : 'rgba(255, 232, 165, 0.11)');
+    beam.addColorStop(0.55, 'rgba(89, 200, 255, 0.06)');
+    beam.addColorStop(1, 'rgba(89, 200, 255, 0)');
+    g.fillStyle = beam;
+    g.beginPath();
+    g.moveTo(x, 0); g.lineTo(x + wTop, 0);
+    g.lineTo(x - 3.6 + wTop * 2.6, 27); g.lineTo(x - 8.2, 27);
+    g.closePath();
+    g.fill();
   }
+  // Rippling caustic light ribbons near the surface
+  g.strokeStyle = 'rgba(170, 255, 246, 0.12)';
+  g.lineWidth = 0.12;
+  for (let k = 0; k < 3; k++) {
+    g.beginPath();
+    for (let x = 0; x <= 22; x += 1) {
+      const y = 1.4 + k * 2.3 + Math.sin(x * 0.55 + t * 1.6 + k * 2.1) * 0.45 + Math.cos(x * 0.9 - t * 1.1) * 0.25;
+      if (x === 0) g.moveTo(x, y); else g.lineTo(x, y);
+    }
+    g.stroke();
+  }
+  g.restore();
   // Coral fans growing up from the launch bay.
   g.lineCap = 'round';
   for (const side of [1,-1]) {

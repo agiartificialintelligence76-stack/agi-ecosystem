@@ -14,7 +14,7 @@ import { fitCanvas } from '../kit/canvas.js';
 import { createLoop } from '../kit/loop.js';
 import { pointer } from '../kit/input.js';
 import { REWORK, DEMO, SEED, TOUCH, REDUCED } from '../kit/env.js';
-import { Particles, Shake, rng, clamp, approach, fmt } from '../kit/fx.js';
+import { Particles, Shake, Callouts, Flash, rng, clamp, approach, fmt } from '../kit/fx.js';
 import SONGS from './charts/index.json';
 import { beginTour, audition, festival } from './tour.js';
 import { createRun } from './engine.js';
@@ -67,9 +67,8 @@ const shell = createShell({
     intro: 'Four decks. Seven songs. Play the record and mix live.',
     steps: [
       ['Hit the hearts','Tap when a heart reaches the turntable. Keep holding ribbons. Doubles take two fingers.'],
-      ['Crossfade','Hold the spinning record. Slide into the next deck as the linked record lands. On keys, press the second before releasing the first.'],
-      ['Mix it up','Enable DJ fills in Settings. Cross right for a bass swell, left for a high sweep. Hit three of four gold stars PERFECT to change venues.'],
-      ['Fever','Fifty in a row sets the stage on fire and boosts score until a miss.'],
+      ['Crossfade','Hold the spinning record. Slide into the next deck as the linked record lands for a Remix Drop Bonus and groove recovery.'],
+      ['Starlight Fever','Chain 12+ Perfect or Great hits to ignite Starlight Fever (+2× multiplier and stage lasers). Hit 50 combo for full concert Fever.'],
     ],
     touch: [['Tap','Hearts'],['Hold','Ribbons'],['Slide','Linked vinyl']],
     keys: [['D F J K / arrows','Decks'],['Overlap two keys','Crossfade'],['Esc / P','Pause']],
@@ -99,14 +98,17 @@ let L = null;
 let titleY = null;
 const scoreChip = shell.chip('Score', 0, { fmtFn: (v) => fmt(v) });
 const accChip = shell.chip('Acc', '100.00%');
+const feverMeter = shell.meter('Fever', { tone: 'gold' });
 const view = fitCanvas(canvas, { maxDpr: 2, onResize: (v) => relayout(v) });
 
 const sprites = createSprites();
 const stage = createStage(sprites);
 const highway = createHighway(sprites);
 const music = createMusic(shell.audio);
-const parts = new Particles(320);
+const parts = new Particles(380);
 const shake = new Shake({ max: 7, decay: 2.4 });
+const callouts = new Callouts();
+const screenFlash = new Flash();
 
 // ---------- what's kept on this device ----------
 const saved = shell.store.read();
@@ -138,8 +140,8 @@ let danceData = null;            // the chart of the song the setlist is preview
 const down = [false, false, false, false];
 const flash = [0, 0, 0, 0], missFlash = [0, 0, 0, 0], holding = [false, false, false, false];
 const inputs = new Map();        // pointerId or key code → lane
-let judgment = null, comboAge = 9, feverV = 0, feverAge = 9, cheer = 0, bubble = null, stamp = null, introAlpha = 0;
-let lastFever = false, sparkleT = 0;
+let judgment = null, comboAge = 9, feverV = 0, starlightV = 0, feverAge = 9, cheer = 0, bubble = null, stamp = null, introAlpha = 0;
+let lastFever = false, sparkleT = 0, lastFrameDt = 0.016;
 
 async function chartOf(id) {
   if (charts.has(id)) return charts.get(id);
@@ -331,11 +333,14 @@ function resetFx() {
   mixes = 0;
   slides.clear();
   parts.clear();
+  callouts.clear();
+  screenFlash.clear();
   for (let l = 0; l < 4; l++) { down[l] = false; flash[l] = 0; missFlash[l] = 0; holding[l] = false; }
   inputs.clear();
-  judgment = null; comboAge = 9; feverV = 0; feverAge = 9; cheer = 0; stamp = null; lastFever = false;
+  judgment = null; comboAge = 9; feverV = 0; starlightV = 0; feverAge = 9; cheer = 0; stamp = null; lastFever = false;
   hearts.length = 0;
   pausedAt = null; resumeTo = null;
+  feverMeter.set(0, { hot: false, text: 'Fever' });
 }
 
 const firstNote = (r) => (r.notes.length ? r.notes[0].t : 0);
@@ -413,8 +418,10 @@ function finishRun() {
   const offset = medianHitMs(r.notes);
   const timing = offset === 0 ? 'On beat' : `${Math.abs(offset)} ms ${offset < 0 ? 'early' : 'late'}`;
   const extra = st ? el('p', { class: `hb-stamp is-${st === 'ALL PERFECT' ? 'ap' : 'fc'}` }, st) : null;
+  if (!DEMO && (grade === 'S+' || grade === 'S')) shell.audio.fanfare(grade);
   shell.over({
     score,
+    rank: grade,
     label: `${meta.title} · ${DIFF_NAMES[diff]}`,
     title: 'Song clear',
     bestKey: `best:${key}`,
@@ -422,8 +429,8 @@ function finishRun() {
       ['Grade', el('span', { class: `hb-grade is-${grade === 'S+' ? 'splus' : grade.toLowerCase()}` }, grade)],
       ['Accuracy', `${acc.toFixed(2)}%`],
       ['Max combo', fmt(r.maxCombo)],
-      ['Venues won', tour.venues],
-      REWORK ? ['Crossfades', mixes] : ['Best tour streak', tour.best],
+      ['Starlight Fevers', fmt(r.starlight.activations)],
+      REWORK ? ['Remix Drops', `${r.remixDrops} (+${fmt(r.remixBonus)})`] : ['Venues won', tour.venues],
       ['Notes', `${fmt(r.units)}`],
       ...(offset == null ? [] : [['Median hit', timing, { wide: true }]]),
       ['Perfect · Great · Good · Miss', `${c.perfect} · ${c.great} · ${c.good + c.break} · ${c.miss}`, { wide: true }],
@@ -557,12 +564,36 @@ function handleEvents(events) {
         judgment = { kind: 'break', err: 0, age: 0 };
         missFlash[e.lane] = 1;
       }
+    } else if (e.type === 'starlight') {
+      if (e.on) {
+        feverAge = 0;
+        cheer = 0.001;
+        cheerHearts(12);
+        say(STAGE.fever, 1.8);
+        screenFlash.trigger('#ffc933', 0.22, 0.24);
+        callouts.show('STARLIGHT FEVER!', { color: '#ffc933', sub: '+2× SCORE · LASERS LIVE', life: 1.25, size: 34, yRatio: 0.22 });
+        for (const side of [0, 1]) parts.burst({ x: side ? L.w : 0, y: L.farY + 24, count: 24, speed: [200, 460], angle: side ? [Math.PI * 0.52, Math.PI * 0.95] : [Math.PI * 0.05, Math.PI * 0.48], life: [0.65, 1.2], size: [4, 9], colors: ['#ffc933', '#ff4da6', '#3ff0c3', '#fffaf0'], gravity: 340, drag: 1.2, shape: 'star', spin: 8 });
+        if (!DEMO) {
+          music.fever();
+          shell.audio.comboChime(Math.min(12, Math.max(4, Math.floor((run?.combo || 12) / 6))), { base: 523, vol: 0.065 });
+          shell.haptic([12, 36, 16]);
+        }
+      }
+    } else if (e.type === 'remixDrop') {
+      const { x, y } = receptor(e.lane);
+      highway.ring(x, y, '#3ff0c3', true, true);
+      screenFlash.trigger('#3ff0c3', 0.14, 0.16);
+      callouts.show('REMIX DROP!', { color: '#3ff0c3', sub: `+${fmt(e.bonus)} · GROOVE UP`, life: 0.95, size: 28, yRatio: 0.28 });
+      parts.burst({ x, y, count: 16, speed: [140, 380], angle: [-Math.PI * 0.92, -Math.PI * 0.08], life: [0.35, 0.72], size: [5, 11], colors: ['#3ff0c3', '#ffc933', '#fffaf0'], gravity: 420, drag: 1.8, shape: 'star', spin: 7 });
+      if (!DEMO) shell.audio.comboChime(Math.min(12, e.drops + 3), { base: 587, vol: 0.065 });
     } else if (e.type === 'fever') {
       if (e.on) {
         feverAge = 0;
         cheer = 0.001;
         cheerHearts(9);
         say(STAGE.fever, 1.8);
+        screenFlash.trigger('#ff4da6', 0.2, 0.2);
+        callouts.show('CONCERT FEVER!', { color: '#ff4da6', sub: '50 COMBO · FULL STAGE', life: 1.15, size: 32, yRatio: 0.22 });
         for (const side of [0, 1]) parts.burst({ x: side ? L.w : 0, y: L.farY + 20, count: 22, speed: [180, 420], angle: side ? [Math.PI * 0.55, Math.PI * 0.95] : [Math.PI * 0.05, Math.PI * 0.45], life: [0.7, 1.3], size: [4, 8], colors: LANE_COLORS, gravity: 380, drag: 1.2, shape: 'square', spin: 8 });
         if (!DEMO) { music.fever(); shell.haptic([12, 40, 18]); }
       } else {
@@ -572,6 +603,7 @@ function handleEvents(events) {
       cheer = 0.001;
       cheerHearts(6);
       say(e.combo % 200 === 0 ? STAGE.hundred : STAGE.combo, 1.8);
+      if (!DEMO) shell.audio.comboChime(Math.min(12, Math.floor(e.combo / 25)), { base: 523, vol: 0.06 });
       scoreChip.set(scoreChip.value, { pop: true });
     }
   }
@@ -622,6 +654,7 @@ async function startDemo() {
     run.warm(84);
     lastFever = true;
     feverV = 1;
+    starlightV = 1;
     feverAge = 2;
     auto = createAutoplay(run.notes, { seed: seed++ });
     demoT = from - 0.16;
@@ -652,6 +685,7 @@ const loop = createLoop({
   render(alpha, frameDt) {
     const now = performance.now();
     const dt = Math.min(0.05, frameDt || 0.016);
+    lastFrameDt = dt;
     vt += dt;
     if (!L) relayout();
     frameLogic(now);
@@ -669,10 +703,14 @@ const loop = createLoop({
     if (bubble) { bubble.age += dt; if (bubble.age > bubble.life) bubble = null; }
     if (stamp) stamp.age += dt;
     const fevered = Boolean(run && run.fever && (mode === 'play' || mode === 'end'));
+    const starlit = Boolean(run && run.starlight.active && (mode === 'play' || mode === 'end'));
     feverV = approach(feverV, fevered ? 1 : 0, fevered ? 5 : 2.5, dt);
+    starlightV = approach(starlightV, starlit ? 1 : 0, starlit ? 6 : 2.8, dt);
     parts.update(dt);
     heartsStep(dt);
     highway.update(dt);
+    callouts.update(dt);
+    screenFlash.update(dt);
     shake.update(dt);
     sparkleT += dt;
     if (run && sparkleT > 0.05) {
@@ -711,7 +749,7 @@ function draw(now) {
   ctx.save();
   if (showRoad) shake.apply(ctx, L.w / 2, L.h / 2);
   const spectrum = !DEMO && hasMusic ? music.readSpectrum() : null;
-  const scene = { t: vt, beat, energy, fever: feverV, spectrum, cheer, bubble, playing: showRoad, music: hasMusic, dpr: view.dpr };
+  const scene = { t: vt, dt: lastFrameDt, beat, energy, fever: feverV, starlight: starlightV, spectrum, cheer, bubble, playing: showRoad, music: hasMusic, dpr: view.dpr };
   // on the title she stands on its wordmark
   const titled = !showRoad && mode === 'title' && !L.wide;
   if (titled) {
@@ -727,7 +765,7 @@ function draw(now) {
     const countdown = resumeTo != null && songT < resumeTo ? { n: Math.ceil(resumeTo - songT), age: 1 - ((resumeTo - songT) % 1) } : null;
     const v = {
       remix: REWORK, songT, approach: approachS, notes: run.notes, beats: song.data.beats, bar: song.data.bar,
-      down: DEMO ? demoDown() : down, flash, missFlash, holding, onBeat, beat, fever: feverV, dpr: view.dpr,
+      down: DEMO ? demoDown() : down, flash, missFlash, holding, onBeat, beat, fever: feverV, starlight: starlightV, dpr: view.dpr,
       keys: L.keys ? ['D', 'F', 'J', 'K'] : null, t: vt,
       judgment, combo: run.combo, comboAge, feverAge,
       intro: introAlpha > 0 ? { alpha: introAlpha, title: song.meta.title, tag: `${DIFF_NAMES[song.diff].toUpperCase()} · LV ${LEVELS[song.id][song.diff]}`, color: DIFF_COLOR[song.diff] } : null,
@@ -738,6 +776,8 @@ function draw(now) {
     stage.front(ctx, L, scene, { scale: L.wide ? 0.9 : 1, clipTop: L.hitY + L.note * 0.62 });
     parts.draw(ctx);
     highway.hud(ctx, L, v);
+    screenFlash.draw(ctx, L.w, L.h);
+    callouts.draw(ctx, L.w, L.h);
     if (DEMO) { if (!DEV?.has('card')) demoHud(ctx); } else { progressBar(ctx); nowPlaying(ctx); }
   } else {
     stage.front(ctx, L, scene, { scale: L.wide ? 1.1 : 1.45 });
@@ -745,10 +785,12 @@ function draw(now) {
   heartsDraw(ctx);
   stage.bubble(ctx, L, bubble);
   ctx.restore();
-  // the chips
+  // the chips & Fever overdrive meter
   if (run && !DEMO && mode === 'play') {
     scoreChip.set(run.score);
     accChip.set(`${run.accuracy.toFixed(2)}%`);
+    const sl = run.starlight;
+    feverMeter.set(sl.ratio, { hot: sl.active, text: sl.active ? `Fever +2×` : 'Fever' });
   }
 }
 

@@ -62,6 +62,11 @@ export function createSfx(audio) {
       audio.noise({ dur: 0.9, vol: 0.12, filter: 3000, type: 'bandpass', q: 0.5, at: 0.5, slideFilter: 400 });
     },
     select() { audio.sfx('select'); },
+    steamReady() { audio.sfx('shimmer', { pitch: 1.05 }); },
+    bullet() { audio.fever(true); audio.sfx('dash', { pitch: 1.2 }); },
+    bulletEnd() { audio.fever(false); },
+    wakeStun(n = 1) { audio.sfx('parry', { pitch: 1 + Math.min(n, 6) * 0.05 }); audio.comboChime(n + 2, { base: 523, vol: 0.13 }); },
+    delivery(n = 1) { audio.comboChime(n + 2, { base: 440, vol: 0.14 }); },
   };
 }
 

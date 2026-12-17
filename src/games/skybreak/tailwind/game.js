@@ -1,8 +1,9 @@
 import { CAN_FULLSCREEN, CAN_VIBRATE, DEMO, QUERY, REDUCED, SEED, TOUCH } from '../../kit/env.js';
 import { cast } from '../../kit/cast.js';
+import { Flash, drawSpeedLines } from '../../kit/fx.js';
 import { settings, gameStore } from '../../kit/store.js';
 import { award } from '../../trophies.js';
-import { clamp, dailySeed, FINISH, LEG, pilot, start, STEP, update, zone, ZONES, FLOOR, CEILING, WIDTH } from './rules.js';
+import { clamp, dailySeed, FINISH, LEG, pilot, start, STEP, update, zone, ZONES, FLOOR, CEILING, WIDTH, GALE_MAX, DRAGONBURST_TIME, galeReady, flightGrade, liveFlightRank } from './rules.js';
 import { createView } from './render.js';
 import { createSound } from './sound.js';
 import { commentary, shareText } from './lines.js';
@@ -12,8 +13,30 @@ const el=name=>document.getElementById('tw-'+name);
 const root=document.getElementById('tw');
 root.hidden=false;
 const canvas=el('sky');
+const fxCanvas=document.createElement('canvas');
+fxCanvas.id='tw-fx';
+fxCanvas.setAttribute('aria-hidden','true');
+canvas.after(fxCanvas);
+const fxCtx=fxCanvas.getContext('2d');
+const flash=new Flash();
 const draw=createView(canvas,REDUCED);
 const sound=createSound();
+// Dynamically mount the Style Rank pill and Dragonburst Gale Surge control in #tw-hud (zero HTML edits!).
+const rankBadge=document.createElement('span');
+rankBadge.id='tw-rank';
+rankBadge.textContent='RANK C';
+document.querySelector('.tw-stats')?.append(rankBadge);
+const surgeBtn=document.createElement('button');
+surgeBtn.id='tw-surge';
+surgeBtn.type='button';
+const surgeTitle=document.createElement('span');
+surgeTitle.textContent='Gale';
+const surgeBar=document.createElement('progress');
+surgeBar.className='tw-gale-bar';
+surgeBar.max=GALE_MAX;
+surgeBar.value=0;
+surgeBtn.append(surgeTitle, surgeBar);
+el('hud')?.append(surgeBtn);
 // Rider and dragon share a lap portrait. Pose changes follow the last ring
 // and the active boost. Pause and retry never rely on a wall-clock timer.
 const crew=cast('skybreak');
@@ -49,7 +72,7 @@ const save=gameStore('skybreak:tailwind');
 const modes={rally:'Rally',daily:'Daily Run',roam:'Free Flight'};
 const format=n=>n.toLocaleString('en-US');
 const held=new Set();
-let screen='title', previous='title', flight=null, drag=null, target=null, roll=false;
+let screen='title', previous='title', flight=null, drag=null, target=null, roll=false, surgeReq=false, wasGaleReady=false;
 let last=performance.now(), clock=0, elapsed=0, dirty=true, popUntil=0;
 const label=(name,str)=>{
   const node=el(name);
@@ -66,7 +89,7 @@ pref(settings.get());
 settings.on(pref);
 
 function resetInput(){
-  held.clear();roll=false;target=null;drag=null;
+  held.clear();roll=false;surgeReq=false;target=null;drag=null;
   el('stick').hidden=true;
 }
 function show(next){
@@ -101,6 +124,8 @@ function begin(mode,retry=false){
   flight=start({mode,...options});
   elapsed=0;
   popUntil=0;
+  wasGaleReady=false;
+  flash.clear();
   label('pop','');label('mode',nameOf(flight));
   label('quit',mode==='roam'?'Finish flight':'Return to title');
   show('run');
@@ -114,7 +139,7 @@ function result(){
   if(DEMO){begin('rally');return;}
   const key=s.mode==='daily'?'day-'+s.day:s.mode;
   const {best,isBest}=save.recordBest(key,s.score);
-  label('label',nameOf(s));
+  label('label',nameOf(s)+'  \u00b7  RANK '+flightGrade(s));
   label('finish',s.mode==='roam'?'Touchdown':s.won?(s.home===6?'All home!':'Finish!'):'Wings down');
   label('total',format(s.score));
   label('best',isBest?'New local best':'Local best  \u00b7  '+format(best));
@@ -153,16 +178,27 @@ function signal(e) {
   sound.cue(e.kind,s.combo);
   if(e.gold) sound.cue('feather');
   if(e.rescued && s.home>=3 && s.mode!=='roam') award('skybreak');
-  if(e.kind==='hit') pop(s.mode==='roam'?'MISS':'MISS  -1',true);
-  else if(e.kind==='flare') pop('SKYBREAK  \u00d72');
+  if(e.kind==='hit') {
+    pop(s.mode==='roam'?'MISS':'MISS  -1',true);
+    flash.trigger('#ff4d45', .24, .18);
+  }
+  else if(e.kind==='flare') {
+    pop('SKYBREAK  \u00d72');
+    flash.trigger('#ffdf4a', .34, .22);
+  }
+  else if(e.kind==='surge') {
+    pop('DRAGONBURST SURGE!  +'+e.points);
+    flash.trigger('#58fff2', .44, .28);
+  }
   else if(e.kind==='skip') pop('SEA SKIP  +75');
   else if(e.points) {
+    if(e.center || e.gold) flash.trigger('#ffe664', .16, .12);
     const phrase=e.rescued?e.rescued+' HOME':e.gold?'HATCHLING!':e.kind==='checkpoint'?'SANCTUARY':
       e.save?'SAVED':e.center?'PERFECT':s.combo>=3?s.combo+' STREAK':'RING';
     pop(phrase+'  +'+e.points);
   }
-  if(CAN_VIBRATE && !REDUCED && ['hit','flare','checkpoint'].includes(e.kind) && settings.get().haptics)
-    navigator.vibrate(e.kind==='hit'?45:22);
+  if(CAN_VIBRATE && !REDUCED && ['hit','flare','surge','checkpoint'].includes(e.kind) && settings.get().haptics)
+    navigator.vibrate(e.kind==='hit'?45:24);
 }
 const route=[...document.querySelectorAll('.tw-route i')];
 const fuel=document.querySelector('.tw-fuel i');
@@ -179,6 +215,23 @@ function instruments(s,hint){
   label('boost',s.burst?'\u00d72   '+s.burst.toFixed(1):ready?(TOUCH?'Roll!':'Space!'):'Boost');
   el('roll').classList.toggle('tw-ready',ready);
   fuel.style.setProperty('--level',String(s.burst?s.burst/3.6:s.charge));
+  const canSurge = galeReady(s);
+  const liveSurge = s.surge > 0;
+  if (canSurge && !wasGaleReady) {
+    sound.cue('galeReady');
+    pop('DRAGONBURST READY  \u00b7  E');
+  }
+  wasGaleReady = canSurge;
+  surgeBtn.classList.toggle('tw-surge-ready', canSurge);
+  surgeBtn.classList.toggle('tw-surge-live', liveSurge);
+  surgeBtn.disabled = !canSurge && !liveSurge;
+  surgeBar.value = Math.round(liveSurge ? (s.surge / DRAGONBURST_TIME) * GALE_MAX : s.gale);
+  surgeTitle.textContent = liveSurge ? 'SURGE ' + s.surge.toFixed(1) + 's' : canSurge ? (TOUCH ? 'SURGE!' : 'SURGE · E') : 'GALE ' + Math.round(s.gale) + '%';
+  const liveRank = liveFlightRank(s);
+  if (rankBadge.dataset.rank !== liveRank) {
+    rankBadge.dataset.rank = liveRank;
+    rankBadge.textContent = 'RANK ' + liveRank;
+  }
   const row=s.course[s.index];
   const lastD=s.course[s.index-1]?.d || s.last?.d || 0;
   const progress=(s.index+(s.d-lastD)/(row.d-lastD))/LEG;
@@ -188,6 +241,7 @@ function instruments(s,hint){
     :row.beacon?'Pink ring  \u00b7  Bring them home'
     :s.skimming?'Skimming  \u00b7  Pull up for speed'
     :ready && !s.breaks?(TOUCH?'Tap the wing':'Press Space')+'  \u00b7  Roll for double points'
+    :canSurge?(TOUCH?'Tap Surge!':'Press E')+'  \u00b7  Dragonburst Flock Surge!'
     :s.index===2?'Dive low to charge your boost':'';
   label('tip',tip);
   if(s.t>=popUntil) label('pop','');
@@ -240,6 +294,10 @@ function controls() {
   click('share',share);
   click('menu',title);
   click('roll',()=>{if(flight.charge===1)roll=true;});
+  surgeBtn.addEventListener('click',()=>{
+    sound.unlock();
+    if(flight && galeReady(flight)) surgeReq=true;
+  });
   addEventListener('keydown',e=>{
     if(e.altKey || e.ctrlKey || e.metaKey || e.target===el('copy')) return;
     if(e.code==='Escape' || e.code==='KeyP'){
@@ -247,6 +305,11 @@ function controls() {
     }
     if(e.code==='KeyM' && !e.repeat){sound.unlock();set('sound');return;}
     if(e.target.closest?.('button,a') && (e.code==='Enter' || e.code==='Space'))return;
+    if(screen==='run' && (e.code==='KeyE' || e.code==='ShiftLeft' || e.code==='ShiftRight')) {
+      e.preventDefault();
+      if(!e.repeat && galeReady(flight)) surgeReq=true;
+      return;
+    }
     if(screen==='run' && arrows.includes(e.code)){
       e.preventDefault();held.add(e.code);target=null;
     } else if(e.code==='Enter' || e.code==='Space') {
@@ -301,8 +364,26 @@ function controls() {
 
 const axis=(a,b)=>Number(held.has(a)||held.has(b));
 function input(){
-  return {...target,break:roll,horizontal:axis('ArrowRight','KeyD')-axis('ArrowLeft','KeyA'),
+  return {...target,break:roll,surge:surgeReq,horizontal:axis('ArrowRight','KeyD')-axis('ArrowLeft','KeyA'),
     vertical:axis('ArrowUp','KeyW')-axis('ArrowDown','KeyS')};
+}
+function paintFx(dt) {
+  const w = fxCanvas.clientWidth, h = fxCanvas.clientHeight;
+  if (!w || !h) return;
+  if (fxCanvas.width !== w || fxCanvas.height !== h) {
+    fxCanvas.width = w; fxCanvas.height = h;
+  }
+  flash.update(dt);
+  fxCtx.clearRect(0, 0, w, h);
+  if (screen === 'run' && flight && !flight.over) {
+    if (flight.surge > 0) {
+      drawSpeedLines(fxCtx, w, h, flight.t * 2.2, '#58fff2', .68);
+      drawSpeedLines(fxCtx, w, h, flight.t * 2.2 + .5, '#ffdf4a', .48);
+    } else if (flight.burst > 0) {
+      drawSpeedLines(fxCtx, w, h, flight.t * 1.8, '#ffdf4a', .45);
+    }
+  }
+  flash.draw(fxCtx, w, h);
 }
 function frame(now) {
   const dt=clamp((now-last)/1000,0,.1);
@@ -314,16 +395,18 @@ function frame(now) {
       const events=update(flight,DEMO?pilot(flight):keys);
       if(!DEMO) for(const event of events)signal(event);
       keys.break=roll=false;
+      keys.surge=surgeReq=false;
       elapsed-=STEP;
     }
     if(flight.over) result();
     else if(!DEMO) sound.update({time:flight.t,speed:flight.speed/46,dive:flight.dive,
-      boost:flight.burst?1:0,altitude:flight.y/CEILING});
+      boost:flight.surge>0 || flight.burst>0 ? 1 : 0,altitude:flight.y/CEILING});
   }
   const pose=screen==='title' || (screen==='result' && flight.won);
   if(dirty || screen==='run' || (!REDUCED && pose)) {
     if(pose)clock+=dt;
     const hint=draw(flight,clock,!DEMO && screen==='run'?dt:0);
+    paintFx(dt);
     if(screen==='run') paintCrew(flight);
     if(!DEMO && screen==='run')instruments(flight,hint);
     dirty=false;

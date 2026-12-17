@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  createRun, step, autoplay, continueEndless, DISTRICTS, FIXED_DT, RANGE,
+  createRun, step, autoplay, continueEndless, styleGrade, liveStyleRank,
+  DISTRICTS, FIXED_DT, RANGE, OVERDRIVE_DURATION, RELAY_RUSH,
 } from '../src/games/vladrunner2049/lasttrain/rules.js';
 
 function until(s, stop, pilot = () => null, seconds = 5) {
@@ -209,4 +210,48 @@ test('without a wave, the Warden crosses, the Juggernaut doubles, and the Archon
   assert.ok(spire.some(e => e.kind === 'runner'));
   assert.equal(spire.filter(e => e.kind === 'archon').length, DISTRICTS[2].hp);
   assert.equal(s.tags, 0);
+});
+
+test('Echo Drive builds on consecutive perfects, unleashes 2x Phantom Overdrive and triggers Relay Rush after Tag', () => {
+  const s = createRun({ seed: 42 });
+  assert.equal(s.driveStreak, 0);
+  assert.equal(s.afterimage, 0);
+  assert.equal(step(s, FIXED_DT, 'surge').length, 0);
+  // Chain perfect strikes until Phantom Afterimage fills to 100
+  while (s.afterimage < 100 && s.time < 25) {
+    const e = s.enemies.find(foe => foe.perfect);
+    const cmd = e && !s.cooldown && !s.freeze ? e.side : null;
+    step(s, FIXED_DT, cmd);
+  }
+  assert.equal(s.afterimage, 100);
+  assert.ok(s.bestDriveStreak >= 3);
+  assert.ok(['B', 'A', 'S', 'S+'].includes(liveStyleRank(s)));
+  // Wait for cooldown to clear then unleash Echo Drive ('surge')
+  until(s, st => !st.cooldown && !st.freeze);
+  const odEvents = step(s, FIXED_DT, 'surge');
+  assert.ok(odEvents.some(e => e.type === 'overdrive'));
+  assert.equal(s.afterimage, 0);
+  assert.equal(s.surges, 1);
+  assert.ok(s.overdrive > OVERDRIVE_DURATION - 0.1);
+  // Strike during Echo Drive gets overdrive:true and 2x points
+  until(s, st => st.enemies.some(foe => foe.perfect) && !st.cooldown && !st.freeze, undefined, 5);
+  const foe = s.enemies.find(f => f.perfect);
+  const hit = strike(s, foe.side);
+  assert.ok(hit && hit.overdrive === true);
+  // Verify overdrive expires cleanly
+  const expiresAt = s.clock + s.overdrive + .2;
+  let ended = false;
+  while (s.clock < expiresAt && s.status === 'playing') {
+    const e = s.enemies.find(f => f.inRange);
+    const cmd = e && !s.cooldown && !s.freeze ? e.side : null;
+    if (step(s, FIXED_DT, cmd).some(ev => ev.type === 'overdriveEnd')) ended = true;
+  }
+  assert.equal(ended, true);
+  assert.equal(s.overdrive, 0);
+  // Verify Relay Rush activates on Tag and styleGrade produces valid ranks
+  const t = createRun({ seed: 1 });
+  until(t, st => st.echo === 100 && !st.cooldown, autoplay, 20);
+  step(t, FIXED_DT, 'tag');
+  assert.ok(t.relayRush > RELAY_RUSH - 0.1);
+  assert.ok(['C', 'B', 'A', 'S', 'S+'].includes(styleGrade(t)));
 });

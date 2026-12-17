@@ -2,10 +2,18 @@
 // units, scaled to fit): its frame, AGI-1 dimly behind a glass that cracks as the bricks fall, the bricks, THE WARDEN,
 // the power-ups, the paddle, the balls, the bits that fly, and the field's own numbers (the level, the combo, lives,
 // power-ups, the Warden's health). Everything slow to draw comes from sprites.js, made once per size and world.
-import { roundRect, rgba, mix, ease, clamp, TAU } from '../kit/fx.js';
+import { roundRect, rgba, mix, ease, clamp, TAU, AmbientMotes, drawGlow, drawStarburst, drawSpeedLines } from '../kit/fx.js';
+import { backdrop } from '../kit/backdrop.js';
 import { drawFlock } from './birds.js';
 import { tunnel } from './warp.js';
 import { REWORK, REDUCED } from '../kit/env.js';
+
+const skyFortress = backdrop('/images/games/scenes/jailbreak.webp');
+const skyFeathers = new AmbientMotes(28, {
+  style: 'petals',
+  colors: ['#fffaf0', '#ffe082', '#9de4ff', '#ffd166'],
+  seed: 20261108,
+});
 import { CELL_W, CELL_H, FIELD_W } from './levels.js';
 import { TIMING, POWERS, homing } from './sim.js';
 import { launchVelocity } from './physics.js';
@@ -74,26 +82,38 @@ export function createRenderer(view) {
     const g = ctx, dpr = view.dpr, k = fit.scale * dpr;
     const ox = (fit.x + FRAME * fit.scale) * dpr, oy = (fit.y + FRAME * fit.scale) * dpr;
     // the backdrop, the side labels and the frame: drawn once, kept until something about them changes
-    const bk = `${view.canvas.width}x${view.canvas.height}|${world.n}|${ox.toFixed(1)},${oy.toFixed(1)},${k.toFixed(4)}|${H}|${F.fonts}|${F.sideHud}|${F.mode}`;
+    const skyReady = Boolean(skyFortress.image?.complete && skyFortress.image.naturalWidth);
+    const bk = `${view.canvas.width}x${view.canvas.height}|${world.n}|${ox.toFixed(1)},${oy.toFixed(1)},${k.toFixed(4)}|${H}|${F.fonts}|${F.sideHud}|${F.mode}|${skyReady}`;
     if (key.back !== bk) {
       C.back.width = view.canvas.width; C.back.height = view.canvas.height;
       backG.setTransform(1, 0, 0, 1, 0, 0);
       backG.fillStyle = C.fill || world.bg;
       backG.fillRect(0, 0, C.back.width, C.back.height);
+      if (skyReady) {
+        backG.save();
+        backG.globalAlpha = 0.72;
+        skyFortress.draw(backG, 0, 0, C.back.width, C.back.height, 0.5, 0.42);
+        backG.fillStyle = rgba(world.deep, 0.36);
+        backG.fillRect(0, 0, C.back.width, C.back.height);
+        backG.restore();
+      }
       if (!F.sideHud) sideLabels(backG, F, dpr);
       backG.setTransform(k, 0, 0, k, ox, oy);
       frame(backG, world, H);
       key.back = bk;
     }
+    skyFeathers.update(clamp(F.dt || 0.016, 0, 0.05), s.storm?.active ? 2.1 : 1);
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.globalAlpha = 1;
     g.globalCompositeOperation = 'source-over';
     g.drawImage(C.back, 0, 0);
+    skyFeathers.draw(g, view.canvas.width, view.canvas.height, s.storm?.active ? 0.65 : 0.42);
     if (F.sideHud) sideLabels(g, F, dpr);
     g.setTransform(k, 0, 0, k, ox, oy);
     g.save();
     roundRect(g, 0, 0, W, H, 6); g.clip();
     background(g, F, world, H, k);
+    if (s.storm?.active) drawSpeedLines(g, W, H, F.t * 1.3, '#ffc933', 0.48);
     if (F.shake) F.shake.apply(g, W / 2, H / 2);
     if (!F.s.flock) tunnel(g, F.s, world.accent, REDUCED);
     interior(g, F, world, H);
@@ -101,6 +121,11 @@ export function createRenderer(view) {
     if (F.shake) F.shake.apply(g, W / 2, H / 2);
     banner(g, F, H);
     bubble(g, F, H);
+    if (F.screenFlash || F.callouts) {
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      F.screenFlash?.draw(g, view.w, view.h);
+      F.callouts?.draw(g, view.w, view.h);
+    }
     if (F.dim > 0) {
       g.setTransform(1, 0, 0, 1, 0, 0);
       g.fillStyle = rgba(world.deep, 0.62 * F.dim);
@@ -191,13 +216,17 @@ export function createRenderer(view) {
       g.globalAlpha = 1;
       return;
     }
-    const bk = `${key.art}|${F.levelKey}|${upTo}|${world.n}|${H}`;
+    const bk = `${key.art}|${F.levelKey}|${upTo}|${world.n}|${H}|${Boolean(skyFortress.image?.complete && skyFortress.image.naturalWidth)}`;
     if (key.bg !== bk) {
       C.bg.width = Math.ceil(W * k); C.bg.height = Math.ceil(H * k);
       const b = bgG;
       b.setTransform(C.bg.width / W, 0, 0, C.bg.height / H, 0, 0);
       b.globalAlpha = 1;
       b.fillStyle = world.deep; b.fillRect(0, 0, W, H);
+      if (skyFortress.image?.complete && skyFortress.image.naturalWidth) {
+        b.globalAlpha = 0.34 + 0.16 * upTo;
+        skyFortress.draw(b, 0, 0, W, H, 0.5, 0.38);
+      }
       b.globalAlpha = REWORK ? .43 + .31 * upTo : 0.2 + 0.28 * upTo;
       if (C.artDim) b.drawImage(C.artDim, 0, 0, W, H);
       b.globalAlpha = 1;
@@ -233,6 +262,16 @@ export function createRenderer(view) {
     paddle(g, s, F, world, t);
     balls(g, s, F, world);
     F.bits.draw(g);
+    if (F.bursts?.length) {
+      for (const sb of F.bursts) {
+        const p = clamp(sb.age / sb.dur, 0, 1);
+        g.save();
+        g.globalAlpha = (1 - p) * 0.92;
+        drawGlow(g, sb.x, sb.y, sb.r * (0.8 + p * 0.8), sb.color, (1 - p) * 0.55);
+        drawStarburst(g, sb.x, sb.y, sb.r * (0.45 + 0.75 * ease.outCubic(p)), 9, sb.color, INK, sb.rot + p * 1.1);
+        g.restore();
+      }
+    }
     if (F.floats) F.floats.draw(g);
     if (F.clear) shatter(g, F.clear, t);
     hud(g, F, world, H);
@@ -470,9 +509,18 @@ export function createRenderer(view) {
     g.fillStyle = stun ? '#6d6688' : '#7b55ec'; roundRect(g, x - w / 2 + 2.2, y + 2.2, w - 4.4, h - 2, (h - 2) / 2); g.fill();
     g.fillStyle = stun ? '#a8a2bb' : '#cdb8ff'; roundRect(g, x - w / 2 + 2.2, y + 2.2, w - 4.4, h - 5.6, (h - 5.6) / 2); g.fill();
     g.fillStyle = stun ? '#d6d2e0' : '#ece4ff'; roundRect(g, x - w / 2 + 6, y + 3.3, w - 12, 2.6, 1.3); g.fill();
-    const core = F.s.fx.fire > 0 ? '#ff8a3d' : world.accent;
+    const storm = Boolean(F.s.storm?.active);
+    const core = storm ? '#ffc933' : F.s.fx.fire > 0 ? '#ff8a3d' : world.accent;
     g.fillStyle = mix(core, '#ffffff', P.flash * 0.7);
     roundRect(g, x - 9, y + 6.4, 18, 3.6, 1.8); g.fill();
+    // Glowing outer Wingtip Parry zones on both ends of the hover-board
+    const wingW = Math.max(8, w * 0.19);
+    const wingCol = storm ? '#ffc933' : '#73ffff';
+    for (const sx of [-1, 1]) {
+      const wx = sx < 0 ? x - w / 2 + 2.5 : x + w / 2 - 2.5 - wingW;
+      g.fillStyle = rgba(wingCol, storm ? 0.92 : 0.65);
+      roundRect(g, wx, y + 2.6, wingW, 3.2, 1.6); g.fill();
+    }
     g.fillStyle = INK; g.beginPath(); g.arc(x - w / 2 + 7, y + h / 2 + 0.5, 1.3, 0, TAU); g.arc(x + w / 2 - 7, y + h / 2 + 0.5, 1.3, 0, TAU); g.fill();
     // what it's carrying
     if (s.fx.laser > 0) {
@@ -501,24 +549,43 @@ export function createRenderer(view) {
   }
 
   function balls(g, s, F, world) {
-    const fire = s.fx.fire > 0;
+    const storm = Boolean(s.storm?.active);
+    const fire = s.fx.fire > 0 || storm;
     const vis = !F.clear || F.clear.t < 0.15;
     if (!vis) return;
     for (const b of s.balls) {
       const bx = b.stuck ? b.x : b.px + (b.x - b.px) * F.alpha, by = b.stuck ? b.y : b.py + (b.y - b.py) * F.alpha;
       const tr = b.trail, n = tr.length >> 1;
-      g.fillStyle = fire ? '#ff8a3d' : world.accent;
+      // Blazing feather-comet trail behind the ball
       for (let i = n - 1; i >= 1; i--) {
         const f = 1 - i / n;
-        g.globalAlpha = f * (fire ? 0.6 : 0.42);
-        g.beginPath(); g.arc(tr[i * 2], tr[i * 2 + 1], b.r * (0.3 + 0.62 * f), 0, TAU); g.fill();
+        const tx = tr[i * 2], ty = tr[i * 2 + 1];
+        g.fillStyle = storm ? (i % 2 === 0 ? '#ffc933' : '#fff4b8') : fire ? '#ff8a3d' : world.accent;
+        g.globalAlpha = f * (storm ? 0.78 : fire ? 0.62 : 0.44);
+        g.beginPath(); g.arc(tx, ty, b.r * (0.34 + 0.72 * f), 0, TAU); g.fill();
+        // Feather-comet wisps flaring off alternate trail nodes
+        if ((storm || fire) && i % 2 === 1 && !REDUCED) {
+          const prevX = tr[(i - 1) * 2], prevY = tr[(i - 1) * 2 + 1];
+          const ang = Math.atan2(ty - prevY, tx - prevX);
+          g.save();
+          g.translate(tx, ty);
+          g.rotate(ang + (i % 4 === 1 ? 0.45 : -0.45));
+          g.fillStyle = storm ? '#fffaf0' : '#ffc933';
+          g.globalAlpha = f * 0.62;
+          g.beginPath(); g.ellipse(0, 0, b.r * (0.9 * f), b.r * (0.28 * f), 0, 0, TAU); g.fill();
+          g.restore();
+        }
       }
       g.globalAlpha = 1;
-      const glow = fire ? C.glowFire : C.glowBall, gr = fire ? 22 : 18;
+      if (storm) {
+        drawGlow(g, bx, by, 30, '#ffc933', 0.56);
+        drawStarburst(g, bx, by, b.r * 1.75, 6, '#ffc933', null, F.t * 5);
+      }
+      const glow = fire ? C.glowFire : C.glowBall, gr = fire ? 24 : 18;
       g.drawImage(glow, bx - gr, by - gr, gr * 2, gr * 2);
       g.fillStyle = INK; g.beginPath(); g.arc(bx, by, b.r + 1.6, 0, TAU); g.fill();
-      g.fillStyle = fire ? '#ffc933' : '#ffffff'; g.beginPath(); g.arc(bx, by, b.r, 0, TAU); g.fill();
-      if (fire) { g.fillStyle = '#ff8a3d'; g.beginPath(); g.arc(bx + 1.2, by + 1.4, b.r * 0.55, 0, TAU); g.fill(); }
+      g.fillStyle = storm ? '#fff4a8' : fire ? '#ffc933' : '#ffffff'; g.beginPath(); g.arc(bx, by, b.r, 0, TAU); g.fill();
+      if (fire) { g.fillStyle = storm ? '#ffc933' : '#ff8a3d'; g.beginPath(); g.arc(bx + 1.2, by + 1.4, b.r * 0.55, 0, TAU); g.fill(); }
       g.fillStyle = rgba(world.accent, fire ? 0 : 0.35); g.beginPath(); g.arc(bx + 1.6, by + 1.8, b.r * 0.55, 0, TAU); g.fill();
       g.fillStyle = '#ffffff'; g.beginPath(); g.arc(bx - 2.2, by - 2.4, 1.8, 0, TAU); g.fill();
     }

@@ -73,6 +73,19 @@ export function createSfx(audio) {
       [523, 659, 784, 1047, 1319, 1568].forEach((f, i) => audio.tone({ freq: f, type: 'square', dur: 0.09, vol: 0.05, at: i * 0.06, filter: 3600 }));
       audio.chord([523, 784, 1047], { type: 'sine', dur: 0.9, vol: 0.05, at: 0.4 });
     },
+    grandmaster(combo = 1) {
+      audio.comboChime(combo + 2, { base: 440, vol: 0.17 });
+      audio.sfx('shimmer', { pitch: 1 + Math.min(0.4, combo * 0.06) });
+      audio.chord([523, 659, 784, 1047], { type: 'triangle', dur: 0.34, vol: 0.07, at: 0.06, strum: 0.03 });
+    },
+    cascade() {
+      audio.impact(1.15);
+      audio.sfx('crit', { pitch: 1.1 });
+      audio.comboChime(6, { base: 523, vol: 0.18 });
+    },
+    fanfare(rank = 'S') {
+      audio.fanfare(rank);
+    },
     undo() { audio.tone({ freq: 600, type: 'triangle', dur: 0.1, vol: 0.07, slide: 380 }); },
   };
 }

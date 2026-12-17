@@ -7,6 +7,7 @@ import { COLS, ROWS, MAPS, MAP, TOWERS, TOWER_ORDER, CREATURES, BOSSES, WALKERS,
 import { createSim, buildMap, pointAt, TILE } from '../src/games/guardrails/sim.js';
 import { waveOf, previewOf, spawnsOf, hpMul, isBossWave, bossOf, earlyRate, clearBonus } from '../src/games/guardrails/waves.js';
 import { createAI } from '../src/games/guardrails/ai.js';
+import { order, autoOrder } from '../src/games/guardrails/owl.js';
 
 const DT = 1 / 30;
 const step = (sim, sec, dt = DT) => { for (let t = 0; t < sec; t += dt) sim.update(dt); };
@@ -424,4 +425,76 @@ test('circuits link through a lane, pulse only with three towers and split when 
   S.sell(b.id);
   assert.equal(S.links.length, 0);
   assert.equal(c.network, 1);
+});
+
+test('GOTY Talon Chain: swooping through 2+ enemies cuts cooldown, increments chains and charges Moonlight Overcharge', () => {
+  const S = createSim({ map: 'chat', seed: 19, compute: 500, circuits: true, night: true });
+  S.sendWave();
+  // Drain spawns so only our controlled enemies exist along the flight path
+  S.spawns.length = 0;
+  const o = S.owl;
+  const a = S._spawn('ignore', 0, 1, 5);
+  const b = S._spawn('ignore', 0, 1, 5.4);
+  const c = S._spawn('ignore', 0, 1, 5.8);
+  for (const e of [a, b, c]) { e.hp = e.max = 9999; e.veil = false; e.off = 0; }
+  // Position owl near a, swoop across a -> b -> c
+  o.x = a.x - 0.3; o.y = a.y;
+  assert.equal(order(S, c.x + 0.3, c.y), true);
+  const initialCd = o.cd;
+  step(S, 0.45); // flight finishes at 0.36s
+  const evs = S.drain();
+  const chainEv = evs.find((e) => e.type === 'talonchain');
+  assert.ok(chainEv, 'emits talonchain event');
+  assert.ok(chainEv.count >= 2, `hit ${chainEv.count} enemies`);
+  assert.equal(o.chains, 1);
+  assert.ok(o.overcharge > 0, `charged overcharge (${o.overcharge})`);
+  assert.ok(o.cd < initialCd - 0.45, 'Talon Chain trims swoop cooldown beyond elapsed time');
+});
+
+test('GOTY Moonlight Circuit Overcharge: full charge ignites golden Overclock Beams (2x pulse dmg, 2x score) deterministically', () => {
+  const runOvercharge = (seed) => {
+    const S = createSim({ map: 'chat', seed, compute: 999, circuits: true, night: true });
+    S.sendWave();
+    S.spawns.length = 0;
+    // Build a 2-tower linked circuit across the lane (normally needs 3 towers to discharge; Overclock empowers 2+ links)
+    const t1 = S.build('filter', 1, 3);
+    const t2 = S.build('filter', 3, 3);
+    assert.equal(t1.network, 2);
+    assert.equal(S.links.length, 1);
+    const o = S.owl;
+    // Charge overcharge to near-full, then perform a 3-enemy Talon Chain to trigger Overcharge
+    o.overcharge = 0.7;
+    const e1 = S._spawn('ignore', 0, 1, 5);
+    const e2 = S._spawn('ignore', 0, 1, 5.3);
+    const e3 = S._spawn('ignore', 0, 1, 5.6);
+    for (const e of [e1, e2, e3]) { e.hp = e.max = 500; e.veil = false; e.off = 0; e.age = 1; }
+    o.x = e1.x - 0.2; o.y = e1.y;
+    assert.equal(order(S, e3.x + 0.2, e3.y), true);
+    step(S, 0.45);
+    const evs = S.drain();
+    assert.ok(evs.some((e) => e.type === 'overclock'), 'emits overclock event at full charge');
+    assert.ok(o.overclockT > 7, `overclock timer active (${o.overclockT})`);
+    assert.equal(o.overclocks, 1);
+    // Test Overclock Beam discharge on 2-tower link & 2x score on kill
+    const target = S._spawn('ignore', 0, 1, 5);
+    target.x = (t1.x + t2.x) / 2; target.y = (t1.y + t2.y) / 2;
+    target.veil = false; target.age = 1; target.hp = target.max = 200;
+    S.pulseT = 0.01;
+    S.update(DT);
+    const arcEv = S.drain().find((e) => e.type === 'arc');
+    assert.ok(arcEv && arcEv.overclock === true, 'linked 2-tower circuit fires golden Overclock Beam');
+    const scoreBefore = S.score;
+    S._hurt(target, 9999, 'bolt', t1);
+    const deltaOverclock = S.score - scoreBefore;
+    assert.equal(deltaOverclock, 50, '2x score (50 instead of 25) during Moonlight Overcharge');
+    // Verify normal score when Overcharge ends
+    o.overclockT = 0;
+    const normal = S._spawn('ignore', 0, 1, 5);
+    normal.veil = false; normal.age = 1;
+    const s2 = S.score;
+    S._hurt(normal, 9999, 'bolt', t1);
+    assert.equal(S.score - s2, 25, 'normal 25 score outside Overcharge');
+    return { chains: o.chains, overclocks: o.overclocks, score: S.score, kills: S.kills };
+  };
+  assert.deepEqual(runOvercharge(77), runOvercharge(77));
 });

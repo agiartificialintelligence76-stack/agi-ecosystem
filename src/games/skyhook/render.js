@@ -1,11 +1,17 @@
-import { preview, radius } from './whiplash.js';
+import { parcelRadius, preview, radius } from './whiplash.js';
 import { fitCanvas } from '../kit/canvas.js';
 import { REDUCED, DEMO } from '../kit/env.js';
 import { cast } from '../kit/cast.js';
+import { backdrop } from '../kit/backdrop.js';
+import {
+  AmbientMotes, Callouts, Flash,
+  drawGlow, drawSpeedLines, drawStarburst, drawVignette, rgba,
+} from '../kit/fx.js';
 import { R, GOLD as BONUS_RADIUS, DOCK, HZ, position, aim, stop, relayCenter, atRelay } from './rules.js';
 
 const TAU = 2 * Math.PI;
 const post = cast('skyhook');
+const vista = backdrop('/images/games/scenes/skyhook.webp');
 const MINT = '#53ffcd', GOLD = '#ffcf4c', INK = '#10152e', PAPER = '#fff9de';
 const planets = [
   ['#ffeb9d', '#ff8873', '#c33a6e', '#763a92'],
@@ -268,15 +274,108 @@ function title(c, w, h, t) {
   c.restore();
 }
 
+// Subtle orbital gravity-well halos around planets so players feel the gravitational pull.
+function gravityWell(c, p, t, overdrive = false) {
+  const accent = planets[p.kind][1];
+  c.save();
+  c.translate(p.x, p.y);
+  drawGlow(c, 0, 0, p.radius * 2.75, overdrive ? GOLD : accent, overdrive ? .24 : .16);
+  c.save();
+  c.rotate(t * .18 * p.spin);
+  c.setLineDash([7, 11]);
+  ellipse(c, 0, 0, p.radius + 26, p.radius + 26, null, rgba(overdrive ? GOLD : accent, .28), 1.3);
+  c.setLineDash([3, 14]);
+  c.rotate(-t * .31 * p.spin);
+  ellipse(c, 0, 0, p.radius + 44, p.radius + 44, null, rgba('#a6edff', .18), 1);
+  c.setLineDash([]);
+  c.restore();
+  c.restore();
+}
+
+// Glowing neon plasma arc tether with crackling electric anchor rings.
+function plasmaTether(c, x0, y0, x1, y1, t, color = MINT, hot = false) {
+  c.save();
+  c.globalCompositeOperation = 'lighter';
+  const dx = x1 - x0, dy = y1 - y0, len = Math.hypot(dx, dy) || 1;
+  const nx = -dy / len, ny = dx / len;
+  // Outer neon aura
+  c.strokeStyle = rgba(color, hot ? .46 : .3);
+  c.lineWidth = hot ? 12 : 8;
+  c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke();
+  // Electric jittering plasma core
+  c.strokeStyle = rgba(color, .92);
+  c.lineWidth = hot ? 3.2 : 2.3;
+  c.beginPath();
+  const segs = 10;
+  for (let i = 0; i <= segs; i++) {
+    const f = i / segs;
+    const amp = (i === 0 || i === segs) ? 0 : Math.sin(f * Math.PI) * (hot ? 5.5 : 3.2);
+    const wave = Math.sin(t * 28 + i * 2.1) * amp;
+    const px = x0 + dx * f + nx * wave;
+    const py = y0 + dy * f + ny * wave;
+    c[i ? 'lineTo' : 'moveTo'](px, py);
+  }
+  c.stroke();
+  c.strokeStyle = '#ffffff';
+  c.lineWidth = 1.2;
+  c.stroke();
+  c.restore();
+  // Electric anchor rings
+  c.save();
+  c.translate(x0, y0);
+  drawGlow(c, 0, 0, hot ? 26 : 18, color, .5);
+  ellipse(c, 0, 0, 12 + Math.sin(t * 10) * 1.8, 12 + Math.sin(t * 10) * 1.8, null, color, 2);
+  ellipse(c, 0, 0, 7, 7, INK, PAPER, 1.8);
+  ellipse(c, 0, 0, 3.2, 3.2, hot ? GOLD : color);
+  c.restore();
+}
+
 export function createRenderer(canvas, field) {
   const view = fitCanvas(canvas, { maxDpr: 2, alpha: false });
   const sky = document.createElement('canvas');
+  const motes = new AmbientMotes(34, { style: 'dust', colors: ['#fffaf0', '#ffcf4c', '#53ffcd', '#ff79c6', '#9adfff'], seed: 404 });
+  const flash = new Flash();
+  const callouts = new Callouts();
+  let speedBurst = 0;
   let box;
   const measure = () => { box = field.getBoundingClientRect(); };
   new ResizeObserver(measure).observe(field);
   measure();
 
-  return function render(s, time, event) {
+  function updateFx(dt, hot = false) {
+    motes.update(dt, hot ? 2.4 : 1.05);
+    flash.update(dt);
+    callouts.update(dt);
+    if (speedBurst > 0) speedBurst = Math.max(0, speedBurst - dt * 1.45);
+  }
+  function onLaunch(info) {
+    if (!info) return;
+    if (info.overdriveTriggered) {
+      flash.trigger('#ffcf4c', .42, .26);
+      speedBurst = 1;
+      callouts.show('HYPER-MAIL OVERDRIVE!', { color: '#ffcf4c', sub: '×2 SCORE · MAGNET PARCELS', life: 1.35, size: 30, yRatio: .21 });
+    } else if (info.whiplash) {
+      flash.trigger('#ffcf4c', .3, .18);
+      speedBurst = .85;
+      callouts.show(info.bank ? 'APEX WHIPLASH!' : 'WHIPLASH BOOM!', { color: '#ffcf4c', sub: 'SUPERSONIC TANGENT', life: 1.05, size: 28, yRatio: .22 });
+    }
+  }
+  function onEvent(ev) {
+    if (!ev) return;
+    if (ev.overdriveTriggered) {
+      flash.trigger('#ffcf4c', .42, .26);
+      speedBurst = 1;
+      callouts.show('HYPER-MAIL OVERDRIVE!', { color: '#ffcf4c', sub: '×2 SCORE · MAGNET PARCELS', life: 1.35, size: 30, yRatio: .21 });
+    } else if (ev.hit && ev.overdrive) {
+      flash.trigger('#53ffcd', .25, .18);
+      callouts.show(ev.perfect ? 'HYPER GOLD ×2!' : 'HYPER DELIVERY ×2!', { color: '#ffcf4c', sub: '+' + ev.points + ' PTS', life: .95, size: 26, yRatio: .22 });
+    } else if (ev.hit && ev.whiplash && ev.perfect) {
+      flash.trigger('#ffcf4c', .26, .16);
+      callouts.show('WHIPLASH GOLD!', { color: '#ffcf4c', sub: '+' + ev.points + ' PTS', life: .95, size: 26, yRatio: .22 });
+    }
+  }
+
+  function render(s, time, event) {
     const c = view.begin(false), { w, h, dpr } = view;
     const t = REDUCED ? 0 : time;
     if (sky.width !== canvas.width || sky.height !== canvas.height) {
@@ -287,14 +386,38 @@ export function createRenderer(canvas, field) {
       background(b, w, h);
     }
     c.drawImage(sky, 0, 0, w, h);
+    const overdrive = Boolean(s?.overdriveLeft > 0);
+    const whiplashActive = Boolean(s?.whiplash && s?.phase === 'flight');
+    // Render the brand-new painted cosmic postal nebula & ring-world vista backdrop behind the playfield.
+    c.save();
+    c.globalAlpha = !s ? .74 : overdrive ? .68 : .54;
+    const panX = s ? .5 + (((s.anchor?.x || 0) * .00018) % .16) - .08 : .5 + Math.sin(t * .08) * .03;
+    vista.draw(c, 0, 0, w, h, Math.max(0, Math.min(1, panX)), .5);
+    c.restore();
+    // Soft deep-space glaze to keep planets, chutes and neon arcs ultra crisp
+    c.fillStyle = overdrive ? 'rgba(18, 10, 42, 0.24)' : 'rgba(9, 14, 41, 0.34)';
+    c.fillRect(0, 0, w, h);
+    motes.draw(c, w, h, overdrive || whiplashActive ? .82 : .55);
     c.lineCap = c.lineJoin = 'round';
     for (let i = 0; i < 7; i++) {
       const x = ((i * .397 + .18 + t * .025) % 1) * w;
       const y = ((i * .71 + .65) % 1) * h - (x - w * .5) * .21;
       star(c, x, y, 5 + 2 * Math.sin(t * 2 + i), i % 2 ? '#9adfff' : '#ffe599');
     }
-    if (!s) return title(c, w, h, t);
-    if (s.express) return express(c,s,box,t,event);
+    if (!s) {
+      drawVignette(c, w, h, '#080b22', .36);
+      return title(c, w, h, t);
+    }
+    if (s.express) {
+      if ((whiplashActive || overdrive || speedBurst > .05) && !REDUCED) {
+        drawSpeedLines(c, w, h, t, overdrive ? GOLD : '#53ffcd', Math.max(speedBurst, whiplashActive ? .72 : .42));
+      }
+      express(c, s, box, t, event);
+      drawVignette(c, w, h, '#080b22', overdrive ? .24 : .34);
+      flash.draw(c, w, h);
+      callouts.draw(c, w, h);
+      return;
+    }
 
     const tall = box.height > box.width;
     const angle = tall ? -Math.PI / 2 : 0;
@@ -321,6 +444,8 @@ export function createRenderer(canvas, field) {
 
     const p = position(s), shot = s.flight || aim(s);
     const color = shot.perfect ? GOLD : shot.hit ? MINT : '#a0c9ff';
+    gravityWell(c, anchor, t);
+    gravityWell(c, goal, t);
     station(c,anchor,t);
     station(c,goal,t);
     planet(c, anchor);
@@ -350,10 +475,7 @@ export function createRenderer(canvas, field) {
       relayGate(c,s,shot.hit ? shot : aim(s,s.gold.center),t);
     }
     if (!s.flight) {
-      c.beginPath(); c.moveTo(anchor.x, anchor.y); c.lineTo(p.x, p.y);
-      c.strokeStyle = '#ffdb9d'; c.lineWidth = 2.2; c.stroke();
-      ellipse(c, anchor.x, anchor.y, 7, 7, INK, '#ffe5a8');
-      ellipse(c, anchor.x, anchor.y, 3, 3, GOLD);
+      plasmaTether(c, anchor.x, anchor.y, p.x, p.y, t, shot.perfect ? GOLD : shot.hit ? MINT : '#7dd3ff', shot.perfect);
       for (let i = 0; i < 2; i++) {
         c.save();
         c.translate(anchor.x, anchor.y);
@@ -416,7 +538,14 @@ export function createRenderer(canvas, field) {
       c.restore();
     }
     c.restore();
-  };
+    drawVignette(c, w, h, '#080b22', .32);
+    flash.draw(c, w, h);
+    callouts.draw(c, w, h);
+  }
+  render.update = updateFx;
+  render.onLaunch = onLaunch;
+  render.onEvent = onEvent;
+  return render;
 }
 
 function flightCamera(box,s) {
@@ -434,6 +563,7 @@ function express(c,s,box,t,event) {
   c.save();
   c.translate(v.x,v.y);c.scale(v.scale,v.scale);c.rotate(v.angle);c.translate(-v.center,0);
   const p=s.p, plan=preview(s);
+  const overdrive = s.overdriveLeft > 0;
   // Distant meteor train. Layers advance at different rates between deliveries.
   for(let i=0;i<28;i++){
     const k=(113*i+t*(4+i%4)+v.center*(.13+.03*(i%5)))%960;
@@ -443,23 +573,29 @@ function express(c,s,box,t,event) {
     if(i%4===0) {c.beginPath();c.moveTo(x,y);c.lineTo(x+45,y-9);c.lineWidth=1.5;c.strokeStyle='#9cc4e65a';c.stroke();}
   }
   for(const moon of [s.anchor,s.goal]){
+    gravityWell(c,moon,t,overdrive);
     glow(c,moon.x,moon.y,145,planets[moon.kind][1]+'50');
     station(c,moon,t);planet(c,moon);
   }
   const span=radius(s);
-  const tint=plan.hit ? plan.get ? GOLD:MINT:'#adedff';
+  const tint=plan.sweet ? GOLD : plan.hit ? plan.get ? GOLD:MINT:'#adedff';
   const dock=s.dest;
   // A lit mail chute sticking out of the city. Its opening is the hit box.
-  glow(c,dock.x,dock.y,75,tint+'45');
+  glow(c,dock.x,dock.y,plan.sweet?96:75,tint+(plan.sweet?'68':'45'));
   for(const side of [-1,1]){
     const y=dock.y+side*span;
     shape(c,INK,dock.x-10,y,dock.x+16,y,dock.x+37,dock.y,dock.x+26,y+side*15,dock.x-9,y+side*15);
     shape(c,tint,dock.x-5,y,dock.x+19,y,dock.x+22,y+side*5,dock.x-5,y+side*5);
     ellipse(c,dock.x-7,y+side*3,5,5,PAPER,tint,3);
   }
-  const flash=Math.sin(t*4)*5;
+  // Highlight the Tangent Sweet-Spot core inside the chute
+  if (s.aiming && plan.sweet) {
+    drawGlow(c, dock.x, dock.y, 44, GOLD, .45);
+    ellipse(c, dock.x, dock.y, span * .45, span * .45, rgba(GOLD, .18), GOLD, 2);
+  }
+  const flashWave=Math.sin(t*4)*5;
   for(let i=0;i<3;i++){
-    const x=dock.x-27-i*9+flash;
+    const x=dock.x-27-i*9+flashWave;
     shape(c,tint,x,dock.y-7,x+6,dock.y,x,dock.y+7,x+2,dock.y);
   }
   if(s.rock){
@@ -479,30 +615,88 @@ function express(c,s,box,t,event) {
   }
   if(!s.grabbed){
     c.save();c.translate(s.parcel.x,s.parcel.y);c.rotate(-v.angle);
+    if (overdrive) {
+      const mr = parcelRadius(s);
+      drawGlow(c, 0, 0, mr * 1.4, GOLD, .36);
+      c.save();
+      c.rotate(t * 1.8);
+      c.setLineDash([6, 6]);
+      ellipse(c, 0, 0, mr, mr, rgba(GOLD, .1), GOLD, 2.2);
+      c.setLineDash([]);
+      c.restore();
+    }
     parcel(c,0,0,t); c.restore();
   }
   if(s.phase!=='dock'){
+    // Glowing neon plasma grapple tether from the launch planet or midair anchor
+    if (s.aiming) {
+      const origin = s.bank ? s.goal : s.anchor;
+      plasmaTether(c, origin.x, origin.y, p.x, p.y, t, plan.sweet ? GOLD : plan.hit ? MINT : '#64efff', plan.sweet);
+    }
+    // Curved glowing trajectory plasma ribbon
+    if (plan.points.length > 1) {
+      c.save();
+      c.globalCompositeOperation = 'lighter';
+      c.beginPath();
+      c.moveTo(plan.points[0].x, plan.points[0].y);
+      for (let i = 1; i < plan.points.length; i++) c.lineTo(plan.points[i].x, plan.points[i].y);
+      c.strokeStyle = rgba(plan.crash ? '#ff6464' : tint, s.aiming ? (plan.sweet ? .62 : .38) : .16);
+      c.lineWidth = s.aiming ? (plan.sweet ? 6 : 4) : 2.2;
+      c.stroke();
+      c.restore();
+    }
     for (let i=0;i<plan.points.length;i+=3) {
       const q=plan.points[i];
-      ellipse(c,q.x,q.y,i%12?1.7:3,i%12?1.7:3,s.aiming?tint:'#c2dff878');
+      ellipse(c,q.x,q.y,i%12?1.8:3.4,i%12?1.8:3.4,s.aiming?tint:'#c2dff878');
     }
     if(s.aiming){
       const q=plan.points.at(-1);
-      if(q)ellipse(c,q.x,q.y,10,10,'#142440bb',plan.crash?'#ff765e':tint,2);
+      if(q){
+        if (plan.sweet && !REDUCED) drawStarburst(c, q.x, q.y, 13 + Math.sin(t * 14) * 2.5, 8, GOLD, INK, t * 2.4);
+        else ellipse(c,q.x,q.y,10,10,'#142440bb',plan.crash?'#ff765e':tint,2);
+      }
     }
   }
-  if(!REDUCED) s.trail.forEach((q,i)=>{
-    const k=(i+1)/36;
-    ellipse(c,q.x,q.y,1+6*k,1+6*k,s.grabbed?GOLD+'88':'#78deff81');
-    if(i%7===0)star(c,q.x,q.y+Math.sin(i+t)*13,k*7,PAPER);
-  });
+  if(!REDUCED && s.trail.length > 1){
+    // Supersonic gold exhaust ribbon trail & golden afterimages on Whiplash Boom
+    c.save();
+    c.globalCompositeOperation = 'lighter';
+    for (let i = 1; i < s.trail.length; i++) {
+      const a = s.trail[i - 1], b = s.trail[i];
+      const k = i / s.trail.length;
+      const hot = b.boom || b.overdrive || s.grabbed;
+      c.strokeStyle = rgba(hot ? GOLD : '#78deff', k * (hot ? .9 : .62));
+      c.lineWidth = Math.max(1.5, k * (hot ? 13 : 8));
+      c.beginPath(); c.moveTo(a.x, a.y); c.lineTo(b.x, b.y); c.stroke();
+      if (hot) {
+        c.strokeStyle = rgba(PAPER, k * .75);
+        c.lineWidth = Math.max(1, k * 4.5);
+        c.stroke();
+      }
+    }
+    c.restore();
+    s.trail.forEach((q,i)=>{
+      const k=(i+1)/s.trail.length;
+      if(i%6===0)star(c,q.x,q.y+Math.sin(i+t*6)*11,k*(q.boom?9:6.5),q.boom?GOLD:PAPER);
+    });
+  }
   if(s.aiming&&s.bank){
-    glow(c,p.x,p.y,82,'#6efeff4d');
-    ellipse(c,p.x,p.y,44,44,null,MINT,1.7);
-    for(let j=0;j<5;j++)star(c,p.x+44*Math.sin(t+j*TAU/5),p.y+44*Math.cos(t+j*TAU/5),6,GOLD);
+    drawGlow(c,p.x,p.y,86,plan.sweet?GOLD:'#6efeff',.46);
+    c.save();
+    c.translate(p.x,p.y);
+    c.rotate(t*2.4);
+    c.setLineDash([8,6]);
+    ellipse(c,0,0,46,46,null,plan.sweet?GOLD:MINT,2.4);
+    c.setLineDash([]);
+    ellipse(c,0,0,34,34,null,rgba(PAPER,.55),1.3);
+    c.restore();
+    for(let j=0;j<5;j++)star(c,p.x+46*Math.sin(t*2+j*TAU/5),p.y+46*Math.cos(t*2+j*TAU/5),6.5,GOLD);
   }
   c.save();c.translate(p.x,p.y);c.rotate(-v.angle);
   const flying = s.phase === 'flight' && !s.aiming;
+  if (flying && (s.whiplash || overdrive) && !REDUCED) {
+    drawGlow(c, 0, 0, 52, GOLD, .45);
+  }
   if (s.grabbed && !post.image?.naturalHeight) {
     c.save(); c.translate(-21,20); c.scale(.61,.61); parcel(c,0,0,t); c.restore();
   }
@@ -514,12 +708,18 @@ function express(c,s,box,t,event) {
   if(s.phase==='dock'&&event){
     c.save();c.translate(p.x,p.y);c.rotate(-v.angle);
     const age=s.elapsed/62;
+    if(!REDUCED && event.hit && age < .65){
+      c.save();
+      c.globalAlpha = Math.max(0, 1 - age / .65);
+      drawStarburst(c, 0, 0, 20 + age * 46, 10, event.overdrive || event.whiplash ? GOLD : MINT, INK, age * 2);
+      c.restore();
+    }
     if(!REDUCED)for(let i=0;i<18;i++){
       const d=Math.sqrt(age)*(62+i%4*12);
       star(c,d*Math.cos(4*i),d*Math.sin(4*i),8*(1-age),event.hit?GOLD:'#fa5676');
     }
-    c.textAlign='center';c.font='900 24px "AK Display"';c.lineWidth=7;c.strokeStyle=INK;c.fillStyle=PAPER;
-    const line=event.hit?'+'+event.points:event.crash?'CRASH':'MISSED';
+    c.textAlign='center';c.font='900 24px "AK Display"';c.lineWidth=7;c.strokeStyle=INK;c.fillStyle=event.overdrive?GOLD:PAPER;
+    const line=event.hit?(event.overdrive?'×2 +':'+')+event.points:event.crash?'CRASH':'MISSED';
     c.strokeText(line,0,-40);c.fillText(line,0,-40);c.restore();
   }
   c.restore();

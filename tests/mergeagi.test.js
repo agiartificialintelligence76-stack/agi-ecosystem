@@ -429,3 +429,50 @@ test('lunar tides wake the pile, bend gravity, expire and recharge on merges', a
   step(game);
   if (!tilt(game, 1)) throw Error('refill');
 });
+
+test('Quantum Nudge & Supernova Fever: chain 3+ or binary ignition charges nudge and fever doubles merge points', async () => {
+  const { createGame, step, nudge, chargeNova, NOVA_TICKS, NUDGE_MAX } = await import('../src/games/mergeagi/rules.js');
+  const { binary, pin } = await import('../src/games/mergeagi/binary.js');
+  const g = createGame({ seed: 19 });
+  assert.equal(nudge(g), false, 'no orbs, no nudge charge');
+  const o = g.world.add(2, 160, floorY(2));
+  const o2 = g.world.add(2, 240, floorY(2));
+  assert.equal(nudge(g), false, 'cannot nudge without charge');
+  // Charging Nova to full triggers Supernova Fever and grants a Quantum Nudge
+  assert.equal(chargeNova(g, 1), true);
+  assert.equal(g.novaTicks, NOVA_TICKS);
+  assert.equal(g.novaCount, 1);
+  assert.equal(g.nudgeCharge, 1);
+  assert.ok(g.events.some((e) => e.type === 'nova'));
+  g.events.length = 0;
+  // Triggering Quantum Nudge jolts settled orbs and spends 1 charge
+  assert.equal(nudge(g), true);
+  assert.equal(g.nudgeCharge, 0);
+  assert.equal(g.nudges, 1);
+  assert.ok(g.events.some((e) => e.type === 'nudge'));
+  const yBefore = o.y;
+  ticks(g, 6);
+  assert.ok(o.y < yBefore, 'nudged orb lifts upward');
+  // During Supernova Fever, merges award 2x points
+  const f = createGame({ seed: 25 });
+  chargeNova(f, 1);
+  f.world.add(3, 160, floorY(3));
+  f.world.add(3, 160 + 2 * RADII[3], floorY(3));
+  const ms = events(f, 2, 'merge');
+  assert.equal(ms.length, 1);
+  assert.equal(ms[0].nova, true);
+  assert.equal(ms[0].points, points(4) * 2);
+  // Binary ignition awards a Quantum Nudge charge (capped at NUDGE_MAX)
+  const b = binary(createGame({ seed: 1 }));
+  assert.ok(pin(b, 200));
+  drop(b, 200);
+  ticks(b, 240);
+  assert.equal(b.binary.ignitions, 1);
+  assert.ok(b.nudgeCharge >= 1 && b.nudgeCharge <= NUDGE_MAX);
+  // Supernova expires deterministically after NOVA_TICKS
+  const ex = createGame({ seed: 30 });
+  chargeNova(ex, 1);
+  ticks(ex, NOVA_TICKS);
+  assert.equal(ex.novaTicks, 0);
+  assert.ok(ex.events.some((e) => e.type === 'novaEnd'));
+});

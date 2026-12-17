@@ -9,8 +9,8 @@ import { fitCanvas } from '../kit/canvas.js';
 import { createLoop } from '../kit/loop.js';
 import { pointer, keyboard } from '../kit/input.js';
 import { createLoopMusic } from '../kit/audio.js';
-import { Particles, Shake, FloatText, rng, fmt } from '../kit/fx.js';
-import { splice, slide, negative, nextCut } from './film.js';
+import { Particles, Shake, FloatText, Hitstop, Flash, Callouts, AmbientMotes, gradeOf, rng, fmt } from '../kit/fx.js';
+import { splice, slide, negative, nextCut, forensicCue, focusState } from './film.js';
 import { REWORK, DEMO, SEED, REDUCED, TOUCH } from '../kit/env.js';
 import { PICTURES } from './pictures.js';
 import * as R from './rules.js';
@@ -42,7 +42,7 @@ const shell = createShell({
   howTo: {
     intro: REWORK ? 'Salvage the torn film. Swap pairs of frames to restore the shot, then decide who made it.' : 'Every photo here is either a real photo or a picture made by an AI. Your eyes decide which.',
     steps: [
-      ...(REWORK ? [['Splice the print', 'Tap two pieces or type their numbers to swap them. The clock starts once the image fits. Each excess cut costs one second, up to four. Burn your speed bonus to develop frame numbers with F.']] : []),
+      ...(REWORK ? [['Splice the print', 'Tap two pieces or type their numbers to swap them. Restore at or under par to unlock the Forensic Loupe cue, charge Eagle-Eye Streak (1×→3×), and earn Master Editor bonuses!']] : []),
       ['Look closely', 'Press and hold the photo for a loupe. AI hides its mistakes in the details: hands, text, edges, reflections.'],
       ['Swipe or tap', 'Swipe right or tap REAL for a real photo. Swipe left or tap AI for an AI-made picture.'],
       ['Read the stamp', 'The stamp shows the truth, and the clues get circled. Tap Why? to read at your own pace. Check Always show clues to keep every explanation open.'],
@@ -80,6 +80,7 @@ const scoreChip = shell.chip('Score', 0);
 scoreChip.node.classList.add('rai-chip-score');
 const streakChip = shell.chip('Streak', 0);
 streakChip.node.classList.add('rai-chip-streak');
+const focusMeter = shell.meter('Focus', { tone: 'gold' });
 const chipFlame = ICON.flame();
 chipFlame.setAttribute('class', 'rai-chip-flame');
 streakChip.node.prepend(chipFlame);
@@ -121,6 +122,10 @@ let renderer = null;              // made once the fonts are in (the stamps are 
 const parts = new Particles(420);
 const floats = new FloatText();
 const shake = new Shake({ max: 12, decay: 2.2 });
+const hitstopFx = new Hitstop();
+const flash = new Flash();
+const callouts = new Callouts();
+const dust = new AmbientMotes(26, { style: 'dust', colors: ['#ffe49c', '#fff6dc', '#ffc933', '#ffd09e'], seed: SEED || 1984 });
 
 // ---------- state ----------
 let ready = false;
@@ -228,6 +233,15 @@ function hud() {
   streakChip.set(run.streak);
   heartsChip.hide(run.mode !== 'streak');
   heartIcons.forEach((hrt, i) => hrt.classList.toggle('is-lost', run.hearts != null && i >= run.hearts));
+  const fs = focusState(run, card?.film);
+  focusMeter.hide(DEMO || view.w < 360);
+  if (!REWORK) {
+    const band = R.multBand(run.streak);
+    const ratio = band.to ? (run.streak - band.from) / (band.to - band.from) : 1;
+    focusMeter.set(ratio, { hot: band.mult >= 2, text: band.mult > 1 ? `FOCUS ×${band.mult}` : 'Focus' });
+  } else {
+    focusMeter.set(fs.ratio, { hot: fs.hot, text: fs.text });
+  }
   dock.tally(run.right, run.agiRight);
   dock.meter(run.streak);
   dock.score(run.score);
@@ -264,7 +278,18 @@ function cut(k){
     shell.haptic(f.done?[8,18,12]:8);
     if(f.done) {
       sounds.shutter();
-      shell.audio.chord([392,493.88,587,784],{dur:.21,vol:.036,strum:.038,type:'triangle'});
+      if (f.parClear) {
+        card.forensicCue = forensicCue(f, card.pic);
+        sounds.forensic((run?.eagleStreak || 0) + 1);
+        hitstopFx.hit(0.036);
+        flash.trigger('#ffd858', 0.24, 0.18);
+        callouts.show('FORENSIC LOUPE!', { color: '#ffc933', sub: `Par restore · Eagle ×${R.eagleMult((run?.eagleStreak || 0) + 1)} ready`, size: 26, yRatio: 0.24 });
+        const r = picRect();
+        parts.burst({ x: r.x + r.s / 2, y: r.y + r.s / 2, count: 24, speed: [90, 300], life: [0.4, 0.85], size: [4, 8], colors: ['#ffc933', '#fffaf0', '#3ff0c3'], gravity: 180, shape: 'star', spin: 6, stroke: INK });
+      } else {
+        shell.audio.chord([392,493.88,587,784],{dur:.21,vol:.036,strum:.038,type:'triangle'});
+      }
+      hud();
     }
     else sounds.flip();
   } else sounds.tick(false);
@@ -307,7 +332,7 @@ function newRun(m = 'streak', { practice: pr = false } = {}) {
   }
   if (DEMO) Object.assign(run, { score: 1240, streak: 4, bestStreak: 4, hearts: 2, right: 6, agiRight: 5 });
   lastRes = null; leaving = null; banner = null; held = false; autoAt = null;
-  parts.clear(); floats.clear();
+  parts.clear(); floats.clear(); flash.clear(); callouts.clear(); hitstopFx.clear();
   releaseInput();
   bot = DEMO ? createBot((SEED || 7) + demoRuns * 13) : null;
   demoState = null;
@@ -335,7 +360,7 @@ function deal({ instant = false } = {}) {
   IMG.prefetch([pic, run.deck[run.i + 1], run.deck[run.i + 2]]);
   const d = rng(R.hashString(`${pic.id}:${run.i}:look`));
   card = {
-    pic, film:REWORK ? splice(pic.id,run.i) : null, picId: pic.id, frame: run.i + 1, flip: instant ? 1 : 0, flipT: instant ? 1 : -1, img: IMG.imageOf(pic), imgA: IMG.isReady(pic) ? 1 : 0,
+    pic, film:REWORK ? splice(pic.id,run.i) : null, forensicCue: null, picId: pic.id, frame: run.i + 1, flip: instant ? 1 : 0, flipT: instant ? 1 : -1, img: IMG.imageOf(pic), imgA: IMG.isReady(pic) ? 1 : 0,
     stamp: null, badge: null, clues: null, clueT: 0, caption: '', captionA: 0, label: { kind: 'real', a: 0 },
     baseRot: (d.next() - 0.5) * 0.028, t: 0, flash: 0, slammed: false, badged: false, finished: false,
   };
@@ -372,7 +397,7 @@ function skipBroken() {
 
 function choose(guess, how = 'button', btn = null) {
   if (phase !== 'ask' || !card || card.imgA < 1 || cutting()) return;
-  const res = R.answer(run, guess, askT, card.scanned);
+  const res = R.answer(run, guess, askT, card.scanned, Boolean(card.film?.parClear));
   if (card.scanned && res?.correct && !res.her.right) award('realorai');
   if (!res) return;
   shell.audio.unlock();
@@ -435,13 +460,15 @@ function slam() {
   card.slammed = true;
   sounds.stamp();
   hitStop = REDUCED ? 0 : 0.075;
-  shake.kick(lastRes.correct ? 0.2 : 0.3);
+  hitstopFx.hit(0.065);
+  shake.kick(lastRes.correct ? 0.24 : 0.34);
   shell.haptic(16);
   const r = picRect();
   const sx = r.x + card.stamp.x * r.s, sy = r.y + card.stamp.y * r.s;
   const col = card.stamp.kind === 'ai' ? PINK : MINT;
-  parts.burst({ x: sx, y: sy, count: 22, speed: [120, 420], life: [0.25, 0.6], size: [2.5, 6], colors: [col, col, INK], drag: 4.5, shape: 'circle' });
-  parts.burst({ x: sx, y: sy, count: 8, speed: [60, 200], life: [0.4, 0.8], size: [6, 11], colors: [INK], drag: 6, shape: 'square', spin: 4 });
+  flash.trigger(col, 0.24, 0.16);
+  parts.burst({ x: sx, y: sy, count: 26, speed: [120, 440], life: [0.25, 0.65], size: [2.5, 6.5], colors: [col, HONEY, INK], drag: 4.5, shape: 'circle' });
+  parts.burst({ x: sx, y: sy, count: 10, speed: [60, 220], life: [0.4, 0.85], size: [6, 11], colors: [INK, HONEY], drag: 6, shape: 'square', spin: 4 });
 }
 // the verdict lands: the sting, the points, a heart, the streak
 function verdict() {
@@ -457,19 +484,25 @@ function verdict() {
     sounds.good(res.mult);
     sounds.climb(res.streak);
     floats.add({ x: fx, y: fy, text: `+${fmt(res.pts)}`, color: res.mult > 1 ? HONEY : MINT, size, life: 1.1, rise });
+    if (res.editorBonus > 0) {
+      floats.add({ x: cx, y: Math.max((L?.top ?? 0) + 46, fy - 34), text: `+${res.editorBonus} EAGLE ×${res.eagleMult}`, color: HONEY, size: Math.max(18, size * 0.68), life: 1.25, rise: 42 });
+    }
     scoreChip.set(run.score, { pop: true });
     streakChip.set(run.streak, { pop: true });
     if (res.multUp) {
       banner = { text: `×${res.mult} STREAK`, sub: LINES.streak[res.streak] || '', t: -0.3, color: res.mult >= 4 ? PINK : HONEY };
+      callouts.show(`×${res.mult} EAGLE STREAK!`, { color: res.mult >= 4 ? PINK : HONEY, sub: LINES.streak[res.streak] || '', size: 28, yRatio: 0.22 });
       sounds.multUp(res.mult);
       shell.haptic([12, 30, 12]);
       dock.meter(run.streak, { up: true });
     } else dock.meter(run.streak);
+    hud();
     parts.burst({ x: cx, y: r.y + r.s * 0.5, count: 14, speed: [180, 460], life: [0.4, 0.8], size: [7, 12], colors: [MINT, HONEY, PAPER], gravity: 600, drag: 2, shape: 'star', spin: 6, stroke: INK });
   } else {
     sounds.sour();
     streakChip.set(0, { pop: true });
     dock.meter(0);
+    hud();
     if (mode === 'streak') breakHeart(res.hearts);
     shell.haptic([30, 40, 30]);
   }
@@ -536,12 +569,16 @@ function finish() {
   const stats4 = [
     ['Correct', `${s.right} of ${s.n}`],
     ['Best streak', String(s.bestStreak)],
+    ...(REWORK ? [['Par splices', `${run.parSplices || 0} · ×${R.eagleMult(run.bestEagleStreak || 0)}`]] : []),
     ['Fastest guess', s.fastest == null ? '—' : `${s.fastest.toFixed(1)} s`],
     ['You vs AGI-1', `${s.you} – ${s.agi}`],
   ];
   const extra = daily ? recapStrip(run.answers, (a) => showViewer(a)) : null;
+  const rank = gradeOf(run.score, daily ? [650, 1300, 2000, 2900] : [500, 1400, 2800, 5000]);
+  if (!DEMO && (rank === 'S' || rank === 'S+')) shell.audio.fanfare(rank);
   shell.over({
     score: run.score,
+    rank,
     label: daily ? (practice ? 'Practice score' : 'Daily score') : 'Streak score',
     bestKey: daily ? 'dailyBest' : 'best',
     best, isBest,
@@ -816,13 +853,17 @@ function demoPath(p, extra) {
 function step(dt) {
   vt += dt;
   shake.update(dt);
+  flash.update(dt);
+  callouts.update(dt);
+  dust.update(dt, run?.eagleStreak >= 2 ? 1.4 : 1);
   parts.update(dt);
   floats.update(dt);
   if (celebrate > 0) celebrate -= dt;
   if (banner) { banner.t += dt; if (banner.t > 1.5) banner = null; }
   if (!ready || !run || !card) return;
   let cdt = dt;
-  if (hitStop > 0) { hitStop -= dt; cdt = 0; }
+  if (hitstopFx.step(dt)) cdt = 0;
+  else if (hitStop > 0) { hitStop -= dt; cdt = 0; }
   // the photo arrives (decoded first)
   if (!card.img && IMG.isReady(card.pic)) card.img = IMG.imageOf(card.pic);
   if(cutting()&&card.img&&!card.negative)refreshFilm();
@@ -937,7 +978,10 @@ function draw(frameDt) {
   ctx.save();
   if (inGame && !REDUCED) shake.apply(ctx, w / 2, h / 2);
   renderer.drawTable(ctx, w, h, rt, { strips: L?.shape === 'wide' && (L.ask.cx - L.ask.W / 2 - L.left) > 90 });
+  dust.draw(ctx, w, h, 0.52);
   if (inGame) {
+    // Glowing illuminated photographer's lightbox behind the splicing workspace
+    renderer.drawLightbox(ctx, G.cx, G.cy, G.W, rt, { forensic: Boolean(card.film?.parClear) });
     // the swipe's direction, on the screen's edge
     if (card.label.a > 0.02 && phase === 'ask') renderer.drawEdge(ctx, w, h, card.label.kind === 'ai' ? -1 : 1, card.label.a);
     const left = mode === 'daily' ? run.deck.length - run.i - (phase === 'reveal' ? 0 : 1) : 2;
@@ -967,7 +1011,7 @@ function draw(frameDt) {
         const spot = lensSpot(px, py, R, loupe.kind === 'touch' ? 52 : 36, w, h);
         lx = spot.x; ly = spot.y;
       }
-      renderer.drawLoupe(fx, { lx, ly, R, px, py, zoom: ZOOM, a: loupe.a, handle }, sceneCard);
+      renderer.drawLoupe(fx, { lx, ly, R, px, py, zoom: ZOOM, a: loupe.a, handle, t: rt, forensic: Boolean(card.film?.parClear) }, sceneCard);
     }
     // a first look: "hold to zoom"
     if (!DEMO && !tips.loupe && phase === 'ask' && askT > 1.4 && !press && run.answers.length === 0) {
@@ -986,6 +1030,8 @@ function draw(frameDt) {
   }
   parts.draw(fx);
   floats.draw(fx);
+  flash.draw(fx, fxView.w, fxView.h);
+  callouts.draw(fx, fxView.w, fxView.h);
 }
 // where the loupe sits for a finger: above it; else beside it, on the side with more room; else below. Kept on the
 // screen and off the buttons (the dock), so it never hides behind them or under the finger.

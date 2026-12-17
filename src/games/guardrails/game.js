@@ -11,7 +11,7 @@ import { createShell, el } from '../kit/shell.js';
 import { fitCanvas } from '../kit/canvas.js';
 import { createLoop } from '../kit/loop.js';
 import { pointer } from '../kit/input.js';
-import { Shake, clamp, approach, fmt } from '../kit/fx.js';
+import { Shake, Hitstop, Flash, Callouts, AmbientMotes, gradeOf, clamp, approach, fmt } from '../kit/fx.js';
 import { DEMO, SEED, REDUCED, TOUCH } from '../kit/env.js';
 import { MAPS, MAP, TOWERS, TOWER_ORDER, CREATURES, COLS, ROWS, MAX_WAVES, UNLOCK_AT, MUTTER, buildCost } from './data.js';
 import { createSim, buildMap, TILE } from './sim.js';
@@ -61,6 +61,7 @@ waveChip.node.prepend(svgIcon('wave', 'gr-chip-ico gr-chip-wave'));
 waveChip.node.setAttribute('aria-label', 'Wave');
 const heartChip = shell.chip('', 20);
 const computeChip = shell.chip('', 0, { accent: true, fmtFn: (v) => (v >= 10000 ? fmt(v, { compact: true }) : String(v)) });
+const watchMeter = shell.meter('Watch', { tone: 'gold' });
 heartChip.node.prepend(svgIcon('heart', 'gr-chip-ico gr-chip-heart'));
 computeChip.node.prepend(svgIcon('bolt', 'gr-chip-ico gr-chip-bolt'));
 heartChip.node.setAttribute('aria-label', 'Hearts');
@@ -74,14 +75,18 @@ const R = createRenderer();
 const sound = createSound(shell.audio);
 const music = createMusic();
 const shake = new Shake({ max: 8, decay: 2.2 });
+const hitstopFx = new Hitstop();
+const flash = new Flash();
+const callouts = new Callouts();
+const motes = new AmbientMotes(34, { style: 'dust', colors: ['#fff3a6', '#ffc933', '#66ffe1', '#d8b4ff'], seed: 1601 });
 
 // ---------- state ----------
-let sim = null, ai = null, mode = 'boot', mapId = 'chat', speed = 1, hitstop = 0, overT = -1, runN = 0;
+let sim = null, ai = null, mode = 'boot', mapId = 'chat', speed = 1, overT = -1, runN = 0;
 let seen = new Set(), bestWave = 0, sayGap = 0, mutterGap = 3, lastLeakSay = -99, uiTick = 0, cardKey = '', sellArm = 0;
 let cam = { x: 0, y: 0, ok: false };
 const ui = {
   selected: null, hover: null, hoverTower: null, cursor: null, ghost: null, armed: null, radialTile: null, preview: null,
-  validFor: null, say: null, mutter: null, banner: null, shake,
+  validFor: null, say: null, mutter: null, banner: null, shake, motes, flash, callouts,
 };
 let lay = { name: 'tall', top: 64, safeB: 0, safeL: 0, safeR: 0 };
 
@@ -227,9 +232,10 @@ function newRun(id = mapId) {
 }
 function resetRun() {
   R.clearFx();
+  hitstopFx.clear(); flash.clear(); callouts.clear();
   cancelAll();
   seen = new Set();
-  sayGap = 0; mutterGap = 3; lastLeakSay = -99; hitstop = 0; overT = -1; cardKey = '';
+  sayGap = 0; mutterGap = 3; lastLeakSay = -99; overT = -1; cardKey = '';
   ui.say = null; ui.mutter = null; ui.banner = null; ui.cursor = null; ui.hover = null; ui.hoverTower = null;
   cam.ok = false;
 }
@@ -242,17 +248,19 @@ function endRun() {
   shell.audio.stopMusic();
   cancelAll();
   const waves = sim.cleared;
+  const rankScore = waves * 110 + (sim.owl?.chains || 0) * 65 + (sim.owl?.overclocks || 0) * 180 + sim.bosses * 200;
+  const rank = gradeOf(rankScore, [300, 750, 1500, 2600]);
   const unlocks = store.read().fresh || null;
   store.update((d) => { delete d.fresh; });
   shell.over({
-    score: waves, label: `Waves held · ${MAP[mapId].name.toLowerCase()}`, title: 'Core breached', bestKey: `best_${mapId}`,
-    stats: [['Waves held', String(waves)], ['Attempts stopped', fmt(sim.kills)], ['Towers built', String(sim.built)], ['Bosses beaten', String(sim.bosses)]],
+    score: waves, label: `Waves held · ${MAP[mapId].name.toLowerCase()}`, title: 'Core breached', bestKey: `best_${mapId}`, rank,
+    stats: [['Waves held', String(waves)], ['Attempts stopped', fmt(sim.kills)], ['Talon Chains', String(sim.owl?.chains || 0)], ['Overcharges', String(sim.owl?.overclocks || 0)], ['Bosses beaten', String(sim.bosses)]],
     line: endLine(waves, { victory: sim.victory }),
     share: `I held off ${waves} waves of jailbreaks in GUARDRAILS on agi1.app 🛡💜 nothing got to her core`,
     extra: unlocks ? el('p', 'gr-unlock', `${MAP[unlocks].name} unlocked`) : null,
     onAgain: () => newRun(mapId), onMenu: () => toTitle(),
   });
-  sound.lose();
+  if (waves >= 10) sound.rankFanfare(rank); else sound.lose();
 }
 
 // ---------- the title ----------
@@ -513,7 +521,25 @@ function onEvents() {
         break;
       case 'unveil':
         sound.reveal();
-        if(live) shell.haptic(12);
+        if (live) { hitstopFx.hit(0.032); flash.trigger('#eab3ff', 0.18, 0.16); shell.haptic(12); }
+        break;
+      case 'talonchain':
+        if (live) {
+          hitstopFx.hit(0.045);
+          flash.trigger('#66ffe1', 0.24, 0.2);
+          shake.kick(0.18);
+          sound.talonChain(e.count);
+          callouts.show(`TALON CHAIN ×${e.count}!`, { color: '#66ffe1', sub: 'SWOOP COOLDOWN REDUCED', life: 1.15, size: 28 });
+        }
+        break;
+      case 'overclock':
+        if (live) {
+          hitstopFx.hit(0.075);
+          flash.trigger('#ffc933', 0.36, 0.28);
+          shake.kick(0.32);
+          sound.overclock();
+          callouts.show('MOONLIGHT OVERCHARGE!', { color: '#ffc933', sub: 'OVERCLOCK BEAMS ACTIVE · 2× SCORE', life: 1.5, size: 30 });
+        }
         break;
       case 'fire': if (e.tower === 'filter') sound.filter(); else if (e.tower === 'redteam') sound.lob(); break;
       case 'splat': sound.splat(); break;
@@ -528,7 +554,7 @@ function onEvents() {
       case 'honeybreak': sound.honeyBreak(); break;
       case 'kill':
         sound.pop(e.boss);
-        if (e.boss) { hitstop = 0.16; shake.kick(0.5); if (live) sayLine(SAY.bossDown, { force: true }); bannerOf('BOSS DOWN', 'nothing gets to her core', { bg: COLORS.mint }); }
+        if (e.boss) { if (live) hitstopFx.hit(0.12); shake.kick(0.5); if (live) sayLine(SAY.bossDown, { force: true }); bannerOf('BOSS DOWN', 'nothing gets to her core', { bg: COLORS.mint }); }
         break;
       case 'leak':
         sound.leak();
@@ -702,6 +728,14 @@ function hud(force = false) {
   heartChip.set(sim.hearts);
   heartChip.node.classList.toggle('gr-low', sim.hearts <= 5);
   if (force || computeChip.value !== sim.compute) computeChip.set(sim.compute);
+  const o = sim.owl;
+  watchMeter.hide(!o);
+  if (o) {
+    const oc = o.overclockT > 0;
+    const ratio = oc ? clamp(o.overclockT / 8, 0, 1) : clamp(o.overcharge, 0, 1);
+    watchMeter.set(ratio, { hot: oc || o.bright, text: oc ? 'OVERCLOCK 2×!' : o.bright ? 'Moonrise!' : 'Watch' });
+    music.setIntensity(oc ? 0.9 : o.overcharge * 0.55);
+  }
 }
 function stripTick() {
   const nextW = sim.wave + 1;
@@ -851,7 +885,7 @@ function demoCursor(ctx) {
 createLoop({
   update(dt) {
     if (!sim) return;
-    if (hitstop > 0) { hitstop -= dt; return; }
+    if (mode === 'run' && hitstopFx.step(dt)) return;
     const live = mode === 'run';
     if (live && overT >= 0) { overT -= dt; if (overT <= 0) { overT = -1; saveBest(); endRun(); } return; }
     if (mode === 'over') return;
@@ -868,6 +902,9 @@ createLoop({
     const k = speed;
     onEvents();
     R.update(dt * (mode === 'run' || mode === 'demo' ? k : 1));
+    motes.update(dt, sim.owl?.overclockT > 0 ? 2.1 : 1);
+    flash.update(dt);
+    callouts.update(dt);
     shake.update(dt);
     if (sayGap > 0) sayGap -= dt;
     if (ui.say) { ui.say.t += dt; if (ui.say.t >= ui.say.life) ui.say = null; }

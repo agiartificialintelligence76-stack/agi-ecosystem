@@ -8,8 +8,8 @@ import { createShell, el } from '../kit/shell.js';
 import { fitCanvas } from '../kit/canvas.js';
 import { createLoop } from '../kit/loop.js';
 import { pointer, keyboard } from '../kit/input.js';
-import { rng, fmt, clamp, approach } from '../kit/fx.js';
-import { summon, mark, dash, hunt, stalk } from './fox.js';
+import { rng, fmt, clamp, approach, gradeOf } from '../kit/fx.js';
+import { summon, mark, dash, hunt, stalk, overdrive } from './fox.js';
 import { REWORK, DEMO, SEED, REDUCED } from '../kit/env.js';
 import { UNIT, KINDS } from './kinds.js';
 import { createWorld, stepWorld, bladeDown, bladeMove, bladeUp, releaseBlades, resizeWorld, summary } from './engine.js';
@@ -32,11 +32,12 @@ const shell = createShell({
     steps: [
       ['Tap to pounce', 'Tap a scam to dash through it. Take care where you land. A purple heart costs a shield, a rug ends the hunt!'],
       ['Draw a route', 'Hold to slow time while your focus lasts. Drag through several scams to lock on, bend around traps and release to dash.'],
-      ['Foxfire', 'Hit three in a single dash for four seconds of double points and safe passage through traps.'],
+      ['Foxfire & Ink-Flash', 'Hit three in one dash for foxfire and charge Nine-Tail Ink-Flash. Press E / Shift or tap the Foxfire bar at 100% for 0.45× slow-mo, 2× Crit Chains and lightning arcs!'],
+      ['Corner Cut', 'Bend sharply around a hazard mid-dash into a target for a Perfect Corner Cut bonus.'],
       ['Blitz', 'Sixty seconds on the clock. Hearts cost five, rugs ten. No penalty for missed scams.'],
     ],
-    touch: [['Tap', 'Dash'], ['Hold and draw', 'Chain dash']],
-    keys: [['Arrows / WASD', 'Move cursor'], ['Hold Space', 'Plan route'], ['Release', 'Dash'], ['Esc / P', 'Pause']],
+    touch: [['Tap', 'Dash'], ['Hold and draw', 'Chain dash'], ['Tap Foxfire bar', 'Ink-Flash Overdrive']],
+    keys: [['Arrows / WASD', 'Move cursor'], ['Hold Space', 'Plan route'], ['Release', 'Dash'], ['E / Shift', 'Ink-Flash Overdrive'], ['Esc / P', 'Pause']],
   } : {
     intro: 'Scams are flying into AGI-1’s chat. Swipe through them before they land.',
     steps: [
@@ -69,9 +70,18 @@ const fx = createEffects();
 const blades = createBlades();
 const sounds = createSounds(shell.audio);
 const bestChip = shell.chip('Best', 0, { fmtFn: (v) => (v ? fmt(v) : '—') });
+const foxMeter = REWORK ? shell.meter('Foxfire', { tone: 'gold' }) : null;
+if (foxMeter) {
+  foxMeter.node.title = 'Activate Nine-Tail Ink-Flash Overdrive (E / Shift)';
+  foxMeter.node.addEventListener('click', () => {
+    if (phase === 'run' && shell.state === 'play' && world?.fox && overdrive(world)) {
+      shell.audio.unlock();
+    }
+  });
+}
 
 // ---------- the run's state ----------
-let world = null, bot = null, phase = 'boot', dyingT = 0, ready = false;
+let world = null, bot = null, phase = 'boot', dyingT = 0, ready = false, musicLoop = null;
 let mode = shell.store.read().mode === 'blitz' ? 'blitz' : 'classic';
 let W = UNIT, H = UNIT, top = 0, scale = 1;
 let vt = 0;                          // the visual clock (s)
@@ -146,7 +156,8 @@ function newRun(m = mode) {
   shell.started();
   if (!DEMO) {
     sounds.start();
-    shell.audio.music(runMusic());
+    musicLoop = runMusic();
+    shell.audio.music(musicLoop);
     setTimeout(() => say('start', { force: true }), 500);
   }
 }
@@ -184,18 +195,23 @@ function finish() {
   const prev = shell.store.best(bestKey);
   shell.store.update((d) => { d.slain = (Number(d.slain) || 0) + s.slain; });
   const titles = { rug: 'Rugged!', heart: 'Heartbroken', miss: 'Out of shields', time: 'Time!' };
+  const rank = gradeOf(s.score, mode === 'blitz' ? [450, 1200, 2600, 4800] : [500, 1400, 3000, 5600]);
+  sounds.fanfare(rank);
+  const stats = [
+    ['Scams slain', fmt(s.slain)],
+    ['Best combo', s.bestCombo ? `×${s.bestCombo}` : '—'],
+    [REWORK ? 'Foxfires' : 'Double streaks', world.festivals],
+    ...(world.fox ? [['Corner cuts', fmt(world.fox.corners)], ['Ink-Flash', fmt(world.fox.overdrives)]] : []),
+    ['Hearts saved', fmt(s.heartsSaved)],
+    ['Accuracy', `${s.accuracy}%`],
+  ];
   shell.over({
     score: s.score,
+    rank,
     label: mode === 'blitz' ? 'Blitz score' : REWORK ? 'Hunt score' : 'Classic score',
     bestKey,
     title: titles[s.reason] || 'Game over',
-    stats: [
-      ['Scams slain', fmt(s.slain)],
-      ['Best combo', s.bestCombo ? `×${s.bestCombo}` : '—'],
-      [REWORK ? 'Foxfires' : 'Double streaks', world.festivals],
-      ['Hearts saved', fmt(s.heartsSaved)],
-      ['Accuracy', `${s.accuracy}%`],
-    ],
+    stats,
     line: voice.pick(endKey({ reason: s.reason, score: s.score, best: prev, mode })),
     share: shareText(s.slain),
     onAgain: () => newRun(mode),
@@ -232,8 +248,46 @@ function handle(e) {
     case 'foxfire':
       if (live) {
         award('scamslayer');
-        fx.banner('FOXFIRE', 'safe passage + double points', '#54ffeb', 1.1);
+        fx.banner('FOXFIRE', 'safe passage + double points', '#54ffeb', 1.05);
+        fx.hitFlash.trigger('#54ffeb', 0.24, 0.2);
+        fx.starburst(world.fox.x, world.fox.y, 110, '#54ffeb', 0.3);
         sounds.power('double'); fx.say('did you see the tails?!'); shell.haptic(24);
+      }
+      break;
+    case 'overdrive':
+      if (live) {
+        award('scamslayer');
+        fx.callouts.show('NINE-TAIL INK-FLASH!', { color: '#ffc933', sub: '0.45× SLOW-MO · 2× CRIT LIGHTNING', life: 1.35, size: 34 });
+        fx.hitFlash.trigger('#ffc933', 0.42, 0.28);
+        fx.hitstop.hit(0.055);
+        fx.shake.kick(0.45);
+        fx.starburst(e.x, e.y, 150, '#ffc933', 0.36);
+        fx.ring(e.x, e.y, '#ffae19', 260, 0.55, 16);
+        sounds.overdrive();
+        fx.mood('love', 2.4);
+        shell.haptic([24, 30, 40]);
+      }
+      break;
+    case 'overdrive-end':
+      if (live) sounds.overdriveEnd();
+      break;
+    case 'corner':
+      if (live) {
+        fx.float(e.x, e.y - 46, 'CORNER CUT!', { size: 32, color: '#ffdf57', big: true, life: 0.95 });
+        fx.float(e.x, e.y - 12, `+${e.pts}`, { size: 26, color: PAPER, delay: 0.05, life: 0.8 });
+        fx.starburst(e.x, e.y, 76, '#ffdf57', 0.24);
+        fx.hitstop.hit(0.03);
+        fx.shake.kick(0.18);
+        sounds.corner();
+        shell.haptic(14);
+      }
+      break;
+    case 'chain':
+      if (live) {
+        fx.starburst(e.bx, e.by, 74, '#ffae19', 0.25);
+        fx.ring(e.bx, e.by, '#ffc933', 135, 0.35, 10);
+        fx.float(e.bx, e.by - 42, 'CHAIN ×2', { size: 26, color: '#ffc933', life: 0.8 });
+        sounds.chain();
       }
       break;
     case 'launch':
@@ -241,8 +295,9 @@ function handle(e) {
       break;
     case 'slice': {
       const o = e.o, k = KINDS[o.kind];
+      const hot = Boolean(world.fox?.overdrive?.active);
       fx.addHalves(e, renderer.sprites, renderer.halves);
-      fx.shards(o, e.ang, e.crit ? 22 : 14);
+      fx.shards(o, e.ang, e.crit ? 22 : 14, hot || e.crit);
       fx.splat(o.x, o.y, k.splat, o.r);
       if (o.role !== 'scam' && o.role !== 'power') break;
       blades.combo(e.blade, e.n);
@@ -252,13 +307,14 @@ function handle(e) {
       shell.haptic(e.seal ? 14 : 7);
       fx.scorePop = 1;
       const golden = o.kind === 'golden';
-      const color = golden ? '#ffc933' : e.crit ? '#ff4da6' : world.power.double > 0 ? '#3ff0c3' : PAPER;
-      // (in a Frenzy only the big ones: the screen is busy enough)
+      const color = golden ? '#ffc933' : hot ? '#ffae19' : e.crit ? '#ff4da6' : world.power.double > 0 ? '#3ff0c3' : PAPER;
       if (golden || e.crit || world.power.frenzy <= 0) fx.float(o.x, o.y - o.r * 0.4, `+${e.pts}`, { size: golden ? 46 : e.crit ? 38 : 30, color, big: golden || e.crit });
       if (e.crit) {
-        fx.float(o.x, o.y - o.r * 1.25, 'CRIT!', { size: 30, color: '#ff4da6', delay: 0.06, life: 0.8 });
-        fx.top.burst({ x: o.x, y: o.y, count: 10, speed: [300, 700], life: [0.3, 0.6], size: [10, 18], colors: ['#ffffff', '#ff4da6'], shape: 'star', spin: 8, drag: 2.5 });
-        fx.doFlash('#ffffff', 0.12);
+        fx.starburst(o.x, o.y, hot ? 84 : 70, hot ? '#ffc933' : '#ff4da6', 0.22);
+        fx.hitstop.hit(hot ? 0.025 : 0.035);
+        fx.float(o.x, o.y - o.r * 1.25, hot ? 'INK CRIT!' : 'CRIT!', { size: 30, color: hot ? '#ffc933' : '#ff4da6', delay: 0.06, life: 0.8 });
+        fx.top.burst({ x: o.x, y: o.y, count: 10, speed: [300, 700], life: [0.3, 0.6], size: [10, 18], colors: ['#ffffff', hot ? '#ffc933' : '#ff4da6'], shape: 'star', spin: 8, drag: 2.5 });
+        fx.hitFlash.trigger(hot ? '#ffc933' : '#ffffff', 0.14, 0.12);
         fx.shake.kick(0.16);
       }
       if (golden) {
@@ -421,12 +477,13 @@ pointer(canvas, {
 });
 // Space pauses a run (Esc and P too: the kit's)
 const keys = keyboard(REWORK ? {
-  Space: 'pounce', ArrowUp:'up',ArrowLeft:'left',ArrowDown:'down',ArrowRight:'right',
-  w:'up',a:'left',s:'down',d:'right',
+  Space: 'pounce', ArrowUp: 'up', ArrowLeft: 'left', ArrowDown: 'down', ArrowRight: 'right',
+  w: 'up', a: 'left', s: 'down', d: 'right', e: 'overdrive', E: 'overdrive', Shift: 'overdrive',
 } : { ' ': 'pause', Space: 'pause' }, {
-  down: key => {
+  down: (key) => {
     if (phase !== 'run') return;
     if (!REWORK) { shell.pause(); return; }
+    if (key === 'overdrive') { overdrive(world); return; }
     const c = world.fox.cursor;
     c.show = true;
     if (key === 'pounce') mark(world, 'keys', c.x, c.y);
@@ -476,6 +533,7 @@ function titleExtra(bestClassic, bestBlitz, slain) {
 const fuseTip = { x: 0, y: 0 };
 function step(dt) {
   if (!world) return;
+  if (fx.hitstop.step(dt)) { fx.update(dt, 0.15, H); return; }
   if (world.fox && !world.over) {
     const f = world.fox, c = f.cursor;
     if (bot) hunt(world);
@@ -486,9 +544,9 @@ function step(dt) {
       if (f.aim === 'keys') mark(world, 'keys', c.x, c.y);
     }
     const running = world.blades.has('fox');
-    if (f.queue.length && !running) { blades.down('fox',f.x,f.y,vt); if (phase === 'run') sounds.swish(.9); }
-    stalk(world,dt);
-    if (running || world.blades.has('fox')) blades.move('fox',f.x,f.y,vt);
+    if (f.queue.length && !running) { blades.down('fox', f.x, f.y, vt); if (phase === 'run') sounds.dash(); }
+    stalk(world, dt);
+    if (running || world.blades.has('fox')) blades.move('fox', f.x, f.y, vt);
     if (!world.blades.has('fox') && running) blades.up('fox');
   } else if (bot && !REWORK) {
     bot.update(world, dt);
@@ -534,6 +592,14 @@ function step(dt) {
     }
   }
   freezeA = approach(freezeA, world.power.freeze > 0 ? 1 : 0, 7, dt);
+  if (foxMeter && world.fox) {
+    const od = world.fox.overdrive;
+    foxMeter.set(od.ratio, {
+      hot: od.active || od.ready,
+      text: od.active ? 'INK-FLASH!' : od.ready ? 'READY [E]' : 'Foxfire',
+    });
+    if (musicLoop) musicLoop.setIntensity(od.active ? 1 : world.fox.spirit > 0 ? 0.65 : od.ratio * 0.45);
+  }
   if (phase === 'dying') {
     dyingT -= dt;
     if (dyingT <= 0) finish();
@@ -565,7 +631,7 @@ function frame(alpha, frameDt) {
     double: Boolean(p && p.double > 0),
     beatBest,
     freezeA,
-    palette: (n) => bladePalette(n, p ? (p.freeze > 0 ? 'freeze' : p.double > 0 ? 'double' : null) : null),
+    palette: (n) => bladePalette(n, world?.fox?.overdrive?.active ? 'overdrive' : p ? (p.freeze > 0 ? 'freeze' : p.double > 0 ? 'double' : null) : null),
   });
 }
 

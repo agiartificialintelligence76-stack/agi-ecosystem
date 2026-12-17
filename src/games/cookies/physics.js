@@ -161,6 +161,12 @@ export class World {
     this.L = L;
     this.tick = 0;
     this.flickReady = true;
+    this.trickBounces = 0;
+    this.icingBounces = 0;
+    this.bankBounces = 0;
+    this.trickMult = 1;
+    this.starCookie = Boolean(L.starCookie);
+    this.feverSpring = Boolean(L.feverSpring);
     if (L.frost) this.icing = { bites: 0, rail: null };
     this.status = 'play';           // play · won · lost
     this.why = '';                  // when lost: fell · away · bug
@@ -443,15 +449,28 @@ export class World {
       let tx = nvx - vn * nx, ty = nvy - vn * ny;
       let out = vn;
       if (w.kind === 'pad') {
-        out = Math.max(-vin * w.e, PAD_V);
+        const boost = (w.sugar && (this.feverSpring || this.icingBounces >= 1)) ? 1.08 : 1;
+        out = Math.max(-vin * w.e, PAD_V * boost);
+        this.trickBounces++;
         if (w.sugar) {
           this.icing.rail = null; this.icing.bites++;
-          this.events.push({ type: 'sugar', x: c.x, y: c.y });
+          this.icingBounces++;
+          if (this.trickBounces >= 2) this.starCookie = true;
+          this.trickMult = Math.min(4, Math.max(1, this.trickBounces));
+          this.events.push({ type: 'sugar', x: c.x, y: c.y, chain: this.trickBounces, mult: this.trickMult, starCookie: this.starCookie });
+        } else {
+          this.bankBounces++;
+          if (this.trickBounces >= 2) this.starCookie = true;
+          this.trickMult = Math.min(4, Math.max(1, this.trickBounces));
         }
-        this.events.push({ type: 'bounce', pad: true, x: c.x - nx * R, y: c.y - ny * R, v: Math.abs(vin) * HZ, wall: this.walls.indexOf(w) });
+        this.events.push({ type: 'bounce', pad: true, sugar: Boolean(w.sugar), chain: this.trickBounces, mult: this.trickMult, x: c.x - nx * R, y: c.y - ny * R, v: Math.abs(vin) * HZ, wall: this.walls.indexOf(w) });
       } else if (vin < -REST_V) {
         out = -vin * w.e;
-        this.events.push({ type: 'bounce', pad: false, x: c.x - nx * R, y: c.y - ny * R, v: -vin * HZ, wall: this.walls.indexOf(w) });
+        this.trickBounces++;
+        this.bankBounces++;
+        if (this.trickBounces >= 2) this.starCookie = true;
+        this.trickMult = Math.min(4, Math.max(1, this.trickBounces));
+        this.events.push({ type: 'bounce', pad: false, chain: this.trickBounces, mult: this.trickMult, x: c.x - nx * R, y: c.y - ny * R, v: -vin * HZ, wall: this.walls.indexOf(w) });
       } else {
         out = Math.max(0, vn);
         c.contact = 1;
@@ -560,7 +579,11 @@ export class World {
       this.pieces.push({ chain: ch, kind: r.kind, ai: r.ai, cookie: false, life: 2, max: 2 });
     }
     if (c.wrap >= 0) { this.popups[c.wrap].state = 'closed'; }
-    if (status === 'won') this.events.push({ type: 'eat', x: c.x, y: c.y, pixels: this.got });
+    if (status === 'won') this.events.push({
+      type: 'eat', x: c.x, y: c.y, pixels: this.got,
+      bounces: this.trickBounces, icingBounces: this.icingBounces,
+      trickMult: this.trickMult, starCookie: this.starCookie,
+    });
     else this.events.push({ type: 'lost', why, bug, x: c.x, y: c.y, pixels: this.got });
   }
 

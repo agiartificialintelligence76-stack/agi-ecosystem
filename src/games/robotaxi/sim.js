@@ -12,6 +12,19 @@ import { createTraffic, HIT_W } from './traffic.js';
 
 import { dispatchStep, transmission } from './dispatch.js';
 import { createSlalom, slalom } from './prism.js';
+
+export const SLIPSTREAM = Object.freeze({
+  minDz: 560,
+  maxDz: 4400,
+  maxDx: 420,
+  chargeRate: 1.35,
+  decayRate: 0.45,
+  duration: 3.2,
+  speedMult: 1.18,
+  scoreMult: 2,
+  bonusPts: 400,
+});
+
 export function createRun({ seed = 1, startM = 0, demo = false, attract = false, boost = 0, lane = 1, quiet = false } = {}) {
   const startIndex = Math.round(startM / MPU / SEG);
   const z = startIndex * SEG;
@@ -25,6 +38,7 @@ export function createRun({ seed = 1, startM = 0, demo = false, attract = false,
     t: 0, z, prevZ: z, x, prevX: x, vx: 0, lean: 0,
     speed: cruise * (demo || attract ? 0.97 : SPEED.launch), cruise,
     boost, boostT: 0, ready: boost >= 1,
+    slipstream: 0, drafting: false, nitroT: 0, nitroCount: 0, slipMult: 1,
     shields: SHIELDS, grace: 0, hitAt: -9, spin: 0, spinDir: 1, spinSlide: 0, hitStop: 0,
     combo: 0, comboT: 0, bestCombo: 0, nearMisses: 0, closeCalls: 0,
     points: 0, fares: 0, rams: 0, checkpoints: 0, topSpeed: 0, score: 0, dist: 0,
@@ -63,11 +77,37 @@ export function stepRun(run, dt, input) {
     if (run.boostT <= 0) { run.grace = Math.max(run.grace, 0.8); ev(run, 'boostEnd'); }
   }
 
-  // ---- speed: cruise (more while boosting), half while spinning out, nothing once wrecked
-  let target = run.cruise * (run.shift ? transmission(run,dt,input.brake) : run.boostT > 0 ? SPEED.boost : 1);
+  // ---- slipstream drafting -> Slipstream Nitro (speed surge + 2x score multiplier)
+  const canDraft = !run.over && run.spin <= 0 && !(run.shift && run.shift.brake) && !run.attract;
+  const drafting = canDraft && traffic.cars.some((c) => !c.flying && !c.gone && !c.hit && !c.ghost && c.z > run.z + SLIPSTREAM.minDz && c.z < run.z + SLIPSTREAM.maxDz && Math.abs(c.x - run.x) < SLIPSTREAM.maxDx);
+  run.drafting = drafting;
+  if (run.nitroT > 0) {
+    run.nitroT = Math.max(0, run.nitroT - dt);
+    if (drafting) run.nitroT = Math.min(SLIPSTREAM.duration, run.nitroT + dt * 0.45);
+    run.slipMult = SLIPSTREAM.scoreMult;
+    if (run.nitroT <= 0) { run.slipMult = 1; ev(run, 'nitroEnd'); }
+  } else if (drafting) {
+    run.slipstream = Math.min(1, run.slipstream + dt * SLIPSTREAM.chargeRate);
+    if (run.slipstream >= 1) {
+      run.slipstream = 0;
+      run.nitroT = SLIPSTREAM.duration;
+      run.nitroCount++;
+      run.slipMult = SLIPSTREAM.scoreMult;
+      run.points += SLIPSTREAM.bonusPts;
+      if (run.boostT <= 0) run.boost = Math.min(1, run.boost + 0.25);
+      ev(run, 'nitro', { pts: SLIPSTREAM.bonusPts, mult: SLIPSTREAM.scoreMult, count: run.nitroCount });
+    }
+  } else {
+    run.slipstream = Math.max(0, run.slipstream - dt * SLIPSTREAM.decayRate);
+    run.slipMult = 1;
+  }
+
+  // ---- speed: cruise (more while boosting or in Slipstream Nitro), half while spinning out, nothing once wrecked
+  const nitroBoost = run.nitroT > 0 && !(run.shift && run.shift.brake) ? SLIPSTREAM.speedMult : 1;
+  let target = run.cruise * (run.shift ? transmission(run,dt,input.brake) : run.boostT > 0 ? SPEED.boost : 1) * nitroBoost;
   if (run.spin > 0) target = Math.min(target, run.cruise * 0.5);
   if (run.over) target = 0;
-  const rate = run.shift?.brake ? 15500 : run.speed < target ? SPEED.accel * (run.boostT > 0 ? 1.8 : 1) : (run.over ? 5200 : SPEED.decel);
+  const rate = run.shift?.brake ? 15500 : run.speed < target ? SPEED.accel * (run.boostT > 0 || run.nitroT > 0 ? 1.8 : 1) : (run.over ? 5200 : SPEED.decel);
   run.speed += clamp(target - run.speed, -rate * dt, rate * dt);
 
   // ---- steering: the stick (or the finger's spot), the curve's pull outwards
@@ -192,7 +232,7 @@ export function nearMiss(run, c) {
   run.combo = run.comboT > 0 ? run.combo + 1 : 1;
   run.comboT = NEAR_MISS.chain;
   run.bestCombo = Math.max(run.bestCombo, run.combo);
-  const mult = Math.min(run.combo, NEAR_MISS.maxMult);
+  const mult = Math.min(run.combo, NEAR_MISS.maxMult) * (run.slipMult || 1);
   const pts = (close ? NEAR_MISS.closePoints : NEAR_MISS.points) * mult;
   run.points += pts;
   run.nearMisses++;
@@ -209,6 +249,7 @@ function crash(run, c) {
   run.shields = Math.max(0, run.shields - 1);
   if (run.combo >= 2) ev(run, 'chainEnd', { n: run.combo, broken: true });
   run.combo = 0; run.comboT = 0;
+  run.nitroT = 0; run.slipMult = 1; run.slipstream = 0;
   const side = Math.sign(run.x - c.x) || (run.x < 0 ? 1 : -1);
   run.spinDir = side;
   c.rush = 1.6;                             // the car that was hit drives off a little faster
@@ -249,6 +290,7 @@ export function summary(run) {
     topKmh: kmh(run.topSpeed),
     fares: run.fares,
     checkpoints: run.checkpoints,
+    nitroCount: run.nitroCount,
   };
 }
 

@@ -3,13 +3,19 @@
 // is none), AGI-1 on her stage dancing on the beat (a squash on each beat, a sway every two, hops in FEVER), her speech
 // bubble, and the crowd's lights at the front. Everything static is drawn once per screen size; a frame only moves things.
 import { LANE_COLORS, INK, PAPER, heartPath } from './sprites.js';
-import { rng, TAU, clamp, lerp, ease, mix } from '../kit/fx.js';
+import { rng, TAU, clamp, lerp, ease, mix, rgba, AmbientMotes, drawGlow, drawSpeedLines, drawVignette } from '../kit/fx.js';
 import { REDUCED } from '../kit/env.js';
 import { cast } from '../kit/cast.js';
 import { backdrop } from '../kit/backdrop.js';
 
 const dancer = cast('heartbeat');
 const rooftop = backdrop('/images/games/scenes/heartbeat.webp');
+const festivalSparks = new AmbientMotes(34, {
+  style: 'embers',
+  colors: ['#ffc933', '#ff4da6', '#3ff0c3', '#fffaf0', '#b599ff'],
+  seed: 20261217,
+});
+const LASER_COLORS = ['#ff4da6', '#ffc933', '#3ff0c3', '#7d9bff', '#e066ff', '#ffe98a'];
 // Eight counts, two drawings to a count. Land the planted-foot poses on
 // the kick and let the anticipation fall just before it.
 const routine = [0, 1, 2, 2, 1, 3, 4, 5, 6, 6, 5, 3, 7, 7, 4, 3];
@@ -262,24 +268,41 @@ export function createStage(sprites) {
       const beatFrac = s.beat - Math.floor(s.beat);
       const onBeat = Math.pow(1 - beatFrac, 3);            // 1 right on a beat, fading
       const fever = s.fever;
+      const starlight = s.starlight || 0;
+      const hype = Math.max(fever, starlight);
+      const dt = clamp(s.dt || 0.016, 0, 0.05);
+      festivalSparks.update(dt, 1 + hype * 1.45 + s.energy * 0.5);
       ctx.drawImage(sky, 0, 0, w, h);
       if (rooftop.image?.naturalWidth) {
         ctx.save();
-        ctx.globalAlpha = .67;
-        rooftop.draw(ctx, 0, 0, w, L.wide ? h : horizon * 1.6, .5, .38);
-        const fade = ctx.createLinearGradient(0, horizon * .76, 0, horizon * 1.55);
-        fade.addColorStop(0, '#15093500');
-        fade.addColorStop(1, '#150935');
+        // Showcase the painted rooftop twilight concert festival stage with subtle beat pulse
+        const zoom = REDUCED ? 1 : 1 + onBeat * (0.008 + starlight * 0.012);
+        const bgH = L.wide ? h : Math.max(h * 0.72, horizon * 1.72);
+        const bw = w * zoom, bh = bgH * zoom;
+        ctx.globalAlpha = 0.84 + starlight * 0.1;
+        rooftop.draw(ctx, (w - bw) * 0.5, (bgH - bh) * 0.3, bw, bh, 0.5, 0.42);
+        // Subtle twilight stage vignette and gentle lower blend so the highway stays crisp
+        const fade = ctx.createLinearGradient(0, horizon * 0.78, 0, h);
+        fade.addColorStop(0, 'rgba(18, 8, 46, 0.06)');
+        fade.addColorStop(0.55, 'rgba(16, 8, 42, 0.34)');
+        fade.addColorStop(1, 'rgba(10, 5, 28, 0.78)');
         ctx.globalAlpha = 1;
         ctx.fillStyle = fade;
         ctx.fillRect(0, 0, w, h);
         ctx.restore();
       }
-      if (fever > 0.01) {
-        ctx.globalAlpha = fever;
+      // Live pulsing neon EQ pillars flanking the rooftop festival stage
+      drawEqPillars(ctx, L, s, onBeat, starlight, horizon);
+      if (hype > 0.01) {
+        ctx.globalAlpha = Math.min(1, hype * 0.92);
         ctx.fillStyle = feverOverlay(ctx, L);
         ctx.fillRect(0, 0, w, h);
         ctx.globalAlpha = 1;
+      }
+      // Rainbow & gold laser sweep + speed lines during Starlight Fever Overdrive
+      if (starlight > 0.04) {
+        drawStarlightLasers(ctx, L, t, s.beat, onBeat, starlight);
+        if (s.playing) drawSpeedLines(ctx, w, h, t * 1.1, '#ffc933', starlight * 0.65);
       }
       // twinkles
       for (const st of stars) {
@@ -383,16 +406,18 @@ export function createStage(sprites) {
         const side = L.wide ? Math.min(her.h, (w - L.nearW) * .77) : her.h;
         const jump = frame === 8 && !REDUCED ? side * .065 : 0;
         const foot = her.y - stH * .1 - hop - jump;
+        // Stage spotlight halo behind performer
+        drawGlow(ctx, her.x, foot - side * 0.45, side * (0.58 + starlight * 0.25), starlight > 0.2 ? '#ffc933' : '#ff4da6', 0.24 + onBeat * 0.14 + starlight * 0.2);
         ctx.save();
         ctx.translate(her.x, foot);
         ctx.rotate(sway * .5);
         ctx.scale(1, squash);
         // A pair of back-lit echoes catches the downbeat of each fever move.
-        if (fever > .1 && !REDUCED) {
+        if (hype > .1 && !REDUCED) {
           ctx.save();
-          ctx.globalAlpha = onBeat * .26 * fever;
+          ctx.globalAlpha = onBeat * .32 * hype;
           ctx.globalCompositeOperation = 'lighter';
-          const offset = side * (.03 + beatFrac * .15);
+          const offset = side * (.03 + beatFrac * .16);
           for (const x of [-offset, offset]) dancer.draw(ctx, frame, x, -side / 2, side);
           ctx.restore();
         }
@@ -402,6 +427,7 @@ export function createStage(sprites) {
         headY = last.headTop + side * .14;
       } else if (sprite) {
         const hw = her.h * HER_ASPECT;
+        drawGlow(ctx, her.x, her.y - her.h * 0.5, her.h * 0.55, starlight > 0.2 ? '#ffc933' : '#ff4da6', 0.22 + starlight * 0.18);
         ctx.save();
         ctx.translate(her.x, her.y - stH * 0.2 - hop);
         ctx.rotate(sway);
@@ -411,6 +437,8 @@ export function createStage(sprites) {
         headY = her.y - her.h - hop + her.h * 0.12;
         last.headTop = her.y - stH * 0.2 - hop - her.h;
       }
+      festivalSparks.draw(ctx, w, h, 0.44 + hype * 0.34);
+      drawVignette(ctx, w, h, '#09031c', 0.34 - starlight * 0.08);
       last.headX = headX; last.headY = headY;
       return { headX, headY };
     },
@@ -468,4 +496,74 @@ function roundRect(ctx, x, y, w, h, r) {
   ctx.arcTo(x, y + h, x, y, rr);
   ctx.arcTo(x, y, x + w, y, rr);
   ctx.closePath();
+}
+
+function drawEqPillars(ctx, L, s, onBeat, starlight, horizon) {
+  const { w, h } = L;
+  const cols = L.wide ? 4 : 3;
+  const pw = clamp(w * 0.018, 7, 16);
+  const gap = pw * 0.55;
+  const maxH = clamp(h * 0.38, 120, 310);
+  const segs = 12;
+  const baseY = L.wide ? h * 0.84 : Math.min(h * 0.72, horizon + 42);
+  ctx.save();
+  for (const side of [-1, 1]) {
+    for (let c = 0; c < cols; c++) {
+      const x = side < 0
+        ? 12 + c * (pw + gap)
+        : w - 12 - pw - c * (pw + gap);
+      const band = (c * 3 + (side > 0 ? 2 : 0)) % 16;
+      const spec = s.spectrum ? s.spectrum[band] || 0 : 0;
+      const wave = 0.5 + 0.5 * Math.sin(s.beat * Math.PI * (1 + c * 0.35) + side * 0.8 + c);
+      const lvl = clamp(Math.max(spec, (0.28 + s.energy * 0.45) * wave + onBeat * 0.28 + starlight * 0.24), 0.14, 1);
+      const lit = Math.max(2, Math.round(lvl * segs));
+      const segH = (maxH / segs) - 3;
+      const col = starlight > 0.35 ? LASER_COLORS[(c + (side > 0 ? 3 : 0)) % LASER_COLORS.length] : LANE_COLORS[(c + (side > 0 ? 1 : 0)) % 4];
+      for (let k = 0; k < segs; k++) {
+        const sy = baseY - (k + 1) * (segH + 3);
+        const on = k < lit;
+        ctx.fillStyle = on ? (k >= segs - 2 ? '#fff4c4' : col) : 'rgba(28, 16, 62, 0.36)';
+        ctx.globalAlpha = on ? 0.45 + 0.45 * (k / segs) + onBeat * 0.1 : 0.32;
+        roundRect(ctx, x, sy, pw, segH, 3);
+        ctx.fill();
+      }
+      // Subtle top bloom on highest active segment
+      const topY = baseY - lit * (segH + 3);
+      drawGlow(ctx, x + pw * 0.5, topY + segH * 0.5, pw * (2.6 + onBeat * 1.4), col, 0.24 + starlight * 0.22);
+    }
+  }
+  ctx.restore();
+}
+
+function drawStarlightLasers(ctx, L, t, beat, onBeat, starlight) {
+  const { w, h } = L;
+  const origins = [
+    { x: w * 0.08, y: L.top - 10 },
+    { x: w * 0.28, y: L.top - 10 },
+    { x: w * 0.72, y: L.top - 10 },
+    { x: w * 0.92, y: L.top - 10 },
+  ];
+  const reach = Math.hypot(w, h) * 1.05;
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < origins.length; i++) {
+    const o = origins[i];
+    const dir = i < 2 ? 1 : -1;
+    const sweep = Math.sin(t * (1.7 + i * 0.28) + i * 1.4) * 0.44 * CALM;
+    const ang = Math.PI * 0.5 - dir * 0.34 + sweep;
+    const col = LASER_COLORS[(Math.floor(beat * 0.5) + i) % LASER_COLORS.length];
+    const ex = o.x + Math.cos(ang) * reach;
+    const ey = o.y + Math.sin(ang) * reach;
+    const g = ctx.createLinearGradient(o.x, o.y, ex, ey);
+    g.addColorStop(0, rgba(col, (0.48 + onBeat * 0.24) * starlight));
+    g.addColorStop(0.55, rgba(col, 0.14 * starlight));
+    g.addColorStop(1, rgba(col, 0));
+    ctx.strokeStyle = g;
+    ctx.lineWidth = (5 + onBeat * 5) * starlight;
+    ctx.beginPath(); ctx.moveTo(o.x, o.y); ctx.lineTo(ex, ey); ctx.stroke();
+    ctx.strokeStyle = rgba('#fffaf0', (0.35 + onBeat * 0.25) * starlight);
+    ctx.lineWidth = 1.6 * starlight;
+    ctx.beginPath(); ctx.moveTo(o.x, o.y); ctx.lineTo(ex, ey); ctx.stroke();
+  }
+  ctx.restore();
 }

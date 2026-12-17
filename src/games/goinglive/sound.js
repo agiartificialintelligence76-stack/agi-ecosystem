@@ -24,7 +24,8 @@ export function createSound(audio) {
     bigWin() { a.chord([523, 659, 784, 1046, 1319], { dur: 0.7, type: 'triangle', vol: 0.07, strum: 0.04 }); },
     bigMiss() { a.sfx('lose', { pitch: 1.2 }); },
     miss() { a.tone({ freq: 330, type: 'triangle', dur: 0.16, vol: 0.05, slide: 220 }); },
-    combo() { a.sfx('combo', { pitch: 1.2 }); },
+    combo(n = 3) { a.comboChime(n, { base: 523 }); },
+    hypeRaid() { a.fever(true); a.sfx('shimmer', { pitch: 1.15 }); },
     goLive() { a.sfx('power'); a.chord([523, 784, 1046], { dur: 0.4, type: 'triangle', vol: 0.06, at: 0.3 }); },
     end() { for (const [m, v] of [[1, 0.08], [2.01, 0.04], [3, 0.03]]) a.tone({ freq: 659 * m, type: 'sine', dur: 1.2, vol: v }); a.tone({ freq: 523, type: 'sine', dur: 1.4, vol: 0.07, at: 0.35 }); },
     buy() { a.sfx('select'); a.chord([659, 831, 988], { dur: 0.28, type: 'triangle', vol: 0.06, strum: 0.03 }); },
@@ -115,7 +116,7 @@ export function createSound(audio) {
     play(which) { if (now === which) return; now = which; bpm = 0; a.music(loops[which]); },
     stop() { a.stopMusic(); now = null; },
     // the live loop speeds up with the hype (0 … 1)
-    hype(h) { if (now !== 'live') return; const b = Math.round(112 + h * 20); if (Math.abs(b - bpm) >= 3) { bpm = b; loops.live.setBpm(b); } },
+    hype(h) { if (now !== 'live') return; const b = Math.round(112 + h * 20); loops.live.setIntensity(h); if (Math.abs(b - bpm) >= 3) { bpm = b; loops.live.setBpm(b); } },
   };
   return { sfx, music };
 }

@@ -2,12 +2,14 @@
 // The tower is a list of floors, each a rectangle seen from above ({ x, z, w, d }: its centre and its size along X and
 // Z). Floor 0 is the lobby; each new floor slides along X, the next along Z (alternating), swinging from beyond the
 // tower's edge to the other side and back; a drop keeps what overlaps the floor below and cuts off the rest.
+import { FeverMeter } from '../kit/fx.js';
 
 export const BASE = 3;              // the lobby's footprint (world units): every floor starts at most this big
 export const FLOOR_H = 0.55;        // a floor's height
 export const SPAWN = 3.4;           // a new floor starts this far from the floor below (along its axis) and swings ±SPAWN
 export const PERFECT = { frac: 0.035, min: 0.06, ms: 24 };   // 3.5% of the size, at least 0.06 units, at least 24 ms of travel
 export const GROW = { from: 6, step: 0.16 };                 // from a 6-perfect streak each perfect grows the floor back
+export const SKYLINE = Object.freeze({ need: 3, duration: 9.0, mult: 2, cantilever: 0.36, focusSpeed: 0.72 });
 export const SPEED = { start: 3.0, max: 5.0, early: 40, from: 10, to: 170 };   // units a second, rising with height
 export const STREAK_BONUS = { every: 10, points: 5 };        // ×10, ×20…: +5
 export const CLOSE = 0.22;          // a cut that keeps less than this share of the floor: "close one!"
@@ -103,10 +105,15 @@ export function resolveDrop(below, moving, axis, { streak = 0, speed = 0 } = {})
 // the moving floor's axis: floor 1 slides along X, floor 2 along Z…
 export const axisOf = (floorNumber) => (floorNumber % 2 ? 'x' : 'z');
 
-export function createRun() {
+export function createSkylineMeter() {
+  return new FeverMeter({ duration: SKYLINE.duration, mult: SKYLINE.mult, drain: 0 });
+}
+
+export function createRun({ skyline = false } = {}) {
   const run = {
     floors: [{ x: 0, z: 0, w: BASE, d: BASE, n: 0, kind: 'lobby' }],   // floor 0, the lobby
     score: 0, links: 0, bridges: 0, streak: 0, bestStreak: 0, perfects: 0, cuts: 0, closes: 0, grows: 0,
+    cantilevers: 0, skyline: skyline ? createSkylineMeter() : null,
     over: false, moving: null, axis: 'x', offset: -SPAWN, dir: 1, speed: SPEED.start, age: 0,
   };
   spawn(run);
@@ -148,7 +155,9 @@ export function swing(offset, dir, dist) {
 export function stepRun(run, dt) {
   if (run.over || !run.moving) return;
   run.age += dt;
-  const s = swing(run.offset, run.dir, run.speed * dt);
+  run.skyline?.step(dt);
+  const focus = run.skyline?.active ? SKYLINE.focusSpeed : 1;
+  const s = swing(run.offset, run.dir, run.speed * focus * dt);
   run.offset = s.offset; run.dir = s.dir;
   place(run);
 }
@@ -186,6 +195,7 @@ export function dropRun(run, { rewind = 0 } = {}) {
     run.over = true;
     run.moving = null;
     run.streak = 0;
+    run.skyline?.reset();
   } else {
     // Save three accurate landings to extend a skybridge and repair the current axis.
     const dim = run.axis === 'x' ? 'w' : 'd';
@@ -195,12 +205,32 @@ export function dropRun(run, { rewind = 0 } = {}) {
       r.placed[dim] += restore;
       ev.grew = (ev.grew || 0) + restore;
     }
-    run.floors.push({ ...r.placed, n: moving.n, kind: r.kind });
+    if (run.skyline) {
+      if (r.kind === 'perfect') {
+        const ignited = run.skyline.charge(1 / SKYLINE.need + 1e-4, { auto: true });
+        if (ignited || run.skyline.active) {
+          ev.skyline = true;
+          if (ignited) ev.overdrive = true;
+          ev.cantilever = true;
+          ev.spire = true;
+          const expand = Math.min(SKYLINE.cantilever, BASE - r.placed[dim]);
+          if (expand > EPS) {
+            r.placed[dim] += expand;
+            ev.grew = (ev.grew || 0) + expand;
+          }
+          run.cantilevers = (run.cantilevers || 0) + 1;
+          ev.points *= SKYLINE.mult;
+        }
+      } else if (!run.skyline.active) {
+        run.skyline.value = 0;
+      }
+    }
+    run.floors.push({ ...r.placed, n: moving.n, kind: r.kind, spire: Boolean(ev.spire) });
     run.streak = r.streak;
     run.bestStreak = Math.max(run.bestStreak, run.streak);
     if (r.kind === 'perfect') run.perfects++; else run.cuts++;
     if (r.close) run.closes++;
-    if (r.grew > 0) run.grows++;
+    if (ev.grew > 0) run.grows++;
     run.score += ev.points;
     spawn(run);
   }
@@ -243,7 +273,7 @@ export function prebuild(run, count, r, opts = {}) {
 export function summary(run) {
   const floors = heightOf(run);
   return {
-    floors, score: run.score, perfects: run.perfects, bestStreak: run.bestStreak, altitude: altitude(floors),
-    altitudeText: altitudeText(floors), zone: zoneIndex(floors), next: nextZone(floors),
+    floors, score: run.score, perfects: run.perfects, bestStreak: run.bestStreak, cantilevers: run.cantilevers || 0,
+    altitude: altitude(floors), altitudeText: altitudeText(floors), zone: zoneIndex(floors), next: nextZone(floors),
   };
 }

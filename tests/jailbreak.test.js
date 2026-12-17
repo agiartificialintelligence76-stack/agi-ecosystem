@@ -14,8 +14,9 @@ import {
 } from '../src/games/jailbreak/levels.js';
 import {
   createSim, startLevel, step, applyPower, multiball, hitBrick, targetSpeed, POWERS, POWER_IDS, DUR, LIVES, LIMITS, POINTS,
-  BALL_R, PADDLE, SPEED, TIMING, paddleY,
+  BALL_R, PADDLE, SPEED, TIMING, STORM, paddleY,
 } from '../src/games/jailbreak/sim.js';
+import { cages } from '../src/games/jailbreak/flock.js';
 import { WARDEN, hurtWarden, makeWarden } from '../src/games/jailbreak/boss.js';
 import { generateLayer, difficulty, BOSS_EVERY } from '../src/games/jailbreak/endless.js';
 import { createAI, think } from '../src/games/jailbreak/ai.js';
@@ -591,4 +592,40 @@ test('the warp gate only accepts upward returns and recharges after firing', () 
   assert.equal(warp(s, ball), null);
   s.playT = 6;
   assert.equal(warp(s, ball).n, 2);
+});
+
+test('Feather-Storm Overdrive & Wingtip Parry-Boost: outer paddle wing catches ignite Golden Phoenix 2x damage & combo points', () => {
+  const s = flying(['3333333333333', 'aaaaaaaaaaaaa'], { x: 200, y: 450, vx: 0, vy: 420 });
+  const P = s.paddle, half = P.w / 2 + BALL_R * 0.6;
+  // Land 3 outer-wing catches (|off| >= STORM.wingtipOff) to fill & ignite Feather-Storm
+  for (let hit = 0; hit < 3; hit++) {
+    s.paddle.x = 200 - 0.78 * half;
+    Object.assign(s.balls[0], { x: 200, y: P.y - BALL_R - 4, vx: 0, vy: 420, stuck: false });
+    for (let i = 0; i < 15 && s.balls[0].vy > 0; i++) step(s, DT, { x: s.paddle.x, dir: 0, action: false });
+  }
+  assert.equal(s.wingtips, 3);
+  assert.equal(s.storm.active, true, '3 outer-wing parries ignite Feather-Storm Overdrive');
+  assert.ok(s.events.some((e) => e.type === 'wingtip'));
+  assert.ok(s.events.some((e) => e.type === 'storm-on'));
+  // During Golden Phoenix state, armored 3-HP block takes 2 damage in one ball hit
+  const tough = s.bricks.find((b) => b.kind === 'tough' && b.alive);
+  hitBrick(s, tough, 'ball', s.balls[0]);
+  assert.equal(tough.hp, 1, 'Golden Phoenix deals 2x damage to armored blocks');
+  // And combo points are doubled
+  const normal = s.bricks.find((b) => b.kind === 'normal' && b.alive);
+  const before = s.score;
+  s.combo = 0;
+  hitBrick(s, normal, 'ball', s.balls[0]);
+  assert.equal(s.score - before, POINTS.normal * STORM.mult, 'Golden Phoenix doubles combo points');
+});
+
+test('Feather-Storm Overdrive: chaining 3+ bird cage breaks ignites Golden Phoenix state', () => {
+  const s = createSim({ seed: 11, H: 700 });
+  startLevel(s, LEVELS[0], { intro: 0 });
+  cages(s);
+  const captiveBricks = s.bricks.filter((b) => b.captive);
+  assert.ok(captiveBricks.length >= 3);
+  for (let i = 0; i < 3; i++) hitBrick(s, captiveBricks[i], 'ball');
+  assert.equal(s.storm.active, true, '3 chained cage hits ignite Feather-Storm');
+  assert.ok(s.storm.activations >= 1);
 });

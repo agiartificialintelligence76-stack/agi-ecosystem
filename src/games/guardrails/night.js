@@ -2,7 +2,7 @@
 // feathers, the attack preview and the wake follow map-space positions.
 import { cast } from '../kit/cast.js';
 import { COLS } from './data.js';
-import { TAU } from '../kit/fx.js';
+import { TAU, clamp, drawGlow } from '../kit/fx.js';
 import { DEMO, REDUCED } from '../kit/env.js';
 
 const kernel = cast('guardrails');
@@ -58,47 +58,102 @@ function spirit(g,time,flying,charged) {
 export function moonlight(ctx,sim,V,bx,by,t) {
   ctx.save();
   const s=V.S;
-  ctx.fillStyle='#1d155c4d';ctx.fillRect(-V.ox,-V.oy,V.w,V.h);
+  const overclock = Boolean(sim.owl?.overclockT > 0);
+  ctx.fillStyle = overclock ? 'rgba(28, 20, 62, 0.14)' : 'rgba(14, 16, 48, 0.16)';
+  ctx.fillRect(-V.ox,-V.oy,V.w,V.h);
   const time=REDUCED ? 0 : t;
-  for(let j=0;j<45;j++){
+  for(let j=0;j<32;j++){
     const x=(j*13.514+1)%16,y=(j*5.21+1.2)%10;
-    const a=.6+Math.sin(j+time*1.6)*.28;
+    const a=.45+Math.sin(j+time*2.2)*.35;
+    const px = bx(x,y), py = by(x,y)+Math.sin(time*1.3+j)*s*.14;
     ctx.globalAlpha=a;
-    oval(ctx,bx(x,y),by(x,y)+Math.sin(time+j)*s*.13,s*.038,s*.043,'#ffffa5');
+    oval(ctx, px, py, s*.04, s*.045, overclock || j % 3 === 0 ? '#ffe788' : '#73ffe9');
   }
   ctx.restore();
 }
 
 export function watchman(g,S,V,bx,by,t,ui) {
   const s=V.S, o=S.owl, f=o.flight, t0=REDUCED ? .2 : t;
+  const overclock = o.overclockT > 0;
   const x=bx(o.x,o.y), y=by(o.x,o.y);
   g.save();
   g.lineCap='round';
   const aim=ui.cursor || ui.hover;
   if (aim && !ui.armed && S.map.pathD.has(aim.ty*COLS+aim.tx)) {
     const ax=bx(aim.tx+.5,aim.ty+.5),ay=by(aim.tx+.5,aim.ty+.5);
-    g.save();g.setLineDash([s*.08,s*.16]);g.lineDashOffset=-t0*s*.5;
+    const isHoot = Math.hypot(ax-x,ay-y)<s*.8;
+    const ringCol = o.cd ? '#f5a5ab' : overclock ? '#ffc933' : '#66ffe1';
+    g.save();
+    drawGlow(g, ax, ay, s * (isHoot ? 1.4 : 0.9), ringCol, o.cd ? 0.18 : 0.34);
+    g.setLineDash([s*.1,s*.14]); g.lineDashOffset=-t0*s*.7;
     g.beginPath();
-    if(Math.hypot(ax-x,ay-y)<s*.8)g.arc(x,y,s*2.35,0,TAU);
-    else {g.moveTo(x,y);g.lineTo(ax,ay);}
-    g.lineWidth=3;g.strokeStyle=o.cd?'#f5a5ab':ivory;g.stroke();g.restore();
+    if(isHoot) g.arc(x,y,s*2.35,0,TAU);
+    else { g.moveTo(x,y); g.lineTo(ax,ay); }
+    g.lineWidth=Math.max(2.5, s*.075); g.strokeStyle=ringCol; g.stroke();
+    g.setLineDash([]);
+    // Glowing arcane target ring on the path tile
+    if (!isHoot) {
+      g.save(); g.translate(ax, ay); g.rotate(t0 * 1.4);
+      g.strokeStyle = ringCol; g.lineWidth = Math.max(2, s * .06);
+      g.beginPath(); g.arc(0, 0, s * .42, 0, TAU); g.stroke();
+      g.strokeStyle = ivory; g.lineWidth = Math.max(1.5, s * .035);
+      for (let k = 0; k < 4; k++) {
+        g.rotate(TAU / 4);
+        g.beginPath(); g.moveTo(s * .32, 0); g.lineTo(s * .52, 0); g.stroke();
+      }
+      g.restore();
+    }
+    g.restore();
   }
   if(f) {
     const ax=bx(f.a,f.b),ay=by(f.a,f.b);
     const k=Math.min(1,f.t/.36);
-    g.save();g.globalAlpha=Math.min(1,1.1-f.t);
-    for(let i=0;i<3;i++){
-      g.strokeStyle=[ink,f.bright?mint:sun,ivory][i];
-      g.lineWidth=[.37,.27,.08][i]*s;
-      g.beginPath();
-      if(f.hoot)g.arc(ax,ay,k*2.35*s,0,TAU);
-      else{g.moveTo(ax,ay);g.lineTo(x,y);}
-      g.stroke();
-    }
-    if(!f.hoot&&!REDUCED)for(let j=0;j<14;j++){
-      const q=(j+1)/16;
-      g.save();g.translate(ax+(x-ax)*q,ay+(y-ay)*q+s*Math.sin(j*26)*f.t);
-      g.rotate(5*q+t*4);oval(g,0,0,.035*s,.11*s,j%2?ivory:mint);g.restore();
+    const alpha = Math.min(1, Math.max(0, 1.05 - f.t));
+    const slashCol = overclock ? '#ffc933' : f.bright ? mint : '#66ffe1';
+    g.save(); g.globalAlpha = alpha;
+    if (f.hoot) {
+      // Expanding arcane moonlit shockwave ring
+      drawGlow(g, ax, ay, k * 2.5 * s, slashCol, alpha * 0.35);
+      for (let i = 0; i < 3; i++) {
+        g.strokeStyle = [ink, slashCol, ivory][i];
+        g.lineWidth = [.36, .24, .08][i] * s;
+        g.beginPath(); g.arc(ax, ay, k * 2.35 * s, 0, TAU); g.stroke();
+      }
+    } else {
+      // Dramatic luminous crescent wind-slash ribbon behind Kernel's swoop
+      const dx = x - ax, dy = y - ay, len = Math.hypot(dx, dy) || 1;
+      const ang = Math.atan2(dy, dx);
+      g.save();
+      g.globalCompositeOperation = 'lighter';
+      g.strokeStyle = slashCol; g.lineWidth = s * (f.bright || overclock ? 0.56 : 0.42);
+      g.globalAlpha = alpha * 0.42;
+      g.beginPath(); g.moveTo(ax, ay); g.lineTo(x, y); g.stroke();
+      g.restore();
+      for (let i = 0; i < 3; i++) {
+        g.strokeStyle = [ink, slashCol, '#fffbe6'][i];
+        g.lineWidth = [.34, .22, .08][i] * s;
+        g.beginPath(); g.moveTo(ax, ay); g.lineTo(x, y); g.stroke();
+      }
+      // Sweeping luminous crescent wind-blades along the swoop wake
+      if (!REDUCED) {
+        for (let m = 0; m < 3; m++) {
+          const frac = clamp(k - m * 0.22, 0.08, 1);
+          const cx = ax + dx * frac, cy = ay + dy * frac;
+          const cr = s * (0.48 + m * 0.14);
+          g.save();
+          g.translate(cx, cy); g.rotate(ang);
+          g.globalAlpha = alpha * (0.85 - m * 0.22);
+          g.strokeStyle = m === 0 ? '#fffbe6' : slashCol;
+          g.lineWidth = Math.max(2, s * (0.11 - m * 0.024));
+          g.beginPath(); g.arc(-cr * 0.35, 0, cr, -0.78, 0.78); g.stroke();
+          g.restore();
+        }
+        for (let j = 0; j < 12; j++) {
+          const q = (j + 1) / 14;
+          g.save(); g.translate(ax + dx * q, ay + dy * q + s * Math.sin(j * 26) * f.t * 0.8);
+          g.rotate(5 * q + t * 4); oval(g, 0, 0, .035 * s, .11 * s, j % 2 ? ivory : slashCol); g.restore();
+        }
+      }
     }
     g.restore();
   }

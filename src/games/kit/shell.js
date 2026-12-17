@@ -363,6 +363,25 @@ export function createShell(opts) {
     };
   }
 
+  // Overdrive / Fever gauge pill in the top HUD (semantic <progress>, zero inline styles for CSP).
+  function meter(label = 'Overdrive', { tone = 'gold' } = {}) {
+    const barEl = el('progress', { class: 'ak-meter-bar', max: 100, value: 0 });
+    const lbl = el('span', 'ak-meter-label', label);
+    const wrap = el('div', { class: `ak-meter is-${tone}` }, lbl, barEl);
+    hud.append(wrap);
+    let lastVal = -1, lastHot = false;
+    return {
+      node: wrap,
+      set(ratio, { hot = false, text = null } = {}) {
+        const v = Math.max(0, Math.min(100, Math.round((Number(ratio) || 0) * 100)));
+        if (v !== lastVal) { lastVal = v; barEl.value = v; }
+        if (hot !== lastHot) { lastHot = hot; wrap.classList.toggle('is-hot', hot); }
+        if (text != null && lbl.textContent !== text) lbl.textContent = text;
+      },
+      hide(h = true) { wrap.hidden = h; },
+    };
+  }
+
   function toast(text, tone = '', ms = 1400) {
     const t = el('div', { class: `ak-toast${tone ? ` is-${tone}` : ''}` }, text);
     toasts.append(t);
@@ -433,7 +452,7 @@ export function createShell(opts) {
     get state() { return state; },
     get touch() { return TOUCH; },
     get demo() { return DEMO; },
-    chip, toast,
+    chip, meter, toast,
     haptic(pattern = 12) { vibrate(pattern, settings.get().haptics && !DEMO); },
 
     // the title screen: { logo: ['WORD', { text: 'WORD', tone: 'accent' | 'pink' | 'mint' | 'violet', small }] or a node,
@@ -521,11 +540,14 @@ export function createShell(opts) {
       const share = el('a', { class: 'ak-btn ak-btn-sm ak-share', href: shareUrl({ text: shareText, path }), target: '_blank', rel: 'noopener noreferrer' }, icon('x'), 'Share');
       const stats = o.stats?.length ? el('dl', 'ak-stats', o.stats.map(([k, v, x]) => el('div', `ak-stat${x?.wide ? ' is-wide' : ''}`, el('dt', null, k), el('dd', null, v)))) : null;
       const line = o.line ? el('div', 'ak-say', el('img', { src: FACE, alt: '', width: 46, height: 46 }), el('p', null, el('span', 'ak-sr', 'AGI-1: '), o.line)) : null;
+      const rankTone = o.rank ? String(o.rank).toLowerCase().replace('+', 'plus') : '';
+      const rankBadge = o.rank ? el('p', `ak-rank is-rank-${rankTone}`, el('span', 'ak-rank-kicker', 'RANK'), el('b', null, String(o.rank))) : null;
       // two halves: the run (its score, best, stats) and what's next (her line, the buttons). One column as usual; side by
       // side on a short, wide screen (a phone held sideways: Play again stays above the fold), unless `split: false`
       put(card,
         el('div', 'ak-over-main',
           el('p', 'ak-card-kicker', o.title || 'Game over'),
+          rankBadge,
           scoreEl,
           el('p', 'ak-score-label', o.label || 'Score'),
           isBest ? el('p', 'ak-newbest', 'New best!') : null,

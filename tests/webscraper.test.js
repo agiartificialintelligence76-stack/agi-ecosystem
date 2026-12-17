@@ -5,6 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as WS from '../src/games/webscraper/rules.js';
+import { spin, trail } from '../src/games/webscraper/spindle.js';
 import { playRound, createBrain, think } from '../src/games/webscraper/ai.js';
 import { LINES, shareText } from '../src/games/webscraper/lines.js';
 import { checkLines } from './helpers/agi1-lines.js';
@@ -101,4 +102,65 @@ test('couriers grant a temporary pull without changing the size needed to eat', 
   for (let i = 0; i < 310; i++) update(S, 1 / 60, () => null);
   assert.equal(S.magnet, 0);
   assert.equal(S.catches, 1);
+});
+
+test('GOTY Grand Tapestry Chain escalates combo multiplier and charges Golden Silk Overdrive', () => {
+  const S = createRound({ mode: 'battle', seed: 7 });
+  spin(S);
+  // Place two gold nodes inside a single large multi-cell territory loop (8 x 8 = 64 sq m >= GRAND_AREA)
+  S.silk.nodes[0] = { x: 46, y: 44, taken: false };
+  S.silk.nodes[1] = { x: 50, y: 48, taken: false };
+  const rival = S.holes.find((h) => !h.you);
+  Object.assign(rival, { x: 48, y: 46 });
+  for (const [x, y] of [[44, 42], [52, 42], [52, 50], [44, 50], [44, 42]]) {
+    Object.assign(S.me, { x, y });
+    trail(S, S.me, 1 / 60);
+  }
+  assert.equal(S.silk.gems, 2, 'captured both gold cells in one grand loop');
+  assert.equal(S.silk.tapestries, 1);
+  assert.equal(S.silk.chain, 1);
+  assert.equal(rival.webbed, 3, 'rival ensnared inside Grand Tapestry');
+  assert.equal(S.silk.overdrive.active, true, '2 cells + rival + large area ignites Golden Silk Overdrive');
+  assert.equal(S.silk.overdrives, 1);
+  assert.ok(S.silk.captures.length >= 1 && S.silk.captures[0].grand, 'records stained-glass grand capture');
+  assert.ok(S.silk.ripples.length >= 1, 'spawns capture ripple');
+  // Second Grand Tapestry within the chain window escalates multiplier to 2x!
+  for (const [x, y] of [[20, 20], [28, 20], [28, 28], [20, 28], [20, 20]]) {
+    Object.assign(S.me, { x, y });
+    trail(S, S.me, 1 / 60);
+  }
+  assert.equal(S.silk.chain, 2, 'Grand Tapestry Chain escalates to 2x');
+  assert.equal(S.silk.bestChain, 2);
+});
+
+test('GOTY Golden Silk Overdrive grants faster weave speed, 2x score, and Golden Shield Aura against larger rivals', () => {
+  const S = createRound({ mode: 'battle', seed: 12 });
+  spin(S);
+  for (const it of S.items) it.gone = true;
+  const cone = { id: 9001, type: 'cone', x: S.me.x, y: S.me.y, a: 0, r: TYPES.cone.r, value: valueOf('cone'), gone: false };
+  S.items.push(cone);
+  S.grid = { n: 1, cells: [[cone]] };
+  // Activate Golden Silk Overdrive
+  S.silk.overdrive.charge(1, { auto: true });
+  assert.equal(S.silk.overdrive.active, true);
+  // Put a huge rival directly on top of the player -> Golden Shield Aura deflects & webs rival instead of swallowing!
+  const rival = S.holes.find((h) => !h.you);
+  rival.r = 4; rival.area = Math.PI * 16;
+  rival.x = S.me.x + 0.1; rival.y = S.me.y;
+  const scoreBefore = S.me.score;
+  update(S, 1 / 30, (h) => (h.you ? { x: 1, y: 0 } : { x: 0, y: 0 }));
+  assert.equal(S.me.dead, 0, 'Golden Shield Aura prevents being swallowed by larger rival');
+  assert.equal(S.silk.shields, 1, 'shield deflection recorded');
+  assert.ok(rival.webbed >= 2, 'attacking rival gets webbed on shield bounce');
+  assert.equal(cone.gone, true, 'cone eaten during Overdrive');
+  // Score includes 2x cone value + 300 shield deflect bonus
+  assert.equal(S.me.score - scoreBefore, cone.value * 2 + 300, 'Overdrive doubles captured item score + awards shield bonus');
+  // Verify faster weave speed during Overdrive vs normal
+  const speedOver = Math.hypot(S.me.vx, S.me.vy);
+  const S2 = createRound({ mode: 'battle', seed: 12 });
+  spin(S2);
+  for (const it of S2.items) it.gone = true;
+  update(S2, 1 / 30, (h) => (h.you ? { x: 1, y: 0 } : { x: 0, y: 0 }));
+  const speedNormal = Math.hypot(S2.me.vx, S2.me.vy);
+  assert.ok(speedOver > speedNormal * 1.4, `expected faster Overdrive weave speed (${speedOver.toFixed(2)} vs ${speedNormal.toFixed(2)})`);
 });

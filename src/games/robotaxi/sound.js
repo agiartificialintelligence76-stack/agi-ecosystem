@@ -33,7 +33,7 @@ const SONGS = {
 };
 
 export function createSound(audio) {
-  let eng = null, song = '', lastScrape = 0;
+  let eng = null, song = '', lastScrape = 0, curLoop = null;
 
   function ensure() {
     if (eng) return eng;
@@ -93,17 +93,21 @@ export function createSound(audio) {
     scrape(now) { if (now - lastScrape < 0.09) return; lastScrape = now; a.noise({ dur: 0.07, vol: 0.09, filter: 5000, type: 'highpass' }); },
     chain(n) { a.sfx('combo', { pitch: 1 + Math.min(n, 12) * 0.03 }); },
     pin() { a.sfx('tap'); },
+    vipSnap(chain = 1) { a.sfx('parry', { pitch: 1 + Math.min(chain, 6) * 0.06 }); a.comboChime(chain + 2, { base: 523, vol: 0.14 }); },
+    nitro() { a.fever(true); a.sfx('dash', { pitch: 1.15 }); },
   };
 
   return {
     update,
     sfx,
+    setIntensity(v) { curLoop?.setIntensity?.(v); },
     music(zone) {
       if (song === zone) return;
       song = zone;
-      if (!zone) { a.stopMusic(); return; }
-      a.music(SONGS[zone]());
+      if (!zone) { curLoop = null; a.stopMusic(); return; }
+      curLoop = SONGS[zone]();
+      a.music(curLoop);
     },
-    stopMusic() { song = ''; a.stopMusic(); },
+    stopMusic() { song = ''; curLoop = null; a.stopMusic(); },
   };
 }

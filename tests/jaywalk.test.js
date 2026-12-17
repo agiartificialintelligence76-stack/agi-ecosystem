@@ -9,8 +9,9 @@ import {
   entX, vehicleAt, raftAt, trainAt, trainWarning, trainArrive, trainEta, hazardAt, blockedAt,
 } from '../src/games/jaywalk/world.js';
 import {
-  createRun, step, press, swipeDirection, scoreOf, hopPlan, carriedOff, QUEUE, IDLE_GRAB, IDLE_WARN, BACK_GRAB, MILESTONE,
+  createRun, step, press, swipeDirection, scoreOf, hopPlan, carriedOff, QUEUE, IDLE_GRAB, IDLE_WARN, BACK_GRAB, MILESTONE, CLUTCH, PARADE,
 } from '../src/games/jaywalk/rules.js';
+import { escort, whistle } from '../src/games/jaywalk/flock.js';
 import { crossable, think, goodCols } from '../src/games/jaywalk/pilot.js';
 import { CHARACTERS, looksOf, bank, unlock, canUnlock, pick, affordable, nextGoal, charOf } from '../src/games/jaywalk/chars.js';
 import { LINES, lineFor, shareText } from '../src/games/jaywalk/lines.js';
@@ -470,4 +471,46 @@ test('courier deliveries require a different forward post and cannot repeat', ()
   visitPost(r, { i: 3, post: 1 });
   visitPost(r, { i: 3, post: 1 });
   assert.deepEqual([r.hearts, r.carrying, r.delivered.size], [5, 0, 1]);
+});
+
+test('Clutch Dodge Spark: hopping cleanly in front of an oncoming car adds bonus points and refills whistle meter', () => {
+  const w = street({ 1: makeRow(1, T.ROAD, { dir: 1, speed: 4, ents: [car(-2.1)] }) });
+  const r = run(w);
+  escort(r);
+  r.flock.power = 0.2;
+  press(r, 'up'); press(r, 'up');
+  const ev = advance(r, 1);
+  assert.equal(r.alive, true);
+  const clutch = ev.find((e) => e.type === 'clutch');
+  assert.ok(clutch, 'emits clutch event on close-call dodge');
+  assert.equal(r.clutches, 1);
+  assert.equal(clutch.bonus, CLUTCH.bonus);
+  assert.equal(scoreOf(r), r.maxRow + CLUTCH.bonus);
+  assert.ok(r.flock.power >= 0.2 + CLUTCH.whistleRefill, 'refills whistle meter faster on clutch dodge');
+});
+
+test('Royal Parade Fever: banking 3 ducks at a gate ignites parade fever with 2x row score and crown streak', () => {
+  const w = street({});
+  const r = run(w);
+  escort(r);
+  assert.equal(r.flock.gate, 6);
+  const ev = [];
+  for (let i = 0; i < 6; i++) {
+    press(r, 'up');
+    ev.push(...advance(r, 0.22));
+  }
+  assert.equal(r.flock.saved, 3);
+  assert.equal(r.flock.crownStreak, 1);
+  assert.equal(r.parade.active, true, 'Royal Parade Fever ignites on 3-duck shelter');
+  assert.ok(ev.some((e) => e.type === 'parade' && e.on === true));
+  assert.ok(ev.some((e) => e.type === 'shelter' && e.royal === true));
+  const scoreAtGate = scoreOf(r);
+  assert.equal(scoreAtGate, 6 + PARADE.bonusPts);
+  assert.equal(r.hearts, 3 * 2 + PARADE.heartBonus);
+  // Advancing one row during Royal Parade Fever awards 2x row score
+  press(r, 'up');
+  advance(r, 0.22);
+  assert.equal(scoreOf(r), scoreAtGate + PARADE.mult, '2x row score while Royal Parade Fever is active');
+  // Whistle triggers cleanly while powered
+  assert.equal(whistle(r), true);
 });

@@ -49,7 +49,8 @@ export function createSounds(audio) {
     },
     tick(urgent) { a.tone({ freq: urgent ? 1320 : 990, type: 'square', dur: 0.022, vol: urgent ? 0.06 : 0.035 }); },
     // each right answer in a row a little higher
-    climb(n) { a.tone({ freq: 660 * (1 + Math.min(n, 20) * 0.045), type: 'square', dur: 0.05, vol: 0.05, at: 0.2 }); },
+    climb(n) { a.comboChime(Math.max(1, n), { base: 440, vol: 0.14 }); },
+    forensic(streak = 1) { a.comboChime(Math.max(1, streak), { base: 523, vol: 0.15 }); a.sfx('shimmer', { pitch: 1.04 }); },
     multUp(m) { [523, 659, 784, 1047, 1319].forEach((f, i) => a.tone({ freq: f * (1 + (m - 2) * 0.08), type: 'square', dur: 0.09, vol: 0.07, at: 0.25 + i * 0.05 })); },
     heart() {
       a.noise({ dur: 0.2, vol: 0.2, filter: 5200, type: 'highpass' });

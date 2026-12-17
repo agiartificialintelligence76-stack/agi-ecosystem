@@ -13,7 +13,7 @@ import { createShell, el } from '../kit/shell.js';
 import { createLoop } from '../kit/loop.js';
 import { pointer, keyboard } from '../kit/input.js';
 import { DEMO, SEED, REDUCED, QUERY } from '../kit/env.js';
-import { fmt, clamp } from '../kit/fx.js';
+import { fmt, clamp, gradeOf } from '../kit/fx.js';
 import { createSim, step, drain, penDown, penMove, penUp, penCancel, preview, resize, setOrigin, count, STEP, TUNE } from './sim.js';
 import { makeConfig, nightOf, clockAt, clockLabel, hourLabel, awakeLabel, dateKey, dailySeed, dailyTwist, MAX_STARS } from './nights.js';
 import { createBot, drive, targets, PROFILES } from './ai.js';
@@ -31,9 +31,9 @@ const shell = createShell({
     intro: 'Play billiards with a sleeping moon. Clear her thoughts before the night fills up.',
     steps: [
       ['Take a shot', 'Tap a thought. Hold and drag for the dotted aim line, then lift. Your first hit gathers nearby thoughts of the same kind.'],
-      ['Bank it', 'The moon keeps catching that kind until a wall bounce clears its color. It bounces twice. Miss everything and your train breaks.'],
+      ['Bank it', 'Bank the moon off a cushion before clearing thoughts for a 1.5×–2× Lucid Bank Bonus that charges Lucid Dream Overdrive.'],
       ['One redirect', 'Tap again mid-flight to turn and clear the color. Hold while aiming to slow the moon.'],
-      ['Split the moon', 'Hit all three diamond lamps within 16 seconds. A wish quiets the room and launches three moons next time. Stay below the context limit until sunrise.'],
+      ['Constellation cascade', 'Clear 4+ thoughts in a single shot or light all three diamond lamps to charge Triple Moon and ignite golden constellation arcs.'],
     ],
     touch: [['Tap','Shoot or redirect'],['Hold and drag','Aim']],
     keys: [['Arrows or WASD','Aim'],['Space or Enter','Hold to line up. Release to shoot.']],
@@ -64,6 +64,8 @@ const panel = createPanel(shell.stage), banner = createBanner(shell.stage), tip 
 const { sfx, music } = createSound(shell.audio);
 const scoreChip = shell.chip('', 0, { accent: true });
 const clockChip = shell.chip('', '12:00 AM');
+const lucidMeter = shell.meter('Lucid', { tone: 'violet' });
+if (!REWORK) lucidMeter.hide(true);
 try { document.fonts?.load("900 20px 'AK Display'"); } catch { /* it draws in the fallback font meanwhile */ }
 
 // `?qa` (browser tests only): the game's state readable from the page, `&speed=n` for a faster clock, `&auto=steady` for
@@ -196,9 +198,17 @@ function handle(e) {
   const mine = !bot;
   switch (e.type) {
     case 'bank':
-      fx.ring(R,e.x,e.y,'#fff2af',1.6,.25);
-      sfx.pen();
-      if(mine) shell.haptic(5);
+      fx.bankSpark(R, e.x, e.y);
+      sfx.bank();
+      if(mine) shell.haptic(6);
+      break;
+    case 'lucid':
+      if (run.mode !== 'title') {
+        fx.lucid(R, e);
+        scoreChip.set(S.score, { pop: true });
+        sfx.lucid(Math.max(3, e.cleared || 3), Boolean(e.ignited));
+        if (mine) shell.haptic(e.ignited ? [14, 24, 18] : 10);
+      }
       break;
     case 'capture': {
       const color = lightOf(e.kind);
@@ -212,6 +222,10 @@ function handle(e) {
       sfx.capture(e.kind, e.n, 0.13, gap, { eureka: e.eureka, dismiss: e.dismiss, mul: e.trainMul });
       scoreChip.set(S.score, { pop: true });
       if (e.n >= 6 && !REDUCED) freeze = 0.045;
+      if (REWORK && e.n >= 4 && !quiet) {
+        shell.audio.comboChime(Math.min(8, e.n), { base: 523.25, vol: 0.12 });
+        R.hitstop.hit(0.036);
+      }
       if (mine) shell.haptic(e.n >= 6 ? [10, 30, 16] : 8);
       if (e.loops >= 2) sfx.flourish(e.loops);
       if (stepped) sfx.train(e.train / TUNE.trainStep);
@@ -350,16 +364,23 @@ function showOver() {
   const next = run.mode === 'night' && run.won ? nextNight(save) : null;
   const again = next && next !== run.night ? { label: `${nightOf(next).day} night`, go: () => startRun({ mode: 'night', night: next }) }
     : { label: run.won ? 'Play again' : 'Try again', go: () => startRun(run.opts) };
+  const rank = gradeOf(S.score, n ? [Math.round(n.stars[0] * 0.65), n.stars[0], n.stars[1], Math.round(n.stars[1] * 1.35)] : [1500, 3500, 6500, 11000]);
+  if (run.won || res.isBest) shell.audio.fanfare(rank);
+  const stats = [
+    [run.mode === 'night' ? 'Got to' : 'Awake for', run.mode === 'night' ? (run.won ? 'Sunrise' : time) : awake],
+    ['Thoughts sorted', fmt(st.sorted)],
+    [REWORK ? 'Biggest catch' : 'Biggest loop', String(st.biggest)],
+    ['Longest train', `×${Math.min(TUNE.trainMax, 1 + Math.floor(st.train / TUNE.trainStep))}`],
+  ];
+  if (S.moon) {
+    stats.push(['Lucid banks', String(S.moon.bankClears || 0)]);
+    stats.push(['Lucid surges', String(S.moon.lucidCount || 0)]);
+  }
   shell.over({
     title: run.won ? 'She’s asleep' : run.mode === 'night' ? `She spiraled at ${time}` : 'She spiraled',
     score: S.score, label: run.mode === 'night' ? `points · ${n.day} night` : `points · awake for ${awake}`,
-    best: best || null, isBest: res.isBest,
-    stats: [
-      [run.mode === 'night' ? 'Got to' : 'Awake for', run.mode === 'night' ? (run.won ? 'Sunrise' : time) : awake],
-      ['Thoughts sorted', fmt(st.sorted)],
-      [REWORK ? 'Biggest catch' : 'Biggest loop', String(st.biggest)],
-      ['Longest train', `×${Math.min(TUNE.trainMax, 1 + Math.floor(st.train / TUNE.trainStep))}`],
-    ],
+    best: best || null, isBest: res.isBest, rank,
+    stats,
     line: endLine(facts), share: shareText(facts),
     extra: overExtra({ stars: run.mode === 'night' && run.won ? res.stars : null, newStickers: res.newStickers, newLines: res.newLines }),
     again: again.label, onAgain: again.go, onMenu: toTitle,
@@ -413,6 +434,7 @@ function toTitle() {
 // ---------- the loop ----------
 function tick(dt) {
   if (!S || !L) return;
+  if (R.hitstop.step(dt)) { updateFx(R, dt); return; }
   if (freeze > 0) { freeze -= dt; return; }
   if (REWORK && (bot||auto) && !S.over) lullaby(S,dt);
   else if (bot && !S.over) drive(bot, S, dt);
@@ -467,8 +489,18 @@ function frame(alpha, dt) {
     colors: ribbonOf(save.ribbon).colors, pv, showValue: !bot && !run.ended,
     hover: keyPen || (playing() ? hover : null), keyPen: Boolean(keyPen),
     fillK: cfg.zen ? 0 : k, hint: run.hint?.r && !run.ended ? run.hint : null, dim: run.mode === 'title' ? 0.42 : 0, sunrise: run.dawn,
+    lucid: Boolean(S.moon?.lucidT > 0),
   });
-  if (run.mode === 'title') return;
+  if (run.mode === 'title') {
+    if (REWORK) lucidMeter.hide(true);
+    return;
+  }
+  if (REWORK && S.moon) {
+    lucidMeter.hide(false);
+    const hot = S.moon.lucidT > 0;
+    const ratio = hot ? clamp(S.moon.lucidT / (S.moon.lucidMax || 10), 0, 1) : clamp(S.moon.lucid || 0, 0, 1);
+    lucidMeter.set(ratio, { hot, text: hot ? `×2 ${Math.ceil(S.moon.lucidT)}s` : `${Math.round(ratio * 100)}%` });
+  }
   scoreChip.set(S.score);
   const clock = clockLabel(S.clock, cfg);
   clockChip.set(clock);

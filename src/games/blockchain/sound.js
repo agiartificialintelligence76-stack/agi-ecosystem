@@ -43,11 +43,23 @@ export function createSfx(audio) {
       audio.chord(notes.map((k) => root * k), { type: 'triangle', dur: 0.26 + lines * 0.05, vol: 0.085, strum: 0.028 });
       audio.tone({ freq: root * 2, type: 'sine', dur: 0.32, vol: 0.05, at: 0.05, slide: root * 4 });
       audio.noise({ dur: 0.3, vol: 0.07 + lines * 0.02, filter: 2400, type: 'highpass', slideFilter: 9000 });
-      if (lines >= 2) audio.tone({ freq: 110 * p, type: 'sine', dur: 0.28, vol: 0.26, slide: 55 * p, attack: 0.002 });
+      if (lines >= 2) {
+        audio.tone({ freq: 110 * p, type: 'sine', dur: 0.28, vol: 0.26, slide: 55 * p, attack: 0.002 });
+        audio.comboChime(Math.min(10, chain + lines), { base: 440, vol: 0.14 });
+      }
+    },
+    hold() {
+      audio.sfx('dash', { pitch: 1.3 });
+      audio.tone({ freq: 587.3, slide: 880, type: 'triangle', dur: 0.09, vol: 0.12 });
+    },
+    vein() {
+      audio.fever(true);
+      audio.comboChime(7, { base: 440, vol: 0.16 });
     },
     chainUp(n) {
       const p = chainPitch(n);
       [0, 0.055, 0.11].forEach((at, i) => audio.tone({ freq: [784, 988, 1319][i] * p * 0.5, type: 'square', dur: 0.07, vol: 0.045, at, filter: 3200 }));
+      audio.comboChime(n, { base: 440, vol: 0.12 });
     },
     linkLost() { audio.tone({ freq: 660, type: 'triangle', dur: 0.06, vol: 0.05, slide: 440 }); },
     broke() {

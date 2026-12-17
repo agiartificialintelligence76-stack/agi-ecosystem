@@ -12,6 +12,7 @@ import {
   dropBits, canEnter, tileOf, flashing, active, TUNE, STEP, UP, RIGHT, DOWN, LEFT,
 } from '../src/games/packetloss/sim.js';
 import { createAI, drive } from '../src/games/packetloss/ai.js';
+import { whistle, railStep, STEAM } from '../src/games/packetloss/express.js';
 import { LINES, endLine, shareText } from '../src/games/packetloss/lines.js';
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
@@ -536,4 +537,52 @@ test('express relays route around walls on every maze and only pay once', () => 
     step(S);
     assert.equal(S.score, before + TUNE.bit + 400);
   }
+});
+
+test('Bullet Express Overdrive: back-to-back station deliveries charge Steam and double express delivery bonuses', () => {
+  const S = createSim({ train: true, maze: 0, seed: 44 });
+  S.phase = 'play';
+  const f = S.express;
+  // Deliver at first two stations -> fills Steam to 1.0
+  for (let i = 0; i < 2; i++) {
+    f.cars = 4;
+    Object.assign(S.player, { x: f.stops[i].x, y: f.stops[i].y });
+    railStep(S, STEP);
+  }
+  assert.equal(f.done, 2);
+  assert.equal(f.steam, 1, 'back-to-back stations fill Steam Overdrive');
+  // Whistle during charged steam ignites Bullet Express
+  f.cars = 4;
+  assert.equal(whistle(S), true);
+  assert.ok(f.bullet > 0, 'Bullet Express ignited');
+  assert.equal(f.bulletCount, 1);
+  assert.ok(S.events.some((e) => e.type === 'bullet'));
+  // Delivering at station 3 during Bullet Express awards 2x points
+  const before = S.score;
+  f.cars = 3;
+  Object.assign(S.player, { x: f.stops[2].x, y: f.stops[2].y });
+  railStep(S, STEP);
+  assert.equal(S.score - before, (300 + 100 * 3) * STEAM.deliveryMult, '2x express delivery bonus');
+});
+
+test('Electric Rail Wake: Bullet Express leaves electrified wake that stuns pursuing gremlins', () => {
+  const S = createSim({ train: true, maze: 0, seed: 44 });
+  S.phase = 'play';
+  for (const g of S.gremlins) { g.state = 'box'; g.release = 1e9; }
+  const f = S.express;
+  f.steam = 1; f.cars = 2;
+  place(S, 3, 1, RIGHT, true);
+  assert.equal(whistle(S), true);
+  // Advance locomotive so electrified rail wake nodes spawn behind it
+  for (let i = 0; i < 40; i++) step(S, STEP);
+  assert.ok(f.wake.length > 0, 'electrified rail wake left behind the train');
+  // Place a pursuing gremlin onto the electrified wake
+  const g = S.gremlins[0];
+  const node = f.wake[0];
+  g.state = 'roam'; g.scrambled = false; g.x = node.x; g.y = node.y; g.dir = RIGHT;
+  S.events.length = 0;
+  railStep(S, STEP);
+  assert.equal(g.state, 'stun', 'pursuing gremlin stunned by Electric Rail Wake');
+  assert.equal(f.stuns, 1);
+  assert.ok(S.events.some((e) => e.type === 'wakeStun'));
 });

@@ -109,8 +109,11 @@ export function resultCard(o) {
   let kicker, title;
   if (pp) { kicker = 'Pass & play'; title = o.result === 'draw' ? 'A draw' : o.result === 'pink' ? 'Pink wins' : 'Mint wins'; }
   else { kicker = `AGI-1 · ${L.id}`; title = o.result === 'win' ? 'You win' : o.result === 'loss' ? 'She wins' : 'A draw'; }
+  const rankTone = o.rank ? String(o.rank).toLowerCase().replace('+', 'plus') : '';
+  const rankBadge = o.rank ? el('p', `ak-rank is-rank-${rankTone}`, el('span', 'ak-rank-kicker', 'RANK'), el('b', null, String(o.rank))) : null;
   const head = el('div', 'bt-result-head',
     el('p', 'ak-card-kicker', kicker),
+    rankBadge,
     el('h2', 'bt-result-title', title));
   let banner = null;
   if (o.firstAgi) banner = el('div', 'bt-banner is-agi', el('b', null, 'You beat the AGI'), el('span', null, 'Top of the ladder. Tell no one. Or everyone.'));

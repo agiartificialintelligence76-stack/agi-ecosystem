@@ -61,6 +61,7 @@ uniform float uFogNear;
 uniform float uFogFar;
 uniform float uLinePx;
 uniform float uFlag;       // how far the pin is pulled (0 in the cup … 1 out)
+uniform float uSurge;      // 0..1 golden Petal Surge contour glow boost
 varying vec3 vWorld;
 varying vec3 vNormal;
 varying float vDepth;
@@ -92,10 +93,10 @@ void main() {
   // Striations etched into polished stone, with a light running down the chart.
   float striae = sin(10.0 * cv + .46 * sin(5.0 * p.x) + .24 * sin(7.0 * p.y));
   col += .018 * striae + .024 * sin(2.7 * cv + uTime * 1.7);
-  col = mix(col, vec3(.36, .96, .93), minor * .46);
-  col = mix(col, vec3(.93, 1.0, .95), major * .76);
-  float flow = pow(.5 + .5 * sin(.72 * cv + uTime * 1.2), 8.0);
-  col += vec3(.1, .25, .22) * minor * flow;
+  col = mix(col, vec3(.42, 1.0, .94), minor * (.54 + .22 * uSurge));
+  col = mix(col, mix(vec3(.96, 1.0, .92), vec3(1.0, .92, .52), uSurge), major * (.82 + .14 * uSurge));
+  float flow = pow(.5 + .5 * sin(.72 * cv + uTime * (1.2 + uSurge * 1.4)), 6.0);
+  col += mix(vec3(.14, .34, .30), vec3(.52, .38, .12), uSurge) * (minor + major * 1.2) * flow;
   if (uPrism.z > 0.0) {
     vec2 off = p - uPrism.xy;
     float r = length(off) / uPrism.z;
@@ -371,6 +372,9 @@ void main() {
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 }`;
 export const SKY_FRAG = /* glsl */ `
+uniform sampler2D uSkyTex;
+uniform float uHasTex;
+uniform float uSurge;
 varying vec3 vDir;
 ${HASH}
 void main() {
@@ -382,6 +386,14 @@ void main() {
   vec2 tile = uv * 117.0;
   float star = hash12(floor(tile));
   col += smoothstep(.96, 1.0, star) * (1.0 - smoothstep(.06, .19, length(fract(tile)-.5)));
+  if (uHasTex > 0.5) {
+    // Seamless wrap of the sunlit pastel botanical sky-sanctuary across the horizon dome
+    vec2 suv = vec2(fract(uv.x / 6.2831853 + 0.5), clamp(0.5 - n.y * 0.88, 0.02, 0.98));
+    vec3 painted = texture2D(uSkyTex, suv).rgb;
+    float band = smoothstep(-0.55, 0.25, n.y) * (1.0 - smoothstep(0.55, 0.96, n.y));
+    vec3 sanctuary = mix(painted * 0.78, painted * (1.05 + 0.14 * uSurge), band);
+    col = mix(col, sanctuary, 0.76);
+  }
   gl_FragColor = vec4(col, 1.0);
 }`;
 export const PRISM_VERT = /* glsl */ `

@@ -1,7 +1,7 @@
 // BLOCKCHAIN's look (2026-11-08): candy-sticker blocks (a rounded square, an ink outline, a flat color, a light bevel on
 // its top and left, a shade along its bottom and a little shine), drawn once per color and size into small canvases;
 // the board (a deep navy slab with an ink edge, a hard shadow and inset wells); the chain-link glyph; sticker text.
-import { roundRect, mix } from '../kit/fx.js';
+import { roundRect, mix, drawRimPanel } from '../kit/fx.js';
 
 export const INK = '#170a36';
 export const INK_DEEP = '#0c0722';
@@ -37,24 +37,46 @@ export function surface(w, h, dpr) {
 export const outlineOf = (s) => Math.max(1.4, Math.min(3.2, s * 0.062));
 export function drawBlock(g, x, y, s, base, { light = 1 } = {}) {
   const o = outlineOf(s), r = s * 0.24;
-  const shadeC = mix(base, INK, 0.3), hiC = mix(base, '#ffffff', 0.5 * light), lip = s * 0.12, bev = Math.max(1, s * 0.07);
+  const shadeC = mix(base, INK, 0.38), hiC = mix(base, '#ffffff', 0.58 * light), midC = mix(base, '#ffffff', 0.16 * light);
+  const lip = s * 0.12, bev = Math.max(1.2, s * 0.085);
   g.fillStyle = INK;
   roundRect(g, x, y, s, s, r); g.fill();
-  // the lower lip in shade, then the face above it
+  // Gleaming beveled crystal body: shaded base & lit upper facet
   g.fillStyle = shadeC;
   roundRect(g, x + o, y + o, s - 2 * o, s - 2 * o, r - o * 0.7); g.fill();
   const fx = x + o, fy = y + o, fw = s - 2 * o, fh = s - 2 * o - lip, fr = Math.max(1, r - o * 0.8);
   g.fillStyle = hiC;
   roundRect(g, fx, fy, fw, fh, fr); g.fill();
+  // Diagonal crystal cut across the gem face
+  const ix = fx + bev, iy = fy + bev, iw = fw - bev * 1.4, ih = fh - bev * 1.2;
   g.fillStyle = base;
-  roundRect(g, fx + bev, fy + bev, fw - bev, fh - bev, Math.max(1, fr - bev * 0.5)); g.fill();
-  // a little shine near its top-left corner
-  g.fillStyle = 'rgba(255,255,255,0.82)';
-  const sw = s * 0.2, sh = Math.max(1.5, s * 0.085);
-  roundRect(g, fx + bev + s * 0.07, fy + bev + s * 0.06, sw, sh, sh / 2); g.fill();
-  g.fillStyle = 'rgba(255,255,255,0.55)';
-  const d = Math.max(1.5, s * 0.085);
-  roundRect(g, fx + bev + s * 0.07 + sw + s * 0.045, fy + bev + s * 0.06, d, d, d / 2); g.fill();
+  roundRect(g, ix, iy, iw, ih, Math.max(1, fr - bev * 0.5)); g.fill();
+  // Upper-left bright crystal facet reflection
+  g.save();
+  roundRect(g, ix, iy, iw, ih, Math.max(1, fr - bev * 0.5));
+  g.clip();
+  g.fillStyle = midC;
+  g.beginPath();
+  g.moveTo(ix, iy); g.lineTo(ix + iw, iy); g.lineTo(ix + iw * 0.62, iy + ih * 0.52); g.lineTo(ix, iy + ih * 0.72);
+  g.closePath(); g.fill();
+  // Lower-right deep gem facet shadow
+  g.fillStyle = 'rgba(18, 6, 42, 0.22)';
+  g.beginPath();
+  g.moveTo(ix + iw, iy); g.lineTo(ix + iw, iy + ih); g.lineTo(ix + iw * 0.28, iy + ih); g.lineTo(ix + iw * 0.62, iy + ih * 0.52);
+  g.closePath(); g.fill();
+  // Crisp inner crystal diamond table
+  g.strokeStyle = 'rgba(255, 255, 255, 0.32)';
+  g.lineWidth = Math.max(1, s * 0.032);
+  roundRect(g, ix + iw * 0.14, iy + ih * 0.14, iw * 0.72, ih * 0.72, Math.max(1, fr * 0.45));
+  g.stroke();
+  g.restore();
+  // Specular gem glint near top-left
+  g.fillStyle = 'rgba(255,255,255,0.88)';
+  const sw = s * 0.22, sh = Math.max(1.5, s * 0.085);
+  roundRect(g, fx + bev + s * 0.05, fy + bev + s * 0.05, sw, sh, sh / 2); g.fill();
+  g.fillStyle = 'rgba(255,255,255,0.62)';
+  const d = Math.max(1.5, s * 0.08);
+  roundRect(g, fx + bev + s * 0.05 + sw + s * 0.04, fy + bev + s * 0.05, d, d, d / 2); g.fill();
 }
 
 // Its sprites at block size `s`: normal (one per color), ghost (one per color: where a piece would land), grey (the
@@ -92,35 +114,40 @@ export function blockSprites(s, dpr) {
 // ---------- the board: its slab, shadow and wells, drawn once for a layout ----------
 // fr: the frame's rect {x, y, w, h, r}; gx, gy: its first cell's corner; C the cell pitch, s the block size
 export function boardSprite(fr, gx, gy, C, s, dpr, shadowDy) {
-  const pad = 4;
+  const pad = 12;
   const W = fr.w + pad * 2, H = fr.h + shadowDy + pad * 2;
   const { c, g } = surface(W, H, dpr);
   const ox = pad, oy = pad;
-  // the hard shadow, then the slab and its ink edge
+  // Sculpted illuminated obsidian-and-gold mining shaft using drawRimPanel
   g.fillStyle = INK_DEEP;
   roundRect(g, ox, oy + shadowDy, fr.w, fr.h, fr.r); g.fill();
-  g.fillStyle = INK;
-  roundRect(g, ox, oy, fr.w, fr.h, fr.r); g.fill();
-  const e = Math.max(2.5, C * 0.07);
-  g.fillStyle = BOARD;
-  roundRect(g, ox + e, oy + e, fr.w - e * 2, fr.h - e * 2, fr.r - e * 0.8); g.fill();
-  // a lit top edge inside the slab
-  g.strokeStyle = 'rgba(120,130,230,0.28)';
-  g.lineWidth = Math.max(1, C * 0.03);
-  g.beginPath();
-  g.moveTo(ox + fr.r, oy + e + g.lineWidth);
-  g.lineTo(ox + fr.w - fr.r, oy + e + g.lineWidth);
+  drawRimPanel(g, ox, oy, fr.w, fr.h, fr.r, {
+    fill: 'rgba(14, 12, 34, 0.94)',
+    border: '#f0b84a',
+    glow: '#8b4dff',
+    bevel: true,
+  });
+  const e = Math.max(2.5, C * 0.075);
+  // Subtle inner gold-amethyst frame line
+  g.strokeStyle = 'rgba(255, 201, 51, 0.32)';
+  g.lineWidth = Math.max(1.2, C * 0.035);
+  roundRect(g, ox + e, oy + e, fr.w - e * 2, fr.h - e * 2, fr.r - e * 0.8);
   g.stroke();
-  // the wells
+  // Corner mining bolts in gilded brass
+  g.fillStyle = '#ffc933';
+  for (const [bx, by] of [[ox + e * 2.4, oy + e * 2.4], [ox + fr.w - e * 2.4, oy + e * 2.4], [ox + e * 2.4, oy + fr.h - e * 2.4], [ox + fr.w - e * 2.4, oy + fr.h - e * 2.4]]) {
+    g.beginPath(); g.arc(bx, by, Math.max(1.8, C * 0.05), 0, Math.PI * 2); g.fill();
+  }
+  // the obsidian wells
   const wr = s * 0.24, inset = (C - s) / 2;
   for (let y = 0; y < 8; y++) {
     for (let x = 0; x < 8; x++) {
       const wx = ox + (gx - fr.x) + x * C + inset, wy = oy + (gy - fr.y) + y * C + inset;
-      g.fillStyle = '#05071a';
+      g.fillStyle = '#070616';
       roundRect(g, wx, wy, s, s, wr); g.fill();
-      g.fillStyle = WELL;
+      g.fillStyle = '#110d28';
       roundRect(g, wx, wy + Math.max(1, s * 0.05), s, s - Math.max(1, s * 0.05), wr); g.fill();
-      g.strokeStyle = 'rgba(80,92,190,0.16)';
+      g.strokeStyle = 'rgba(180, 140, 255, 0.16)';
       g.lineWidth = 1;
       roundRect(g, wx + 0.5, wy + 0.5, s - 1, s - 1, wr); g.stroke();
     }

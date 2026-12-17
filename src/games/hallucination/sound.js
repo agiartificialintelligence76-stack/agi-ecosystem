@@ -29,13 +29,19 @@ export function createMusic() {
 }
 export function createSfx(audio) {
   return {
-    find(n = 0, combo = 1) {
+    find(n = 0, combo = 1, eureka = 0) {
       const f = 784 * PENTA[Math.min(PENTA.length - 1, n)] * (combo > 1 ? 1.06 : 1);
       audio.tone({ freq: f, type: 'triangle', dur: 0.16, vol: 0.2 });
       audio.tone({ freq: f * 2, type: 'sine', dur: 0.22, vol: 0.08, at: 0.03 });
       audio.tone({ freq: f * 3.01, type: 'sine', dur: 0.12, vol: 0.03, at: 0.05 });
       audio.noise({ dur: 0.22, vol: 0.05, filter: 2600, type: 'bandpass', q: 1.4, slideFilter: 5200, at: 0.02 });
-      if (combo > 1) [0, 0.05, 0.1].forEach((t, i) => audio.tone({ freq: f * [1.5, 2, 2.5][i], type: 'square', dur: 0.06, vol: 0.035, at: 0.1 + t }));
+      if (eureka >= 2) audio.comboChime(eureka, { base: 494, vol: 0.14 });
+      else if (combo > 1) audio.comboChime(combo, { base: 440, vol: 0.12 });
+    },
+    scoop() {
+      audio.sfx('shimmer', { pitch: 1.1 });
+      audio.sfx('parry', { pitch: 1.08 });
+      audio.noise({ dur: 0.06, vol: 0.22, filter: 4200, type: 'highpass' });
     },
     wrong() {
       audio.tone({ freq: 170, type: 'square', dur: 0.1, vol: 0.09, filter: 1200 });

@@ -189,3 +189,53 @@ test('hotfix: a daily changes at midnight UTC everywhere', () => {
   assert.equal(after.key, '2026-12-16');
   assert.notEqual(before.seed, after.seed);
 });
+
+test('Cross-Axis Overclock & Gold Patch Surge: multi-axis compiles or 3+ chains amplify damage, spark chain lightning and heal uptime', async () => {
+  const { spool, reel, thread } = await import('../src/games/hotfix/deck.js');
+  // 1. Cross-axis tape compile (1 horizontal + 1 vertical slide) triggers Zero-Day Overclock
+  const run = createRun({ seed: 31 });
+  spool(run);
+  run.uptime = 60;
+  const mk = (uid) => ({ id: 'x', name: 'X', uid, hp: 300, max: 300, atk: 5, cd: 9, cd0: 9, shield: 0, dodged: false, def: { weak: 'voice', resist: 'vision', ability: null } });
+  run.bugs = [mk(1), mk(2)];
+  // Row 0 has two Logic chips at (0,0) and (1,0), and a third at (2,1) ready to slide vertically after a horiz shift
+  run.cells = board([
+    [1, 0, 0, 2, 3, 1],
+    [2, 3, 1, 0, 2, 3],
+    [1, 2, 3, 2, 0, 1],
+    [2, 3, 0, 1, 2, 3],
+    [0, 1, 2, 3, 0, 1],
+  ]);
+  const s1 = reel(run.cells, 0, false, -1); // shifts row 0 left -> Logic at (0,0),(1,0)
+  assert.equal(thread(run, s1), null, 'first slide queued');
+  assert.equal(run.deck.horiz, true);
+  // Slide col 2 up by 3 so Logic at (2,3) lands at (2,0), completing 3 Logic across row 0!
+  const s2 = reel(run.cells, 2, true, -3);
+  const tl = thread(run, s2);
+  assert.ok(tl, 'second slide compiles');
+  const h = tl.find((e) => e.kind === 'hits');
+  assert.equal(h.crossAxis, true, 'detected cross-axis tape compile');
+  assert.ok(h.overclock >= 1.5, `amplified damage (${h.overclock}x)`);
+  assert.ok(h.surgeTier >= 1);
+  assert.equal(h.lightning.length, 2, 'golden chain lightning hit both active bugs');
+  assert.ok(h.surgeHeal >= 8, 'awarded bonus uptime recovery');
+  assert.ok(run.uptime > 60, 'uptime recovered');
+  assert.equal(run.overclocks, 1);
+
+  // 2. Full Overclock Surge reaches 2x compile damage when clock fills to 100%
+  const r2 = createRun({ mode: 'lab', seed: 9 });
+  r2.overclock = 0.7;
+  r2.cells = board([
+    [0, 0, 0, 1, 1, 1],
+    [2, 2, 2, 3, 0, 1],
+    [1, 3, 0, 2, 1, 2],
+    [2, 0, 1, 3, 2, 0],
+    [3, 1, 2, 0, 3, 1],
+  ]);
+  const t2 = turn(r2, [at(5, 4), at(5, 3)]);
+  const h2 = t2.find((e) => e.kind === 'hits');
+  assert.equal(h2.surgeTier, 2);
+  assert.equal(h2.overclock, 2, 'full Gold Patch Surge hits 2x');
+  assert.equal(r2.overclock, 0, 'gauge resets after full surge');
+  assert.ok(h2.lightning.length >= 1);
+});

@@ -1,12 +1,19 @@
 // Dream billiards. Each cushion releases the moon's affinity, so a
 // double bank can gather three different families in a single stroke.
 const edge=1.02;
+export const LUCID_DUR = 10;
+
 export function moonrise(S) {
-  S.moon={ x:S.W*.5,y:S.H*.77,balls:[],ready:false,aim:null,casts:0,steer:0,wait:.7 };
+  S.moon = {
+    x: S.W * 0.5, y: S.H * 0.77, balls: [], ready: false, aim: null, casts: 0, steer: 0, wait: 0.7,
+    lucid: 0, lucidT: 0, lucidMax: LUCID_DUR, lucidCount: 0,
+    bankClears: 0, shotCleared: 0, shotBonusReady: false,
+    arcs: [], lastClear: null,
+  };
 }
 
 function marble(x,y,angle) {
-  return {x,y,vx:Math.cos(angle),vy:Math.sin(angle),banks:2,left:43,kind:null,trail:[]};
+  return {x,y,vx:Math.cos(angle),vy:Math.sin(angle),banks:2,bounced:0,left:43,kind:null,trail:[]};
 }
 
 export function point(S,x,y) {
@@ -32,6 +39,9 @@ export function shoot(S) {
     return true;
   }
   S.pen.loops=0;
+  m.shotCleared=0;
+  m.shotBonusReady=false;
+  m.lastClear=null;
   m.casts++;m.steer=1;
   m.balls=[marble(m.x,m.y,a)];
   if(m.ready) {
@@ -53,7 +63,7 @@ function roll(b,S,d) {
     }
   }
   b.left-=d;
-  if(flip) {b.banks--;b.kind=null;if(b.banks<0)b.left=0;}
+  if(flip) {b.banks--;b.bounced=(b.bounced||0)+1;b.kind=null;if(b.banks<0)b.left=0;}
   return flip;
 }
 
@@ -75,21 +85,83 @@ function disk(x,y,r) {
 }
 
 function collide(S,b,resolve,lights) {
+  const m=S.moon;
   const c=S.constellation;
   if (c?.nodes.some(n=>!n.lit && Math.hypot(n.u*S.W-b.x,n.v*S.H-b.y)<1.7)) {
     lights(S,disk(b.x,b.y,1.8));
-    if(c!==S.constellation)S.moon.ready=true;
+    if(c!==S.constellation)m.ready=true;
   }
   const ready=t=>t.born<=0 && t.age>=.18;
   const first=S.thoughts.find(t=>ready(t) && (!b.kind || b.kind===t.kind) && Math.hypot(t.x-b.x,t.y-b.y)<t.r+.79);
   if(!first)return;
   const group=S.thoughts.filter(t=>ready(t) && t.kind===first.kind && Math.hypot(t.x-first.x,t.y-first.y)<4.4);
+  const evStart = S.out.length;
   resolve(S,disk(first.x,first.y,2.3),'bank',group);
   b.kind=first.kind;
+  const cap = S.out.slice(evStart).find(e => e.type === 'capture');
+  if (!cap) return;
+  const banked = b.bounced || 0;
+  const lucidActive = m.lucidT > 0;
+  const goldArc = banked > 0 || lucidActive;
+  // Link cleared thoughts with luminous constellation arcs
+  if (m.lastClear) {
+    m.arcs.push({ x1: m.lastClear.x, y1: m.lastClear.y, x2: cap.cx, y2: cap.cy, life: 1.45, max: 1.45, gold: goldArc });
+  }
+  for (let i = 1; i < cap.items.length; i++) {
+    m.arcs.push({ x1: cap.items[i - 1].x, y1: cap.items[i - 1].y, x2: cap.items[i].x, y2: cap.items[i].y, life: 1.25, max: 1.25, gold: goldArc });
+  }
+  m.lastClear = { x: cap.cx, y: cap.cy };
+  m.shotCleared += cap.n;
+
+  let mult = 1;
+  let extra = 0;
+  let ignited = false;
+  if (banked > 0 || lucidActive) {
+    mult = (banked >= 2 || lucidActive) ? 2 : 1.5;
+    extra = Math.round(cap.pts * (mult - 1));
+    if (extra > 0) {
+      S.score += extra;
+      cap.pts += extra;
+    }
+    cap.banked = banked;
+    cap.lucidMult = mult;
+    if (banked > 0) {
+      m.bankClears++;
+      if (m.lucidT > 0) {
+        m.lucidT = Math.min(m.lucidMax, m.lucidT + 2.2);
+      } else {
+        m.lucid = Math.min(1, m.lucid + (banked >= 2 ? 0.65 : 0.4));
+        if (m.lucid >= 1) {
+          m.lucid = 0;
+          m.lucidT = m.lucidMax;
+          m.lucidCount++;
+          m.ready = true;
+          ignited = true;
+        }
+      }
+    }
+  }
+  let chainRestored = false;
+  if (m.shotCleared >= 4 && !m.shotBonusReady) {
+    m.shotBonusReady = true;
+    m.ready = true;
+    chainRestored = true;
+  }
+  if (banked > 0 || ignited || chainRestored) {
+    S.out.push({
+      type: 'lucid', x: cap.cx, y: cap.cy,
+      bounces: banked, mult, extra, ignited, chainRestored, cleared: m.shotCleared,
+    });
+  }
 }
 
 export function rollNight(S,dt,resolve,lights) {
   const m=S.moon;
+  if (m.lucidT > 0) m.lucidT = Math.max(0, m.lucidT - dt);
+  for (let i = m.arcs.length - 1; i >= 0; i--) {
+    m.arcs[i].life -= dt;
+    if (m.arcs[i].life <= 0) m.arcs.splice(i, 1);
+  }
   for(const b of m.balls) {
     b.trail.push({x:b.x,y:b.y});
     if(b.trail.length>16)b.trail.shift();

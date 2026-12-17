@@ -1,7 +1,7 @@
 import { createShell, el } from '../kit/shell.js';
 import { createLoop } from '../kit/loop.js';
 import { DEMO, SEED, REDUCED } from '../kit/env.js';
-import { create, spin, dailySeed, NAMES, PAY, SCATTER, GOLD, WILD, COLS, ladder } from './rules.js';
+import { create, spin, seal, canSeal, scatterGrade, dailySeed, NAMES, PAY, SCATTER, GOLD, WILD, COLS, ROWS, STORM_MAX, ladder } from './rules.js';
 import { sequence } from './show.js';
 import { createRenderer } from './render.js';
 import { say, shareText } from './lines.js';
@@ -29,11 +29,13 @@ const shell = createShell({
       ['Start on the left', 'Match the same card in the first three or more columns. Any row counts. Two copies in each of three columns make eight winning ways.'],
       ['Gold turns wild', 'Winning cards clear. Winning gold cards flip into jokers, which can stand in for any card except a drum.'],
       ['Build a combo', 'Each cascade climbs one multiplier step. In free spins the steps double, all the way to 20×. Each new deal starts on the first step.'],
+      ['Raijin Storm Crown', 'Every cascade chain (2+ tumbles in one deal) builds Storm Charge. At 3 charge, the next normal deal crowns a middle column with guaranteed Gold cards that flip Wild on win.'],
+      ['Tactical Seal', 'Once every 4 normal deals, tap any card on the board before spinning to Seal it in place for the next deal—ideal for hunting 3-Drum Free Spins or Royal cascades.'],
       ['Three drums', 'Three SCATTER drums anywhere start 10 free spins. Each extra drum adds two. Three or more during the bonus add five, up to 20 spins total.'],
       ['Choose a mode', 'Free Play is endless. Daily 10 gives everyone the same ten deals each UTC day. Bonus Demo is a fixed replay with a separate score.'],
     ],
-    keys: [['Space / Enter', 'Deal or stop the cards'], ['P / Esc', 'Pause or resume']],
-    touch: [['Spin', 'Deal or stop the cards'], ['Fast', 'Speed up future spins'], ['Auto 10', 'Play up to ten deals. Tap again to cancel.']],
+    keys: [['Space / Enter', 'Deal or stop the cards'], ['Click card', 'Seal / unseal a card when ready'], ['P / Esc', 'Pause or resume']],
+    touch: [['Spin', 'Deal or stop the cards'], ['Tap a card', 'Seal / unseal a card when ready'], ['Fast', 'Speed up future spins'], ['Auto 10', 'Play up to ten deals. Tap again to cancel.']],
   },
   onPause: () => { cardOpen = false; cancelAuto(); sound.stop(); updateControls(); },
   onRestart: () => select(run.mode, true),
@@ -64,10 +66,14 @@ const remaining = el('b');
 const sign = box('sign', box('combo', 'Combo ', combo), marquee, box('drums', ...dots), box('free', 'Free spin ', remaining));
 const canvas = el('canvas', { width: 500, height: 488, role: 'img', 'aria-label': 'Five columns of four playing cards' });
 const total = el('b'), won = el('b');
+const stormOrbs = Array.from({ length: STORM_MAX }, () => el('i', 'ts-orb'));
+const stormText = el('span', 'ts-storm-txt', 'STORM');
+const sealText = el('span', 'ts-seal-txt', 'SEAL READY');
+const powerBar = box('powers', box('storm-gauge', stormText, box('orbs', ...stormOrbs)), sealText);
 const scores = box('scores', box('readout', el('small', null, 'Score'), total),
   box('readout', el('small', null, 'Win'), won));
 const cabinet = box('cabinet', sign, box('ladder', ...rungs),
-  box('rim', box('reels', canvas)), scores);
+  box('rim', box('reels', canvas)), powerBar, scores);
 
 const spinLabel = el('span');
 const spinButton = button('spin', press, shell.icon('again'), spinLabel);
@@ -83,7 +89,7 @@ const house = box('house', box('wings', el('h1', 'ts-logo', artwork(logo, 'Thund
 shell.stage.append(box('sky'), house, deck, box('foot', status, el('span', null, 'Points only · No cash value')));
 const paint = createRenderer(canvas);
 const sessions = new Map();
-let run, result, cues = [], current, elapsed = 0, clock = 0, stops = 0;
+let run, result, cues = [], current, elapsed = 0, clock = 0, stops = 0, hoverIndex = -1;
 let fast = !DEMO && shell.store.read().fast === true;
 let cardOpen = false, autoLeft = 0, returnMode = 'free';
 fastButton.setAttribute('aria-pressed', String(fast));
@@ -126,6 +132,7 @@ function info() {
     el('p', null, 'Match from the left in at least 3 columns, any row. Count only the longest run. Two copies in each of three columns score 2 × 2 × 2 = 8 ways.'),
     table,
     el('p', null, 'Winning gold cards turn wild. Each cascade climbs one step. The ladder resets every spin and doubles during free spins.'),
+    el('p', null, 'Storm Crown: 3 cascade chains (2+ tumbles) crown a middle column with guaranteed Gold cards on the next normal deal. Tactical Seal: once per 4 normal deals, tap any card to hold it for the next spin.'),
     el('p', null, '3 drums start 10 free spins, plus 2 per extra drum. During the bonus, 3 or more add 5 spins. Limit 20 total.'),
     el('p', null, 'Free simulator. No cash value. Bonus Demo is a fixed replay with separate scores.'),
     el('p', 'ts-record', 'Best spin · ' + fmt(shell.store.best('cards:spin') || 0)), close), { label: 'Points table and rules' });
@@ -184,7 +191,10 @@ function updateControls() {
   spinButton.setAttribute('aria-label', rolling ? 'Stop deal' : active ? 'Resolving spin' : 'Spin');
   root.dataset.phase = type;
   const bonus = active && (result.bonus || type === 'bonus');
+  const stormArmed = state.stormColumn >= 1;
+  const stormLive = active && (result?.stormColumn ?? -1) >= 1;
   root.classList.toggle('ts-bonus', bonus);
+  root.classList.toggle('ts-storm', stormArmed || stormLive);
   if (bonus) remaining.textContent = type === 'bonus' || type === 'finale' ? state.free : state.free + 1 - result.awarded;
   const levels = ladder(bonus);
   const mult = !active || type === 'bonus' ? levels[0] : step.wins.length ? step.mult : result.mult;
@@ -195,6 +205,17 @@ function updateControls() {
   });
   const drums = rolling ? 0 : step.board.filter(id => id === SCATTER).length;
   dots.forEach((dot, i) => dot.classList.toggle('ts-lit', i < drums));
+  stormOrbs.forEach((orb, i) => orb.classList.toggle('ts-lit', stormArmed || stormLive || i < state.stormCharge));
+  stormText.textContent = stormLive ? 'STORM CROWN!' : stormArmed ? 'CROWN READY' : 'STORM';
+  powerBar.classList.toggle('ts-storm-hot', stormArmed || stormLive);
+  const sealable = !active && mode !== 'demo' && !DEMO && canSeal(state);
+  canvas.classList.toggle('ts-sealable', sealable);
+  sealText.classList.toggle('ts-seal-ready', sealable);
+  sealText.classList.toggle('ts-seal-locked', state.sealedIndex >= 0);
+  sealText.textContent = mode === 'demo' ? 'DEMO' :
+    state.sealedIndex >= 0 ? 'SEALED · ' + (state.sealedCard === SCATTER ? 'DRUM' : NAMES[state.sealedCard % GOLD].toUpperCase()) :
+    sealable ? 'SEAL READY · TAP CARD' :
+    state.free ? 'BONUS ACTIVE' : 'SEAL IN ' + state.sealCooldown;
   status.textContent = mode === 'demo' ? 'Bonus demo · replay' : mode === 'daily' ?
     'Daily · ' + state.spins + ' / ' + DAILY : 'Best spin · ' + fmt(shell.store.best('cards:spin') || 0);
 }
@@ -242,8 +263,9 @@ function enter() {
   if (call) speak(current, call);
   switch (type) {
     case 'roll':
-      sound.play('spin');
-      announce(result.bonus ? fmt(run.state.bonusTotal - result.points) + ' bonus points' : 'Match from the left');
+      sound.play(result.stormColumn >= 1 ? 'storm' : 'spin');
+      announce(result.stormColumn >= 1 ? 'Raijin Storm Crown · Gold column!' :
+        result.bonus ? fmt(run.state.bonusTotal - result.points) + ' bonus points' : 'Match from the left');
       break;
     case 'light':
       sound.play('win');
@@ -304,9 +326,12 @@ function settled() {
     spinLabel.textContent = 'Replay';
     spinButton.setAttribute('aria-label', 'Replay bonus demo');
   } else if (mode === 'daily' && state.spins >= DAILY) {
+    const rank = scatterGrade(state.total);
+    if (!DEMO) shell.audio.fanfare(rank);
     shell.over({
-      title: 'Daily 10 · ' + run.day, score: state.total, label: 'Points',
-      bestKey: 'cards:daily:' + run.day, stats: [['Best spin', fmt(run.best)], ['Free spins', run.turns - DAILY]],
+      title: 'Daily 10 · ' + run.day, score: state.total, label: 'Points', rank,
+      bestKey: 'cards:daily:' + run.day,
+      stats: [['Best spin', fmt(run.best)], ['Free spins', run.turns - DAILY], ['Storm crowns', state.stormTriggers], ['Seals used', state.sealsUsed]],
       line: say(run.turns > DAILY ? 'free' : run.best >= 250 ? 'big' : 'win', state.rng),
       share: shareText({ day: run.day, score: state.total, best: run.best }),
       onMenu: () => { sessions.delete('daily'); select('free'); },
@@ -334,6 +359,35 @@ function tick(dt) {
   if (elapsed >= current.seconds) enter();
 }
 
+function cardAt(e) {
+  const rect = canvas.getBoundingClientRect();
+  if (!rect.width || !rect.height) return -1;
+  const col = Math.floor(((e.clientX - rect.left) / rect.width) * COLS);
+  const row = Math.floor(((e.clientY - rect.top) / rect.height) * ROWS);
+  if (col < 0 || col >= COLS || row < 0 || row >= ROWS) return -1;
+  return row * COLS + col;
+}
+canvas.addEventListener('pointermove', e => {
+  if (DEMO || cardOpen || shell.state !== 'play' || current.type !== 'idle' || run.mode === 'demo' || !canSeal(run.state)) {
+    hoverIndex = -1;
+    return;
+  }
+  hoverIndex = cardAt(e);
+});
+canvas.addEventListener('pointerleave', () => { hoverIndex = -1; });
+canvas.addEventListener('pointerdown', e => {
+  if (DEMO || cardOpen || shell.state !== 'play' || e.button !== 0) return;
+  if (current.type !== 'idle' || run.mode === 'demo' || !canSeal(run.state)) return;
+  const idx = cardAt(e);
+  if (idx < 0) return;
+  sound.unlock();
+  const locked = seal(run.state, idx, run.board);
+  sound.play(locked ? 'seal' : 'stop');
+  shell.haptic(12);
+  announce(locked ? 'Card sealed for next spin!' : 'Seal cleared');
+  updateControls();
+});
+
 addEventListener('keydown', e => {
   if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || DEMO) return;
   if (cardOpen && e.key === 'Escape') { e.preventDefault(); closeInfo(); return; }
@@ -352,6 +406,11 @@ createLoop({
     const pose = current.type === 'strike' && p < .68 ? 'hit' :
       current.type === 'bonus' || current.type === 'finale' || (current.type === 'collect' && result.points >= 250) ? 'cheer' : 'idle';
     if (root.dataset.pose !== pose) root.dataset.pose = pose;
-    paint(current, REDUCED && current.type === 'idle' ? 1 : p, clock, result);
+    paint(current, REDUCED && current.type === 'idle' ? 1 : p, clock, result, {
+      stormColumn: run.state.stormColumn,
+      sealedIndex: run.state.sealedIndex,
+      canSeal: run.mode !== 'demo' && !DEMO && canSeal(run.state),
+      hoverIndex,
+    });
   },
 }).start();

@@ -101,6 +101,10 @@ export function createSound(audio) {
     win() { audio.chord([523, 659, 784, 1047], { type: 'triangle', dur: 0.6, vol: 0.09, strum: 0.07 }); setTimeout(() => audio.sfx('win', { pitch: 1.5 }), 380); },
     death() { audio.sfx('lose'); audio.noise({ dur: 0.5, vol: 0.12, filter: 600, type: 'lowpass', slideFilter: 80 }); },
     card() { audio.sfx('select'); },
+    reflex(harmony = 2) { audio.sfx('parry', { pitch: 0.95 + harmony * 0.1 }); audio.comboChime(harmony + 1, { base: 523, vol: 0.14 }); },
+    requiem() { audio.fever(true); audio.sfx('slam'); audio.impact(1.4); },
+    fanfare(rank) { audio.fanfare(rank); },
+    setIntensity(v) { if (music) music.setIntensity(v); },
     // the music: 'run', 'boss' or '' (off)
     music(name) {
       if (name === which) return;

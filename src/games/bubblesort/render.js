@@ -6,7 +6,7 @@ import { reef, pearlGate } from './reef.js';
 import { RH, rowY, DEADLINE_Y, LAUNCHER, FIELD_H, W, LIMIT, LOCK, MEMORY, SORT, WILD, BOMB, isColor } from './grid.js';
 import { stamp, C, INK, fillOf, roundRectPath, RAINBOW } from './art.js';
 import { NEXT_AT, FACE_AT, M, drawPage } from './view.js';
-import { clamp, ease, fmt, star as starPath } from '../kit/fx.js';
+import { clamp, ease, fmt, star as starPath, drawStarburst, drawGlow } from '../kit/fx.js';
 import { sortRowsFor, around, BOMB_RADIUS } from './rules.js';
 
 const DISPLAY = "'AK Display', 'Arial Black', system-ui, sans-serif";
@@ -36,6 +36,8 @@ export function draw(g, L, sc, st) {
   if (st.guide && !st.cancel) drawGuide(g, L, st);
   if (st.game?.nest) squid(g,L,st,STILL ? 0 : st.t,sc.flying);
   drawFalling(g, L, sc, st);
+  drawStarbursts(g, L, sc);
+  drawRescues(g, L, sc, st);
   g.restore();
   drawLauncher(g, L, sc, st);
   if (sc.flying) drawFlying(g, L, sc, st);
@@ -43,6 +45,8 @@ export function draw(g, L, sc, st) {
   // above everything
   sc.parts.draw(g);
   sc.floats.draw(g);
+  if (sc.hitFlash) sc.hitFlash.draw(g, L.w, L.h);
+  if (sc.callouts) sc.callouts.draw(g, L.w, L.h);
   if (sc.flash > 0) { g.fillStyle = `rgba(255,250,240,${sc.flash * 0.35})`; g.fillRect(P.x, P.y, P.w, P.h); }
   if (L.face && st.face) drawFace(g, L, sc, st);
   if (L.header) drawHeader(g, L, sc, st);
@@ -134,12 +138,29 @@ function drawBubbles(g, L, sc, st) {
 function drawGuide(g, L, st) {
   const s = L.s, path = st.guide, pts = path.points;
   const k = st.game?.loaded || 0;
-  const gap = 1.15, start = 2.55;
-  const phase = (st.t * 2.6) % gap;
+  const tsunami = Boolean(st.game?.tsunamiArmed);
+  const banked = path.bounces > 0;
+  const gap = tsunami ? 0.9 : 1.15, start = 2.55;
+  const phase = (st.t * (tsunami ? 5.2 : 2.6)) % gap;
   let along = 0, seg = 0;
   let dist = start + phase;
   const total = path.length;
-  g.fillStyle = C.paper;
+  // Rainbow Pierce laser corridor preview when Pearl Tsunami is armed
+  if (tsunami && pts.length >= 2) {
+    g.save();
+    g.globalCompositeOperation = 'lighter';
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    g.strokeStyle = 'rgba(63, 240, 195, 0.35)';
+    g.lineWidth = s * 1.15;
+    g.beginPath();
+    pts.forEach((pt, i) => g[i ? 'lineTo' : 'moveTo'](L.ux(pt.x), L.uy(pt.y)));
+    g.stroke();
+    g.strokeStyle = '#fffaf0';
+    g.lineWidth = s * 0.24;
+    g.stroke();
+    g.restore();
+  }
+  let dotIdx = 0;
   while (dist < total - 0.9) {
     while (seg < pts.length - 1) {
       const a = pts[seg], b = pts[seg + 1], len = Math.hypot(b.x - a.x, b.y - a.y);
@@ -149,34 +170,37 @@ function drawGuide(g, L, st) {
     if (seg >= pts.length - 1) break;
     const a = pts[seg], b = pts[seg + 1], len = Math.hypot(b.x - a.x, b.y - a.y) || 1, f = (dist - along) / len;
     const x = a.x + (b.x - a.x) * f, y = a.y + (b.y - a.y) * f;
-    const fade = seg >= 2 ? 0.55 : 0.95;
+    const fade = seg >= 2 ? 0.65 : 0.95;
     g.globalAlpha = fade;
-    g.beginPath(); g.arc(L.ux(x), L.uy(y), Math.max(1.6, s * (seg ? 0.17 : 0.2)), 0, Math.PI * 2); g.fill();
-    dist += gap;
+    g.fillStyle = tsunami ? RAINBOW[dotIdx % RAINBOW.length] : banked && seg >= 1 ? C.mint : C.paper;
+    g.beginPath(); g.arc(L.ux(x), L.uy(y), Math.max(1.6, s * (tsunami ? 0.25 : seg ? 0.17 : 0.2)), 0, Math.PI * 2); g.fill();
+    dist += gap; dotIdx++;
   }
   g.globalAlpha = 1;
   // where it lands
   const cell = path.cell, mir = st.game.board;
   const gx = L.ux(mir.x(cell.r, cell.c)), gy = L.uy(rowY(cell.r));
-  if (k === SORT) {
+  if (k === SORT && !tsunami) {
     const rows = sortRowsFor(mir, cell.r);
     g.save();
     g.setLineDash([s * 0.5, s * 0.35]); g.lineDashOffset = -st.t * s * 2;
     g.strokeStyle = C.mint; g.lineWidth = Math.max(1.5, s * 0.14);
     for (const r of rows) { roundRectPath(g, L.x0 + s * 0.1, L.uy(rowY(r)) - s * 1.05, (W - 0.2) * s, s * 2.1, s); g.stroke(); }
     g.restore();
-  } else if (k === BOMB) {
+  } else if (k === BOMB && !tsunami) {
     g.fillStyle = 'rgba(255,90,95,0.18)';
     for (const [r, c] of around(mir, cell.r, cell.c, BOMB_RADIUS)) { g.beginPath(); g.arc(L.ux(mir.x(r, c)), L.uy(rowY(r)), s * 0.95, 0, Math.PI * 2); g.fill(); }
   }
-  g.globalAlpha = 0.5;
-  stamp(g, st.sheet, st.forecast?.wild || k, gx, gy, 0.96);
-  g.globalAlpha = 1;
+  if (!tsunami) {
+    g.globalAlpha = 0.5;
+    stamp(g, st.sheet, st.forecast?.wild || k, gx, gy, 0.96);
+    g.globalAlpha = 1;
+  }
   g.save();
   const result = st.forecast;
   // SORT rearranges the board first, so keep its row guide instead of marking stale cells.
   if (result && !result.sort) {
-    g.strokeStyle = C.mint; g.lineWidth = Math.max(1.6, s * .14);
+    g.strokeStyle = tsunami ? C.honey : C.mint; g.lineWidth = Math.max(1.6, s * (tsunami ? 0.18 : .14));
     for (const p of result.pops) {
       if (p.id === result.id) continue;
       g.beginPath(); g.arc(L.ux(mir.x(p.r, p.c)), L.uy(rowY(p.r)), s * .87, 0, Math.PI * 2); g.stroke();
@@ -189,8 +213,10 @@ function drawGuide(g, L, st) {
       g.strokeStyle = C.honey; g.lineWidth = .2 * s; g.stroke();
     }
   }
-  g.strokeStyle = result?.pops.length ? C.mint : C.paper; g.lineWidth = Math.max(1.5, s * 0.12); g.setLineDash([s * 0.42, s * 0.3]); g.lineDashOffset = st.t * s * 1.5;
-  g.beginPath(); g.arc(gx, gy, s * 1.08, 0, Math.PI * 2); g.stroke();
+  if (!tsunami) {
+    g.strokeStyle = result?.pops.length ? C.mint : C.paper; g.lineWidth = Math.max(1.5, s * 0.12); g.setLineDash([s * 0.42, s * 0.3]); g.lineDashOffset = st.t * s * 1.5;
+    g.beginPath(); g.arc(gx, gy, s * 1.08, 0, Math.PI * 2); g.stroke();
+  }
   g.restore();
 }
 
@@ -245,15 +271,29 @@ function drawLauncher(g, L, sc, st) {
   g.strokeStyle = INK; g.lineWidth = Math.max(1.5, s * 0.13); g.stroke();
   g.fillStyle = C.pink; g.fillRect(bl * 0.62, -bw / 2 + s * 0.08, s * 0.42, bw - s * 0.16);
   g.restore();
-  // the loaded bubble (sliding in from the next spot)
+  // the loaded bubble (sliding in from the next spot — glows rainbow when Pearl Tsunami is armed!)
   const shown = sc.shown;
-  const k0 = shown[0];
+  const k0 = game?.tsunamiArmed ? WILD : shown[0];
   if (k0) {
     const e = ease.outBack(sc.reload);
     const fx = L.ux(NEXT_AT.x), fy = L.uy(NEXT_AT.y);
     const x = fx + (lx - fx) * e, y = fy + (ly - fy) * e - Math.sin(Math.PI * sc.reload) * s * 1.4;
+    if (game?.tsunamiArmed) drawGlow(g, x, y, s * 2.4, C.mint, 0.55);
     stamp(g, st.sheet, k0, x, y, 0.78 + 0.22 * Math.min(1, sc.reload));
-    if (k0 >= SORT && sc.reload >= 1) drawSparkle(g, x, y, s, st.t);
+    if ((k0 >= SORT || game?.tsunamiArmed) && sc.reload >= 1) drawSparkle(g, x, y, s, st.t);
+  }
+  // Pearl Tsunami Overdrive pill when gauge is full (tap or press F)
+  if (game && (game.tsunamiReady || game.tsunamiArmed) && st.mode !== 'title') {
+    const px = L.ux(19.3), py = L.uy(LAUNCHER.y + 0.95);
+    const pulse = STILL ? 0.5 : 0.5 + 0.5 * Math.sin(st.t * 8);
+    drawGlow(g, px, py, s * (1.8 + pulse * 0.5), game.tsunamiArmed ? C.honey : C.mint, 0.5);
+    g.fillStyle = INK; g.beginPath(); g.arc(px + s * 0.08, py + s * 0.12, s * 1.12, 0, Math.PI * 2); g.fill();
+    g.fillStyle = game.tsunamiArmed ? C.honey : C.mint; g.beginPath(); g.arc(px, py, s * 1.12, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = INK; g.lineWidth = Math.max(1.5, s * 0.12); g.stroke();
+    g.fillStyle = INK; g.font = font(900, s * 0.44); g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(game.tsunamiArmed ? 'ARMED' : 'PEARL', px, py - s * 0.14);
+    g.font = font(800, s * 0.34);
+    g.fillText('[F]', px, py + s * 0.36);
   }
   // the next bubble on its plate, and the swap arrow
   const nx = L.ux(NEXT_AT.x), ny = L.uy(NEXT_AT.y);
@@ -304,18 +344,61 @@ function drawFlying(g, L, sc, st) {
   const tr = sc.trail;
   for (let i = 0; i < tr.length; i += 2) {
     const k = i / tr.length;
-    g.globalAlpha = k * 0.35;
-    g.fillStyle = fillOf(f.k);
-    g.beginPath(); g.arc(L.ux(tr[i]), L.uy(tr[i + 1]), s * (0.35 + k * 0.5), 0, Math.PI * 2); g.fill();
+    g.globalAlpha = k * (f.tsunami ? 0.65 : 0.35);
+    g.fillStyle = f.tsunami ? RAINBOW[(i / 2) % RAINBOW.length] : fillOf(f.k);
+    g.beginPath(); g.arc(L.ux(tr[i]), L.uy(tr[i + 1]), s * ((f.tsunami ? 0.55 : 0.35) + k * 0.55), 0, Math.PI * 2); g.fill();
   }
   g.globalAlpha = 1;
   // a little stretch along its way
   const sp = Math.hypot(f.vx, f.vy);
   g.save();
   g.translate(L.ux(f.x), L.uy(f.y));
-  if (sp > 0.01) { g.rotate(Math.atan2(f.vy, f.vx)); g.scale(1.1, 0.92); g.rotate(-Math.atan2(f.vy, f.vx)); }
-  stamp(g, st.sheet, f.k, 0, 0, 1);
+  if (f.tsunami) drawGlow(g, 0, 0, s * 2.5, C.mint, 0.65);
+  if (sp > 0.01) { g.rotate(Math.atan2(f.vy, f.vx)); g.scale(f.tsunami ? 1.28 : 1.1, f.tsunami ? 0.82 : 0.92); g.rotate(-Math.atan2(f.vy, f.vx)); }
+  stamp(g, st.sheet, f.k, 0, 0, f.tsunami ? 1.18 : 1);
   g.restore();
+}
+function drawStarbursts(g, L, sc) {
+  if (!sc.starbursts?.length) return;
+  for (const b of sc.starbursts) {
+    const k = clamp(b.t / b.dur, 0, 1), e = ease.outQuart(k);
+    const rad = (b.r0 + (b.r1 - b.r0) * e) * L.s;
+    const x = L.ux(b.x), y = L.uy(b.y);
+    g.save();
+    g.globalAlpha = (1 - k) * 0.78;
+    drawGlow(g, x, y, rad * 1.4, b.color, (1 - k) * 0.45);
+    drawStarburst(g, x, y, rad, b.rays || 12, b.color, INK, b.rot + k * 1.1);
+    g.restore();
+  }
+}
+function drawRescues(g, L, sc, st) {
+  if (!sc.rescues?.length) return;
+  const s = L.s;
+  for (const r of sc.rescues) {
+    const a = clamp(1 - r.t / r.dur, 0, 1);
+    // Joyous glowing starlight rescue ribbon behind swimming baby squid
+    if (r.trail.length >= 4) {
+      g.save();
+      g.globalCompositeOperation = 'lighter';
+      g.lineCap = 'round';
+      for (let i = 2; i < r.trail.length; i += 2) {
+        const k = i / r.trail.length;
+        g.strokeStyle = i % 4 === 0 ? `rgba(255, 201, 51, ${k * a * 0.8})` : `rgba(63, 240, 195, ${k * a * 0.85})`;
+        g.lineWidth = s * (0.2 + k * 0.45);
+        g.beginPath();
+        g.moveTo(L.ux(r.trail[i - 2]), L.uy(r.trail[i - 1]));
+        g.lineTo(L.ux(r.trail[i]), L.uy(r.trail[i + 1]));
+        g.stroke();
+      }
+      g.restore();
+    }
+    const rx = L.ux(r.x), ry = L.uy(r.y);
+    g.save();
+    g.globalAlpha = Math.min(1, a * 1.5);
+    drawGlow(g, rx, ry, s * 1.6, C.honey, 0.55);
+    hatchling(g, rx, ry, s * 0.92, STILL ? 0 : st.t * 2);
+    g.restore();
+  }
 }
 function drawFalling(g, L, sc, st) {
   for (const f of sc.falling) {

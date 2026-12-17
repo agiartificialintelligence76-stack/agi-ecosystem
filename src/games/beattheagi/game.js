@@ -10,7 +10,7 @@ import { createShell, el } from '../kit/shell.js';
 import { fitCanvas } from '../kit/canvas.js';
 import { createLoop } from '../kit/loop.js';
 import { pointer, keyboard } from '../kit/input.js';
-import { Particles, Shake, FloatText, rng } from '../kit/fx.js';
+import { Particles, Shake, FloatText, Hitstop, Flash, Callouts, AmbientMotes, gradeOf, rng } from '../kit/fx.js';
 import { DEMO, SEED, TOUCH, REDUCED, QUERY } from '../kit/env.js';
 import { award } from '../trophies.js';
 import { ENCORES, encoreMatch } from './encore.js';
@@ -61,11 +61,16 @@ const renderer = createRenderer({ reduced: REDUCED });
 const brain = createBrain();
 const sfx = createSfx(shell.audio);
 const music = createMusic();
-const parts = new Particles(320);
+const parts = new Particles(360);
 const floats = new FloatText();
 const shake = new Shake({ max: 9, decay: 2.2 });
+const hitstop = new Hitstop();
+const flash = new Flash();
+const callouts = new Callouts();
+const motes = new AmbientMotes(30, { style: 'dust', colors: ['#ffe79b', '#ffc933', '#b8f7eb', '#fffaf0'], seed: 404 });
 const levelChip = shell.chip('Level', '1B');
 const recordChip = shell.chip('Record', '0-0-0');
+const masteryMeter = shell.meter('Mastery', { tone: 'gold' });
 const ppChip = shell.chip('Pink · Mint', '0 · 0');
 ppChip.hide();
 
@@ -137,12 +142,40 @@ function hooksFor(kind) {
     chance: (p) => die() < p,
     land: (col, row, who, rows) => { if (kind !== 'attract') landRing(col, row, who, rows); },
     float: (text, col, who, big) => { if (kind !== 'attract') callout(text, col, who, big); },
+    grandmaster: (ev) => {
+      if (kind !== 'play') return;
+      const isCascade = ev.kind === 'cascade';
+      hitstop.hit(isCascade ? 0.065 : 0.05);
+      flash.trigger('#ffc933', isCascade ? 0.38 : 0.28, 0.24);
+      shake.kick(isCascade ? 0.34 : 0.22);
+      if (isCascade) {
+        sfx.cascade();
+        callouts.show('SLIPSTREAM CASCADE!', { color: '#ffc933', sub: 'GRANDMASTER FLASH +250 CROWN', life: 1.45, size: 32 });
+      } else {
+        sfx.grandmaster((save.gmStreak || 0) + (ev.forks || 1));
+        callouts.show('GRANDMASTER FLASH!', { color: '#ffc933', sub: `DOUBLE THREAT FORK ×${ev.count || 2} · +150 CROWN`, life: 1.3, size: 30 });
+      }
+      if (L) {
+        const x = L.cx(ev.col ?? 3), y = L.cy(ev.row ?? 2);
+        parts.burst({ x, y, count: 22, speed: [L.C * 2, L.C * 7], life: [0.5, 1.0], size: [L.C * 0.1, L.C * 0.2], colors: ['#ffe79b', '#ffc933', '#fffaf0', '#3ff0c3'], shape: 'star', spin: 6 });
+      }
+      const nextRatio = Math.min(1, (save.mastery || 0) + (M?.forks || 0) * 0.28 + (isCascade ? 0.36 : 0));
+      masteryMeter.set(nextRatio, { hot: nextRatio >= 1 || save.gmStreak >= 2, text: nextRatio >= 1 ? 'Overdrive!' : 'Mastery' });
+      music.setIntensity(nextRatio >= 1 ? 0.85 : Math.min(0.6, nextRatio * 0.6));
+    },
     ended: (result) => (kind === 'play' ? gameOver(result) : kind === 'demo' ? nextDemo() : startAttract()),
   };
 }
 
 function confetti(who) {
   if (!L || !M?.line) return;
+  if (mode === 'ladder' || mode === 'pp' || mode === 'encore') {
+    hitstop.hit(0.06);
+    flash.trigger(who === PINK ? '#ffc933' : '#3ff0c3', 0.34, 0.26);
+    if (who === PINK && !M.cascade) {
+      callouts.show('FOUR IN A ROW!', { color: '#ffe27a', sub: M.forks ? `FORK VICTORY · +${M.forks * 150} CROWN` : 'OBSERVATORY VICTORY', life: 1.35, size: 34 });
+    }
+  }
   const Cc = L.C;
   const colors = who === PINK ? [COL.pink, COL.honey, COL.paper, COL.mint, COL.lav2] : [COL.mint, COL.paper, COL.honey];
   for (const i of M.line) {
@@ -182,7 +215,7 @@ function playLevel(level, { rematch = false } = {}) {
   persist();
   stopAttract();
   brain.newGame();
-  parts.clear(); floats.clear(); glitchT = 0;
+  parts.clear(); floats.clear(); hitstop.clear(); flash.clear(); callouts.clear(); glitchT = 0;
   const fresh = !LEVELS.some((x) => { const st = save.stats[x.id]; return st.w + st.d + st.l > 0; });
   M = new Match({ belt: REWORK, mode: 'ladder', level: save.level, turn: first === 'you' ? PINK : MINT, seed: newSeed(), hooks: hooksFor('play'), coach: fresh });
   mode = 'ladder';
@@ -202,7 +235,7 @@ function playEncore(i) {
   closeCards();
   stopAttract();
   brain.newGame();
-  parts.clear(); floats.clear(); glitchT = 0;
+  parts.clear(); floats.clear(); hitstop.clear(); flash.clear(); callouts.clear(); glitchT = 0;
   encore = i;
   mode = 'encore';
   const { limit } = ENCORES[i];
@@ -224,12 +257,16 @@ function finishEncore(result) {
     save.encore = Math.max(save.encore, encore + 1);
     persist();
   }
+  const dropsUsed = Math.ceil(M.history.length / 2);
+  const encoreScore = won ? 900 + Math.max(0, 3 - dropsUsed) * 350 : 120;
+  const rank = gradeOf(encoreScore, [200, 500, 900, 1450]);
   shell.audio.stopMusic();
+  if (won) sfx.fanfare(rank);
   shell.over({
     title: won ? last ? 'Standing ovation' : 'Encore solved' : M.outOfDrops ? 'Out of drops' : 'She made four',
-    score: save.encore + ' / ' + ENCORES.length, best: null, label: 'puzzles solved',
+    score: save.encore + ' / ' + ENCORES.length, best: null, label: 'puzzles solved', rank,
     share: 'I solved ' + save.encore + ' of 18 Encore puzzles in BEAT THE AGI on agi1.app 💜',
-    stats: [['Stage', (encore+1) + ' / ' + ENCORES.length], ['Drops', String(Math.ceil(M.history.length / 2))]],
+    stats: [['Stage', (encore+1) + ' / ' + ENCORES.length], ['Drops', String(dropsUsed)]],
     line: won ? 'i ran every reply. you had me from the first drop 💜' : 'rewind the spotlight, babe. one first move beats every reply',
     again: won ? last ? 'Play from start' : 'Next stage' : 'Retry stage',
     onAgain: () => playEncore(won ? (encore+1) % ENCORES.length : encore), onMenu: () => toTitle(),
@@ -243,10 +280,14 @@ function restart() {
 function showChips() {
   const pp = mode === 'pp';
   levelChip.hide(pp); recordChip.hide(pp || view.w < 400); ppChip.hide(!pp);
+  masteryMeter.hide(pp || mode === 'encore');
   if (!pp) {
     const st = save.stats[LEVELS[save.level].id];
     levelChip.set(LEVELS[save.level].id);
     recordChip.set(record(st));
+    const hot = save.mastery >= 1 || save.gmStreak >= 2;
+    masteryMeter.set(save.mastery, { hot, text: hot ? `Mastery ×${(1 + Math.min(2, save.gmStreak * 0.25 + (hot ? 0.5 : 0))).toFixed(1)}` : 'Mastery' });
+    music.setIntensity(hot ? 0.8 : save.mastery * 0.45);
   }
 }
 
@@ -255,11 +296,12 @@ function gameOver(result) {
   if (mode === 'encore') return finishEncore(result);
   if (mode === 'ladder' && result === 'win') award('beattheagi');
   const level = M.level;
-  const r = recordResult(save, level, result);
+  const r = recordResult(save, level, result, { forks: M.forks, cascade: M.cascade });
   save = r.save;
   persist();
   showChips();
   shell.audio.stopMusic();
+  if (result === 'win') sfx.fanfare(r.gm.rank);
   let line;
   if (r.firstAgi) line = LINES.firstAgi;
   else if (result === 'win') line = say('yourWin', level, pick);
@@ -270,13 +312,14 @@ function gameOver(result) {
   const stats = [
     [`Record at ${LEVELS[level].id}`, record(st)],
     ['Win streak', `${st.streak}${st.best > st.streak ? ` (best ${st.best})` : ''}`],
-    ['Your moves', String(yours)],
-    ['She looked', level <= 1 || !M.deepest ? 'one glance' : `${M.deepest} deep`],
+    ['Crown Bonus', r.gm.crownBonus ? `+${r.gm.crownBonus} (×${r.gm.mult})` : `${save.crown} total`],
+    ['Grandmaster', M.cascade ? 'Slipstream Cascade' : M.forks ? `${M.forks} Fork${M.forks > 1 ? 's' : ''}` : `${yours} moves`],
   ];
   // the shell's end state (Enter, Space or R: a rematch; no pause), with this game's own card on top
-  shell.over({ score: null, title: 'Game over', onAgain: () => playLevel(level, { rematch: true }), onMenu: () => toTitle() });
+  shell.over({ score: null, title: 'Game over', rank: r.gm.rank, onAgain: () => playLevel(level, { rematch: true }), onMenu: () => toTitle() });
   shell.card(lastCard = resultCard({
     mode: 'ladder', result, level, save, promoted: r.promoted, next: r.next, firstAgi: r.firstAgi, line, stats,
+    rank: r.gm.rank,
     share: shareText(result, level),
     onRematch: () => playLevel(level, { rematch: true }),
     onNext: (n) => playLevel(n),
@@ -292,7 +335,7 @@ function playPP({ swap = false } = {}) {
   closeCards();
   stopAttract();
   if (swap) ppFirst = other(ppFirst);
-  parts.clear(); floats.clear(); glitchT = 0;
+  parts.clear(); floats.clear(); hitstop.clear(); flash.clear(); callouts.clear(); glitchT = 0;
   M = new Match({ belt: REWORK, mode: 'pp', turn: ppFirst, seed: newSeed(), hooks: hooksFor('play') });
   mode = 'pp';
   startedAt = performance.now();
@@ -332,7 +375,7 @@ function toTitle() {
   shell.audio.stopMusic();
   undoBtn.hidden = true;
   M = null;
-  parts.clear(); floats.clear(); glitchT = 0;
+  parts.clear(); floats.clear(); hitstop.clear(); flash.clear(); callouts.clear(); glitchT = 0;
   if (!attract) startAttract();
   save = readSave(shell.store.read());
   // her big models think in a worker: start it (and warm it up) while the player reads the title
@@ -386,7 +429,7 @@ let demoWait = 0;
 function startDemo() {
   const op = DEMO_OPENINGS[(demoIndex + (SEED || 7)) % DEMO_OPENINGS.length];
   demoIndex++;
-  parts.clear(); floats.clear(); glitchT = 0;
+  parts.clear(); floats.clear(); hitstop.clear(); flash.clear(); callouts.clear(); glitchT = 0;
   M = new Match({
     belt: REWORK, mode: 'demo', level: DEMO_LEVELS.her, pinkLevel: DEMO_LEVELS.you, cells: fromPicture(op.pic), turn: op.turn === 'x' ? PINK : MINT, seed: op.seed,
     hooks: hooksFor('demo'),
@@ -521,6 +564,13 @@ function titleScrim(g) {
 // ---------- the loop ----------
 function step(dt) {
   t += dt;
+  motes.update(dt, M?.gmFlashT > 0 ? 2.2 : 1);
+  flash.update(dt);
+  callouts.update(dt);
+  if (mode !== 'demo' && hitstop.step(dt)) {
+    shake.update(dt);
+    return;
+  }
   const m = mode === 'title' ? attract : M;
   if (mode === 'demo' && demoWait > 0) {
     // the board waits (the intro covers most of it), then the game starts on time
@@ -545,13 +595,15 @@ const loop = createLoop({
     const levelLabel = m.mode === 'encore' ? 'ENCORE' : m.mode === 'pp' ? 'host' : LEVELS[m.level].id;
     if (mode === 'title') {
       // the quiet game, dimmed behind the title
-      renderer.draw(g, view, Lt, m, { t, levelLabel, title: true });
+      renderer.draw(g, view, Lt, m, { t, levelLabel, title: true, motes });
       g.fillStyle = titleScrim(g);
       g.fillRect(0, 0, view.w, view.h);
       return;
     }
     renderer.draw(g, view, L, m, {
-      t, levelLabel, shake, parts, floats, glitch: glitchT / 0.5, demo: DEMO, coachText: TOUCH ? 'Tap a column' : keyCol >= 0 ? 'Space drops it' : 'Click a column',
+      t, levelLabel, shake, parts, floats, motes, flash, callouts,
+      overdrive: save.mastery >= 1 || save.gmStreak >= 2,
+      glitch: glitchT / 0.5, demo: DEMO, coachText: TOUCH ? 'Tap a column' : keyCol >= 0 ? 'Space drops it' : 'Click a column',
       ladder: m.mode === 'ladder' ? ladderInfo(m.level) : null,
     });
   },

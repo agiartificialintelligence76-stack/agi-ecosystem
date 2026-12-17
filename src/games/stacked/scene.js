@@ -4,6 +4,7 @@
 // mesh; each floor has its own small material (its colour, its windows' seed), disposed with it.
 import { carrier } from './freighter.js';
 import { backdrop } from '../kit/backdrop.js';
+import { REWORK } from '../kit/env.js';
 const harbor = backdrop('/images/games/scenes/stacked.webp');
 import { createSkyline } from './skyline.js';
 import * as THREE from 'three';
@@ -64,6 +65,8 @@ export function createScene(canvas, { reduced = false } = {}) {
     uInk: { value: new THREE.Color(INK) }, uGlass: { value: new THREE.Color() },
     uWinA: { value: new THREE.Color() }, uWinB: { value: new THREE.Color() }, uWinC: { value: new THREE.Color() },
     uPark: { value: new THREE.Color() },
+    uTime: { value: 0 },
+    uArtDeco: { value: REWORK ? 1 : 0 },
   };
   const S = {
     uHarbor: { value: null }, uPaint: { value: 0 },
@@ -115,13 +118,13 @@ export function createScene(canvas, { reduced = false } = {}) {
   }
 
   // ---------- materials and meshes ----------
-  function material({ rgb, kind = 1, seed = 0, transparent = false }) {
+  function material({ rgb, kind = 1, seed = 0, transparent = false, perfect = 0 }) {
     return new THREE.ShaderMaterial({
       vertexShader: SLAB_VERT, fragmentShader: SLAB_FRAG, transparent,
       uniforms: {
         ...U,
         uColor: { value: color(rgb) }, uSize: { value: new THREE.Vector3(1, 1, 1) }, uPat: { value: new THREE.Vector2() },
-        uSeed: { value: seed }, uFlash: { value: 0 }, uAlpha: { value: 1 }, uKind: { value: kind },
+        uSeed: { value: seed }, uFlash: { value: 0 }, uAlpha: { value: 1 }, uKind: { value: kind }, uPerfect: { value: perfect },
       },
     });
   }
@@ -156,6 +159,10 @@ export function createScene(canvas, { reduced = false } = {}) {
   scene.add(tower);
   const skyline = createSkyline(scene);
   const floors = [];          // { mesh, n, rect, settle, squash, grow: { from, to, t } }
+  const spires = [];          // Radiant Golden Cantilever spires crowning overdrive floors
+  const spireGold = new THREE.MeshBasicMaterial({ color: 0xffd659 });
+  const spireGlow = new THREE.MeshBasicMaterial({ color: 0xfff8cf });
+  const spireTrim = new THREE.MeshBasicMaterial({ color: 0x2b1d4a });
   let moving = null;          // { mesh, n }
   const pieces = [];          // falling: { mesh, vel, spin, age, ground }
   const rings = [];
@@ -176,11 +183,37 @@ export function createScene(canvas, { reduced = false } = {}) {
     mesh.position.set(rect.x, levelY(n) + FLOOR_H / 2, rect.z);
     mesh.material.uniforms.uSize.value.set(rect.w, FLOOR_H, rect.d);
   }
-  function floorMesh(rect, n, kind) {
-    const mat = material({ rgb: n === 0 ? LOBBY : floorRgb(n), kind: n === 0 ? 2 : 1, seed: seedOf(n) });
+  function addSpires(rect, n) {
+    const group = new THREE.Group();
+    const topY = levelY(n) + FLOOR_H;
+    const hw = Math.max(0.18, rect.w * 0.5 - 0.14);
+    const hd = Math.max(0.18, rect.d * 0.5 - 0.14);
+    const beacons = [];
+    for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      const cx = rect.x + sx * hw, cz = rect.z + sz * hd;
+      const base = new THREE.Mesh(box, spireTrim);
+      base.scale.set(0.16, 0.08, 0.16);
+      base.position.set(cx, topY + 0.04, cz);
+      const shaft = new THREE.Mesh(box, spireGold);
+      shaft.scale.set(0.08, 0.34, 0.08);
+      shaft.position.set(cx, topY + 0.23, cz);
+      const tip = new THREE.Mesh(box, spireGlow);
+      tip.scale.set(0.11, 0.11, 0.11);
+      tip.position.set(cx, topY + 0.45, cz);
+      tip.rotation.set(Math.PI / 4, Math.PI / 4, 0);
+      group.add(base, shaft, tip);
+      beacons.push({ mesh: tip, y0: topY + 0.45, phase: (sx * 1.7 + sz * 2.3 + n) });
+    }
+    tower.add(group);
+    spires.push({ group, beacons });
+  }
+  function floorMesh(rect, n, kind, spire = false) {
+    const perfect = spire ? 2 : kind === 'perfect' ? 1 : 0;
+    const mat = material({ rgb: n === 0 ? LOBBY : floorRgb(n), kind: n === 0 ? 2 : 1, seed: seedOf(n), perfect });
     const mesh = new THREE.Mesh(box, mat);
     setRect(mesh, rect, n);
     tower.add(mesh);
+    if (spire) addSpires(rect, n);
     return { mesh, n, rect: { ...rect }, settle: 0, squash: 0, grow: null, kind };
   }
   function disposeMesh(mesh) {
@@ -190,6 +223,8 @@ export function createScene(canvas, { reduced = false } = {}) {
   function clearTower() {
     for (const f of floors) disposeMesh(f.mesh);
     floors.length = 0;
+    for (const sp of spires) sp.group.parent?.remove(sp.group);
+    spires.length = 0;
     if (moving) { disposeMesh(moving.mesh); moving = null; }
     for (const p of pieces) disposeMesh(p.mesh);
     pieces.length = 0;
@@ -199,7 +234,7 @@ export function createScene(canvas, { reduced = false } = {}) {
   function buildTower(list) {
     clearTower();
     skyline.reset(levelY(list.length));
-    for (const f of list) floors.push(floorMesh(f, f.n, f.kind));
+    for (const f of list) floors.push(floorMesh(f, f.n, f.kind, Boolean(f.spire)));
   }
 
   function setMoving(rect, n, pat) {
@@ -214,12 +249,12 @@ export function createScene(canvas, { reduced = false } = {}) {
     setRect(moving.mesh, rect, n);
   }
   let crane = null;
-  function lift(c) {
+  function lift(c, focused = false) {
     if (!moving) return;
     if (!crane) crane=carrier(tower);
     moving.mesh.position.y += c.height;
     const mesh = moving.mesh;
-    crane.fly({x:mesh.position.x,z:mesh.position.z,w:mesh.scale.x,d:mesh.scale.z},mesh.position.y+1.03+FLOOR_H/2,reduced?0:time,c.fall>0,c.brake);
+    crane.fly({x:mesh.position.x,z:mesh.position.z,w:mesh.scale.x,d:mesh.scale.z},mesh.position.y+1.03+FLOOR_H/2,reduced?0:time,c.fall>0,c.brake,focused);
   }
   function hideMoving() { crane?.hide(); if (moving) { disposeMesh(moving.mesh); moving = null; } }
   const patOf = (n) => { const f = floors[floors.length - 1]; return f ? f.mesh.material.uniforms.uPat.value : null; };
@@ -247,7 +282,11 @@ export function createScene(canvas, { reduced = false } = {}) {
       if (k === 'x') fp.x += ev.fallen.x - m.x; else fp.y += ev.fallen.z - m.z;
       fall(ev.fallen, n, k, Math.sign(ev.delta) || 1, ev.speed, fp, false);
     }
-    if (ev.kind === 'perfect') mesh.material.uniforms.uFlash.value = 0.62;
+    if (ev.kind === 'perfect') {
+      mesh.material.uniforms.uFlash.value = ev.cantilever ? 0.92 : 0.62;
+      mesh.material.uniforms.uPerfect.value = ev.cantilever ? 2 : 1;
+    }
+    if (ev.spire || ev.cantilever) addSpires(ev.placed, n);
     return entry;
   }
   // a miss: the whole floor falls
@@ -364,6 +403,13 @@ export function createScene(canvas, { reduced = false } = {}) {
   function update(dt) {
     time += dt;
     S.uTime.value = time;
+    U.uTime.value = time;
+    for (const sp of spires) {
+      for (const b of sp.beacons) {
+        b.mesh.position.y = b.y0 + (reduced ? 0 : Math.sin(time * 4.2 + b.phase) * 0.035);
+        b.mesh.rotation.y = time * 2.1 + b.phase;
+      }
+    }
     // the drop's little nudge (the tower dips under the new floor): a spring back to rest
     bumpV += (-bump * 220 - bumpV * 22) * dt;
     bump += bumpV * dt;
@@ -500,6 +546,6 @@ export function createScene(canvas, { reduced = false } = {}) {
     get mode() { return mode; },
     get ppu() { return view.h / cam.tall; },
     get busy() { return pieces.length > 0 || rings.some((r) => r.t < 1) || Math.abs(cam.tall - want.tall) > 0.01 || Math.abs(cam.fy - want.fy) > 0.005; },
-    dispose() { disposed = true; S.uHarbor.value?.dispose(); clearTower(); skyline.dispose(); renderer.dispose(); },
+    dispose() { disposed = true; S.uHarbor.value?.dispose(); spireGold.dispose(); spireGlow.dispose(); spireTrim.dispose(); clearTower(); skyline.dispose(); renderer.dispose(); },
   };
 }

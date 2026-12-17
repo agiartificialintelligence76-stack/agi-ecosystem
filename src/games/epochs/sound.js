@@ -24,6 +24,16 @@ export function createSfx(a) {
     win() { a.sfx('levelup'); },
     star(i) { a.tone({ freq: [784, 988, 1319][i] || 1319, type: 'square', dur: 0.08, vol: 0.08 }); a.tone({ freq: ([784, 988, 1319][i] || 1319) * 1.5, type: 'triangle', dur: 0.2, vol: 0.08, at: 0.06 }); },
     world() { [523, 659, 784, 1047, 1319, 1568].forEach((f, i) => a.tone({ freq: f, type: 'triangle', dur: 0.2, vol: 0.1, at: i * 0.08 })); },
+    splice() {
+      a.sfx('whoosh', { pitch: 1.35 });
+      a.sfx('shimmer', { pitch: 1.05 });
+    },
+    chronoSync(streak = 1) {
+      a.sfx('parry', { pitch: 1.1 });
+      a.comboChime(streak + 2, { base: 523.25, vol: 0.17 });
+      a.chord([587.33, 880, 1174.66, 1567.98], { type: 'triangle', dur: 0.45, vol: 0.08, strum: 0.03 });
+    },
+    fanfare(rank = 'S') { a.fanfare(rank); },
     out() { a.sfx('lose'); },
     select() { a.sfx('select'); },
     back() { a.sfx('back'); },

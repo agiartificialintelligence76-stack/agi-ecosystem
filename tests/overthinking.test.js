@@ -22,6 +22,7 @@ import {
 import { createBot, drive, targets, PROFILES } from '../src/games/overthinking/ai.js';
 import { JOURNAL, JOURNAL_PAGES, JOURNAL_SIZE, journalLine, lineId, SAY, say, hourLine, endLine, shareText, sizeWord, TIPS } from '../src/games/overthinking/lines.js';
 import { STICKERS, RIBBONS, ribbonOf, fresh, load, applyRun, totalStars, nextNight, nightOpen, ribbonOpen } from '../src/games/overthinking/progress.js';
+import { moonrise, point, shoot, LUCID_DUR } from '../src/games/overthinking/moon.js';
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const near = (a, b, eps = 1e-6) => Math.abs(a - b) <= eps;
@@ -752,4 +753,56 @@ test('lanterns need clean captures, reset on timeout and pay once for each const
   assert.equal(S.constellation.round, 1);
   assert.equal(S.hold, 4);
   assert.equal(events(S, 'wish')[0].bonus, 300);
+});
+
+test('Moon Billiards Lucid Bank-Shot, Lucid Dream Overdrive, constellation arcs and 4+ chain moon-charge restore', () => {
+  const S = quiet({ cfg: { ...night(), constellations: true }, aspect: 1 });
+  moonrise(S);
+  const mx = S.moon.x, my = S.moon.y;
+  // Aim off the left cushion (x = 1.02) so the moon reflects into the cluster after 1 bank.
+  const bankY = my - 4;
+  const hitY = bankY - 4;
+  const shootBank = (kind) => {
+    S.moon.x = mx; S.moon.y = my; S.moon.balls = [];
+    spawn(S, kind, mx, hitY);
+    spawn(S, kind, mx + 1.1, hitY);
+    drain(S);
+    assert.equal(point(S, 1.02, bankY), true);
+    assert.equal(shoot(S), true);
+    run(S, 1.4);
+    return drain(S);
+  };
+
+  const ev1 = shootBank('heart');
+  assert.ok(ev1.some((e) => e.type === 'bank'), 'cushion bounce emitted before clear');
+  const lucid1 = ev1.find((e) => e.type === 'lucid');
+  assert.ok(lucid1, 'lucid bonus event emitted on banked clear');
+  assert.ok(lucid1.bounces >= 1 && lucid1.mult === 1.5 && lucid1.extra > 0, '1-bank clear pays 1.5x Lucid Bank Bonus');
+  assert.equal(S.moon.bankClears, 1);
+  assert.ok(S.moon.lucid > 0 && S.moon.lucid < 1, 'Lucid Overdrive gauge charged');
+  assert.ok(S.moon.arcs.length >= 1, 'luminous constellation arc connects cleared thoughts');
+
+  // Two more banked clears push the Lucid gauge to 100% and ignite Lucid Dream Overdrive.
+  shootBank('star');
+  const ev3 = shootBank('moon');
+  const ignited = ev3.find((e) => e.type === 'lucid' && e.ignited);
+  assert.ok(ignited, '3rd banked clear ignites Lucid Dream Overdrive');
+  assert.equal(S.moon.lucidCount, 1);
+  assert.ok(S.moon.lucidT > 0 && S.moon.lucidT <= LUCID_DUR, 'Lucid Dream Overdrive timer active');
+  assert.equal(S.moon.ready, true, 'Lucid Dream Overdrive primes Triple Moon charge');
+
+  // Clearing 4+ thoughts in one direct shot restores bonus Triple Moon charge even when uncharged.
+  const S2 = quiet({ cfg: { ...night(), constellations: true }, aspect: 1 });
+  moonrise(S2);
+  S2.moon.ready = false;
+  const cx = S2.W * 0.5, cy = S2.H * 0.35;
+  for (const [dx, dy] of [[-0.8, 0], [0.8, 0], [0, -0.8], [0, 0.8]]) spawn(S2, 'cookie', cx + dx, cy + dy);
+  drain(S2);
+  assert.equal(point(S2, cx, cy), true);
+  assert.equal(shoot(S2), true);
+  run(S2, 1.0);
+  const evChain = drain(S2);
+  const restored = evChain.find((e) => e.type === 'lucid' && e.chainRestored);
+  assert.ok(restored && restored.cleared >= 4, '4+ chain emits constellation cascade restoration');
+  assert.equal(S2.moon.ready, true, '4+ chain restores bonus Triple Moon charge');
 });

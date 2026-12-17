@@ -4,7 +4,7 @@ import { createLoop } from '../kit/loop.js';
 import { pointer } from '../kit/input.js';
 import { counter, plate, planTrain, rush } from './domino.js';
 import { REWORK, DEMO, SEED, REDUCED, TOUCH } from '../kit/env.js';
-import { fmt } from '../kit/fx.js';
+import { fmt, gradeOf, Hitstop } from '../kit/fx.js';
 import { HZ, FOODS, DAILY_TICKS, createRun, dailySeed, serve, tick, plan, wants, multiplier, tea } from './rules.js';
 import { createRenderer, hitTest, plateAt } from './render.js';
 import { say, shareText } from './lines.js';
@@ -17,7 +17,7 @@ const shell = createShell({
     steps: [
       ['Grab a starter', 'Tap a dish or sweep the chopsticks across plates. Your dish lights up on every matching tray.'],
       ['Chain the table', 'The second dish becomes your next starter. Finish another tray within three seconds for a combo. Link all three to restore a heart.'],
-      ['Reorder', 'Switch to another starter whenever you like. A dish nobody can use costs one second.'],
+      ['Omakase Rush', 'A 3-guest Domino Chain ignites Omakase Rush: 2× bonus points, a steam patience cushion, and a glowing Golden Toro Special plate on the belt!'],
       ['Tea break', 'Pour tea to stop the patience bars for five seconds, or tap a diner to reverse a tray. Four orders refill the pot.'],
       ['Last stop', 'Each missed tray costs a heart. Daily Run lasts 60 seconds.'],
     ],
@@ -40,6 +40,9 @@ const shell = createShell({
   onQuit: () => queueMicrotask(title),
 });
 const score = shell.chip('Score', 0, {accent:true});
+const omakaseMeter = shell.meter('Omakase', { tone: 'gold' });
+if (!REWORK) omakaseMeter.hide(true);
+const hitstop = new Hitstop();
 const canvas = el('canvas', {class:'bs-counter', tabindex:-1});
 const draw = createRenderer(canvas);
 const hearts = el('b'), streak = el('strong'), clock = el('span'), hint = el('span');
@@ -69,13 +72,14 @@ function useTea(seat) {
 }
 pour.addEventListener('click', () => useTea(-1));
 
-let run, effects, wait, t = 0;
+let run, effects, wait, t = 0, wasOmakase = false;
 
 function chime(kind, notes, complete) {
   const a = shell.audio;
   if (DEMO || !a.settings.sound) return;
   if (!notes) {
     a.tone({freq:216,slide:78,dur:.21,vol:.13,type:'triangle'});
+    a.impact(0.65);
     return;
   }
   const base = [330,392,440,523,587][kind];
@@ -90,6 +94,9 @@ function chime(kind, notes, complete) {
 
 function title() {
   run = null;
+  wasOmakase = false;
+  draw.clearFx();
+  hitstop.clear();
   const best = shell.store.best('daily:' + dailySeed().day);
   shell.title({
     logo:['BENTO',{text:'SHIFT',tone:'accent'}],
@@ -101,14 +108,23 @@ function title() {
   });
 }
 
+function updateMeter() {
+  if (!REWORK || !run?.omakase) return;
+  const o = run.omakase;
+  const ratio = o.active ? o.fever / o.maxFever : o.gauge;
+  omakaseMeter.set(ratio, { hot: o.active, text: o.active ? 'OMAKASE ×2' : 'Omakase' });
+}
+
 function hud() {
   if (DEMO) return;
   teaStatus();
   hearts.textContent = '♥'.repeat(run.lives) + '♡'.repeat(3-run.lives);
-  streak.textContent = multiplier(run) + '× · ' + run.streak + ' hits';
+  const mult = multiplier(run) * (run.omakase?.active ? run.omakase.mult : 1);
+  streak.textContent = mult + '× · ' + run.streak + ' hits';
   clock.textContent = run.mode === 'daily' ? 'Daily · ' + Math.ceil((DAILY_TICKS-run.elapsed)/HZ) + 's'
     : run.served + (run.served === 1 ? ' bento' : ' bentos');
   score.set(run.score, {pop:!REDUCED && run.score > score.value});
+  updateMeter();
   describeOrders();
 }
 
@@ -122,9 +138,12 @@ function start(mode) {
   run = (REWORK ? counter : createRun)({mode,...options});
   effects = [];
   wait = 59;
+  wasOmakase = false;
+  draw.clearFx();
+  hitstop.clear();
   shell.started({ count:!DEMO });
   if (DEMO) return;
-  hint.textContent = REWORK ? 'tap the two dishes on any tray, left to right.' : 'swap the bunny’s dishes to set up a triple.';
+  hint.textContent = REWORK ? 'tap two dishes per tray left to right. chain 3 for Omakase Rush!' : 'swap the bunny’s dishes to set up a triple.';
   hud();
   canvas.focus({preventScroll:true});
   chime(0,3,true);
@@ -132,11 +151,15 @@ function start(mode) {
 
 function end() {
   if (DEMO) { start('run'); return; }
+  const rank = gradeOf(run.score, [1200, 3200, 6500, 11000]);
+  if (run.won || run.score >= 3200) shell.audio.fanfare(rank);
+  const stats = [['Bentos',run.served],['Best streak',run.bestStreak],['Doubles',run.doubles],['Triples',run.triples]];
+  if (REWORK && run.omakase) stats.push(['Omakase rushes', run.omakase.rushes], ['Golden specials', run.omakase.goldenServed]);
   shell.over({
     title:run.won ? 'Lunch rush cleared!' : 'Kitchen closed',
-    score:run.score, bestKey:run.mode === 'daily' ? 'daily:' + run.day : 'best',
+    score:run.score, rank, bestKey:run.mode === 'daily' ? 'daily:' + run.day : 'best',
     label:run.mode === 'daily' ? 'Daily Run · ' + run.day : 'Endless points',
-    stats:[['Bentos',run.served],['Best streak',run.bestStreak],['Doubles',run.doubles],['Triples',run.triples]],
+    stats,
     line:say(run.won ? 'won' : 'over',run.score), share:shareText(run),
     onAgain:() => start(run.mode), onMenu:title,
   });
@@ -146,18 +169,32 @@ function pick(index) {
   const event = (REWORK ? plate : serve)(run,index);
   if (!event) return;
   const [x,y] = plateAt(run,index,REDUCED);
-  if (!REDUCED && (!REWORK || event.finished || !event.starter)) effects.push({...event,x,y,at:run.elapsed});
-  if (DEMO) return;
+  if (!REDUCED && (!REWORK || event.finished || !event.starter || event.golden)) effects.push({...event,x,y,at:run.elapsed});
+  draw.onServe(event, x, y);
   const n = event.combo || event.seats.length;
+  if (event.omakaseIgnited || n === 3) hitstop.hit(0.06);
+  else if (event.golden) hitstop.hit(0.045);
+  if (DEMO) return;
   if (REWORK) {
     if (n===3) award('bentoshift');
-    hint.textContent = n===3 ? 'through service! all three on one ticket.' :
-      n===2 ? 'double! catch the third before the bell.' :
-      n ? 'last dish carries over. link another tray!' :
-      event.starter ? FOODS[event.kind].toLowerCase()+' in hand. pick the dish on its right.' :
-      'no takers. start from a left dish.';
+    if (event.omakaseIgnited) {
+      shell.audio.fever(true);
+      shell.audio.comboChime(5, { base: 440, vol: 0.18 });
+      hint.textContent = 'omakase rush! 2× bonus + golden toro special on the belt!';
+    } else if (event.golden) {
+      shell.audio.sfx('shimmer', { pitch: 1.18 });
+      shell.audio.sfx('crit', { pitch: 1.05 });
+      hint.textContent = 'golden toro special! +' + fmt(event.points) + ' points!';
+    } else {
+      if (n >= 1) shell.audio.comboChime(n + (run.omakase?.active ? 2 : 0), { base: 392, vol: 0.15 });
+      hint.textContent = n===3 ? 'through service! all three on one ticket.' :
+        n===2 ? 'double! catch the third for Omakase Rush!' :
+        n ? 'last dish carries over. link another tray!' :
+        event.starter ? FOODS[event.kind].toLowerCase()+' in hand. pick the dish on its right.' :
+        'no takers. start from a left dish.';
+    }
     chime(event.kind,n || Number(event.starter),event.finished);
-    shell.haptic(n>1?20:7);
+    shell.haptic(n>1 || event.golden ? 22 : 7);
     hud();
     return;
   }
@@ -204,7 +241,9 @@ createLoop({
   step:1/HZ, paused:() => shell.state === 'pause' || shell.state === 'over',
   update(dt) {
     t += dt;
+    draw.updateFx(dt, run);
     if (!run || run.over) return;
+    if (hitstop.step(dt)) return;
     if (DEMO && --wait <= 0) {
       if (!REWORK && !run.started) tea(run,1);
       else if (run.tea===4 && !run.steam) tea(run);
@@ -215,12 +254,18 @@ createLoop({
     const arriving = !DEMO && (REWORK ? run.arrive===1 : run.guests.some(g => g.rest === 1));
     const steaming = !!run.steam;
     const lost = REWORK ? rush(run) : tick(run);
-    if (REWORK && arriving) hint.textContent='new table! find a starter to link all three.';
+    if (REWORK && run.omakase) {
+      if (wasOmakase && !run.omakase.active && !DEMO) shell.audio.fever(false);
+      wasOmakase = run.omakase.active;
+      if (run.elapsed % 6 === 0) updateMeter();
+    }
+    if (REWORK && arriving) hint.textContent = run.omakase?.active ? 'omakase rush! snag the golden plate for huge points!' : 'new table! find a starter to link all three.';
     if (!DEMO && steaming && run.steam % HZ === 0) teaStatus();
     if (run.over) { end(); return; }
     if (arriving && !lost) { describeOrders(); teaStatus(); }
     if (!DEMO && lost) {
       hint.textContent = say('lost',run.elapsed);
+      draw.onLost();
       chime(1,0);
       hud();
     } else if (!DEMO && run.started && run.mode === 'daily' && run.elapsed % HZ === 0) {

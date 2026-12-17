@@ -6,6 +6,8 @@ export const FINISH = LEG * 3;
 export const WIDTH = 12;
 export const FLOOR = 1.1;
 export const CEILING = 19;
+export const GALE_MAX = 100;
+export const DRAGONBURST_TIME = 4.2;
 export const ZONES = ['Bellwind Bay', 'The Whale Road', 'Lantern Strait'];
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 export const mix = (a,b,f) => a+(b-a)*f;
@@ -64,11 +66,30 @@ export function opening(row, t) {
 export function start({mode='rally',seed=1,day=''}={}) {
   return {mode,seed:seed>>>0,day,course:gates(seed),tick:0,t:0,d:0,x:0,y:8,
     speed:21,vx:0,vy:0,bank:0,pitch:0,dive:0,charge:0,burst:0,skim:0,skimming:false,
+    gale:0,surge:0,surges:0,nearMissTime:0,
     combo:0,best:0,perfect:0,hit:0,miss:0,gold:0,home:0,escorts:[],released:[],skips:0,breaks:0,health:3,
     index:0,score:0,hurt:0,won:false,over:false,events:[],last:null};
 }
 export const current = s => s.course[s.index];
 export const zone = s => Math.min(2,Math.floor((s.index-(s.won?1:0))/LEG)%3);
+export const galeReady = s => Boolean(s && s.gale >= GALE_MAX && s.surge <= 0);
+export function flightGrade(s) {
+  if (!s) return 'C';
+  if (s.score >= 13500 || (s.won && s.home >= 6 && s.perfect >= 24)) return 'S+';
+  if (s.score >= 9000 || (s.won && s.home >= 4)) return 'S';
+  if (s.score >= 5500 || s.best >= 14) return 'A';
+  if (s.score >= 2500 || s.hit >= 10) return 'B';
+  return 'C';
+}
+export function liveFlightRank(s) {
+  if (!s) return 'C';
+  const v = (s.combo || 0) * 4 + (s.escorts?.length || 0) * 14 + (s.surge > 0 ? 35 : 0) + (s.burst > 0 ? 25 : 0);
+  if (v >= 95) return 'S+';
+  if (v >= 65) return 'S';
+  if (v >= 38) return 'A';
+  if (v >= 16) return 'B';
+  return 'C';
+}
 export const inputAxis = (axis,target,pos,speed) => Number.isFinite(target)
   ? clamp((target-pos)*6/speed,-1,1) : clamp(axis||0,-1,1);
 
@@ -82,13 +103,21 @@ function charge(s,amount) {
   s.charge=Math.min(1,s.charge+amount);
   if(s.charge===1) emit(s,'charged');
 }
+function addGale(s, amount) {
+  if (s.surge > 0 || s.gale >= GALE_MAX) return;
+  s.gale = Math.min(GALE_MAX, s.gale + amount);
+}
 
 function cross(s,row,x,y) {
   const target=opening(row,s.t);
   const near = g => Math.hypot(x-g.x,y-g.y)/g.r;
-  const gold = !!row.gold && near(row.gold)<near(target);
+  const surging = s.surge > 0;
+  // Dragonburst Flock Surge widens magnetic pull on gold hatchlings & rings.
+  const goldDist = row.gold ? near(row.gold) : Infinity;
+  const targetDist = near(target);
+  const gold = !!row.gold && (goldDist < targetDist || (surging && goldDist <= 1.55));
   const g = gold ? row.gold : target, error=near(g);
-  const save=error>1 && s.burst>0 && error<=1.8;
+  const save=error>1 && ((s.burst>0 && error<=1.8) || (surging && error<=(gold ? 1.55 : 1.65)));
   const center=error<=.37;
   const success=error<=1 || save;
   let points=0;
@@ -106,6 +135,7 @@ function cross(s,row,x,y) {
     }
     points=(center?200:100)+(gold?240:0)+25*Math.min(8,s.combo-1);
     if(s.burst>0) points*=2;
+    if(surging) points = Math.round(points * 1.5) + s.escorts.length * 40;
     if(row.beacon) {
       s.released=s.escorts;
       s.escorts=[];
@@ -115,6 +145,8 @@ function cross(s,row,x,y) {
     }
     s.score+=points;
     charge(s,(center ? .33 : .18)+(gold ? .22 : 0));
+    const rimGraze = error >= .72 && error <= 1 ? 20 : 0;
+    addGale(s, (center ? 24 : 14) + (gold ? 16 : 0) + (row.beacon ? 18 : 0) + rimGraze);
   } else {
     s.combo=0;
     s.miss++;
@@ -143,11 +175,22 @@ export function update(s,input={}) {
   const row=current(s);
   s.hurt=Math.max(0,s.hurt-STEP);
   s.burst=Math.max(0,s.burst-STEP);
+  s.surge=Math.max(0,s.surge-STEP);
   if(input.break && s.charge===1 && !s.burst) {
     s.burst=3.6;
     s.charge=0;
     s.breaks++;
+    addGale(s, 25);
     emit(s,'flare');
+  }
+  if(input.surge && s.gale>=GALE_MAX && !s.surge) {
+    s.gale=0;
+    s.surge=DRAGONBURST_TIME;
+    s.surges++;
+    s.speed=clamp(s.speed+9,16,54);
+    const points=150;
+    s.score+=points;
+    emit(s,'surge',{points,flock:s.escorts.length});
   }
   const ax=inputAxis(input.horizontal,input.x,s.x,16.5);
   const ay=inputAxis(input.vertical,input.y,s.y,14.5);
@@ -166,17 +209,24 @@ export function update(s,input={}) {
     if(!s.skimming) emit(s,'dive');
     s.skim=Math.min(1,s.skim+STEP*1.7);
     charge(s,STEP*.31);
+    addGale(s,STEP*18);
   } else if(s.skimming && s.skim>.45) {
     // Lift out of a sustained skim to convert its wake into a catapult.
     s.skips++;
     s.speed+=s.skim*7;
     s.score+=75;
+    addGale(s,22);
     emit(s,'skip',{points:75});
   }
   if(!skim) s.skim=0;
   s.skimming=skim;
-  const speed=23+zone(s)*2.9+(s.burst>0?11:0)+(skim?3:0);
-  s.speed=clamp(s.speed+(speed-s.speed)*STEP*1.35-s.vy*STEP*.57,16,46);
+  // Close cliff/island edge skim builds Gale Charge smoothly!
+  if(Math.abs(s.x)>=WIDTH-1.45 && s.speed>=22) {
+    s.nearMissTime+=STEP;
+    addGale(s,STEP*24);
+  }
+  const speed=23+zone(s)*2.9+(s.burst>0?11:0)+(s.surge>0?12:0)+(skim?3:0);
+  s.speed=clamp(s.speed+(speed-s.speed)*STEP*1.35-s.vy*STEP*.57,16,s.surge>0?54:46);
   const prior=s.d;
   s.d+=STEP*s.speed;
   if(s.d>=row.d) {

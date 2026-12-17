@@ -673,3 +673,54 @@ test('pearl ring turns a regular shot wild on crossing, preserving forecast and 
   if (r.k !== WILD || !r.pearl || r.wild !== forecast.wild || pearl(g)) throw Error('wild');
   if (g.pearlReady !== 4) throw Error('cooldown');
 });
+
+test('Bank-Shot Torpedo & Pearl Tsunami Overdrive: wall banks award bonus & 2x Pearl charge, Rainbow Pierce drills clusters', async () => {
+  const { Game, BANK_BONUS } = await import('../src/games/bubblesort/rules.js');
+  // Compare straight pop vs wall-banked pop
+  const straight = new Game({ mode: 'level', def: { ...levelAt(1), shots: 30, rows: ['a a . . . . . . . . .', ' . . . . . . . . . .'] }, seed: 5 });
+  straight.queue = [1, 1];
+  const rStraight = straight.fire(Math.atan2(LAUNCHER.y - straight.board.y(0), straight.board.x(0, 2) - LAUNCHER.x));
+  assert.equal(rStraight.path.bounces, 0);
+  assert.equal(rStraight.bankBonus, 0);
+  assert.ok(rStraight.pearlGauge > 0 && rStraight.pearlGauge < 0.3);
+
+  const banked = new Game({ mode: 'level', def: { ...levelAt(1), shots: 30, rows: ['a a . . . . . . . . .', ' a . . . . . . . . .'] }, seed: 5 });
+  banked.queue = [1, 1];
+  // Aim left toward wall x=1 so it bounces right into the 'a' cluster
+  const wallY = banked.board.y(1);
+  const dx = (banked.board.x(1, 0) - 1) + (LAUNCHER.x - 1);
+  const bankAngle = Math.PI - Math.atan2(LAUNCHER.y - wallY, dx);
+  const rBank = banked.fire(bankAngle);
+  assert.ok(rBank.path.bounces >= 1, 'wall-banked shot');
+  assert.ok(rBank.pops.length >= 3, 'bank shot popped cluster');
+  assert.equal(rBank.bankBonus, BANK_BONUS * rBank.path.bounces);
+  assert.ok(rBank.pearlGauge >= rStraight.pearlGauge * 1.9, 'wall bank charges Pearl gauge 2x faster');
+
+  // Unleash full Pearl Tsunami -> Rainbow Pierce Shot drills straight through cluster & drops floating bubbles
+  const ts = new Game({
+    mode: 'level',
+    def: {
+      ...levelAt(9),
+      shots: 25,
+      rows: [
+        'a b c d e f a b c d e',
+        ' b c d e f a b c d e',
+        'c d e # # # e d c b a',
+        ' . . . . M . . . . .',
+      ],
+    },
+    seed: 11,
+  });
+  assert.equal(ts.armTsunami(), false, 'cannot arm until gauge is full');
+  ts.pearlGauge = 1;
+  assert.equal(ts.tsunamiReady, true);
+  assert.equal(ts.armTsunami(), true);
+  assert.equal(ts.tsunamiArmed, true);
+  const pierced = ts.fire(deg(90));
+  assert.equal(pierced.tsunami, true);
+  assert.ok(pierced.pierced >= 4, `pierced straight through cluster & stones (${pierced.pierced})`);
+  assert.equal(ts.pearlGauge, 0, 'tsunami gauge spent');
+  assert.equal(ts.tsunamiArmed, false);
+  assert.equal(ts.stats.tsunamis, 1);
+  assert.ok(pierced.drops.some((d) => d.k === MEMORY) || ts.board.count((k) => k === MEMORY) === 1, 'memories are spared from direct pierce destruction');
+});

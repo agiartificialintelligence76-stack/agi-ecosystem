@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  CEILING, FINISH, FLOOR, LEG, STEP, WIDTH, current, dailySeed, gates, opening, pilot, start, update, zone,
+  CEILING, FINISH, FLOOR, LEG, STEP, WIDTH, GALE_MAX, DRAGONBURST_TIME,
+  current, dailySeed, gates, opening, pilot, start, update, zone, galeReady, flightGrade, liveFlightRank,
 } from '../src/games/skybreak/tailwind/rules.js';
 
 // Place a stationary rider just before the next gate plane. Scoring, health
@@ -250,4 +251,44 @@ test('post-flight commentary and shared results describe the actual mode and res
     assert.doesNotMatch(line,/\b(buy|sell|invest|trading|profit)\b/);
     assert.ok(line.length > 10);
   }
+});
+
+test('Gale Charge builds on gates and cliff skims and powers Dragonburst Flock Surge with wider magnet & flock bonuses', () => {
+  const s = start({ seed: 19 });
+  assert.equal(s.gale, 0);
+  assert.equal(galeReady(s), false);
+  // Cannot unleash Dragonburst before Gale Charge is full
+  assert.deepEqual(update(s, { surge: true }), []);
+  // Build Gale Charge through consecutive gates + island edge skimming
+  for (let i = 0; i < 4; i++) cross(s);
+  assert.ok(s.gale > 50);
+  // Skim outer cliff edge to top off Gale Charge
+  s.x = WIDTH - 0.8;
+  s.speed = 26;
+  for (let i = 0; i < 240 && s.gale < GALE_MAX; i++) {
+    s.d = Math.min(s.d, current(s).d - 5);
+    update(s, { horizontal: 1 });
+  }
+  assert.equal(s.gale, GALE_MAX);
+  assert.equal(galeReady(s), true);
+  assert.ok(s.nearMissTime > 0);
+  // Ensure at least one escort hatchling so we verify V-formation flock bonus
+  s.escorts.push({ color: 0, at: s.tick });
+  const beforeScore = s.score;
+  const surgeEvents = update(s, { surge: true });
+  assert.equal(surgeEvents[0].kind, 'surge');
+  assert.equal(surgeEvents[0].points, 150);
+  assert.equal(s.gale, 0);
+  assert.equal(s.surges, 1);
+  assert.ok(s.surge > DRAGONBURST_TIME - .05);
+  assert.equal(s.score, beforeScore + 150);
+  assert.ok(['B', 'A', 'S', 'S+'].includes(liveFlightRank(s)));
+  // Wider magnetic pull saves a wide near-miss ring during Dragonburst Surge & awards flock bonus
+  const row = current(s);
+  const g = opening(row, s.t + STEP);
+  const ev = cross(s, { x: g.x, y: g.y + 1.35 * g.r });
+  assert.ok(ev.includes('ring'));
+  assert.equal(s.last.save, true);
+  assert.ok(s.last.points > 150);
+  assert.ok(['C', 'B', 'A', 'S', 'S+'].includes(flightGrade(s)));
 });

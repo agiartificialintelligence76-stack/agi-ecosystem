@@ -9,6 +9,7 @@ import { wordmark } from './lettering.js';
 import { pixelIcon } from './machines.js';
 import { observe, readAtlas, resumeLights, saveAtlas } from './atlas.js';
 import { createChart } from './chart.js';
+import { celestialRank } from './orbit.js';
 
 const write=(node,value)=>{if(node.textContent!==value)node.textContent=value;};
 const number=n=>n.toLocaleString('en-US');
@@ -38,13 +39,14 @@ function portrait(i){
 const tag=(label)=>el('span','sg-stat-name',label);
 
 export function createKeeper(shell,ui,g,old){
-  const score=el('b',null,'0'),best=el('b',null,'0');
+  const score=el('b',null,'0'),best=el('b',null,'0'),rankVal=el('b',null,'C');
   const chain=el('div','sg-tally',pixelIcon('chain'),score,tag('chain'));
   const record=el('div','sg-record',tag('Best'),best);
+  const rankChip=el('div','sg-rank',tag('Rank'),rankVal);
   const lit=STAGES.slice(1).map(()=>pixelIcon('crystal'));
   const series=el('span','sg-series','0/5');
   const crystals=el('button',{class:'sg-crystals',type:'button'},...lit,series);
-  shell.root.querySelector('.ak-hud').prepend(chain,record,crystals);
+  shell.root.querySelector('.ak-hud').prepend(chain,record,rankChip,crystals);
 
   const name=el('b'),goal=el('span','sg-target'),fill=el('i');
   const current=el('div','sg-form-name',name,goal);
@@ -64,7 +66,7 @@ export function createKeeper(shell,ui,g,old){
   const burst=el('span',{class:'sg-award',hidden:true,role:'status'});
   ui.view.append(burst);
 
-  let form=-1,high=-1,lastCount=-1,lastChain=-1,lastTick=-1,display=0;
+  let form=-1,high=-1,lastCount=-1,lastChain=-1,lastTick=-1,display=0,curRank='C';
   const sky=createChart(ui,g,crystals);
   let memory=read(old), atlas=readAtlas(old);
   function restore(o) {
@@ -100,6 +102,12 @@ export function createKeeper(shell,ui,g,old){
     fill.style.setProperty('--growth',stageProgress(s.run).toFixed(4));
     write(catches,number(memory.hits));write(recordTotal,number(memory.best));write(sets,number(atlas.sets));
     write(best,number(memory.best));
+    const nextRank=celestialRank({...g.comet,chain:Math.max(g.comet.chain,memory.best)},atlas.sets);
+    if(nextRank!==curRank){
+      curRank=nextRank;
+      write(rankVal,curRank);
+      rankChip.dataset.rank=curRank;
+    }
   }
   function impact(o,info){
     const completed=observe(atlas,o,info);
@@ -110,11 +118,11 @@ export function createKeeper(shell,ui,g,old){
     const isRecord=o.chain>memory.best;
     memory.best=Math.max(o.chain,memory.best);
     const milestone=[3,5,10,15].includes(o.chain)||o.chain%25===0;
-    if(info.full || milestone){
+    if(info.full || info.syzygyTriggered || info.starComet || milestone){
       burst.hidden=false;
-      burst.textContent=completed?(completed.gold?'★ ':'')+sky.nameAt(completed.finished)+'  ×48':isRecord?'NEW BEST  '+o.chain:o.chain+' IN A ROW';
-      burst.classList.toggle('is-full',info.full);
-      display=o.t+.88;
+      burst.textContent=completed?(completed.gold?'★ ':'')+sky.nameAt(completed.finished)+'  ×48':info.syzygyTriggered?'SYZYGY OVERDRIVE  ×2':info.starComet?'STAR-COMET  ×'+info.syzygyMult:isRecord?'NEW BEST  '+o.chain:o.chain+' IN A ROW';
+      burst.classList.toggle('is-full',info.full || info.syzygyTriggered || info.starComet);
+      display=o.t+.95;
     }
   }
   function frame(o,s){
@@ -143,5 +151,5 @@ export function createKeeper(shell,ui,g,old){
     form=lastChain=lastCount=lastTick=-1;
     display=0;
   }
-  return {impact,frame,reset,restore,get skySeed(){return sky.seed;},snapshot:()=>({...memory,...saveAtlas(atlas)})};
+  return {impact,frame,reset,restore,get rank(){return curRank;},get skySeed(){return sky.seed;},snapshot:()=>({...memory,...saveAtlas(atlas)})};
 }

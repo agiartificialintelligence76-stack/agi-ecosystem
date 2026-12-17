@@ -9,8 +9,14 @@
 // The game asks it nothing else: the song's clock, the screen and the sound stay outside, so a run plays the same in a
 // test, in the demo (its own AI pressing) and in the browser.
 import {
-  LANES, WINDOW, WORTH, FEVER_AT, FEVER_X, HOLD_GRACE, COMBO_CAP, judge, scoreOf, accuracyOf, gradeOf, stampOf,
+  LANES, WINDOW, WORTH, FEVER_AT, FEVER_X, HOLD_GRACE, COMBO_CAP, MAX_SCORE, judge, scoreOf, accuracyOf, gradeOf, stampOf,
 } from './rules.js';
+import { FeverMeter } from '../kit/fx.js';
+
+export const STARLIGHT_CHAIN = 12;
+export const STARLIGHT_DUR = 8.0;
+export const STARLIGHT_BONUS_MULT = 2; // +2x multiplier jump while Starlight Fever burns
+export const REMIX_DROP_BONUS = 2500;
 
 // a note let through is called a MISS a little after its window closes: a tap that happened in time but reached the
 // page late (a busy frame) is still judged by when it happened
@@ -47,7 +53,11 @@ export function createRun(input, { from = -Infinity, remix = false } = {}) {
   for (const n of notes) lanes[n.lane].queue.push(n);
   const units = notes.length + notes.filter((n) => n.hold > 0).length;
   const counts = { perfect: 0, great: 0, good: 0, miss: 0, break: 0 };
-  const st = { combo: 0, maxCombo: 0, fever: false, value: 0, comboSum: 0, worth: 0, judged: 0, last: -Infinity, regrabUntil: Infinity };
+  const starlight = new FeverMeter({ duration: STARLIGHT_DUR, mult: 1 + STARLIGHT_BONUS_MULT, drain: 0 });
+  const st = {
+    combo: 0, maxCombo: 0, fever: false, value: 0, comboSum: 0, worth: 0, judged: 0, last: -Infinity, regrabUntil: Infinity,
+    starlightChain: 0, remixDrops: 0, remixBonus: 0, groove: 0.6,
+  };
   let events = [];
   const emit = (e) => { events.push(e); return e; };
 
@@ -63,12 +73,28 @@ export function createRun(input, { from = -Infinity, remix = false } = {}) {
       if (st.fever) emit({ type: 'fever', on: false, t });
       st.fever = false;
       st.combo = 0;
+      st.starlightChain = 0;
+      st.groove = Math.max(0, st.groove - 0.22);
+      if (!starlight.active) starlight.value = Math.max(0, starlight.value - 0.35);
     } else {
       if (!tail) counts[kind]++;
       st.combo++;
       if (st.combo > st.maxCombo) st.maxCombo = st.combo;
       if (!st.fever && st.combo >= FEVER_AT) { st.fever = true; emit({ type: 'fever', on: true, t }); }
       if (st.combo % 100 === 0 || st.combo === FEVER_AT) emit({ type: 'milestone', combo: st.combo, t });
+      if (kind === 'perfect' || kind === 'great') {
+        st.starlightChain++;
+        st.groove = Math.min(1, st.groove + (kind === 'perfect' ? 0.04 : 0.02));
+        if (starlight.active) {
+          st.remixBonus += worth * 120 * STARLIGHT_BONUS_MULT;
+          starlight.charge(0.02, { auto: false });
+        } else {
+          const triggered = starlight.charge(1 / STARLIGHT_CHAIN + 1e-6, { auto: true });
+          if (triggered) emit({ type: 'starlight', on: true, mult: starlight.mult, combo: st.combo, t });
+        }
+      } else {
+        st.groove = Math.min(1, st.groove + 0.01);
+      }
     }
     if (tail && kind === 'perfect') counts.perfect++;
     st.comboSum += Math.min(st.combo, COMBO_CAP);
@@ -89,6 +115,8 @@ export function createRun(input, { from = -Infinity, remix = false } = {}) {
     notes, units, counts,
     // notes before `t` that nobody pressed: missed. Holds held to their end: done.
     update(t) {
+      const dt = st.last === -Infinity ? 0 : Math.max(0, t - st.last);
+      if (dt > 0 && starlight.step(dt) === 'end') emit({ type: 'starlight', on: false, t });
       for (let l = 0; l < LANES; l++) {
         const L = lanes[l];
         advance(L);
@@ -136,6 +164,18 @@ export function createRun(input, { from = -Infinity, remix = false } = {}) {
       n.head = kind;
       n.err = err;
       unit(kind, n, t);
+      if (n.link && (kind === 'perfect' || kind === 'great')) {
+        st.remixDrops++;
+        st.groove = Math.min(1, st.groove + 0.25);
+        const dropBonus = REMIX_DROP_BONUS * (starlight.active ? 2 : 1);
+        st.remixBonus += dropBonus;
+        if (starlight.active) {
+          starlight.timer = Math.min(starlight.duration, starlight.timer + 1.2);
+        } else if (starlight.charge(0.25, { auto: true })) {
+          emit({ type: 'starlight', on: true, mult: starlight.mult, combo: st.combo, t });
+        }
+        emit({ type: 'remixDrop', lane, kind, bonus: dropBonus, drops: st.remixDrops, groove: st.groove, starlight: starlight.active, note: n, t });
+      }
       L.cursor++;
       advance(L);
       if (n.hold > 0) L.active = n;
@@ -167,6 +207,11 @@ export function createRun(input, { from = -Infinity, remix = false } = {}) {
     warm(combo) {
       st.combo = combo; st.maxCombo = Math.max(st.maxCombo, combo);
       if (combo >= FEVER_AT) st.fever = true;
+      if (combo >= STARLIGHT_CHAIN) {
+        st.starlightChain = combo;
+        starlight.value = 1;
+        starlight.trigger();
+      }
     },
     crossover(lane, t) {
       const next=lanes[lane]?.cross;
@@ -178,8 +223,29 @@ export function createRun(input, { from = -Infinity, remix = false } = {}) {
     get combo() { return st.combo; },
     get maxCombo() { return st.maxCombo; },
     get fever() { return st.fever; },
+    get starlight() {
+      return {
+        active: starlight.active,
+        ratio: starlight.ratio,
+        mult: starlight.mult,
+        chain: st.starlightChain,
+        activations: starlight.activations,
+        timer: starlight.timer,
+      };
+    },
+    get multiplier() {
+      return Math.round(((st.fever ? FEVER_X / 10 : 1) + (starlight.active ? STARLIGHT_BONUS_MULT : 0)) * 10) / 10;
+    },
+    get remixDrops() { return st.remixDrops; },
+    get remixBonus() { return st.remixBonus; },
+    get groove() { return st.groove; },
     get judged() { return st.judged; },
-    get score() { return scoreOf(st, units); },
+    get score() {
+      const base = scoreOf(st, units);
+      if (!units || base === 0) return 0;
+      const boost = Math.min(MAX_SCORE - base, Math.round(st.remixBonus * 0.25));
+      return Math.min(MAX_SCORE, base + boost);
+    },
     get accuracy() { return accuracyOf(st.worth, st.judged); },
     // the final accuracy counts every unit of the chart (one not judged yet is worth nothing)
     get finalAccuracy() { return accuracyOf(st.worth, units); },

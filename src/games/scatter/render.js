@@ -1,5 +1,6 @@
 import { COLS, ROWS, SCATTER, WILD, GOLD } from './rules.js';
 import { REDUCED } from '../kit/env.js';
+import { Hitstop, Flash, drawSpeedLines } from '../kit/fx.js';
 import court from './court.webp';
 
 const CW = 100, CH = 122, W = COLS * CW, H = ROWS * CH;
@@ -183,10 +184,110 @@ function glint(c, x, y, r) {
   c.restore();
 }
 
+// Crackling electric lightning bolt connecting winning card centers.
+function lightningArc(c, x0, y0, x1, y1, t, seed = 0) {
+  if (REDUCED) return;
+  const steps = 6;
+  const dx = x1 - x0, dy = y1 - y0, len = Math.hypot(dx, dy) || 1;
+  const nx = -dy / len, ny = dx / len;
+  c.save();
+  c.globalCompositeOperation = 'lighter';
+  const trace = (jitter) => {
+    c.beginPath();
+    c.moveTo(x0, y0);
+    for (let s = 1; s < steps; s++) {
+      const f = s / steps;
+      const w = Math.sin(f * Math.PI) * jitter * Math.sin(t * 28 + s * 4.7 + seed * 1.9);
+      c.lineTo(x0 + dx * f + nx * w, y0 + dy * f + ny * w);
+    }
+    c.lineTo(x1, y1);
+    c.stroke();
+  };
+  c.lineCap = 'round'; c.lineJoin = 'round';
+  c.strokeStyle = 'rgba(72, 238, 255, 0.55)'; c.lineWidth = 7; trace(14);
+  c.strokeStyle = 'rgba(255, 224, 92, 0.92)'; c.lineWidth = 3.2; trace(12);
+  c.strokeStyle = '#ffffff'; c.lineWidth = 1.4; trace(9);
+  c.restore();
+}
+
+// Diagonal metallic gold-foil shimmer sweep across Gold cards.
+function goldShimmer(c, x, y, sx, sy, t, i) {
+  if (REDUCED || sx < .2) return;
+  const phase = ((t * .78 + i * .13) % 2.2) / 2.2;
+  if (phase > .48) return;
+  const sweep = -72 + (phase / .48) * 144;
+  c.save();
+  c.beginPath();
+  c.roundRect(x - 44 * sx, y - 54 * sy, 88 * sx, 108 * sy, 5);
+  c.clip();
+  c.globalCompositeOperation = 'lighter';
+  const g = c.createLinearGradient(x + sweep - 24, y - 48, x + sweep + 24, y + 48);
+  g.addColorStop(0, 'rgba(255, 250, 210, 0)');
+  g.addColorStop(.5, 'rgba(255, 252, 220, 0.48)');
+  g.addColorStop(1, 'rgba(255, 250, 210, 0)');
+  c.fillStyle = g;
+  c.fillRect(x - 48 * sx, y - 58 * sy, 96 * sx, 116 * sy);
+  c.restore();
+}
+
+// Radiant golden Raijin Storm Crown column halo.
+function stormHalo(c, col, t, active) {
+  if (col < 1 || col >= COLS - 1) return;
+  const x = col * CW;
+  const beat = REDUCED ? .75 : .6 + .4 * pulse(t, .72);
+  c.save();
+  c.globalCompositeOperation = 'lighter';
+  const g = c.createLinearGradient(x, 0, x + CW, 0);
+  g.addColorStop(0, 'rgba(255, 200, 48, 0)');
+  g.addColorStop(.5, active ? `rgba(255, 222, 86, ${.36 * beat})` : `rgba(255, 206, 62, ${.24 * beat})`);
+  g.addColorStop(1, 'rgba(255, 200, 48, 0)');
+  c.fillStyle = g;
+  c.fillRect(x, 0, CW, H);
+  c.strokeStyle = active ? `rgba(110, 245, 255, ${.85 * beat})` : `rgba(255, 216, 78, ${.78 * beat})`;
+  c.lineWidth = active ? 3.5 : 2.5;
+  c.strokeRect(x + 2, 2, CW - 4, H - 4);
+  if (!REDUCED) {
+    lightningArc(c, x + 6, 8, x + 6, H - 8, t * .7, col + 1);
+    lightningArc(c, x + CW - 6, 8, x + CW - 6, H - 8, t * .7, col + 7);
+  }
+  c.restore();
+  c.save();
+  c.fillStyle = 'rgba(22, 9, 38, 0.86)';
+  c.beginPath(); c.roundRect(x + 10, 4, CW - 20, 20, 10); c.fill();
+  c.strokeStyle = '#ffdf5a'; c.lineWidth = 1.6; c.stroke();
+  label(c, active ? 'STORM GOLD' : 'STORM READY', x + CW / 2, 14.5, 10.5, ['#fff', '#ffe36e', '#ff9b24'], CW - 24);
+  c.restore();
+}
+
+// Shrine Seal talisman ring drawn over a tactically held card.
+function sealRing(c, x, y, t) {
+  const beat = REDUCED ? 1 : .86 + .14 * pulse(t, .9);
+  c.save();
+  c.strokeStyle = '#42ffde';
+  c.lineWidth = 3.2;
+  c.shadowColor = '#3ff0c3';
+  c.shadowBlur = 12 * beat;
+  c.beginPath();
+  c.roundRect(x - 48, y - 58, 96, 116, 8);
+  c.stroke();
+  c.shadowBlur = 0;
+  c.fillStyle = '#0d2b30ee';
+  c.beginPath();
+  c.roundRect(x - 30, y - 55, 60, 17, 8);
+  c.fill();
+  c.strokeStyle = '#68ffe4';
+  c.lineWidth = 1.5;
+  c.stroke();
+  label(c, 'SEALED', x, y - 46, 10.5, ['#e8fffb', '#63ffe0', '#20d9b8'], 54);
+  c.restore();
+}
+
 export function createRenderer(canvas) {
   const c = canvas.getContext('2d');
   const sheet = new Image(), faces = new Map();
-  let dirty = true, last;
+  const hitstop = new Hitstop();
+  const flash = new Flash();
+  let dirty = true, last, lastT = 0, frozenP = 0;
   function refresh() {
     faces.clear();
     dirty = true;
@@ -206,33 +307,68 @@ export function createRenderer(canvas) {
   sheet.src = court;
   document.fonts.ready.then(refresh);
 
-  function tile(id, x, y, sx = 1, sy = sx) {
+  function tile(id, x, y, sx = 1, sy = sx, t = 0, idx = 0) {
     if (!faces.has(id)) faces.set(id, printCard(id, sheet));
     c.drawImage(faces.get(id), x - CW * sx / 2, y - CH * sy / 2, CW * sx, CH * sy);
+    if (id >= GOLD) goldShimmer(c, x, y, sx, sy, t, idx);
   }
 
   // Clear the old hand, then fan the new one down from the dealer's edge.
-  // The four cards in a column settle together with a short felt bounce.
-  function deal({ old, step }, p) {
+  // A tactically sealed card stays pinned inside its shrine talisman ring.
+  function deal({ old, step, sealedIndex = -1 }, p, t) {
     for (let i = 0; i < old.length; i++) {
       const [x, y] = center(i), col = i % COLS;
+      if (i === sealedIndex) {
+        tile(step.board[i], x, y, 1, 1, t, i);
+        sealRing(c, x, y, t);
+        continue;
+      }
       const leave = unit((p - col * .018) / .28);
-      if (leave < 1) tile(old[i], x, y + H * leave ** 2);
+      if (leave < 1) tile(old[i], x, y + H * leave ** 2, 1, 1, t, i);
       const v = unit((p - col * .075 - .25) / .36);
       if (v <= 0) continue;
       const bounce = 8 * Math.sin(Math.PI * unit((p - col * .075 - .61) / .09));
-      tile(step.board[i], x, y - (1 - v ** 2) * H - bounce);
+      tile(step.board[i], x, y - (1 - v ** 2) * H - bounce, 1, 1, t, i);
     }
   }
 
-  return function paint(cue, p, t, result) {
+  return function paint(cue, p, t, result, ui = null) {
+    const dt = Math.max(0, Math.min(.1, t - lastT));
+    lastT = t;
+    if (cue !== last) {
+      if (cue.type === 'flip') {
+        hitstop.hit(.055);
+        flash.trigger('#ffdf45', .44, .22);
+      } else if (cue.type === 'strike' && cue.step.mult >= 5) {
+        hitstop.hit(.045);
+        flash.trigger('#64efff', .28, .16);
+      } else if (cue.type === 'roll' && cue.stormColumn >= 1) {
+        flash.trigger('#ffce26', .36, .24);
+      } else if (cue.type === 'bonus') {
+        flash.trigger('#ff811c', .38, .26);
+      }
+    }
+    const frozen = hitstop.step(dt);
+    if (!frozen || cue !== last) frozenP = p;
+    const drawP = frozen ? frozenP : p;
+    flash.update(dt);
+
     const { type, step } = cue;
-    if (!dirty && type === 'idle' && last === cue) return;
+    if (!dirty && type === 'idle' && last === cue && REDUCED) return;
     dirty = false;
     last = cue;
     if (REDUCED) t = 0;
     c.clearRect(0, 0, W, H);
-    if (type === 'roll' && !REDUCED) { deal(cue, p); return; }
+    const activeStormCol = type === 'idle' ? (ui?.stormColumn ?? -1) : (result?.stormColumn ?? -1);
+    if (activeStormCol >= 1 && !REDUCED) {
+      drawSpeedLines(c, W, H, t * 1.4, '#ffdf45', type === 'idle' ? .18 : .42);
+    }
+    if (type === 'roll' && !REDUCED) {
+      deal(cue, drawP, t);
+      if (activeStormCol >= 1) stormHalo(c, activeStormCol, t, true);
+      flash.draw(c, W, H);
+      return;
+    }
     const highlight = type === 'light' || type === 'strike';
     const clearing = type === 'burst' || type === 'flip';
     const trigger = type === 'bonus';
@@ -244,54 +380,92 @@ export function createRenderer(canvas) {
       let [x, y] = center(i);
       const active = focus(i);
       c.save();
-      if (type === 'roll' && REDUCED) c.globalAlpha = .55 + .45 * p;
+      if (type === 'roll' && REDUCED) c.globalAlpha = .55 + .45 * drawP;
       if (type === 'drop' && !REDUCED) {
-        const v = unit(p * 1.69 - (i % COLS) * .04);
+        const v = unit(drawP * 1.69 - (i % COLS) * .04);
         const d = cue.distance[i];
         if (d) y -= v < .81 ? CH * d * (1 - (v / .81) ** 2) : 6 * Math.sin((v - .81) * Math.PI / .19);
       }
       if (active && clearing) {
         if (step.flipped.includes(i)) {
-          const turn = REDUCED ? 1 : Math.cos(unit(p * 1.28) * Math.PI);
-          glow(c, x, y, 92, '#ffbd0a');
-          tile(p > .39 ? WILD : id, x, y, Math.abs(turn), 1);
+          const turn = REDUCED ? 1 : Math.cos(unit(drawP * 1.28) * Math.PI);
+          glow(c, x, y, 108, '#ffcf24');
+          tile(drawP > .39 ? WILD : id, x, y, Math.abs(turn), 1, t, i);
         } else {
-          const v = unit(p * (type === 'flip' ? 1.65 : 1));
+          const v = unit(drawP * (type === 'flip' ? 1.65 : 1));
           c.globalAlpha = 1 - v;
-          tile(id, x, y, REDUCED ? 1 : 1 - v * v);
+          tile(id, x, y, REDUCED ? 1 : 1 - v * v, REDUCED ? 1 : 1 - v * v, t, i);
         }
-        sparks(c, x, y, p, 13, 74);
+        sparks(c, x, y, drawP, 15, 80);
       } else if (active) {
         const size = REDUCED ? 1 : 1.01 + .03 * pulse(t, .46);
-        c.shadowBlur = 13;
+        c.shadowBlur = 15;
         c.shadowColor = '#ffcc23';
         c.fillStyle = '#ffe526';
         c.beginPath();
         c.roundRect(x - 50, y - 60, 100, 120, 7);
         c.fill();
         c.shadowBlur = 0;
-        tile(id, x, y, size);
+        tile(id, x, y, size, size, t, i);
         if (!REDUCED) glint(c, x + 37, y - 46, 17 * pulse(t + i * .17, .48));
       } else {
         if (highlight || trigger) c.globalAlpha = .47;
-        tile(id, x, y);
+        tile(id, x, y, 1, 1, t, i);
       }
       c.restore();
     }
 
     step.board.forEach((id, i) => { if (!focus(i)) draw(id, i); });
+    if (activeStormCol >= 1) stormHalo(c, activeStormCol, t, type !== 'idle');
     step.board.forEach((id, i) => { if (focus(i)) draw(id, i); });
-    const count = points => fmt(REDUCED ? points : Math.round(points * out(p * 2.45)));
+
+    // Electric lightning arcs crackling between winning card positions!
+    if (highlight && !REDUCED) {
+      const wins = type === 'light' ? [cue.win] : step.wins;
+      for (const w of wins) {
+        const byCol = [];
+        for (let col = 0; col < w.count; col++) {
+          const colIdx = w.indices.filter(idx => idx % COLS === col);
+          if (colIdx.length) byCol.push(colIdx);
+        }
+        for (let col = 0; col < byCol.length - 1; col++) {
+          for (const aIdx of byCol[col]) {
+            const [ax, ay] = center(aIdx);
+            const [bx, by] = center(byCol[col + 1][0]);
+            lightningArc(c, ax, ay, bx, by, t, aIdx + col);
+          }
+        }
+      }
+    }
+
+    // Show Tactical Seal ring in idle (or hovered sealable slot)
+    if (type === 'idle' && ui) {
+      if (ui.sealedIndex >= 0) {
+        const [sx, sy] = center(ui.sealedIndex);
+        sealRing(c, sx, sy, t);
+      } else if (ui.canSeal && ui.hoverIndex >= 0) {
+        const [hx, hy] = center(ui.hoverIndex);
+        c.save();
+        c.strokeStyle = 'rgba(99, 255, 224, 0.72)';
+        c.setLineDash([6, 4]);
+        c.lineWidth = 2.5;
+        c.beginPath(); c.roundRect(hx - 47, hy - 57, 94, 114, 7); c.stroke();
+        c.restore();
+      }
+    }
+
+    const count = points => fmt(REDUCED ? points : Math.round(points * out(drawP * 2.45)));
     if (type === 'strike') {
       c.save();
-      c.translate(W / 2, H / 2 - (REDUCED ? 0 : p * 16));
-      const scale = REDUCED ? 1 : .78 + out(p * 5) * .22 + Math.sin(unit(p * 4) * Math.PI) * .13;
+      c.translate(W / 2, H / 2 - (REDUCED ? 0 : drawP * 16));
+      const scale = REDUCED ? 1 : .78 + out(drawP * 5) * .22 + Math.sin(unit(drawP * 4) * Math.PI) * .13;
       c.scale(scale, scale);
       label(c, '+' + fmt(step.points), 0, 0, 62, undefined, 300);
       c.restore();
     }
-    if (trigger) banner(c, result.bonus ? 'ENCORE!' : 'SCATTER!', '+' + result.awarded + ' FREE SPINS', p);
-    if (type === 'collect' && result.points >= 250) banner(c, result.points >= 1500 ? 'STORM WIN' : 'BIG WIN', count(result.points), p);
-    if (type === 'finale') banner(c, 'BONUS TOTAL', count(result.bonusTotal), p);
+    if (trigger) banner(c, result.bonus ? 'ENCORE!' : 'SCATTER!', '+' + result.awarded + ' FREE SPINS', drawP);
+    if (type === 'collect' && result.points >= 250) banner(c, result.points >= 1500 ? 'STORM WIN' : 'BIG WIN', count(result.points), drawP);
+    if (type === 'finale') banner(c, 'BONUS TOTAL', count(result.bonusTotal), drawP);
+    flash.draw(c, W, H);
   };
 }

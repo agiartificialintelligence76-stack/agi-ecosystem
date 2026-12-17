@@ -143,3 +143,41 @@ test('toomanytabs: a daily changes at midnight UTC everywhere', () => {
   assert.equal(after.key, '2026-12-16');
   assert.notEqual(before.seed, after.seed);
 });
+
+test('Puppy Post / 3 clean parcels ignite Express Dispatch Fever with 2x tips and instant pup refill', () => {
+  const S = T.postOffice(createLevel({ level: 4, seed: 33 }));
+  assert.equal(S.mail.fever, false);
+  assert.equal(S.mail.expressStreak, 0);
+  // Ship first 3 clean parcels along the topological solution
+  let thirdEv = null;
+  for (let p = 0; p < 3; p++) {
+    for (let k = 0; k < 3; k++) {
+      assert.equal(pick(S, S.solution[p * 3 + k]), true);
+      settle(S);
+    }
+    const evs = drain(S);
+    thirdEv = evs.find((e) => e.type === 'triple');
+  }
+  assert.ok(thirdEv);
+  assert.equal(thirdEv.expressIgnited, true);
+  assert.equal(thirdEv.expressFever, true);
+  assert.equal(S.mail.fever, true);
+  assert.equal(S.mail.expressStreak, 3);
+  assert.equal(S.mail.bestExpress, 3);
+  assert.equal(S.mail.feverCount, 1);
+  // Express Dispatch Fever doubles parcel points (45 * combo * 2) and instantly refills puppy treats from 0 -> 2
+  assert.equal(thirdEv.pts, (T.TUNE.triple + 15) * thirdEv.combo * 2);
+  S.treats = 0;
+  for (let k = 0; k < 3; k++) {
+    assert.equal(pick(S, S.solution[9 + k]), true);
+    settle(S);
+  }
+  assert.equal(S.treats, 2, 'single clean delivery in Express Dispatch refills pup charge');
+  assert.equal(S.mail.expressStreak, 4);
+  assert.equal(S.mail.bestExpress, 4);
+  // A mis-click breaks Express Dispatch cleanly while keeping bestExpress
+  assert.equal(T.registerMisclick(S), true);
+  assert.equal(S.mail.fever, false);
+  assert.equal(S.mail.expressStreak, 0);
+  assert.equal(S.mail.bestExpress, 4);
+});

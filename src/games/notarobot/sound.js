@@ -22,9 +22,17 @@ export function createSfx(audio) {
       const p = 1 + (tempo - 1) * 0.06 + Math.min(streak, 12) * 0.025;
       audio.noise({ dur: 0.06, vol: 0.2, filter: 900, type: 'lowpass' });
       audio.tone({ freq: 110, type: 'sine', dur: 0.12, vol: 0.3, slide: 60, attack: 0.002 });
-      audio.tone({ freq: 784 * p, type: 'triangle', dur: 0.1, vol: 0.15, at: 0.05 });
-      audio.tone({ freq: 1175 * p, type: 'triangle', dur: 0.2, vol: 0.15, at: 0.13 });
-      if (bonus) audio.tone({ freq: 1568 * p, type: 'square', dur: 0.08, vol: 0.05, at: 0.22, filter: 4000 });
+      audio.comboChime(Math.max(1, streak), { base: 440, vol: 0.14 });
+      if (bonus) audio.tone({ freq: 1568 * p, type: 'square', dur: 0.08, vol: 0.05, at: 0.16, filter: 4000 });
+    },
+    sync(streak = 1) {
+      audio.comboChime(Math.max(2, streak + 1), { base: 523, vol: 0.16 });
+      audio.sfx('shimmer', { pitch: 1.05 + Math.min(0.3, streak * 0.05) });
+    },
+    bypass() {
+      audio.sfx('parry', { pitch: 1.1 });
+      audio.sfx('slam', { pitch: 1.08 });
+      audio.sfx('shimmer', { pitch: 1.2 });
     },
     fail() {
       audio.tone({ freq: 140, type: 'square', dur: 0.36, vol: 0.12, filter: 1300 });
