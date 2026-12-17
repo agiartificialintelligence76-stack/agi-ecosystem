@@ -4,16 +4,27 @@
 // main.js loads this file only after the page's text is showing, because three.js is large.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { createEffects, POP_HEART_COLORS } from './effects.js';
+import { createAgi1, buildIdleClip, addFace } from './agi1.js';
 import { talkLevel, pretendTalk } from '../lib/talk.js';
 import { sharedVoice } from '../chat/voice.js';
 import { currentLang, currentLines } from '../i18n/lang.js';
 import { tapLinesIn, tapCounter } from './tap-lines.js';
 import { STYLE_KEY, DEFAULT_STYLE, readStyle } from './agi1-2d-motion.js';   // (AGI-1 in 2D itself, src/stage/agi1-2d.js, loads only when needed)
 
-// The supplied splat character and its hello motion load only when 3D is selected.
-const MODELS = { agi1: { label: 'AGI-1', height: 1.62 } };
+// Seed3D 3.0 rigged character GLB (desktop 2K WebP + mobile 1K WebP); loads only when 3D is selected.
+const MODELS = {
+  agi1: {
+    url: '/models/agi1.glb?v=20261217-seed3d',
+    phoneUrl: '/models/agi1-phone.glb?v=20261217-seed3d',
+    label: 'AGI-1',
+    height: 1.62,
+    clip: 'Dont_You_Dare',
+    idle: true,
+  },
+};
 
 // Colors of the 3D bits for each theme (the page behind the transparent canvas does the rest). Pop mode (2026-09-27): her
 // stage is a pink comic panel (light) or a deep violet one (dark), so the floor dial is ink or lavender, and hearts violet or
@@ -34,7 +45,7 @@ const HOME_DIST = HOME.distanceTo(TARGET);      // the camera's distance at 1× 
 // `top`: frame her like a portrait photographer would, with the top of her head near the top of the picture, so each step
 // in crops from the bottom up (knees up, waist up, face) instead of centering on her middle.
 const ZOOM = {
-  agi1: { max: 8, at: 0.42, lift: 0, top: true },
+  agi1: { max: 8, bones: ['mixamorigHead', 'mixamorigHeadTop_End'], at: 0.42, lift: 0, top: true },
   // AGI-1 in 2D (2026-09-27): up to 3× (head and shoulders); closer than that, a flat picture only gets blurrier
   agi1_2d: { max: 3, at: 0.42, lift: 0, top: true },
 };
@@ -51,6 +62,62 @@ function tween(ms, ease, onUpdate, onDone) {
 }
 const easeOutCubic = (x) => 1 - Math.pow(1 - x, 3);
 const easeInCubic = (x) => x * x * x;
+
+// Scale a model to `targetHeight` and stand it in the middle of the floor.
+// Its size is measured at several moments of its main animation, following the skeleton.
+function fitToFloor(root, mixer, clip, targetHeight) {
+  const times = clip ? [0, 0.15, 0.3, 0.45, 0.6, 0.75, 0.9].map((k) => clip.duration * k) : [0];
+  const box = new THREE.Box3();
+  for (const t of times) {
+    if (mixer) mixer.setTime(t);
+    root.updateMatrixWorld(true);
+    box.union(new THREE.Box3().setFromObject(root, true));
+  }
+  const size = box.getSize(new THREE.Vector3());
+  if (!(size.y > 0) || !Number.isFinite(size.y)) return null;
+  const s = targetHeight / size.y;
+  root.scale.multiplyScalar(s);
+  box.min.multiplyScalar(s); box.max.multiplyScalar(s);          // the root sits at the origin, so scaling is exact
+  const center = box.getCenter(new THREE.Vector3());
+  root.position.set(-center.x, -box.min.y, -center.z);
+  box.translate(root.position);
+  if (mixer) mixer.setTime(0);
+  return box;                                                      // her space on the floor, used for tap detection
+}
+
+// Keep AGI-1's sneakers grounded on y = 0 during her dance clip.
+function groundDance(root, idleClip, danceClip) {
+  const hips = root.getObjectByName('mixamorigHips');
+  const track = danceClip.tracks.find((t) => t.name === `${hips?.name}.position` || t.name.replace(/:/g, '') === `${hips?.name}.position`);
+  const feet = ['LeftFoot', 'RightFoot', 'LeftToeBase', 'RightToeBase'].map((n) => root.getObjectByName('mixamorig' + n)).filter(Boolean);
+  if (!hips || !track || !feet.length) return 0;
+  const bones = [];
+  root.traverse((o) => { if (o.isBone) bones.push([o, o.position.clone(), o.quaternion.clone(), o.scale.clone()]); });
+  const mixer = new THREE.AnimationMixer(root);
+  const v = new THREE.Vector3();
+  const lowestFoot = (clip, samples) => {
+    const action = mixer.clipAction(clip).play();
+    let min = Infinity;
+    for (let k = 0; k < samples; k++) {
+      mixer.setTime((clip.duration * k) / samples);
+      root.updateMatrixWorld(true);
+      for (const f of feet) min = Math.min(min, f.getWorldPosition(v).y);
+    }
+    action.stop();
+    return min;
+  };
+  const lift = lowestFoot(danceClip, 60) - lowestFoot(idleClip, 8);
+  mixer.uncacheRoot(root);
+  for (const [b, p, q, sc] of bones) { b.position.copy(p); b.quaternion.copy(q); b.scale.copy(sc); }
+  root.updateMatrixWorld(true);
+  if (!Number.isFinite(lift) || Math.abs(lift) < 0.003) return 0;
+  const from = hips.parent.worldToLocal(new THREE.Vector3(0, 0, 0));
+  const d = hips.parent.worldToLocal(new THREE.Vector3(0, -lift, 0)).sub(from);
+  for (let i = 0; i < track.values.length; i += 3) {
+    track.values[i] += d.x; track.values[i + 1] += d.y; track.values[i + 2] += d.z;
+  }
+  return lift;
+}
 
 // A soft round shadow, drawn once on a small canvas.
 function makeShadowTexture() {
@@ -219,6 +286,7 @@ export function startStage(wrap) {
   addEventListener('agi:skin', tintHearts);
 
   // ---------- models ----------
+  const loader = new GLTFLoader();
   const models = {};                                       // loaded models, by name
   const pending = {};
   let current = null;
@@ -255,9 +323,52 @@ export function startStage(wrap) {
 
   async function loadModel(kind) {
     if (kind === 'agi1_2d') return loadAgi1_2D();
-    const { loadAgi1Splat } = await import('./agi1-splat.js');
-    return loadAgi1Splat({ canvas, camera, mobile, reducedMotion,
-      onProgress: (p) => setStatus(`Loading 3D… ${Math.round(p * 100)}%`) });
+    const def = MODELS[kind];
+    const gltf = await loader.loadAsync(mobile && def.phoneUrl ? def.phoneUrl : def.url, (ev) => {
+      if (ev.total) setStatus(`Loading 3D… ${Math.min(99, Math.round((ev.loaded / ev.total) * 100))}%`);
+    });
+    const root = gltf.scene;
+    root.traverse((o) => { if (o.isMesh) o.frustumCulled = false; });
+    const mixer = new THREE.AnimationMixer(root);
+    const clip = gltf.animations.find((a) => a.name === def.clip)
+      || gltf.animations.filter((a) => a.duration > 0.5)[0] || gltf.animations[0] || null;
+    const idleClip = def.idle ? buildIdleClip(root) : null;
+    const main = idleClip || clip;
+    const action = main ? mixer.clipAction(main) : null;
+    const dance = idleClip && clip ? mixer.clipAction(clip) : null;
+    action?.play();
+    const box = fitToFloor(root, mixer, main, def.height);
+    if (idleClip && clip) groundDance(root, idleClip, clip);
+
+    const holder = new THREE.Group();
+    const fx = new THREE.Group();
+    holder.add(fx);
+    fx.add(root);
+    const hitBox = new THREE.Mesh(
+      new THREE.BoxGeometry(...(box ? box.getSize(new THREE.Vector3()).toArray() : [0.6, def.height, 0.6])),
+      new THREE.MeshBasicMaterial(),
+    );
+    hitBox.visible = false;
+    if (box) box.getCenter(hitBox.position); else hitBox.position.y = def.height / 2;
+    fx.add(hitBox);
+    const face = kind === 'agi1' ? addFace(root) : null;
+    try {
+      if (renderer.extensions.has('KHR_parallel_shader_compile')) await renderer.compileAsync(holder, camera, scene);
+      else renderer.compile(holder, camera, scene);
+    } catch { /* then her first frame does it */ }
+    const bone = (n) => root.getObjectByName(n);
+    const focusBones = (ZOOM[kind]?.bones || []).map(bone).filter(Boolean);
+    const marks = {
+      headTop: bone('mixamorigHeadTop_End'),
+      head: bone('mixamorigHead'),
+      chest: bone('mixamorigSpine2'),
+      hands: ['Right', 'Left']
+        .map((side) => [bone(`mixamorig${side}Hand`), bone(`mixamorig${side}HandMiddle4`), bone(`mixamorig${side}ForeArm`)])
+        .filter(([hand]) => hand),
+    };
+    const m = { kind, root, holder, fx, mixer, action, clip, hitBox, idle: idleClip ? action : null, dance, danceClip: dance ? clip : null, focusBones, face, marks };
+    m.create = (opts) => createAgi1(m, opts);
+    return m;
   }
 
   function getModel(kind) {
@@ -640,7 +751,7 @@ export function startStage(wrap) {
     eachAgi1((c) => c.setCloseUp(true));
     // she waves when you arrive at the chat (not again within a minute)
     if (cam.hello && current === 'agi1' && agi1 && performance.now() - dock.helloAt > 60_000) { dock.helloAt = performance.now(); agi1.hello(); }
-    if (current) { frameDock(0); renderer.render(scene, camera); models.agi1?.render(camera); }
+    if (current) { frameDock(0); renderer.render(scene, camera); models.agi1?.render?.(camera); }
     requestAnimationFrame(() => cam.box.classList.toggle('is-live', dock.on && dock.cam === cam && revealed));
   }
   function dockOut() {
@@ -663,7 +774,7 @@ export function startStage(wrap) {
     const back = dock.heroKind;                           // another model was on stage before: back it comes
     dock.heroKind = null;
     if (back && back !== current && !switching) show(back);
-    if (current) { renderer.render(scene, camera); models.agi1?.render(camera); }
+    if (current) { renderer.render(scene, camera); models.agi1?.render?.(camera); }
   }
   // The stage wins whenever it's near the screen; otherwise a live view gets her once it's (a fifth) on screen. She stays in
   // the one she's in while it's still on screen; else the one most on screen gets her.
@@ -960,7 +1071,7 @@ export function startStage(wrap) {
     last = now;
     step(dt);
     renderer.render(scene, camera);
-    models.agi1?.render(camera);
+    models.agi1?.render?.(camera);
     placeBubble();
   });
 
@@ -1001,7 +1112,7 @@ export function startStage(wrap) {
       advance(seconds) {
         for (let i = 0, n = Math.round(seconds * 30); i < n; i++) step(1 / 30);
         renderer.render(scene, camera);
-        models.agi1?.render(camera);
+        models.agi1?.render?.(camera);
       },
     };
   }

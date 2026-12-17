@@ -86,6 +86,12 @@ function armAxes(root, bones) {
   if (!skinned || bones.some((b) => !b)) return null;
   const { bones: all, boneInverses } = skinned.skeleton;
   const q = new THREE.Quaternion(), m = new THREE.Matrix4(), p = new THREE.Vector3(), s = new THREE.Vector3();
+  const restDir = (b) => {
+    const i = all.indexOf(b);
+    if (i < 0) return null;
+    m.copy(boneInverses[i]).invert().decompose(p, q, s);
+    return UP.clone().applyQuaternion(q);
+  };
   const inBone = (b, world) => {                  // a direction of the rest pose, in the bone's own space, square to the bone
     const i = all.indexOf(b);
     if (i < 0) return null;
@@ -95,7 +101,12 @@ function armAxes(root, bones) {
     return v.lengthSq() > 0.25 ? v.normalize() : null;   // (clearly square to the bone, or this isn't the skeleton we know)
   };
   const [arm, fore, hand] = bones;
-  const a = { arm: inBone(arm, UP), fore: inBone(fore, UP), palm: inBone(hand, new THREE.Vector3(0, -1, 0)) };
+  // Auto-detect T-pose (arms along -X: hinge +Y, palm -Y) vs natural A-pose/arms-down (arms along -Y: hinge -X, palm +X).
+  const armDir = restDir(arm);
+  const armsDown = armDir ? Math.abs(armDir.y) >= Math.abs(armDir.x) : false;
+  const hingeWorld = armsDown ? new THREE.Vector3(-1, 0, 0) : UP;
+  const palmWorld = armsDown ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, -1, 0);
+  const a = { arm: inBone(arm, hingeWorld), fore: inBone(fore, hingeWorld), palm: inBone(hand, palmWorld) };
   return a.arm && a.fore && a.palm ? a : null;
 }
 // Turn a bone (by a fraction `amount`, from its pose now) so it points along `dir` with its own `axis` turned toward `side`
@@ -138,18 +149,23 @@ export function buildIdleClip(root) {
   root.updateMatrixWorld(true);
 
   // 1. The standing pose. Directions are in her own space: +X is her left, +Y up, +Z forward.
-  aimBone(bone('LeftShoulder'), _vb.set(1, -0.12, 0).normalize());
-  aimBone(bone('RightShoulder'), _vb.set(-1, -0.12, 0).normalize());
-  for (const [side, x] of [['Left', 1], ['Right', -1]]) {
-    aimBone(bone(side + 'Arm'), _vb.set(0.3 * x, -0.95, 0.03).normalize());      // upper arm down, clear of her hips
-    aimBone(bone(side + 'ForeArm'), _vb.set(0.22 * x, -0.94, 0.26).normalize());  // elbow softly bent
-    aimBone(bone(side + 'Hand'), _vb.set(0.14 * x, -0.96, 0.24).normalize());
+  // Detect whether her rest pose is already natural arms-down (Seed3D 3.0 A-pose) vs horizontal T-pose.
+  const restArmDir = boneDir(bone('RightArm'), _va);
+  const armsDown = Math.abs(restArmDir.y) >= Math.abs(restArmDir.x);
+  if (!armsDown) {
+    aimBone(bone('LeftShoulder'), _vb.set(1, -0.12, 0).normalize());
+    aimBone(bone('RightShoulder'), _vb.set(-1, -0.12, 0).normalize());
+    for (const [side, x] of [['Left', 1], ['Right', -1]]) {
+      aimBone(bone(side + 'Arm'), _vb.set(0.3 * x, -0.95, 0.03).normalize());      // upper arm down, clear of her hips
+      aimBone(bone(side + 'ForeArm'), _vb.set(0.22 * x, -0.94, 0.26).normalize());  // elbow softly bent
+      aimBone(bone(side + 'Hand'), _vb.set(0.14 * x, -0.96, 0.24).normalize());
+    }
   }
-  // Weight a little more on her right leg: hips tilt, left knee relaxed.
-  rotateWorld(bone('Hips'), FORWARD, 0.035);
-  rotateWorld(bone('Spine'), FORWARD, -0.03);
-  rotateWorld(bone('RightUpLeg'), FORWARD, -0.035);
-  rotateWorld(bone('LeftLeg'), SIDE, 0.12);
+  // Weight a little more on her right leg: hips tilt softly, left knee relaxed.
+  rotateWorld(bone('Hips'), FORWARD, armsDown ? 0.022 : 0.035);
+  rotateWorld(bone('Spine'), FORWARD, armsDown ? -0.018 : -0.03);
+  rotateWorld(bone('RightUpLeg'), FORWARD, armsDown ? -0.022 : -0.035);
+  rotateWorld(bone('LeftLeg'), SIDE, armsDown ? 0.06 : 0.12);
   const base = bones.map((b) => b.quaternion.clone());
 
   // 2. Small movements on top, sampled into a seamless 8-second loop.
@@ -194,20 +210,21 @@ export function buildIdleClip(root) {
 // Everything is placed in her model's own rest-pose coordinates (as stored in agi1.glb and agi1-phone.glb, which share
 // them), so it stays in place in any pose. Measured by picking points on close-ups of her face (2026-09-25); the skin color
 // was sampled from her texture right above her eyes (linear RGB). If the model file is ever replaced, measure them again.
+// Calibrated to the Seed3D 3.0 1.62m rest-pose coordinates in agi1.glb and agi1-phone.glb (measured directly from the mesh + albedo).
 const FACE = {
   // size: her open mouth's half-width and height, wide open; round: how round its bottom is (2 = half an ellipse); lip: how
   // far above the centre its top edge sits (over the line of her painted upper lip)
-  mouth: { center: [-0.0005, 0.7172, 0.2005], up: [0, 0.8816, 0.472], size: [0.0105, 0.0085], corner: 0.016, round: 2.2, lip: 0.0009 },
-  eyes: { right: [-0.06, 0.787, 0.1625], left: [0.0585, 0.7872, 0.163], size: [0.037, 0.0215], tilt: 0.17 },  // tilt: outer corners up
-  cheeks: { right: [-0.064, 0.752, 0.166], left: [0.062, 0.753, 0.167], size: [0.021, 0.0125] },
-  jaw: { top: 0.716, full: 0.704, bottom: 0.664, halfWidth: 0.062, drop: 0.0042 },       // rest-space heights; drop wide open
-  smile: { lift: 0.0046, wide: 0.0013, cheek: 0.0016 },                                   // how far a full smile moves things
-  skin: [0.93, 0.47, 0.31],
-  skinLow: [0.93, 0.418, 0.292],       // the skin under her eyes is a little pinker (for lids painted from below)
-  lash: [0.1, 0.035, 0.03],
-  blush: [0.96, 0.25, 0.3],
-  mouthInside: [[0.2, 0.045, 0.055], [0.045, 0.011, 0.015]],  // (linear RGB) bottom → top: a deep red, darker up top
-  tongue: [0.46, 0.13, 0.14],
+  mouth: { center: [0.000, 1.4095, 0.0555], up: [0, 0.9084, 0.4181], size: [0.0145, 0.0110], corner: 0.0245, round: 2.2, lip: 0.0012 },
+  eyes: { right: [-0.0345, 1.4672, 0.0430], left: [0.0345, 1.4672, 0.0430], size: [0.0205, 0.0098], tilt: 0.08 },  // tilt: outer corners slightly up
+  cheeks: { right: [-0.040, 1.440, 0.045], left: [0.040, 1.440, 0.045], size: [0.022, 0.014] },
+  jaw: { top: 1.411, full: 1.398, bottom: 1.368, halfWidth: 0.052, drop: 0.0052 },       // rest-space heights; drop wide open
+  smile: { lift: 0.0038, wide: 0.0012, cheek: 0.0014 },                                   // how far a full smile moves things
+  skin: [0.495, 0.250, 0.190],
+  skinLow: [0.445, 0.212, 0.162],       // the skin under her eyes is a little rosier (for lids painted from below)
+  lash: [0.055, 0.025, 0.020],
+  blush: [0.85, 0.24, 0.28],
+  mouthInside: [[0.18, 0.042, 0.050], [0.038, 0.010, 0.013]],  // (linear RGB) bottom → top: a deep red, darker up top
+  tongue: [0.42, 0.12, 0.13],
 };
 const f4 = (x) => x.toFixed(4);
 const vec3 = (v) => `vec3( ${v.map((x) => x.toFixed(5)).join(', ')} )`;
@@ -220,7 +237,7 @@ const FACE_MOVE = `
 uniform float uMouthOpen, uSmile, uPout;
 vec3 agi1FaceMove( vec3 p ) {
   vec3 m = vec3( 0.0 );
-  float front = smoothstep( 0.115, 0.145, p.z );                     // only her face, never her hair or the back of her head
+  float front = smoothstep( 0.015, 0.035, p.z );                     // only her face, never her hair or the back of her head
   // her jaw: chin and lower lip drop (and go back a little) as her mouth opens
   float jx = 1.0 - smoothstep( ${f4(FACE.jaw.halfWidth * 0.5)}, ${f4(FACE.jaw.halfWidth)}, abs( p.x ) );
   float jy = ( 1.0 - smoothstep( ${f4(FACE.jaw.full)}, ${f4(FACE.jaw.top)}, p.y ) ) * smoothstep( ${f4(FACE.jaw.bottom)}, ${f4(FACE.jaw.full - 0.012)}, p.y );
@@ -256,8 +273,8 @@ vec3 agi1Hair( vec3 rest, vec3 p ) {
   m.xz += vec2( c * d.x + s * d.y, -s * d.x + c * d.y ) - d;
   m.xz += d / max( length( d ), 1e-4 ) * uHairFlare * f2;      // a fast spin: it flares out a little
   // hair lying on her chest or down her back never sinks into her: it can only lift away from her there
-  m.z = mix( m.z, max( m.z, 0.0 ), smoothstep( 0.04, 0.1, rest.z ) );
-  m.z = mix( m.z, min( m.z, 0.015 ), smoothstep( -0.04, -0.1, rest.z ) );
+  m.z = mix( m.z, max( m.z, 0.0 ), smoothstep( -0.02, 0.04, rest.z ) );
+  m.z = mix( m.z, min( m.z, 0.015 ), smoothstep( -0.08, -0.15, rest.z ) );
   // a very gentle breeze: slow waves running down her hair
   m.x += uHairWind * f2 * sin( uHairTime * 1.1 + rest.y * 8.0 + rest.z * 3.0 );
   m.z += uHairWind * 0.7 * f2 * sin( uHairTime * 0.8 + rest.y * 6.0 + rest.x * 4.0 + 1.3 );
@@ -268,7 +285,7 @@ vec3 agi1Hair( vec3 rest, vec3 p ) {
 // spine, neck and head. How free: nothing at her roots, her bangs or around her face, more and more further down her long
 // hair, and a little for the locks that hang out from the sides of her head. → a BufferAttribute, or null (then her hair
 // doesn't swing)
-const HAIR = { roots: 0.64, ends: 0.25, skull: [0.005, 0.83, 0.04], out: [0.17, 0.3] };   // her model's rest-pose space
+const HAIR = { roots: 1.38, ends: 0.96, skull: [0.0, 1.48, -0.04], out: [0.11, 0.24] };   // her model's rest-pose space
 function hairFreedom(mesh) {
   try {
     const g = mesh.geometry, img = mesh.material?.map?.image;
@@ -297,7 +314,7 @@ function hairFreedom(mesh) {
       for (let k = 0; k < 4; k++) if (chain.has(J.getComponent(v, k))) onChain += W.getComponent(v, k);
       if (onChain < 0.9) continue;
       const x = P.getX(v), y = P.getY(v), z = P.getZ(v);
-      const face = soft(0.05, 0.1, z) * (1 - soft(0.08, 0.13, Math.abs(x))) * soft(0.6, 0.66, y);   // her bangs stay put
+      const face = soft(-0.01, 0.03, z) * (1 - soft(0.075, 0.115, Math.abs(x))) * soft(1.30, 1.38, y);   // her bangs stay put
       const free = Math.max(soft(HAIR.roots, HAIR.ends, y), 0.5 * soft(HAIR.out[0], HAIR.out[1], Math.hypot(x - sx, y - sy, z - sz))) * (1 - face);
       if (free <= 0) continue;
       const u = Math.min(S - 1, Math.max(0, Math.floor(U.getX(v) * S))), t = Math.min(S - 1, Math.max(0, Math.floor(U.getY(v) * S)));
@@ -371,8 +388,8 @@ if ( uBlink > 0.004 || uSquint > 0.004 || uHappy > 0.004 ) {
 if ( uBlush > 0.004 ) {
   vec2 b = max( agi1Blush( vRestPos, ${vec3(FACE.cheeks.right)} ), agi1Blush( vRestPos, ${vec3(FACE.cheeks.left)} ) );
   float onSkin = max( agi1SkinLike, agi1Lid );
-  diffuseColor.rgb = mix( diffuseColor.rgb, ${vec3(FACE.blush)}, b.x * 0.45 * uBlush * onSkin );
-  diffuseColor.rgb = mix( diffuseColor.rgb, ${vec3(FACE.blush.map((x) => x * 0.72))}, b.y * 0.6 * smoothstep( 0.55, 0.95, uBlush ) * onSkin );
+  diffuseColor.rgb = mix( diffuseColor.rgb, ${vec3(FACE.blush)}, b.x * 0.30 * uBlush * onSkin );
+  diffuseColor.rgb = mix( diffuseColor.rgb, ${vec3(FACE.blush.map((x) => x * 0.72))}, b.y * 0.18 * smoothstep( 0.55, 0.95, uBlush ) * onSkin );
 }
 if ( uMouthOpen > 0.004 ) {
   // her open mouth (2026-09-26, redrawn after the owner: "this isn't natural at all"): a soft, rounded anime mouth that
@@ -427,10 +444,10 @@ export function addFace(root) {
       .replace('#include <map_fragment>', `#include <map_fragment>${FACE_PAINT}`)
       // under a closed lid, the eye's bumps in her normal map would still show: smooth them away there
       // inside her open mouth: no shine and no bumps from her lips' texture (they showed as a light line along its edge)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix( roughnessFactor, 1.0, agi1Mouth );')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix( roughnessFactor, 0.68, agi1Lid );\nroughnessFactor = mix( roughnessFactor, 1.0, agi1Mouth );')
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize( mix( normal, nonPerturbedNormal, max( agi1Lid, agi1Mouth ) ) );');
   };
-  material.customProgramCacheKey = () => 'agi1-face-v5';
+  material.customProgramCacheKey = () => 'agi1-face-v6-seed3d';
   const clamp = (x, lo = 0) => Math.min(1, Math.max(lo, Number(x) || 0));
   const u = uniforms;
   const toModel = new THREE.Matrix4(), toModel3 = new THREE.Matrix3();
