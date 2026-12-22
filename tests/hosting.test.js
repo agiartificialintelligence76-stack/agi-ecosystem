@@ -7,7 +7,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveRoute, createApiHandler } from '../server/standalone.mjs';
-import { onRequest } from '../functions/[[path]].js';
+import { onRequest, resolveEdgeRoute } from '../functions/[[path]].js';
 import { GAMES } from '../src/games/list.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -181,6 +181,70 @@ test('Cloudflare Pages Function serves /api/market directly at the edge with Dex
   } finally {
     globalThis.fetch = realFetch;
   }
+});
+
+test('Cloudflare Pages Function runs core API routes on edge when secrets are set and keeps Studio/ffmpeg on API_ORIGIN', async () => {
+  const edgeEnv = {
+    SUPABASE_URL: 'https://example.supabase.co',
+    SUPABASE_SECRET_KEY: 'sb_secret_test_key_1234567890',
+    PASS_SECRET: 'a'.repeat(40),
+    TELEGRAM_BOT_TOKEN: '123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghi',
+    API_ORIGIN: 'https://agi1-api.onrender.com',
+  };
+
+  // Edge route selection
+  assert.equal(resolveEdgeRoute(new URL('https://www.agi1.app/api/telegram'), 'POST', edgeEnv)?.name, 'telegram');
+  assert.equal(resolveEdgeRoute(new URL('https://www.agi1.app/discord/interactions'), 'POST', edgeEnv)?.url.search, '?discord');
+  assert.equal(resolveEdgeRoute(new URL('https://www.agi1.app/api/feed?buys'), 'GET', edgeEnv)?.name, 'feed');
+  assert.equal(resolveEdgeRoute(new URL('https://www.agi1.app/api/feed?games'), 'GET', edgeEnv)?.name, 'feed');
+  assert.equal(resolveEdgeRoute(new URL('https://www.agi1.app/api/feed'), 'GET', edgeEnv)?.name, 'feed');
+  assert.equal(resolveEdgeRoute(new URL('https://www.agi1.app/api/chat'), 'POST', edgeEnv)?.name, 'chat');
+  assert.equal(resolveEdgeRoute(new URL('https://www.agi1.app/api/wallet'), 'POST', edgeEnv)?.name, 'wallet');
+  assert.equal(resolveEdgeRoute(new URL('https://www.agi1.app/share/meme/vlad'), 'GET', edgeEnv)?.url.search, '?meme-share=vlad');
+
+  // Heavy native Studio/ffmpeg routes remain on API_ORIGIN (Render Free)
+  assert.equal(resolveEdgeRoute(new URL('https://www.agi1.app/api/feed?studio'), 'GET', edgeEnv), null);
+  assert.equal(resolveEdgeRoute(new URL('https://www.agi1.app/api/feed?vid-join'), 'POST', edgeEnv), null);
+  assert.equal(resolveEdgeRoute(new URL('https://www.agi1.app/api/feed?vid-frame'), 'POST', edgeEnv), null);
+  assert.equal(resolveEdgeRoute(new URL('https://www.agi1.app/api/launch'), 'GET', edgeEnv), null);
+  assert.equal(resolveEdgeRoute(new URL('https://www.agi1.app/mcp/v1'), 'POST', edgeEnv), null);
+
+  // Live edge execution without touching fetch/API_ORIGIN
+  const realFetch = globalThis.fetch;
+  let fetchCalled = false;
+  globalThis.fetch = async () => { fetchCalled = true; throw new Error('should not hit upstream'); };
+  try {
+    const h = await onRequest({
+      request: new Request('https://www.agi1.app/api/health'),
+      env: edgeEnv,
+      waitUntil() {},
+      next: () => new Response('static'),
+    });
+    assert.equal(h.status, 200);
+    assert.equal(h.headers.get('x-agi1-runtime'), 'cloudflare-edge');
+    assert.equal((await h.json()).ok, true);
+    assert.equal(fetchCalled, false);
+
+    // Unauthorized Telegram webhook is rejected right at the Cloudflare Edge (401)
+    const tg = await onRequest({
+      request: new Request('https://www.agi1.app/api/telegram', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-telegram-bot-api-secret-token': 'wrong' },
+        body: '{}',
+      }),
+      env: edgeEnv,
+      waitUntil() {},
+      next: () => new Response('static'),
+    });
+    assert.equal(tg.status, 401);
+    assert.equal(tg.headers.get('x-agi1-runtime'), 'cloudflare-edge');
+    assert.equal(fetchCalled, false);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+
+  // Studio buy GIF static asset exists for Workers buy-bot fallback
+  assert.ok(statSync(join(ROOT, 'public', 'media', 'agi1-buy.mp4')).isFile(), 'missing public/media/agi1-buy.mp4');
 });
 
 test('Cloudflare Pages config files (_routes.json, _headers, _redirects, render.yaml) and 25 MiB per-file limit', () => {

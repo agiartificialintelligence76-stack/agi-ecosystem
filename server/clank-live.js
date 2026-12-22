@@ -265,16 +265,27 @@ export function createClankImageService({ imageSource = service.imageSource, fet
       let original;
       try { original = await Promise.any(['https://gateway.pinata.cloud/ipfs/', 'https://ipfs.filebase.io/ipfs/'].map(attempt)); }
       finally { stops.forEach((s) => s.abort()); }
-      const sharp = (await import('sharp')).default;
-      const result = await sharp(original, { limitInputPixels: 50_000_000, animated: false, failOn: 'error' })
-        .timeout({ seconds: 2 }).rotate().resize(512, 512, { fit: 'inside', withoutEnlargement: true }).webp({ quality: 85 }).toBuffer();
+      let result;
+      let contentType = 'image/webp';
+      try {
+        const sharpMod = 'sharp';
+        const sharp = (await import(/* @vite-ignore */ sharpMod)).default;
+        result = await sharp(original, { limitInputPixels: 50_000_000, animated: false, failOn: 'error' })
+          .timeout({ seconds: 2 }).rotate().resize(512, 512, { fit: 'inside', withoutEnlargement: true }).webp({ quality: 85 }).toBuffer();
+      } catch {
+        const detected = [...PICTURE_TYPES].find((type) => looksLike(type, original));
+        if (!detected || original.length > 1000000) throw new Error('unavailable');
+        result = original;
+        contentType = detected;
+      }
       if (!result.length || result.length > 1000000) throw new Error('too_big');
       // Several real listings share an immutable CID. Download and decode that picture only once.
-      cache.set(cid, result); cachedBytes += result.length;
+      const entry = { bytes: result, type: contentType };
+      cache.set(cid, entry); cachedBytes += result.length;
       while (cache.size > 128 || cachedBytes > 16_000_000) {
-        const first = cache.keys().next().value; cachedBytes -= cache.get(first).length; cache.delete(first);
+        const first = cache.keys().next().value; cachedBytes -= cache.get(first).bytes.length; cache.delete(first);
       }
-      return result;
+      return entry;
     })().finally(() => contentPending.delete(cid));
     contentPending.set(cid, task);
     return task;
@@ -301,9 +312,10 @@ export function createClankImageService({ imageSource = service.imageSource, fet
         })]).finally(() => { clearTimeout(timer); pending.delete(key); });
         pending.set(key, task);
       }
-      return new Response(await pending.get(key), { headers: {
+      const img = await pending.get(key);
+      return new Response(img.bytes, { headers: {
         'Cache-Control': 'public, max-age=3600, s-maxage=604800, stale-while-revalidate=86400',
-        'Content-Type': 'image/webp', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox" } });
+        'Content-Type': img.type, 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox" } });
     } catch (error) {
       // Neither a cold gateway nor a temporarily missing source is a permanent missing-image cache entry.
       return Response.json({ error: error.message === 'missing' ? 'no_picture' : 'unavailable' }, {

@@ -205,7 +205,7 @@ const ALERTS_ARG = /^a[os][0-9a-z]{7}[A-Za-z0-9_-]{16,32}$/;
 async function onCommand(cfg, token, chat, name, arg, now, L, from) {
   if (name === 'start' && ALERTS_ARG.test(arg)) {
     let text;
-    try { text = await (await import('./inf-admin.js')).alertsStart(cfg, chat, arg, now); } catch (err) {
+    try { text = await (await import('./tg-alerts.js')).alertsStart(cfg, chat, arg, now); } catch (err) {
       console.warn(`[telegram] AGI Studio's alerts: ${err.message}`);
       text = L.BUSY;
     }
@@ -236,7 +236,7 @@ async function onCommand(cfg, token, chat, name, arg, now, L, from) {
   if (name === 'stop') {
     await db.forget(cfg, chat);
     // (round 4, phase 2) AGI Studio's alerts off too, when this chat had them; (2026-11-23) AI News alerts off too
-    const alerts = await (await import('./inf-admin.js')).alertsOff(cfg, chat).catch(() => false);
+    const alerts = await (await import('./tg-alerts.js')).alertsOff(cfg, chat).catch(() => false);
     const aiAlerts = await unsubscribeAiNewsDm(cfg, chat).catch(() => false);
     const notes = [
       alerts ? "AGI Studio's alerts are off for this chat too." : null,

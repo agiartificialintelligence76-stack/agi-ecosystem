@@ -9,10 +9,10 @@ const sameText = (a, b) => {
   return x.length === y.length && timingSafeEqual(x, y);    // comparison that doesn't leak timing hints
 };
 
-// The visitor's IP. On Vercel these headers are set by Vercel itself, so visitors can't fake them.
+// The visitor's IP. On Cloudflare/Vercel these headers are set by the platform itself, so visitors can't fake them.
 export function clientIp(request) {
   const h = request.headers;
-  return (h.get('x-real-ip') || (h.get('x-forwarded-for') || '').split(',')[0] || 'unknown').trim();
+  return (h.get('cf-connecting-ip') || h.get('x-real-ip') || (h.get('x-forwarded-for') || '').split(',')[0] || 'unknown').trim();
 }
 
 // The part of an IP address that means "one household or one server". An IPv4 address stays as it is. IPv6 users usually

@@ -70,7 +70,8 @@ let sharpModule;
 export function setSharpForTests(value) { sharpModule = value; }
 async function loadSharp() {
   if (sharpModule === undefined) {
-    try { sharpModule = (await import('sharp')).default; } catch (err) {
+    const sharpMod = 'sharp';
+    try { sharpModule = (await import(/* @vite-ignore */ sharpMod)).default; } catch (err) {
       console.warn(`[checker] sharp isn't available (${err.message}): pictures are served as they are, up to 1 MB`);
       sharpModule = null;
     }

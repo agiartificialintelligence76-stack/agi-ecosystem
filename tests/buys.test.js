@@ -562,12 +562,13 @@ test("the tool that makes it: her 2D self only (never the 3D model), PG-13, no s
 // ---------- light to load (it runs every minute) ----------
 test("the buy check starts light: no chain code (viem) and none of the feed's own modules until the feed runs", () => {
   const imports = (f) => [...readFileSync(new URL(f, import.meta.url), 'utf8').matchAll(/^import .* from '([^']+)';$/gm)].map((m) => m[1]);
-  assert.deepEqual(imports('../server/buys.js'), ['node:fs/promises', './coins.js', './limits.js', './tg-api.js', './tg-lines.js', '../src/prices/parse.js']);
+  assert.deepEqual(imports('../server/buys.js'), ['./coins.js', './limits.js', './tg-api.js', './tg-lines.js', '../src/prices/parse.js']);
   assert.deepEqual(imports('../server/coins.js'), [], 'coins.js (clank.trade\'s API) imports nothing');
-  // (2026-10-09: and her quizzes' clock, light too: tests/games.test.js)
-  assert.deepEqual(imports('../api/feed.js'), ['node:crypto', '../server/config.js', '../server/tg-api.js', '../server/buys.js', '../server/games.js']);
-  assert.match(readFileSync(new URL('../api/feed.js', import.meta.url), 'utf8'),
-    /import\('\.\.\/server\/telegram\.js'\), import\('\.\.\/server\/feed\.js'\), import\('\.\.\/server\/tg-groups\.js'\)/, 'the feed\'s modules, loaded for the feed only');
+  // (2026-10-09: and her quizzes' clock, light too: tests/games.test.js; 2026-12-23: shared via server/feed-core.js for Cloudflare Edge)
+  assert.deepEqual(imports('../api/feed.js'), ['../server/config.js', '../server/feed-core.js']);
+  assert.deepEqual(imports('../server/feed-core.js'), ['node:crypto', './config.js', './tg-api.js', './buys.js', './games.js']);
+  assert.match(readFileSync(new URL('../server/feed-core.js', import.meta.url), 'utf8'),
+    /import\('\.\/telegram\.js'\), import\('\.\/feed\.js'\), import\('\.\/tg-groups\.js'\)/, 'the feed\'s modules, loaded for the feed only');
   assert.equal(ETH, ETH_PAIR, "clank.trade's name for ETH, the same as the chain code's");
 });
 

@@ -9047,8 +9047,8 @@ test("influencers.sql's promises: every function our server calls is there with 
   const files = ['server/influencer.js', 'server/inf-api.js', 'server/inf-jobs.js', 'server/inf-uploads.js', 'server/credits.js',
     'server/inf-week.js', 'server/inf-burns.js', 'server/inf-mark.js', 'server/clank-names.js', 'server/inf-captions.js',
     'server/inf-team.js', 'server/inf-help.js', 'server/inf-admin.js', 'server/inf-gifts.js', 'server/inf-editor.js', 'server/inf-cut.js',
-    // (2026-10-14) the meme editor's "Save as a new meme"
-    'server/inf-meme-save.js'];
+    // (2026-10-14) the meme editor's "Save as a new meme"; (2026-12-23) Telegram alerts extracted for Cloudflare Edge
+    'server/inf-meme-save.js', 'server/tg-alerts.js'];
   const used = new Set();
   for (const f of files) {
     for (const { fn, keys } of rpcCalls(read(f))) {

@@ -97,7 +97,8 @@ export function identifyOnce(token, { timeoutMs = 8000 } = {}) {
   return identifying;
 }
 async function connectOnce(token, timeoutMs) {
-  const Socket = globalThis.WebSocket ?? (await import('ws')).default;
+  const wsMod = 'ws';
+  const Socket = globalThis.WebSocket ?? (await import(/* @vite-ignore */ wsMod)).default;
   return new Promise((resolve, reject) => {
     let ws = null, done = false;
     const finish = (err) => {
@@ -292,7 +293,12 @@ export const JPEG = Object.freeze({ ext: 'jpg', type: 'image/jpeg' });
 export const WEBP = Object.freeze({ ext: 'webp', type: 'image/webp' });
 // sharp (pictures), loaded only when an image has to be made smaller
 let sharpLoaded = null;
-const loadSharp = async () => (sharpLoaded ??= (await import('sharp')).default);
+const loadSharp = async () => {
+  if (sharpLoaded) return sharpLoaded;
+  const sharpMod = 'sharp';
+  sharpLoaded = (await import(/* @vite-ignore */ sharpMod)).default;
+  return sharpLoaded;
+};
 // A still image made to fit `limit`: read once (its orientation applied, its metadata dropped), then its full size first
 // (JPEG at 90, or WebP at 90 when it has see-through parts), then smaller in steps worked out from how far over it was,
 // until it fits or the time's up.

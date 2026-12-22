@@ -188,6 +188,7 @@ const bySize = { size: (c) => c.mcUsd ?? 0 };
 // (clankApi's hedgeMs: the first answer wins), and a page gets PAGE_MS at most.
 export const HEDGE_MS = 1500;
 const PAGE_MS = 8000;
+const IS_WORKERS = typeof navigator !== 'undefined' && navigator.userAgent === 'Cloudflare-Workers';
 
 // Every coin, page by page (clank.trade only gives 12 at a time), newest first. Stops after MAX_PAGES or `budgetMs`
 // (a function may run 25 s): then `complete` is false. Keep the separately fetched trending coins even when their older
@@ -199,18 +200,24 @@ const PAGE_MS = 8000;
 // and a page that still can't be read ends the list there: what was read is kept (`complete: false`, and `cutShort: true`
 // when that was before the budget's end: api/checker.js keeps that one a minute instead of five). Only the first request
 // failing means no list.
-export async function scanClank({ budgetMs = 20_000, limitMs = 21_000, now = Date.now() } = {}) {
+export async function scanClank({
+  budgetMs = 20_000,
+  limitMs = 21_000,
+  now = Date.now(),
+  maxPages = IS_WORKERS ? 30 : MAX_PAGES,
+  hedgeMs = IS_WORKERS ? 0 : HEDGE_MS,
+} = {}) {
   const t0 = Date.now();
   const left = () => t0 + limitMs - Date.now();
-  const [first, trending, ...rates] = await clankApi(FIRST, { timeoutMs: PAGE_MS, hedgeMs: HEDGE_MS });
+  const [first, trending, ...rates] = await clankApi(FIRST, { timeoutMs: PAGE_MS, hedgeMs });
   if (!Array.isArray(first.data?.coins)) throw new Error('clank.trade sent no coin list');
   const raw = [...first.data.coins];
   let cursor = first.data.nextCursor, pages = 1, cutShort = false;
-  while (typeof cursor === 'string' && cursor && cursor.length < 1000 && pages < MAX_PAGES && Date.now() - t0 < budgetMs) {
+  while (typeof cursor === 'string' && cursor && cursor.length < 1000 && pages < maxPages && Date.now() - t0 < budgetMs) {
     const timeoutMs = Math.min(PAGE_MS, left());
     if (timeoutMs < 1000) break;                                 // (no time for another page: the list ends here)
     try {
-      const [page] = await clankApi([['coins.list', { cursor }]], { timeoutMs, hedgeMs: HEDGE_MS });
+      const [page] = await clankApi([['coins.list', { cursor }]], { timeoutMs, hedgeMs });
       if (!Array.isArray(page.data?.coins)) throw new Error('clank.trade sent no coin list');
       raw.push(...page.data.coins);
       cursor = page.data.nextCursor;

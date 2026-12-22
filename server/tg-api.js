@@ -3,13 +3,16 @@
 // a daily code of a chat or a person, and the site's address. Every call to Telegram comes from our server; the token
 // never reaches a browser.
 import { createHmac } from 'node:crypto';
-import dns from 'node:dns';
-import https from 'node:https';
-import net from 'node:net';
 
-dns.setDefaultResultOrder?.('ipv4first');
-net.setDefaultAutoSelectFamily?.(false);
-net.setDefaultAutoSelectFamilyAttemptTimeout?.(2000);
+const IS_WORKERS = typeof navigator !== 'undefined' && navigator.userAgent === 'Cloudflare-Workers';
+if (!IS_WORKERS) {
+  const dnsMod = 'node:dns', netMod = 'node:net';
+  import(/* @vite-ignore */ dnsMod).then((m) => m.default?.setDefaultResultOrder?.('ipv4first')).catch(() => {});
+  import(/* @vite-ignore */ netMod).then((m) => {
+    m.default?.setDefaultAutoSelectFamily?.(false);
+    m.default?.setDefaultAutoSelectFamilyAttemptTimeout?.(2000);
+  }).catch(() => {});
+}
 
 const API = 'https://api.telegram.org/bot';
 const TOKEN = /^\d{5,15}:[A-Za-z0-9_-]{30,60}$/;
@@ -55,6 +58,8 @@ function causeDetail(err) {
 }
 
 async function httpsPostIpv4(urlStr, headers, body, timeoutMs) {
+  const httpsMod = 'node:https';
+  const https = (await import(/* @vite-ignore */ httpsMod)).default;
   let payload;
   const reqHeaders = { ...headers };
   if (body instanceof FormData) {
@@ -115,7 +120,7 @@ export async function tgCall(token, method, params = {}, { timeoutMs = 8000, fil
   try {
     res = await fetch(url, { method: 'POST', headers, body, signal: AbortSignal.timeout(timeoutMs) });
   } catch (err) {
-    if (err instanceof TypeError && err.cause) {
+    if (!IS_WORKERS && err instanceof TypeError && err.cause) {
       try {
         res = await httpsPostIpv4(url, headers, body, timeoutMs);
       } catch (v4Err) {

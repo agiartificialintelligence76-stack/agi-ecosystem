@@ -739,8 +739,8 @@ test("wiring: her endpoint's address, still 12 functions, light to load, the sec
   assert.match(tgApi, /searchParams\.has\('discord'\)\) return \(await import\('\.\.\/server\/discord\.js'\)\)\.discordPost\(request\)/);
   const mine = imports('../server/discord.js');
   for (const heavy of ['./telegram.js', './tg-groups.js', './feed.js', './launch.js', 'viem']) assert.ok(!mine.includes(heavy), `server/discord.js doesn't load ${heavy}`);
-  const feed = readFileSync(new URL('../api/feed.js', import.meta.url), 'utf8');
-  assert.match(feed, /await import\('\.\.\/server\/discord\.js'\)/, 'the cron loads it only when it\'s set up');
+  const feed = readFileSync(new URL('../server/feed-core.js', import.meta.url), 'utf8');
+  assert.match(feed, /await import\('\.\/discord\.js'\)/, 'the cron loads it only when it\'s set up');
   assert.match(feed, /if \(process\.env\.DISCORD_BOT_TOKEN \|\| cfg\.dcFeedWebhook\)/);
   assert.match(readFileSync(new URL('../api/live.js', import.meta.url), 'utf8'), /postDiscordLive\(cfg\)/);
   const check = readFileSync(new URL('../scripts/check-secrets.js', import.meta.url), 'utf8');

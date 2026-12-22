@@ -15,7 +15,6 @@
 //     made and what it took, the latest ones (never a prompt), and the video service's state. Its API has no balance to read
 //     (its guide documents none), so the state is the service's own last word: a video it refused itself ('service': its
 //     balance or its key) after the last one it took is 'refused', with its words and a Telegram alert like a low balance.
-import { createHmac, timingSafeEqual } from 'node:crypto';
 import { privateKeyToAccount } from 'viem/accounts';
 import { rpc } from './limits.js';
 import { chain } from './hot-wallet.js';
@@ -26,6 +25,9 @@ import { tgToken, say } from './tg-api.js';
 import { botUsername } from './games.js';
 import { studioWallet } from './studio.js';
 import { teamList } from './inf-team.js';
+import { alertsCode, readAlertsCode, ALERT_WORDS, alertsStart, alertsOff } from './tg-alerts.js';
+
+export { alertsCode, readAlertsCode, ALERT_WORDS, alertsStart, alertsOff };
 
 export const ADMIN = {
   BALANCES_EVERY_S: 1800,        // the clock reads the balances at most every 30 minutes
@@ -298,62 +300,11 @@ export function refusedText(v) {
   return `AGI Studio ⚠️ The video service refused a video (${when} UTC)${v.said ? `: "${v.said.slice(0, 160)}"` : ''}. Videos fail and are refunded until it's fixed: top it up or check its key.\nIts balance: ${v.link}\nYour Owner tools: ${SITE}/studio/owner`;
 }
 
-// ---------- alerts on Telegram ----------
-// The owner's link (and a team member's, from the mod page): her bot's /start with a code that says who and until when,
-// signed with PASS_SECRET (64 characters at most, Telegram's rule). "a" + 'o' (the owner) or 's' (a team member: the first 16
-// characters of their wallet's code) + until when (base 36, seconds) + its signature.
-const b64 = (buf) => Buffer.from(buf).toString('base64url');
-const sign = (secret, body) => b64(createHmac('sha256', String(secret)).update(`agi-studio-alerts:${body}`).digest()).slice(0, 16);
-export function alertsCode(cfg, { who, now = Date.now() }) {
-  const until = Math.floor((now + ADMIN.LINK_MS) / 1000).toString(36).padStart(7, '0');
-  const body = who === 'owner' ? `o${until}` : `s${until}${String(who).slice(0, 16)}`;
-  return `a${body}${sign(cfg.passSecret, body)}`;
-}
-const CODE = /^a([os])([0-9a-z]{7})([A-Za-z0-9_-]{16})?([A-Za-z0-9_-]{16})$/;
-// → { who: 'owner' } · { who: 'staff', prefix } · null (not one, or expired, or not ours)
-export function readAlertsCode(cfg, text, now = Date.now()) {
-  const m = CODE.exec(String(text ?? '').trim());
-  if (!m || (m[1] === 'o') !== !m[3]) return null;
-  const body = `${m[1]}${m[2]}${m[3] || ''}`;
-  const want = Buffer.from(sign(cfg.passSecret, body)), got = Buffer.from(m[4]);
-  if (want.length !== got.length || !timingSafeEqual(want, got)) return null;
-  if (parseInt(m[2], 36) * 1000 < now) return null;
-  return m[1] === 'o' ? { who: 'owner' } : { who: 'staff', prefix: m[3] };
-}
+// ---------- alerts on Telegram (core helpers live in server/tg-alerts.js) ----------
 export async function alertsLink(cfg, { who, now = Date.now(), token = tgToken() } = {}) {
   if (!token) return null;
   const bot = await botUsername(token);
   return bot ? `https://t.me/${bot}?start=${alertsCode(cfg, { who, now })}` : null;
-}
-export const ALERT_WORDS = {
-  on: (who) => `AGI Studio alerts are on for this chat 💜 ${who === 'owner'
-    ? 'You\'ll hear when a balance runs low, and about new support tickets and reports.'
-    : who === 'mod' ? 'You\'ll hear about new support tickets and reports.' : 'You\'ll hear about new support tickets.'} /stop turns them off.`,
-  expired: 'That alerts link expired (they last a day): get a new one on the page you got it from.',
-  not_staff: "That alerts link is for someone who isn't on AGI Studio's team any more.",
-  too_many: 'That account has 5 chats with alerts already: /stop in one of them first.',
-};
-// /start with an alerts code, in her bot's private chat. → what to say
-export async function alertsStart(cfg, chat, text, now = Date.now()) {
-  const c = readAlertsCode(cfg, text, now);
-  if (!c) return ALERT_WORDS.expired;
-  let who = 'owner', role = 'owner';
-  if (c.who === 'staff') {
-    const member = (await teamList(cfg)).find((t) => String(t.code).startsWith(c.prefix));
-    if (!member) return ALERT_WORDS.not_staff;
-    who = member.code;
-    role = member.role;
-  }
-  const r = await rpc(cfg, 'inf_alert_add', { p_chat: chat, p_who: who }, 'studio');
-  if (r?.ok === true) return ALERT_WORDS.on(role);
-  return r?.why === 'too_many' ? ALERT_WORDS.too_many : ALERT_WORDS.not_staff;
-}
-// /stop: a chat's alerts off too (and a chat that blocked her bot). → true when it had them
-export async function alertsOff(cfg, chat) {
-  try { return (await rpc(cfg, 'inf_alert_off', { p_chat: chat }, 'studio')) === true; } catch (err) {
-    if (err?.code !== 'PGRST202') console.warn(`[studio] turning a chat's alerts off: ${err?.message}`);
-    return false;
-  }
 }
 async function tell(cfg, token, chats, text, deadline) {
   let sent = 0;

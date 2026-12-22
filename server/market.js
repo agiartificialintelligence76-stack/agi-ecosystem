@@ -13,6 +13,7 @@ const KEEP_MS = 60_000;
 const DEX_BACKOFF_MS = 5 * 60_000;
 const TIMEOUT_MS = 4_000;
 const ETH_ZERO = '0x0000000000000000000000000000000000000000';
+const IS_WORKERS = typeof navigator !== 'undefined' && navigator.userAgent === 'Cloudflare-Workers';
 
 let known = { at: 0, value: null };
 let dexBlockedUntil = 0;
@@ -137,7 +138,7 @@ async function fetchLive(now, who) {
 
   const fallbacks = [
     ['GeckoTerminal', () => readGeckoTerminal(ca)],
-    ['Edge', () => readSiteEdge()],
+    ...(!IS_WORKERS ? [['Edge', () => readSiteEdge()]] : []),
     ['clank.trade', () => readClankTrade(ca)],
   ];
   for (const [, fn] of fallbacks) {

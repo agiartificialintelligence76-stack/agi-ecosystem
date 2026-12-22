@@ -14,10 +14,9 @@
 //   • at most 6 a check (the newest, oldest first): a burst of buys never floods the group.
 // (light to load, since this runs every minute: clank.trade's API from server/coins.js, never server/checker.js or
 // server/clank-chain.js, which load the chain's code)
-import { readFile } from 'node:fs/promises';
 import { clankApi } from './coins.js';
 import { rpc } from './limits.js';
-import { tgCall } from './tg-api.js';
+import { tgCall, siteBase } from './tg-api.js';
 import { buyLine } from './tg-lines.js';
 import { TOKENS } from '../src/prices/parse.js';
 
@@ -97,6 +96,25 @@ export async function readTrades({ limit = 100 } = {}) {
 // where her groups are (as postToGroups sends to them): their @usernames and ids
 const targetsOf = (g) => [...[...g.names].map((n) => `@${n}`), ...[...g.ids].map(Number)];
 
+async function loadBuyGif() {
+  if (gif.bytes) return gif.bytes;
+  const isWorkers = typeof navigator !== 'undefined' && navigator.userAgent === 'Cloudflare-Workers';
+  if (!isWorkers) {
+    try {
+      const fsMod = 'node:fs/promises';
+      const { readFile } = await import(/* @vite-ignore */ fsMod);
+      gif.bytes = await readFile(GIF);
+      return gif.bytes;
+    } catch { /* fall through to static site asset fetch */ }
+  }
+  const base = siteBase();
+  if (!base) throw new Error('no siteBase for agi1-buy.mp4');
+  const res = await fetch(`${base}/media/agi1-buy.mp4`, { signal: AbortSignal.timeout(6000) });
+  if (!res.ok) throw new Error(`agi1-buy.mp4 HTTP ${res.status}`);
+  gif.bytes = Buffer.from(await res.arrayBuffer());
+  return gif.bytes;
+}
+
 // one buy in one group: her GIF (by Telegram's id once it has it, else uploaded) and the caption. `until`: when the check
 // must be done (each call waits at most until then, so the whole check ends inside Vercel's 25 s)
 async function post(token, to, buy, until) {
@@ -109,8 +127,8 @@ async function post(token, to, buy, until) {
       gif.id = null;                                             // Telegram forgot it: upload it again
     }
   }
-  gif.bytes ??= await readFile(GIF);
-  const sent = await tgCall(token, 'sendAnimation', params, { timeoutMs: wait(12_000), files: { animation: { bytes: gif.bytes, filename: 'agi1-buy.mp4', type: 'video/mp4' } } });
+  const bytes = await loadBuyGif();
+  const sent = await tgCall(token, 'sendAnimation', params, { timeoutMs: wait(12_000), files: { animation: { bytes, filename: 'agi1-buy.mp4', type: 'video/mp4' } } });
   gif.id = sent?.animation?.file_id || sent?.document?.file_id || null;
   return sent;
 }

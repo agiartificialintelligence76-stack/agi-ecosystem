@@ -820,9 +820,9 @@ test("wiring: her button's taps and /holders loaded only when used, still 12 fun
   const wallet = read('api/wallet.js');
   assert.match(wallet, /case 'dc-verify':\n\s+return discordVerify\(cfg, body, \{ visitor, now \}\);/);
   assert.match(wallet, /const \{ verifyHolder \} = await import\('\.\.\/server\/dc-holders\.js'\);/);
-  const feed = read('api/feed.js');
+  const feed = read('server/feed-core.js');
   assert.match(feed, /if \(process\.env\.DISCORD_BOT_TOKEN && cfg\.dcHolders\) \{/);
-  assert.match(feed, /const \{ holdersClock \} = await import\('\.\.\/server\/dc-holders\.js'\);/);
+  assert.match(feed, /const \{ holdersClock \} = await import\('\.\/dc-holders\.js'\);/);
   assert.equal(getConfig({}).dcHolders, true, 'on unless switched off');
   assert.equal(getConfig({ DISCORD_HOLDERS: 'off' }).dcHolders, false);
   const foot = read('index.html');
