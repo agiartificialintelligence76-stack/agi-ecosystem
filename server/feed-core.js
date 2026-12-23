@@ -15,8 +15,13 @@ const fingerprint = (text) => createHash('sha256').update(String(text)).digest()
 export const sameSecret = (a, b) => timingSafeEqual(fingerprint(a), fingerprint(b));
 export const answer = (body, status = 200) => Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
 
+const IS_WORKERS = typeof navigator !== 'undefined' && navigator.userAgent === 'Cloudflare-Workers';
+const EDGE_FEED_HOURS = new Set([1, 4, 7, 10, 13, 16, 19, 22]);
+const EDGE_DIARY_HOURS = new Set([3, 11, 19]);
 let lastGamesAiNewsAt = 0;
 let lastGamesStrangersAt = 0;
+let lastEdgeFeedSlot = '';
+let lastEdgeDiarySlot = '';
 
 // the buy bot's check: the key first (from the database), then clank.trade, then her groups
 export async function buysCheck(request) {
@@ -86,6 +91,39 @@ export async function gamesCheck(request) {
         if (s.given || s.taken) console.log(`[games] 👤 Stranger: given to ${s.given}, taken off ${s.taken}`);
       } catch (err) {
         console.warn(`[games] 👤 Stranger check skipped: ${err.message}`);
+      }
+    }
+    // On Cloudflare Pages Functions ($0 Edge), piggyback nightly diary (3x/day) and daily feed/connectBot (8x/day)
+    // onto Supabase's existing 5-minute ?games clock so everything stays automated with zero Render hours.
+    if (IS_WORKERS && cfg.passSecret.length >= 32) {
+      const utc = new Date();
+      const h = utc.getUTCHours();
+      const m = utc.getUTCMinutes();
+      const slot = `${utc.getUTCFullYear()}-${utc.getUTCMonth() + 1}-${utc.getUTCDate()}-${h}`;
+      if (m < 5 && EDGE_DIARY_HOURS.has(h) && lastEdgeDiarySlot !== slot && now + 19_000 - Date.now() >= 6_000) {
+        lastEdgeDiarySlot = slot;
+        try {
+          const [{ writeDiary }, { tidyLive }] = await Promise.all([import('./diary.js'), import('./live.js')]);
+          await writeDiary(cfg);
+          await tidyLive(cfg);
+        } catch (err) {
+          console.warn(`[games] edge diary/tidy tick skipped: ${err.message}`);
+        }
+      }
+      if (m < 5 && EDGE_FEED_HOURS.has(h) && lastEdgeFeedSlot !== slot && now + 19_000 - Date.now() >= 7_000) {
+        lastEdgeFeedSlot = slot;
+        try {
+          const [{ connectBot }, { gatherMoments, textFirst }, { postToGroups }] = await feedParts();
+          const feedDeadline = Date.now() + 14_000;
+          await connectBot(cfg).catch((e) => console.warn(`[games] edge connectBot skipped: ${e.message}`));
+          const added = await gatherMoments(cfg, Date.now(), { deadline: feedDeadline - 5_000 });
+          if (added.length && cfg.tgGroups) {
+            await postToGroups(cfg, token, added, { deadline: feedDeadline - 2_000 });
+          }
+          await textFirst(cfg, token, Date.now(), { deadline: feedDeadline });
+        } catch (err) {
+          console.warn(`[games] edge feed tick skipped: ${err.message}`);
+        }
       }
     }
     return answer({ ok: true, ...out });
