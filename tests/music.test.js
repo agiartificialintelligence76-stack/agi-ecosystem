@@ -234,7 +234,8 @@ test('her songs: real MP3s Telegram takes (20 MB at most), as long as her button
     ['feel', 'Feel the AGI', 'feel-the-agi.mp3', 193], ['si', "SI (It's Better)", 'si-its-better.mp3', 190], ['send', 'Send It', 'send-it.mp3', 239],
     ['after', 'After AGI', 'after-agi.mp3', 240], ['mainrunner', 'MAINRUNNER', 'mainrunner.mp3', 200],
     ['saveslot', 'Save Slot 2', 'save-slot-2.mp3', 150], ['agi', 'AGI.', 'agi.mp3', 169],
-    ['racetoagi', 'RACE TO AGI', 'race-to-agi.mp3', 242]]);
+    ['racetoagi', 'RACE TO AGI', 'race-to-agi.mp3', 242],
+    ['openheart', 'Open Source Heart', 'open-source-heart.mp3', 196]]);
   const mp3s = readdirSync(MUSIC_DIR).filter((f) => /\.mp3$/i.test(f)).sort();
   assert.deepEqual(mp3s, SONGS.map((s) => s.file).sort(), 'public/music/: her songs, each in her menu');
   let total = 0;
@@ -302,6 +303,7 @@ test('/music in her private chat: her songs as buttons, right away (no 18+ quest
     [{ text: '💾 Save Slot 2 · 2:30', callback_data: 'music:saveslot' }],
     [{ text: '🎤 AGI. · 2:49', callback_data: 'music:agi' }],
     [{ text: '🏁 RACE TO AGI · 4:02', callback_data: 'music:racetoagi' }],
+    [{ text: '💜 Open Source Heart · 3:16', callback_data: 'music:openheart' }],
   ]);
   assert.equal(await handleUpdate(cfg(), TOKEN, msg('/music@agi1_appbot'), NOW + 1000), 'music', 'with her name too');
   assert.equal(await handleUpdate(cfg(), TOKEN, msg('/Music'), NOW + 2000), 'music');

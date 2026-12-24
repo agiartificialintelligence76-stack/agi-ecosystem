@@ -1307,14 +1307,15 @@ test('AGI Studio MCP: signed keys, Streamable HTTP protocol, public & authentica
     // vidPost reads the clock directly. Keep the session and endpoint on the same test date.
     t.mock.method(Date, 'now', () => NOW);
     // vid-mcp-key Studio endpoint: enforces adult: true and returns signed key
-    const session = makeSession(SECRET, { wallet: WALLET, level: 2, checkedAt: NOW }, NOW);
+    const sessionNow = Date.now();
+    const session = makeSession(SECRET, { wallet: WALLET, level: 2, checkedAt: sessionNow }, sessionNow);
     const noAdult = await vidPost(cfg, new Request('https://www.agi1.app/api/launch', { method: 'POST' }), { action: 'vid-mcp-key', session });
     assert.equal(noAdult.status, 400);
     const issued = await vidPost(cfg, new Request('https://www.agi1.app/api/launch', { method: 'POST' }), { action: 'vid-mcp-key', session, adult: true });
     assert.equal(issued.status, 200);
     const issuedBody = await issued.json();
     assert.equal(issuedBody.ok, true);
-    assert.equal(readMcpKey(SECRET, issuedBody.key, NOW)?.wallet, WALLET);
+    assert.equal(readMcpKey(SECRET, issuedBody.key, sessionNow)?.wallet, WALLET);
   } finally {
     globalThis.fetch = realFetch;
   }

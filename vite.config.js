@@ -17,6 +17,8 @@ const talkPage = () => {
     const [path, query] = String(req.url || '').split('?');
     const q = query ? `?${query}` : '';
     if (/^\/talk\/?$/.test(path)) req.url = `/${q}`;
+    else if (/^\/kit\/?$/.test(path)) req.url = `/kit.html${q}`;
+    else if (/^\/gallery\/?$/.test(path)) req.url = `/gallery.html${q}`;
     else if (/^\/pfp\/?$/.test(path)) req.url = `/pfp.html${q}`;
     else if (/^\/ainews\/?$/.test(path)) req.url = `/ainews.html${q}`;
     else if (/^\/clanktrade\/?$/.test(path)) req.url = `/clanktrade.html${q}`;
@@ -127,7 +129,7 @@ export default defineConfig({
       input: { main: 'index.html', diary: 'diary.html', launch: 'launch.html', live: 'live.html', cloakmesh: 'cloakmesh.html', studio: 'studio.html', studioTeam: 'studio-team.html',
         roadmap: 'roadmap.html', stake: 'stake.html', games: 'games.html', giveaway: 'giveaway.html', rideemagi: 'rideemagi.html',
         trenchingsimulator: 'trenchingsimulator.html', vladrunner2049: 'vladrunner2049.html', skybreak: 'skybreak.html',
-        memes: 'memes.html', ainews: 'ainews.html', clanktrade: 'clanktrade.html', pfp: 'pfp.html', vote: 'vote.html', owner: 'owner-command.html', content: 'content.html',
+        memes: 'memes.html', kit: 'kit.html', gallery: 'gallery.html', ainews: 'ainews.html', clanktrade: 'clanktrade.html', pfp: 'pfp.html', vote: 'vote.html', owner: 'owner-command.html', content: 'content.html',
         // (2026-10-29) her Discord holder roles' page (agi1.app/discord/verify)
         verify: 'verify.html',
         // (2026-11-08) the arcade kit's ten games (agi1.app/games/<id>)
